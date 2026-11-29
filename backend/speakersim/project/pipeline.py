@@ -1,0 +1,183 @@
+"""Project -> geometry -> mesh -> FEM sweep -> stored run -> evaluated curves.
+
+Headless and Qt-free: used by the CLI, the worker process and the tests.
+
+progress(stage, fraction, message) is called with stage in
+{"geometry", "mesh", "assemble", "solve", "save"}; fraction is 0..1 within the stage.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import replace
+
+import numpy as np
+
+from ..drivers import DriverLibrary
+from ..geometry.scene import DriverPlacement
+from .io import ProjectDocument
+from .model import Project, RunRecord
+
+log = logging.getLogger("speakersim.pipeline")
+
+
+def _noop(*_a, **_k):
+    pass
+
+
+# ------------------------------------------------------------------ drivers
+def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
+    """Return (placements, drivers) for enabled driver instances, in source order."""
+    lib = lib or DriverLibrary()
+    placements, drivers = [], []
+    for inst in project.drivers:
+        drv = lib.get(inst.driver_id)
+        a = drv.piston_radius
+        placements.append(DriverPlacement(
+            label=inst.label, driver_id=inst.driver_id, center=np.array(inst.center, float),
+            axis=np.array(inst.axis, float), radius=a,
+            seal_radius=inst.seal_radius or a + 0.015, thickness=inst.thickness,
+            one_sided=drv.kind == "compression"))
+        drivers.append(drv)
+    if not placements:
+        raise ValueError("the project has no drivers; place at least one driver before running")
+    labels = [p.label for p in placements]
+    if len(set(labels)) != len(labels):
+        raise ValueError("driver labels must be unique")
+    return placements, drivers
+
+
+# ------------------------------------------------------------------ geometry + mesh
+def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = True):
+    """The enclosure as ("occ", solid) or ("stl", trimesh), with driver holes cut
+    (OCC route only). Shared by the mesher and the 3D viewport."""
+    from ..geometry import occ_builder as ob
+    from ..geometry import stl_builder as sb
+    from ..geometry import wizard
+
+    p = doc.project
+    enc = p.enclosure
+    if enc.kind == "stl":
+        return "stl", sb.load_stl(str(doc.asset_path(enc.asset)), enc.units)
+    if enc.kind == "wizard":
+        if not enc.params:
+            return "none", None
+        solid = wizard.build_solid(enc.params)
+    elif enc.kind == "step":
+        solid = ob.load_step(str(doc.asset_path(enc.asset)), enc.units)
+    else:
+        raise ValueError(f"unknown enclosure kind '{enc.kind}'")
+    if cut_holes and placements:
+        for inst, pl in zip(p.drivers, placements):
+            if inst.cut_hole:
+                solid = ob.cut_hole(solid, pl.center, pl.axis, pl.seal_radius - 0.005, inst.hole_depth)
+    return "occ", solid
+
+
+def build_mesh(doc: ProjectDocument, placements, progress=_noop):
+    from ..geometry import occ_builder as ob
+    from ..geometry import stl_builder as sb
+
+    p = doc.project
+    enc = p.enclosure
+    settings = replace(p.mesh)
+    if settings.f_max < p.sweep.f_max:
+        log.warning("mesh f_max (%.0f Hz) is below the sweep f_max (%.0f Hz); results above it are unreliable",
+                    settings.f_max, p.sweep.f_max)
+    progress("geometry", 0.0, f"building {enc.kind} geometry")
+    kind, geo = enclosure_geometry(doc, placements)
+    if kind == "none":
+        raise ValueError("the project has no enclosure yet")
+    if kind == "occ":
+        solid = geo
+        progress("mesh", 0.0, "meshing air domain")
+        mesh = ob.build_air_mesh(solid, placements, settings)
+    else:
+        m = geo
+        settings.voxel_pitch = enc.voxel_pitch
+        settings.max_wall_thickness = enc.max_wall_thickness
+        progress("mesh", 0.0, "repairing STL and meshing air domain")
+        mesh = sb.build_air_mesh(m, placements, settings)
+    progress("mesh", 1.0, f"mesh: {len(mesh.points)} nodes, {len(mesh.tets)} tets")
+    return mesh
+
+
+def observation_for(project: Project, placements, mesh):
+    from ..fem.simulation import Observation
+    s = project.sweep
+    fronts = np.array([pl.front_center for pl in placements])
+    ref = np.array(s.ref, float) if s.ref else fronts.mean(axis=0)
+    fwd = np.array(s.forward, float) if s.forward else np.mean([pl.axis for pl in placements], axis=0)
+    if np.linalg.norm(fwd) < 1e-9:
+        fwd = placements[0].axis
+    fwd = fwd / np.linalg.norm(fwd)
+    up = np.array(s.up, float) if s.up else np.array([0.0, 1.0, 0.0])
+    if abs(np.dot(up, fwd)) > 0.95:
+        up = np.array([0.0, 0.0, 1.0]) if abs(fwd[2]) < 0.95 else np.array([1.0, 0.0, 0.0])
+    # evaluation sphere must enclose the FEM domain as seen from ref
+    r_eval = max(3.0, 2.0 * (mesh.domain_radius + np.linalg.norm(ref - mesh.domain_center)))
+    return Observation(ref, fwd, up, r_eval)
+
+
+# ------------------------------------------------------------------ run
+def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: int | None = None,
+        lib: DriverLibrary | None = None) -> RunRecord:
+    """Build, mesh, solve and store a run inside the document (not saved to disk)."""
+    from ..fem.simulation import log_frequencies, run_sweep
+    from ..fem.solver import FEMModel, Source
+
+    t0 = time.time()
+    p = doc.project
+    placements, drivers = resolve_drivers(p, lib)
+    mesh = build_mesh(doc, placements, progress)
+    progress("assemble", 0.0, "assembling FEM matrices")
+    model = FEMModel(mesh, [Source(pl, d, i) for i, (pl, d) in enumerate(zip(placements, drivers))],
+                     order=p.sweep.order)
+    progress("assemble", 1.0, f"{model.ndofs} degrees of freedom")
+    freqs = log_frequencies(p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave)
+    obs = observation_for(p, placements, mesh)
+
+    def on_freq(n, total, f):
+        progress("solve", n / total, f"{n}/{total} frequencies ({f:.1f} Hz)")
+
+    progress("solve", 0.0, f"solving {len(freqs)} frequencies")
+    sweep = run_sweep(model, freqs, obs, snap_freqs=p.sweep.snap_freqs, progress=on_freq, workers=workers)
+    rec = p.new_run(name)
+    progress("save", 0.0, "storing results")
+    sweep.save(doc.results_dir(rec.id))
+    mesh.save(doc.results_dir(rec.id) / "mesh.npz")
+    rec.mesh_summary = _jsonable(mesh.summary())
+    rec.timings = _jsonable({**sweep.timings, "wall_s": time.time() - t0})
+    snap = p.to_dict()
+    snap.pop("runs", None)
+    rec.snapshot = snap
+    p.runs.append(rec)
+    progress("save", 1.0, f"done in {time.time() - t0:.0f} s")
+    return rec
+
+
+def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = None, drives=None) -> dict:
+    """Curves for a stored run with the project's CURRENT drive settings
+    (or `drives`: list of DriveSpec in source order). Instant: no FEM solve."""
+    from ..post.response import evaluate
+    lib = lib or DriverLibrary()
+    sweep = doc.load_run(run_id)
+    rec = next(r for r in doc.project.runs if r.id == run_id)
+    # drivers as they were at run time (labels/order must match the stored sweep)
+    snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
+    current = {d.label: d for d in doc.project.drivers}
+    insts = snap.drivers
+    drv = [lib.get(i.driver_id) for i in insts]
+    if drives is None:
+        drives = [(current.get(i.label) or i).drive for i in insts]
+    return evaluate(sweep, drv, [d.to_drive() for d in drives])
+
+
+def _jsonable(x):
+    if isinstance(x, dict):
+        return {k: _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_jsonable(v) for v in x]
+    if isinstance(x, np.generic):
+        return x.item()
+    return x

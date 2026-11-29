@@ -1,0 +1,157 @@
+"""Project model: everything needed to rebuild and re-run a design, as plain data.
+
+Serialised to JSON inside a .ssim file (see project/io.py). All lengths are SI
+(metres); `units` is only the user's display preference.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from datetime import datetime, timezone
+from typing import Optional
+
+from ..geometry.scene import MeshSettings
+
+FORMAT_VERSION = 1
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+@dataclass
+class EnclosureSpec:
+    """Where the enclosure geometry comes from.
+
+    kind = "wizard": `params` holds a wizard description (see geometry/wizard.py).
+    kind = "step" / "stl": `asset` is a file name inside the project's assets/
+        folder; `units` are the CAD file's units.
+    """
+    kind: str = "wizard"
+    params: dict = field(default_factory=dict)
+    asset: str = ""
+    units: str = "mm"
+    # STL voxel route options
+    voxel_pitch: Optional[float] = None
+    max_wall_thickness: float = 0.03
+
+
+@dataclass
+class DriveSpec:
+    """Electrical drive of one driver (mirrors post.response.Drive)."""
+    voltage: float = 2.83
+    polarity: int = 1
+    gain_db: float = 0.0
+    delay_s: float = 0.0
+    hp: Optional[list] = None  # ["bw"|"lr", order, fc]
+    lp: Optional[list] = None
+    enabled: bool = True
+
+    def to_drive(self):
+        from ..post.response import Drive
+        return Drive(self.voltage, self.polarity, self.gain_db, self.delay_s,
+                     tuple(self.hp) if self.hp else None, tuple(self.lp) if self.lp else None, self.enabled)
+
+
+@dataclass
+class DriverInstance:
+    """One physical driver placed in the enclosure.
+
+    center: centre of the piston disc (m); for a front-mounted woofer this is
+        the middle of the mounting panel. axis: direction the cone pushes air
+        forward. seal_radius: outer radius of the sealing frame (default: piston
+        radius + 15 mm). cut_hole: cut a mounting hole through the panel (wizard
+        boxes and CAD without cutouts); hole_depth: length of that cut (m).
+    """
+    label: str
+    driver_id: str
+    center: list
+    axis: list
+    seal_radius: Optional[float] = None
+    thickness: float = 0.01
+    cut_hole: bool = True
+    hole_depth: float = 0.06
+    drive: DriveSpec = field(default_factory=DriveSpec)
+    id: str = field(default_factory=_new_id)
+
+
+@dataclass
+class SweepSettings:
+    f_min: float = 15.0
+    f_max: float = 300.0
+    points_per_octave: int = 12
+    snap_freqs: list = field(default_factory=list)  # for the 3D field view
+    # observation frame; None -> derived from the drivers
+    ref: Optional[list] = None
+    forward: Optional[list] = None
+    up: Optional[list] = None
+    order: int = 2  # FEM element order
+
+
+@dataclass
+class RunRecord:
+    """A finished simulation stored under results/<id>/ in the project."""
+    id: str
+    name: str
+    created: str
+    mesh_summary: dict = field(default_factory=dict)
+    timings: dict = field(default_factory=dict)
+    # snapshot of the project at run time, so old runs stay interpretable
+    snapshot: dict = field(default_factory=dict)
+
+
+@dataclass
+class Project:
+    name: str = "Untitled"
+    units: str = "in"
+    enclosure: EnclosureSpec = field(default_factory=EnclosureSpec)
+    drivers: list = field(default_factory=list)  # [DriverInstance]
+    mesh: MeshSettings = field(default_factory=lambda: MeshSettings(f_max=300.0))
+    sweep: SweepSettings = field(default_factory=SweepSettings)
+    runs: list = field(default_factory=list)  # [RunRecord]
+    notes: str = ""
+    version: int = FORMAT_VERSION
+
+    # ------------------------------------------------------------ JSON
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(d: dict) -> "Project":
+        d = dict(d)
+        if d.get("version", 1) > FORMAT_VERSION:
+            raise ValueError(f"project format v{d['version']} is newer than this app (v{FORMAT_VERSION})")
+        return Project(
+            name=d.get("name", "Untitled"),
+            units=d.get("units", "in"),
+            enclosure=_build(EnclosureSpec, d.get("enclosure", {})),
+            drivers=[_driver_from(x) for x in d.get("drivers", [])],
+            mesh=_build(MeshSettings, d.get("mesh", {})),
+            sweep=_build(SweepSettings, d.get("sweep", {})),
+            runs=[_build(RunRecord, x) for x in d.get("runs", [])],
+            notes=d.get("notes", ""),
+            version=FORMAT_VERSION,
+        )
+
+    def new_run(self, name: str | None = None) -> RunRecord:
+        n = len(self.runs) + 1
+        return RunRecord(id=_new_id(), name=name or f"Run {n}",
+                         created=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    def driver(self, instance_id: str) -> DriverInstance:
+        for d in self.drivers:
+            if d.id == instance_id:
+                return d
+        raise KeyError(instance_id)
+
+
+def _build(cls, d: dict):
+    """Construct a dataclass from a dict, ignoring unknown keys (forward compat)."""
+    names = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in (d or {}).items() if k in names})
+
+
+def _driver_from(d: dict) -> DriverInstance:
+    d = dict(d)
+    d["drive"] = _build(DriveSpec, d.get("drive", {}))
+    return _build(DriverInstance, d)

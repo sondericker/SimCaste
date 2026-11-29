@@ -1,0 +1,93 @@
+{
+  "drivers": [
+    {
+      "id": "lavoce-wan102.50-8",
+      "manufacturer": "LaVoce",
+      "model": "WAN102.50 (8 ohm)",
+      "kind": "woofer",
+      "nominal_impedance_ohm": 8,
+      "Re_ohm": 5.6,
+      "Le_mH": 0.52,
+      "Bl_Tm": 15.3,
+      "Mms_g": 32.6,
+      "Cms_mm_per_N": 0.129,
+      "Sd_cm2": 350,
+      "Fs_Hz": 78,
+      "Qms": 4.73,
+      "Qes": 0.38,
+      "Qts": 0.35,
+      "Vas_L": 22.4,
+      "Xmax_mm": 5.1,
+      "Xmech_mm": 9.1,
+      "nominal_diameter_mm": 250,
+      "displacement_volume_L": 1.2,
+      "power_aes_W": 300,
+      "sensitivity_dB": 97,
+      "source": "Official LaVoce datasheet https://lavocespeakers.com/pdf/1849/wan102-50/ (Klippel LSI). Cutout/mounting depth not in text.",
+      "verified": true,
+      "generic": false,
+      "notes": "Rms derived from Qms."
+    },
+    {
+      "id": "bms-4550",
+      "manufacturer": "BMS",
+      "model": "4550 1in compression driver",
+      "kind": "compression",
+      "nominal_impedance_ohm": 8,
+      "throat_diameter_mm": 25.4,
+      "pwt_sensitivity_dB": 118,
+      "sensitivity_dB": 113,
+      "f_low_Hz": 500,
+      "f_high_Hz": 18000,
+      "power_aes_W": 80,
+      "source": "BMS 4550 datasheet: throat 25.4 mm, 118 dB plane wave tube 1 mW, 113 dB 1W/1m on CD 90x75 horn, 500-20000 Hz, 800 Hz recommended crossover.",
+      "verified": true,
+      "generic": false,
+      "notes": "No T/S data published. Modelled as matched-impedance throat source calibrated to the PWT sensitivity. f_low/f_high roll-offs are estimates from the stated frequency range."
+    },
+    {
+      "id": "generic-6.5-mid",
+      "manufacturer": "Generic",
+      "model": "6.5in midbass",
+      "kind": "woofer",
+      "Re_ohm": 5.6, "Le_mH": 0.4, "Sd_cm2": 137, "Fs_Hz": 55, "Mms_g": 14.0,
+      "Qms": 4.0, "Qes": 0.45, "Xmax_mm": 4.0, "nominal_diameter_mm": 165,
+      "source": "Representative values, not a real product.", "generic": true
+    },
+    {
+      "id": "generic-10-woofer",
+      "manufacturer": "Generic",
+      "model": "10in woofer",
+      "kind": "woofer",
+      "Re_ohm": 5.5, "Le_mH": 0.6, "Sd_cm2": 350, "Fs_Hz": 50, "Mms_g": 45.0,
+      "Qms": 5.0, "Qes": 0.40, "Xmax_mm": 6.0, "nominal_diameter_mm": 250,
+      "source": "Representative values, not a real product.", "generic": true
+    },
+    {
+      "id": "generic-12-woofer",
+      "manufacturer": "Generic",
+      "model": "12in woofer",
+      "kind": "woofer",
+      "Re_ohm": 5.3, "Le_mH": 0.8, "Sd_cm2": 530, "Fs_Hz": 42, "Mms_g": 80.0,
+      "Qms": 5.5, "Qes": 0.38, "Xmax_mm": 7.0, "nominal_diameter_mm": 300,
+      "source": "Representative values, not a real product.", "generic": true
+    },
+    {
+      "id": "generic-15-sub",
+      "manufacturer": "Generic",
+      "model": "15in subwoofer",
+      "kind": "woofer",
+      "Re_ohm": 5.2, "Le_mH": 1.5, "Sd_cm2": 855, "Fs_Hz": 35, "Mms_g": 180.0,
+      "Qms": 6.0, "Qes": 0.35, "Xmax_mm": 10.0, "nominal_diameter_mm": 385,
+      "source": "Representative values, not a real product.", "generic": true
+    },
+    {
+      "id": "generic-1in-cd",
+      "manufacturer": "Generic",
+      "model": "1in compression driver",
+      "kind": "compression",
+      "throat_diameter_mm": 25.4, "pwt_sensitivity_dB": 115, "f_low_Hz": 700, "f_high_Hz": 16000,
+      "source": "Representative values, not a real product.", "generic": true
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+"""Application entry point.
+
+    python -m speakersim_app [project.ssim] [--example] [--screenshot out.png] [--theme light]
+
+--screenshot renders the window once loaded, saves a PNG and exits (used for
+visual checks and docs).
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import multiprocessing as mp
+import os
+import sys
+
+os.environ.setdefault("QT_API", "pyside6")
+
+
+def main(argv=None):
+    mp.freeze_support()  # PyInstaller: spawned simulation workers re-enter here
+    ap = argparse.ArgumentParser(prog="speakersim-app")
+    ap.add_argument("project", nargs="?")
+    ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
+    ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
+    ap.add_argument("--theme", choices=["dark", "light"])
+    ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
+    a = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    if sys.platform == "win32":  # own taskbar identity + icon instead of python.exe's
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SubcasteSound.SpeakerSim")
+        except Exception:
+            pass
+    from PySide6.QtCore import QSettings, QTimer
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication
+
+    from .theme import COMPANY, PRODUCT, brand_path
+    QApplication.setApplicationName(PRODUCT)
+    QApplication.setOrganizationName(COMPANY)
+    QApplication.setApplicationDisplayName(PRODUCT)
+    app = QApplication(sys.argv[:1])
+    from . import theme
+    theme.apply(app, a.theme or QSettings(COMPANY, PRODUCT).value("theme", "dark"))
+    app.setWindowIcon(QIcon(brand_path("app.ico" if sys.platform == "win32" else "app_icon.png")))
+    from .brand_ui import Splash
+    splash = Splash()
+    splash.show()
+    splash.status("Loading 3D engine…")
+    app.processEvents()
+    from .main_window import MainWindow  # heavy: VTK, PyVista, solver modules
+    splash.status("Preparing workspace…")
+    app.processEvents()
+
+    w = MainWindow()
+    if a.project:
+        w.open_path(a.project, confirm=False)
+    elif a.example:
+        w.new_document(example=True)
+    w.show()
+    splash.finish(w)
+
+    if a.screenshot:
+        def grab():
+            app.processEvents()
+            w.viewport.plotter.render()
+            w.grab().save(a.screenshot)
+            w.dirty = False
+            w.close()
+
+        if a.run:
+            w.runner.finished.connect(lambda *_: QTimer.singleShot(1500, grab))
+            w.runner.failed.connect(lambda *_: QTimer.singleShot(500, grab))
+            QTimer.singleShot(800, w.run_simulation)
+        else:
+            QTimer.singleShot(2500, grab)
+    elif a.run:
+        QTimer.singleShot(500, w.run_simulation)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

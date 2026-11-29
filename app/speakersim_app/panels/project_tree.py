@@ -1,0 +1,70 @@
+"""Project tree: Enclosure / Drivers / Mesh / Sweep / Runs."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
+
+from .. import theme
+from ..theme.icons import icon
+
+ROLE = Qt.UserRole
+
+
+class ProjectTree(QTreeWidget):
+    selected = Signal(str, object)  # kind, key  (kind in enclosure|driver|mesh|sweep|run|None)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setHeaderHidden(True)
+        self.setIndentation(14)
+        self.setUniformRowHeights(True)
+        self.itemSelectionChanged.connect(self._sel)
+
+    def populate(self, doc):
+        t = theme.current()
+        p = doc.project
+        prev = self._current_key()
+        self.blockSignals(True)
+        self.clear()
+        root = QTreeWidgetItem([p.name])
+        f = root.font(0); f.setBold(True); root.setFont(0, f)
+        self.addTopLevelItem(root)
+        enc = p.enclosure
+        etxt = {"wizard": f"Enclosure · {enc.params.get('type', 'none')} (wizard)",
+                "step": f"Enclosure · {enc.asset} (STEP)", "stl": f"Enclosure · {enc.asset} (STL)"}.get(enc.kind, "Enclosure")
+        e = QTreeWidgetItem(root, [etxt]); e.setIcon(0, icon("box", t.text_dim)); e.setData(0, ROLE, ("enclosure", None))
+        drv = QTreeWidgetItem(root, [f"Drivers ({len(p.drivers)})"]); drv.setIcon(0, icon("driver", t.text_dim))
+        drv.setData(0, ROLE, ("drivers", None))
+        for d in p.drivers:
+            it = QTreeWidgetItem(drv, [f"{d.label}  ·  {d.driver_id}"]); it.setData(0, ROLE, ("driver", d.id))
+        m = QTreeWidgetItem(root, [f"Mesh · up to {p.mesh.f_max:.0f} Hz"]); m.setData(0, ROLE, ("mesh", None))
+        s = QTreeWidgetItem(root, [f"Sweep · {p.sweep.f_min:g}–{p.sweep.f_max:g} Hz"]); s.setData(0, ROLE, ("sweep", None))
+        runs = QTreeWidgetItem(root, [f"Results ({len(p.runs)})"]); runs.setIcon(0, icon("chart", t.text_dim))
+        runs.setData(0, ROLE, ("runs", None))
+        for r in p.runs:
+            it = QTreeWidgetItem(runs, [f"{r.name}  ·  {r.created[:16].replace('T', ' ')}"]); it.setData(0, ROLE, ("run", r.id))
+        self.expandAll()
+        self.blockSignals(False)
+        if prev:
+            self.select(*prev)
+
+    def _current_key(self):
+        it = self.currentItem()
+        return it.data(0, ROLE) if it else None
+
+    def select(self, kind, key=None):
+        for it in self._iter():
+            if it.data(0, ROLE) == (kind, key):
+                self.setCurrentItem(it)
+                return
+
+    def _iter(self):
+        stack = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        while stack:
+            it = stack.pop()
+            yield it
+            stack.extend(it.child(i) for i in range(it.childCount()))
+
+    def _sel(self):
+        k = self._current_key()
+        self.selected.emit(*(k if k else (None, None)))

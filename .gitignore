@@ -7,3 +7,5 @@ build/
 .pytest_cache/
 *.vol
 /results/
+*.egg-info/
+*.ssim.tmp

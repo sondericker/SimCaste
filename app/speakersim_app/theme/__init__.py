@@ -1,0 +1,196 @@
+"""Subcaste Sound visual identity: palette, typography, stylesheet.
+
+Brand: red / white / black, taken from the Subcaste Sound logo (red #E60D0B).
+Colours are defined once here and reused by the 3D viewport and the plots so
+the whole app reads as one system. Dark is the primary (brand) theme.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtWidgets import QApplication
+
+COMPANY = "Subcaste Sound"
+PRODUCT = "SpeakerSim"
+TAGLINE = "Loudspeaker Design & Acoustic Simulation"
+BRAND_RED = "#e60d0b"
+BRAND_DIR = Path(__file__).with_name("brand")
+
+SERIF = "Georgia"  # display face: echoes the logo's serif letterforms (on Windows + macOS)
+SANS = "Segoe UI"  # UI face (macOS falls back to the system font)
+
+
+def brand_path(name: str) -> str:
+    return str(BRAND_DIR / name)
+
+
+@dataclass(frozen=True)
+class Theme:
+    name: str
+    bg: str  # window background
+    panel: str  # docks, inputs
+    raised: str  # headers, hovered rows
+    border: str
+    text: str
+    text_dim: str
+    accent: str  # brand red: primary action, selection marker, key curves
+    accent_hover: str
+    accent_text: str
+    warn: str
+    error: str
+    ok: str
+    brand_bar: str  # toolbar strip (always black, carries the logo)
+    view_top: str  # 3D background gradient
+    view_bottom: str
+    enclosure: str  # 3D cabinet
+    edge: str  # 3D feature lines
+    cone: str  # 3D driver cone
+    plot_bg: str
+    plot_grid: str
+    series: tuple  # categorical plot colours (first = brand red)
+
+
+DARK = Theme(
+    name="dark", bg="#0b0b0c", panel="#121214", raised="#1c1c1f", border="#29292d",
+    text="#f4f4f5", text_dim="#8f8f96", accent=BRAND_RED, accent_hover="#ff2e2a", accent_text="#ffffff",
+    warn="#e0a43a", error="#ff4d4a", ok="#4cc38a",
+    brand_bar="#000000", view_top="#26262a", view_bottom="#050506",
+    enclosure="#3b3b40", edge="#6c6c73", cone="#151517",
+    plot_bg="#0f0f11", plot_grid="#2a2a2e",
+    series=(BRAND_RED, "#f4f4f5", "#9a9aa2", "#ff7a6b", "#6fa3e0", "#e0b44a", "#5fc7a5", "#c58af0"),
+)
+
+LIGHT = Theme(
+    name="light", bg="#f4f4f5", panel="#ffffff", raised="#ececee", border="#d6d6da",
+    text="#111113", text_dim="#62626a", accent="#d10b09", accent_hover="#e60d0b", accent_text="#ffffff",
+    warn="#b7791f", error="#c53030", ok="#2f855a",
+    brand_bar="#000000", view_top="#fbfbfc", view_bottom="#d9d9de",
+    enclosure="#4a4a50", edge="#2a2a2e", cone="#1a1a1c",
+    plot_bg="#ffffff", plot_grid="#e1e1e5",
+    series=("#d10b09", "#111113", "#7a7a82", "#e8664f", "#2f6fbf", "#b7791f", "#2f9e7a", "#8a4fc9"),
+)
+
+THEMES = {"dark": DARK, "light": LIGHT}
+_current = DARK
+
+
+def current() -> Theme:
+    return _current
+
+
+def display_font(size_pt: float, bold: bool = False) -> QFont:
+    f = QFont(SERIF)
+    f.setPointSizeF(size_pt)
+    f.setBold(bold)
+    return f
+
+
+def apply(app: QApplication, name: str = "dark") -> Theme:
+    global _current
+    t = THEMES.get(name, DARK)
+    _current = t
+    app.setStyle("Fusion")
+    f = QFont(SANS)
+    f.setPointSizeF(9.5)
+    app.setFont(f)
+    pal = QPalette()
+    c = QColor
+    for role, col in ((QPalette.Window, t.bg), (QPalette.WindowText, t.text), (QPalette.Base, t.panel),
+                      (QPalette.AlternateBase, t.raised), (QPalette.Text, t.text),
+                      (QPalette.PlaceholderText, t.text_dim), (QPalette.Button, t.raised),
+                      (QPalette.ButtonText, t.text), (QPalette.Highlight, t.accent),
+                      (QPalette.HighlightedText, t.accent_text), (QPalette.ToolTipBase, t.raised),
+                      (QPalette.ToolTipText, t.text), (QPalette.Link, t.accent)):
+        pal.setColor(role, c(col))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        pal.setColor(QPalette.Disabled, role, c(t.text_dim))
+    app.setPalette(pal)
+    app.setStyleSheet(_qss(t))
+    return t
+
+
+def _qss(t: Theme) -> str:
+    return f"""
+    QMainWindow, QDialog {{ background: {t.bg}; }}
+    QToolTip {{ background: {t.raised}; color: {t.text}; border: 1px solid {t.border}; padding: 4px 6px; }}
+
+    /* ---- docks: small-caps section labels with a red tick ---- */
+    QDockWidget {{ color: {t.text_dim}; }}
+    QDockWidget::title {{ background: {t.panel}; padding: 7px 12px; border-bottom: 1px solid {t.border};
+                          border-left: 2px solid {t.accent}; }}
+    QDockWidget > QWidget {{ background: {t.panel}; }}
+
+    /* ---- menu + brand toolbar (always black: carries the logo) ---- */
+    QMenuBar {{ background: {t.brand_bar}; color: #d8d8dc; border: none; padding: 2px 4px; }}
+    QMenuBar::item {{ padding: 4px 10px; background: transparent; border-radius: 3px; }}
+    QMenuBar::item:selected {{ background: #1e1e21; color: #ffffff; }}
+    QMenu {{ background: {t.panel}; border: 1px solid {t.border}; padding: 4px; }}
+    QMenu::item {{ padding: 6px 26px 6px 22px; border-radius: 4px; }}
+    QMenu::item:selected {{ background: {t.raised}; color: {t.text}; }}
+    QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 8px; }}
+    QToolBar#BrandBar {{ background: {t.brand_bar}; spacing: 2px; padding: 6px 10px;
+        border: none; border-bottom: 2px solid qlineargradient(x1:0, y1:0, x2:1, y2:0,
+            stop:0 {BRAND_RED}, stop:0.45 #7a0605, stop:1 #000000); }}
+    QToolBar#BrandBar QToolButton {{ padding: 6px; border-radius: 5px; color: #e8e8ea; }}
+    QToolBar#BrandBar QToolButton:hover {{ background: #1c1c1f; }}
+    QToolBar#BrandBar QToolButton:checked {{ background: #24090a; border: 1px solid #5a0807; }}
+    QToolBar#BrandBar::separator {{ background: #2a2a2e; width: 1px; margin: 6px 8px; }}
+    QToolButton#primary {{ background: {t.accent}; color: {t.accent_text}; font-weight: 600;
+                           padding: 6px 16px; border-radius: 5px; letter-spacing: 0.5px; }}
+    QToolButton#primary:hover {{ background: {t.accent_hover}; }}
+    QToolButton#primary:disabled {{ background: #3a1010; color: #b88; }}
+    QLabel#brandTitle {{ color: #ffffff; }}
+    QLabel#brandSub {{ color: #8f8f96; }}
+
+    QStatusBar {{ background: {t.brand_bar}; border-top: 1px solid #1e1e21; color: #8f8f96; }}
+    QStatusBar QLabel {{ color: #8f8f96; }}
+    QStatusBar QComboBox {{ background: #121214; color: #e8e8ea; border-color: #2a2a2e; }}
+
+    /* ---- views ---- */
+    QTreeView, QTableView, QListView, QPlainTextEdit, QTextEdit {{
+        background: {t.panel}; border: none; outline: 0; }}
+    QTreeView::item {{ padding: 4px 2px; border-left: 2px solid transparent; }}
+    QTreeView::item:hover {{ background: {t.raised}; }}
+    QTreeView::item:selected {{ background: {t.raised}; color: {t.text}; border-left: 2px solid {t.accent}; }}
+    QHeaderView::section {{ background: {t.raised}; border: none; border-right: 1px solid {t.border};
+                            padding: 4px 6px; color: {t.text_dim}; }}
+
+    /* ---- inputs ---- */
+    QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+        background: {t.panel}; border: 1px solid {t.border}; border-radius: 4px; padding: 3px 6px; min-height: 20px; }}
+    QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
+    QComboBox QAbstractItemView {{ background: {t.panel}; border: 1px solid {t.border};
+                                   selection-background-color: {t.raised}; selection-color: {t.text}; }}
+    QPushButton {{ background: {t.raised}; border: 1px solid {t.border}; border-radius: 5px; padding: 6px 16px; }}
+    QPushButton:hover {{ border-color: {t.accent}; }}
+    QPushButton:default, QPushButton#primary {{ background: {t.accent}; color: {t.accent_text}; border-color: {t.accent};
+                                                font-weight: 600; }}
+    QPushButton:default:hover, QPushButton#primary:hover {{ background: {t.accent_hover}; }}
+    QPushButton#ghost {{ background: transparent; border: 1px solid {t.border}; text-align: left; padding: 10px 14px; }}
+    QPushButton#ghost:hover {{ border-color: {t.accent}; background: {t.raised}; }}
+
+    QTabWidget::pane {{ border: none; border-top: 1px solid {t.border}; }}
+    QTabBar::tab {{ background: transparent; padding: 7px 16px; color: {t.text_dim}; border-bottom: 2px solid transparent; }}
+    QTabBar::tab:selected {{ color: {t.text}; border-bottom: 2px solid {t.accent}; }}
+    QTabBar::tab:hover {{ color: {t.text}; }}
+    QProgressBar {{ background: {t.raised}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }}
+    QProgressBar::chunk {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                           stop:0 #8a0807, stop:1 {BRAND_RED}); }}
+    QScrollBar:vertical {{ background: transparent; width: 10px; }}
+    QScrollBar::handle:vertical {{ background: {t.border}; border-radius: 4px; min-height: 24px; }}
+    QScrollBar::handle:hover {{ background: {t.text_dim}; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+    QScrollBar:horizontal {{ background: transparent; height: 10px; }}
+    QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 4px; min-width: 24px; }}
+    QMainWindow::separator {{ background: {t.bg}; width: 3px; height: 3px; }}
+    QMainWindow::separator:hover {{ background: {t.accent}; }}
+
+    QLabel#dim {{ color: {t.text_dim}; }}
+    QLabel#h1 {{ font-family: "{SERIF}"; font-size: 20pt; color: {t.text}; }}
+    QLabel#h2 {{ font-family: "{SERIF}"; font-size: 14pt; color: {t.text}; }}
+    QLabel#eyebrow {{ color: {t.accent}; font-size: 8pt; font-weight: 600; letter-spacing: 2px; }}
+    QFrame#card {{ background: {t.panel}; border: 1px solid {t.border}; border-radius: 8px; }}
+    QFrame#rule {{ background: {t.accent}; max-height: 2px; min-height: 2px; max-width: 48px; }}
+    """

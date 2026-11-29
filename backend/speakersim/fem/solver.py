@@ -1,0 +1,219 @@
+"""Frequency-domain acoustic FEM with coupled electro-mechanical drivers.
+
+Weak form (time convention e^{+jwt}), per region with (rho, K):
+
+    sum_r [ (1/rho_r) (grad p, grad q) - w^2/K_r (p, q) ]_r
+      + (1/rho0)(jk + 1/R) <p, q>_outer                 (1st-order BGT absorbing BC)
+      + (1/rho0) jk <p, q>_throat_c                     (matched CD source impedance)
+    = sum_i  jw u_i ( <1,q>_front_i - <1,q>_back_i )    (woofer pistons, velocity u_i)
+      + sum_c (1/rho0) jk p_s,c <1,q>_throat_c          (CD generators)
+
+One sparse LU per frequency, one right-hand side per source (unit excitation).
+Driver coupling is then a small dense system:
+
+    (diag(Zm_i + Bl_i^2/Ze_i) + Za) u = Bl V / Ze - D s
+    Za_ij = <P_j>_front_i - <P_j>_back_i     (force on piston i per unit u_j)
+    D_ic  = <Q_c>_front_i - <Q_c>_back_i
+
+Far field at arbitrary points via the Kirchhoff-Helmholtz integral over the
+outer sphere.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+
+from ..constants import C0, P_REF, RHO0
+from ..drivers.model import Driver
+from ..geometry.scene import DriverPlacement
+from ..materials.porous import PorousMaterial
+from ..mesh.acoustic_mesh import AcousticMesh
+
+
+@dataclass
+class Source:
+    placement: DriverPlacement
+    driver: Driver
+    index: int  # placement index (tag suffix)
+
+    @property
+    def is_cd(self):
+        return self.driver.kind == "compression"
+
+
+class FEMModel:
+    def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2):
+        from skfem import Basis, FacetBasis, MeshTet, ElementTetP1, ElementTetP2
+
+        self.mesh = mesh
+        self.sources = sources
+        self.order = order
+        t0 = time.time()
+        self.m = MeshTet(mesh.points.T.copy(), mesh.tets.T.copy())
+        self.elem = ElementTetP2() if order == 2 else ElementTetP1()
+        self.basis = Basis(self.m, self.elem)
+        self.ndofs = self.basis.N
+        self._facet_index = self._build_facet_lookup()
+
+        # region matrices (unit coefficients)
+        self.regions = []  # list of (material or None, K, M)
+        for r in np.unique(mesh.tet_region):
+            els = np.where(mesh.tet_region == r)[0]
+            mat = None if r == 0 else mesh.foam_materials[r - 1]
+            b = Basis(self.m, self.elem, elements=els)
+            self.regions.append((mat, _asm_stiff(b), _asm_mass(b)))
+
+        # boundary pieces
+        self.fb_outer = FacetBasis(self.m, self.elem, facets=self._facets_for("outer"))
+        self.B_outer = _asm_mass(self.fb_outer)
+        self.load = {}
+        self.B_throat = {}
+        for s in sources:
+            i = s.index
+            fbf = FacetBasis(self.m, self.elem, facets=self._facets_for(f"cone_front_{i}"))
+            self.load[f"front_{i}"] = _asm_load(fbf)
+            if s.is_cd:
+                self.B_throat[i] = _asm_mass(fbf)
+            else:
+                fbb = FacetBasis(self.m, self.elem, facets=self._facets_for(f"cone_back_{i}"))
+                self.load[f"back_{i}"] = _asm_load(fbb)
+        # exact piston areas from the mesh (used to report Sd mismatch)
+        self.areas = {k: float(v.sum()) for k, v in self.load.items()}
+
+        # far-field quadrature data on the outer sphere
+        self.kh_x = self.fb_outer.global_coordinates().value  # (3, nf, nq)
+        self.kh_w = self.fb_outer.dx  # (nf, nq)
+        self.kh_n = self.fb_outer.normals  # (3, nf, nq)
+        # make sure normals point away from the domain centre (outward)
+        rc = self.kh_x - self.mesh.domain_center[:, None, None]
+        if np.sum(rc * self.kh_n) < 0:
+            self.kh_n = -self.kh_n
+        self.setup_time = time.time() - t0
+
+    # ------------------------------------------------------------ helpers
+    def _build_facet_lookup(self):
+        f = np.sort(self.m.facets.T, axis=1)
+        return {tuple(row): k for k, row in enumerate(f)}
+
+    def _facets_for(self, tag):
+        tris = self.mesh.tris_with_tag(tag)
+        if len(tris) == 0:
+            raise ValueError(f"mesh has no boundary '{tag}'")
+        idx = [self._facet_index.get(tuple(row)) for row in np.sort(tris, axis=1)]
+        idx = np.array([i for i in idx if i is not None], dtype=np.int64)
+        return idx
+
+    def vertex_dofs(self):
+        return self.basis.nodal_dofs[0]
+
+    # ------------------------------------------------------------ solve
+    def system(self, f: float):
+        w = 2 * np.pi * f
+        k = w / C0
+        A = None
+        for mat, K, M in self.regions:
+            if mat is None:
+                rho, kap = RHO0, RHO0 * C0**2
+            else:
+                rho, kap = mat.rho_k(f)
+                rho, kap = complex(rho), complex(kap)
+            term = K * (1.0 / rho) - M * (w**2 / kap)
+            A = term if A is None else A + term
+        A = A + self.B_outer * ((1j * k + 1.0 / self.mesh.domain_radius) / RHO0)
+        for B in self.B_throat.values():
+            A = A + B * (1j * k / RHO0)
+        return A.tocsc()
+
+    def solve_unit_fields(self, f: float):
+        """Return (P, lu_time): P[:, j] is the field for unit excitation of source j
+        (unit piston velocity for woofers, unit p_s for compression drivers)."""
+        w = 2 * np.pi * f
+        k = w / C0
+        A = self.system(f)
+        rhs = np.zeros((self.ndofs, len(self.sources)), dtype=complex)
+        for j, s in enumerate(self.sources):
+            i = s.index
+            if s.is_cd:
+                rhs[:, j] = (1j * k / RHO0) * self.load[f"front_{i}"]
+            else:
+                rhs[:, j] = 1j * w * (self.load[f"front_{i}"] - self.load[f"back_{i}"])
+        t0 = time.time()
+        P = solve_complex(A, rhs)
+        return P, time.time() - t0
+
+    def piston_forces(self, P):
+        """F[i, j] = <P_j>_front_i - <P_j>_back_i for woofer i (rows: all sources, CD rows = 0)."""
+        n = len(self.sources)
+        F = np.zeros((n, P.shape[1]), dtype=complex)
+        for r, s in enumerate(self.sources):
+            if s.is_cd:
+                continue
+            F[r] = self.load[f"front_{s.index}"] @ P - self.load[f"back_{s.index}"] @ P
+        return F
+
+    def far_field(self, P, f: float, obs: np.ndarray) -> np.ndarray:
+        """Kirchhoff-Helmholtz: pressure at obs points (n_obs,3) for each column of P."""
+        k = 2 * np.pi * f / C0
+        x = self.kh_x.reshape(3, -1)  # (3, Q)
+        n = self.kh_n.reshape(3, -1)
+        wq = self.kh_w.reshape(-1)
+        out = np.zeros((len(obs), P.shape[1]), dtype=complex)
+        for j in range(P.shape[1]):
+            fld = self.fb_outer.interpolate(P[:, j])
+            pv = fld.value.reshape(-1)
+            dpn = np.sum(fld.grad.reshape(3, -1) * n, axis=0)
+            for o0 in range(0, len(obs), 64):
+                ob = obs[o0:o0 + 64]
+                d = x[None, :, :] - ob[:, :, None]  # (no, 3, Q) y - x
+                r = np.linalg.norm(d, axis=1)
+                G = np.exp(-1j * k * r) / (4 * np.pi * r)
+                dGdr = -(1 + 1j * k * r) * np.exp(-1j * k * r) / (4 * np.pi * r**2)
+                dGdn = dGdr * np.sum(d * n[None], axis=1) / r
+                out[o0:o0 + 64, j] = ((pv * dGdn - G * dpn) * wq).sum(axis=1)
+        return out
+
+
+def solve_complex(A, rhs):
+    """Solve A X = rhs for a sparse complex A and a dense (n, m) rhs.
+
+    One sparse LU factorisation, reused for all columns. The FEM matrix is
+    structurally symmetric, so minimum-degree ordering on A^T+A gives about
+    half the fill of COLAMD. SuperLU releases the GIL, so callers may run
+    several frequencies in parallel threads."""
+    A = sp.csc_matrix(A, dtype=complex)
+    rhs = np.asarray(rhs, dtype=complex)
+    lu = spla.splu(A, permc_spec="MMD_AT_PLUS_A")
+    X = lu.solve(rhs if rhs.ndim == 2 else rhs[:, None])
+    return X if rhs.ndim == 2 else X[:, 0]
+
+
+def _asm_stiff(b):
+    from skfem import BilinearForm, asm
+    from skfem.helpers import dot, grad
+
+    @BilinearForm
+    def a(u, v, w):
+        return dot(grad(u), grad(v))
+    return asm(a, b)
+
+
+def _asm_mass(b):
+    from skfem import BilinearForm, asm
+
+    @BilinearForm
+    def a(u, v, w):
+        return u * v
+    return asm(a, b)
+
+
+def _asm_load(b):
+    from skfem import LinearForm, asm
+
+    @LinearForm
+    def l(v, w):
+        return v
+    return asm(l, b)

@@ -1,0 +1,170 @@
+"""Driver models.
+
+Two kinds:
+  * ``woofer``: moving-coil cone driver described by Thiele-Small parameters.
+    The cone is a two-sided piston (front + back face) coupled to the FEM air
+    load; voice coil Re + jwLe (optionally an L2/R2 semi-inductance branch).
+  * ``compression``: compression driver at a horn throat. Datasheets for these
+    rarely give T/S data, so it is modelled as a one-sided pressure source with a
+    matched (rho*c) source impedance, i.e. a plane-wave-tube calibrated
+    generator, band-limited by high-/low-pass roll-offs.
+
+All parameters are SI. Datasheet units are converted at the library boundary.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass, field
+from typing import Optional
+
+import numpy as np
+
+from ..constants import C0, P_REF, RHO0
+
+
+@dataclass
+class Driver:
+    id: str
+    manufacturer: str
+    model: str
+    kind: str = "woofer"  # "woofer" | "compression"
+    nominal_impedance: Optional[float] = None
+    # --- Thiele-Small (woofer) ---
+    Re: Optional[float] = None  # ohm
+    Le: Optional[float] = None  # H
+    L2: Optional[float] = None  # H (semi-inductance branch, optional)
+    R2: Optional[float] = None  # ohm
+    Bl: Optional[float] = None  # T.m
+    Mms: Optional[float] = None  # kg, includes air load (datasheet convention)
+    Mmd: Optional[float] = None  # kg, diaphragm only (no air load)
+    Cms: Optional[float] = None  # m/N
+    Rms: Optional[float] = None  # kg/s
+    Sd: Optional[float] = None  # m^2
+    Fs: Optional[float] = None  # Hz
+    Qms: Optional[float] = None
+    Qes: Optional[float] = None
+    Qts: Optional[float] = None
+    Vas: Optional[float] = None  # m^3
+    Xmax: Optional[float] = None  # m (one-way linear)
+    Xmech: Optional[float] = None  # m
+    # --- Physical ---
+    nominal_diameter: Optional[float] = None  # m
+    cutout_diameter: Optional[float] = None  # m
+    mounting_depth: Optional[float] = None  # m
+    displacement_volume: Optional[float] = None  # m^3
+    power_aes: Optional[float] = None  # W
+    sensitivity_db: Optional[float] = None  # dB (conditions in notes)
+    # --- Compression driver ---
+    throat_diameter: Optional[float] = None  # m
+    pwt_sensitivity_db: Optional[float] = None  # dB SPL in plane wave tube at 1 mW
+    f_low: Optional[float] = None  # Hz, -3 dB high-pass corner (diaphragm resonance region)
+    f_high: Optional[float] = None  # Hz, -3 dB low-pass corner
+    # --- Provenance ---
+    source: str = ""
+    verified: bool = False
+    generic: bool = False
+    notes: str = ""
+    warnings: list = field(default_factory=list)
+
+    # ------------------------------------------------------------------ derived
+    @property
+    def piston_radius(self) -> float:
+        if self.kind == "compression":
+            return 0.5 * self.throat_diameter
+        return math.sqrt(self.Sd / math.pi)
+
+    def air_load_mass(self) -> float:
+        """Radiation mass of a baffled piston, one side: 8/3 rho a^3."""
+        a = self.piston_radius
+        return 8.0 / 3.0 * RHO0 * a**3
+
+    def complete(self) -> "Driver":
+        """Fill in derived T/S parameters and check consistency. Returns self."""
+        if self.kind == "compression":
+            self._complete_compression()
+            return self
+        self.warnings = []
+        w = 2 * math.pi
+        if self.Sd is None:
+            raise ValueError(f"{self.id}: Sd is required")
+        # Route 1: Fs, Qms, Qes, Re, Vas (+Sd) -> mechanical params
+        if self.Cms is None and self.Vas is not None:
+            self.Cms = self.Vas / (RHO0 * C0**2 * self.Sd**2)
+        if self.Mms is None and self.Fs is not None and self.Cms is not None:
+            self.Mms = 1.0 / ((w * self.Fs) ** 2 * self.Cms)
+        if self.Cms is None and self.Fs is not None and self.Mms is not None:
+            self.Cms = 1.0 / ((w * self.Fs) ** 2 * self.Mms)
+        if self.Fs is None and self.Mms and self.Cms:
+            self.Fs = 1.0 / (w * math.sqrt(self.Mms * self.Cms))
+        if self.Mms is None or self.Cms is None:
+            raise ValueError(f"{self.id}: need (Mms or Vas) with Fs, or Mms and Cms")
+        ws = w * self.Fs
+        if self.Rms is None and self.Qms is not None:
+            self.Rms = ws * self.Mms / self.Qms
+        if self.Bl is None and self.Qes is not None and self.Re is not None:
+            self.Bl = math.sqrt(ws * self.Mms * self.Re / self.Qes)
+        if self.Re is None or self.Bl is None or self.Rms is None:
+            raise ValueError(f"{self.id}: need Re, Bl (or Qes) and Rms (or Qms)")
+        if self.Le is None:
+            self.Le = 0.0
+            self.warnings.append("Le not given; assumed 0")
+        # Derived Q / Vas for display + consistency checks against datasheet values
+        qms = ws * self.Mms / self.Rms
+        qes = ws * self.Mms * self.Re / self.Bl**2
+        qts = qms * qes / (qms + qes)
+        vas = RHO0 * C0**2 * self.Sd**2 * self.Cms
+        for name, given, calc in (("Qms", self.Qms, qms), ("Qes", self.Qes, qes),
+                                  ("Qts", self.Qts, qts), ("Vas", self.Vas, vas)):
+            if given is not None and abs(calc - given) / given > 0.08:
+                self.warnings.append(f"{name}: datasheet {given:.4g} vs derived {calc:.4g} (>8% mismatch)")
+        self.Qms, self.Qes, self.Qts, self.Vas = self.Qms or qms, self.Qes or qes, self.Qts or qts, self.Vas or vas
+        if self.Mmd is None:
+            self.Mmd = self.Mms - 2.0 * self.air_load_mass()
+            if self.Mmd <= 0:
+                raise ValueError(f"{self.id}: Mmd <= 0 after removing air load; check Mms/Sd")
+        return self
+
+    def _complete_compression(self):
+        self.warnings = []
+        if self.throat_diameter is None:
+            raise ValueError(f"{self.id}: throat_diameter required")
+        if self.pwt_sensitivity_db is None:
+            self.pwt_sensitivity_db = 118.0
+            self.warnings.append("PWT sensitivity unknown; assumed 118 dB/1mW")
+        self.f_low = self.f_low or 500.0
+        self.f_high = self.f_high or 18000.0
+
+    # --------------------------------------------------------- frequency models
+    def Ze(self, w: np.ndarray) -> np.ndarray:
+        """Blocked electrical impedance Re + jwLe [+ (jwL2 || R2)]."""
+        z = self.Re + 1j * w * (self.Le or 0.0)
+        if self.L2 and self.R2:
+            zl2 = 1j * w * self.L2
+            z = z + zl2 * self.R2 / (zl2 + self.R2)
+        return z
+
+    def Zm(self, w: np.ndarray) -> np.ndarray:
+        """In-vacuo mechanical impedance (diaphragm mass without air load)."""
+        return self.Rms + 1j * w * self.Mmd + 1.0 / (1j * w * self.Cms)
+
+    def cd_source_pressure(self, f: np.ndarray, p_elec: float) -> np.ndarray:
+        """Free-field source pressure p_s for the compression-driver generator.
+
+        With a matched source impedance rho*c, the pressure delivered into an
+        infinite plane wave tube is p_s/2, so p_s = 2 * p_pwt * sqrt(P/1mW).
+        Band-limited by 2nd-order Butterworth high-pass (f_low) and low-pass (f_high).
+        """
+        p_pwt = P_REF * 10 ** (self.pwt_sensitivity_db / 20.0)
+        s = 1j * f
+        hp = (s / self.f_low) ** 2 / ((s / self.f_low) ** 2 + math.sqrt(2) * s / self.f_low + 1)
+        lp = 1.0 / ((s / self.f_high) ** 2 + math.sqrt(2) * s / self.f_high + 1)
+        return 2.0 * p_pwt * math.sqrt(p_elec / 1e-3) * hp * lp
+
+    # ------------------------------------------------------------- serialise
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Driver":
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        return cls(**known)

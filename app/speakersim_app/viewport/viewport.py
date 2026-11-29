@@ -1,0 +1,177 @@
+"""3D scene: enclosure, drivers, ports. Built on pyvistaqt.QtInteractor (VTK).
+
+Geometry is built off the UI thread would be nicer for large CAD; for Phase 0
+the wizard/STEP tessellation is fast enough (<0.5 s) to do inline.
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+os.environ.setdefault("QT_API", "pyside6")
+
+import numpy as np
+import pyvista as pv
+from pyvistaqt import QtInteractor
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+from speakersim.geometry.tessellate import DisplaySurface, tessellate_occ, tessellate_trimesh
+from speakersim.project.pipeline import enclosure_geometry, resolve_drivers
+
+from .. import theme
+
+log = logging.getLogger("speakersim.app.viewport")
+
+
+def _polydata(s: DisplaySurface) -> pv.PolyData:
+    faces = np.hstack([np.full((len(s.tris), 1), 3), s.tris]).ravel()
+    pd = pv.PolyData(s.points, faces)
+    pd.cell_data["face_id"] = s.face_id
+    return pd
+
+
+def _ring(center, axis, r_in, r_out, res=64):
+    d = pv.Disc(center=center, inner=r_in, outer=r_out, normal=axis, r_res=1, c_res=res)
+    return d
+
+
+class Viewport(QWidget):
+    facePicked = Signal(int, object, object)  # face id, point (m), normal
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.plotter = QtInteractor(self, auto_update=False)
+        lay.addWidget(self.plotter.interactor)
+        self.surface: DisplaySurface | None = None
+        self.xray = False
+        self.clip = False
+        self._actors = {}
+        self._bounds = None
+        self.apply_theme()
+        self.plotter.enable_anti_aliasing("ssaa")
+        self.plotter.add_axes(interactive=False, line_width=2, color=theme.current().text_dim)
+
+    # ------------------------------------------------------------------ look
+    def apply_theme(self):
+        t = theme.current()
+        self.plotter.set_background(t.view_bottom, top=t.view_top)
+
+    # ------------------------------------------------------------------ content
+    def show_document(self, doc, reset_camera=False):
+        self.plotter.clear_actors()
+        self._actors.clear()
+        self.surface = None
+        t = theme.current()
+        p = doc.project
+        try:
+            placements, drivers = resolve_drivers(p) if p.drivers else ([], [])
+        except Exception as e:  # unknown driver etc: still show the box
+            log.warning("drivers not shown: %s", e)
+            placements, drivers = [], []
+        try:
+            kind, geo = enclosure_geometry(doc, placements)
+        except Exception as e:
+            log.error("could not build enclosure geometry: %s", e)
+            kind, geo = "none", None
+        if kind == "occ":
+            self.surface = tessellate_occ(geo)
+        elif kind == "stl":
+            self.surface = tessellate_trimesh(geo)
+        if self.surface is not None:
+            pd = _polydata(self.surface)
+            self._enclosure_pd = pd
+            self._add_enclosure(pd)
+            self._bounds = pd.bounds
+        for pl, drv in zip(placements, drivers):
+            self._add_driver(pl, drv)
+        if reset_camera:
+            self.view_iso()
+        self.plotter.render()
+
+    def _add_enclosure(self, pd):
+        t = theme.current()
+        if self.clip:
+            b = pd.bounds
+            origin = ((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2)
+            pd = pd.clip(normal="x", origin=origin)
+        # smooth shading on curved surfaces (port bores), crisp edges between flat panels
+        pd = pd.compute_normals(split_vertices=True, feature_angle=30, auto_orient_normals=False)
+        kw = dict(color=t.enclosure, smooth_shading=True, specular=0.35, specular_power=18, ambient=0.28, diffuse=0.75)
+        if self.xray:
+            kw.update(opacity=0.22)
+        a = self.plotter.add_mesh(pd, name="enclosure", show_edges=False, pickable=True, **kw)
+        self._actors["enclosure"] = a
+        edges = pd.extract_feature_edges(feature_angle=35, boundary_edges=True, non_manifold_edges=False,
+                                         manifold_edges=False)
+        self._actors["edges"] = self.plotter.add_mesh(edges, name="edges", color=t.edge,
+                                                      line_width=1.2, opacity=0.9 if not self.xray else 0.5,
+                                                      pickable=False)
+
+    def _add_driver(self, pl, drv):
+        t = theme.current()
+        c, ax = np.asarray(pl.center), np.asarray(pl.axis)
+        front = c + 0.5 * pl.thickness * ax
+        name = f"drv_{pl.label}"
+        # cone (dark, satin), red surround (brand), black frame, dust cap
+        cone = pv.Cone(center=front + ax * pl.radius * 0.12, direction=-ax, height=pl.radius * 0.24,
+                       radius=pl.radius * 0.86, resolution=96, capping=False)
+        self.plotter.add_mesh(cone, name=name + "_cone", color=t.cone, specular=0.5, specular_power=25,
+                              smooth_shading=True, pickable=False)
+        self.plotter.add_mesh(_ring(front + ax * 2e-4, ax, pl.radius * 0.86, pl.radius), name=name + "_surround",
+                              color=theme.BRAND_RED, specular=0.6, specular_power=30, pickable=False)
+        self.plotter.add_mesh(_ring(front + ax * 1e-4, ax, pl.radius, pl.seal_radius), name=name + "_frame",
+                              color="#0d0d0e", specular=0.7, specular_power=40, pickable=False)
+        dust = pv.Disc(center=front + ax * 3e-4, inner=0, outer=pl.radius * 0.24, normal=ax, c_res=64)
+        self.plotter.add_mesh(dust, name=name + "_dust", color="#0a0a0b", specular=0.8, specular_power=50,
+                              pickable=False)
+        self.plotter.add_point_labels([front + ax * pl.radius * 0.35], [pl.label], font_size=11,
+                                      text_color="#ffffff", shape_color="#000000", shape_opacity=0.75,
+                                      show_points=False, name=name + "_label", always_visible=True)
+
+    # ------------------------------------------------------------------ view controls
+    def set_xray(self, on: bool, doc=None):
+        self.xray = on
+        if doc is not None:
+            self.show_document(doc)
+
+    def set_clip(self, on: bool, doc=None):
+        self.clip = on
+        if doc is not None:
+            self.show_document(doc)
+
+    # Speaker convention: +y is up, the front baffle faces +z (towards the listener).
+    def _look(self, direction, up=(0, 1, 0), zoom=1.0):
+        b = self._bounds or self.plotter.bounds
+        c = np.array([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2])
+        d = np.asarray(direction, float)
+        d /= np.linalg.norm(d)
+        self.plotter.camera_position = [tuple(c + d), tuple(c), tuple(up)]
+        self.plotter.reset_camera()
+        self.plotter.camera.zoom(zoom)
+        self.plotter.render()
+
+    def view_iso(self):
+        self._look((0.75, 0.55, 1.25), zoom=1.05)  # front-right, slightly above
+
+    def view_front(self):
+        self._look((0, 0, 1))
+
+    def view_top(self):
+        self._look((0, 1, 0), up=(0, 0, -1))
+
+    def view_side(self):
+        self._look((1, 0, 0))
+
+    def fit(self):
+        self.plotter.reset_camera(); self.plotter.render()
+
+    def screenshot(self, path):
+        self.plotter.render()
+        self.plotter.screenshot(path)
+
+    def closeEvent(self, e):
+        self.plotter.close()
+        super().closeEvent(e)

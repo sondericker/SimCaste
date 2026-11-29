@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "speakersim"
+version = "0.1.0"
+description = "Loudspeaker enclosure design and acoustic FEM analysis"
+requires-python = ">=3.11"
+# exact pins live in requirements.txt
+
+[project.scripts]
+speakersim = "speakersim.cli:main"
+
+[project.gui-scripts]
+speakersim-app = "speakersim_app.main:main"
+
+[tool.setuptools.packages.find]
+where = ["backend", "app"]
+include = ["speakersim*", "speakersim_app*"]
+
+[tool.setuptools.package-data]
+speakersim = ["drivers/data/*.json"]
+speakersim_app = ["theme/brand/*.png", "theme/brand/*.ico"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+python_files = ["test_*.py"]
+markers = ["slow: runs the FEM solver (tens of seconds)"]
