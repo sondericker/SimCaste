@@ -151,7 +151,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     mesh = build_mesh(doc, placements, progress)
     progress("assemble", 0.0, "assembling FEM matrices")
     model = FEMModel(mesh, [Source(pl, d, i) for i, (pl, d) in enumerate(zip(placements, drivers))],
-                     order=p.sweep.order)
+                     order=p.sweep.order, boundary_losses=p.sweep.boundary_losses)
     progress("assemble", 1.0, f"{model.ndofs} degrees of freedom")
     freqs = log_frequencies(p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave)
     obs = observation_for(p, placements, mesh)

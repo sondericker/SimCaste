@@ -328,6 +328,12 @@ class Inspector(QScrollArea):
         sph.setToolTip("Far-field points on a full sphere: sound power, directivity index and the 3D balloon. 0 = off.")
         sph.valueChanged.connect(lambda v: self._set(s, "sweep", sphere_points=int(v)))
         form.addRow("Sphere points", sph)
+        bl = QCheckBox("Air viscosity & heat-conduction losses at walls")
+        bl.setToolTip("Boundary-layer losses: damp port and line resonances realistically (validated against "
+                      "Kirchhoff's duct theory). Leave on unless comparing with a lossless model.")
+        bl.setChecked(s.boundary_losses)
+        bl.toggled.connect(lambda v: self._set(s, "sweep", boundary_losses=bool(v)))
+        form.addRow(bl)
         snaps = QLineEdit(", ".join(f"{f:g}" for f in s.snap_freqs))
         snaps.setPlaceholderText("automatic (8 across the range)")
         snaps.setToolTip("Frequencies (Hz, comma separated) for the 3D pressure-field view")

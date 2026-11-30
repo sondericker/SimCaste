@@ -46,7 +46,7 @@ class Source:
 
 
 class FEMModel:
-    def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2):
+    def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2, boundary_losses: bool = False):
         from skfem import Basis, FacetBasis, MeshTet, ElementTetP1, ElementTetP2
 
         self.mesh = mesh
@@ -68,6 +68,13 @@ class FEMModel:
             self.regions.append((mat, _asm_stiff(b), _asm_mass(b)))
 
         # boundary pieces
+        self.boundary_losses = boundary_losses
+        if boundary_losses and len(self.mesh.tris_with_tag("wall")):
+            fbw = FacetBasis(self.m, self.elem, facets=self._facets_for("wall"))
+            self.S_wall = _asm_tangential_stiff(fbw)
+            self.M_wall = _asm_mass(fbw)
+        else:
+            self.boundary_losses = False
         self.fb_outer = FacetBasis(self.m, self.elem, facets=self._facets_for("outer"))
         self.B_outer = _asm_mass(self.fb_outer)
         self.load = {}
@@ -124,6 +131,8 @@ class FEMModel:
             term = K * (1.0 / rho) - M * (w**2 / kap)
             A = term if A is None else A + term
         A = A + self.B_outer * ((1j * k + 1.0 / self.mesh.domain_radius) / RHO0)
+        if self.boundary_losses:
+            A = A + boundary_layer_terms(self.S_wall, self.M_wall, w)
         for B in self.B_throat.values():
             A = A + B * (1j * k / RHO0)
         return A.tocsc()
@@ -217,6 +226,42 @@ class FEMModel:
                 dGdn = dGdr * np.sum(d * n[None], axis=1) / r
                 out[o0:o0 + 64, j] = ((pv * dGdn - G * dpn) * wq).sum(axis=1)
         return out
+
+
+def boundary_layer_terms(S_T, M_G, w):
+    """Viscothermal boundary-layer losses on rigid walls (thin-layer limit, e^{+jwt}).
+
+    Equivalent to a wall admittance: thermal part (gamma-1)(1+j)/2 k delta_T (normal
+    heat exchange) and viscous part (1+j)/2 delta_v grad_T^2 (tangential shear). In the
+    weak form (1/rho)(grad p, grad q) - w^2/K (p, q) + ... this adds
+
+        (j/rho) [ (1+j)/2 delta_v (grad_T p, grad_T q)_wall
+                  + (1+j)/2 (gamma-1) delta_T k^2 (p, q)_wall ]
+
+    For a duct this reproduces Kirchhoff's attenuation
+    alpha = P/(2 S c) sqrt(w nu / 2) (1 + (gamma-1)/sqrt(Pr))."""
+    from ..constants import ETA, GAMMA, PRANDTL
+    nu = ETA / RHO0
+    dv = np.sqrt(2 * nu / w)
+    dt = dv / np.sqrt(PRANDTL)
+    k = w / C0
+    c = 1j * (1 + 1j) / 2 / RHO0
+    return S_T * (c * dv) + M_G * (c * (GAMMA - 1) * dt * k ** 2)
+
+
+def _asm_tangential_stiff(fb):
+    """Boundary 'Laplace-Beltrami' stiffness: integral of grad_T u . grad_T v over facets."""
+    from skfem import BilinearForm, asm
+    from skfem.helpers import dot, grad
+
+    @BilinearForm
+    def a(u, v, w):
+        n = w.n
+        gu, gv = grad(u), grad(v)
+        gut = gu - dot(gu, n) * n
+        gvt = gv - dot(gv, n) * n
+        return dot(gut, gvt)
+    return asm(a, fb)
 
 
 def solve_complex(A, rhs):

@@ -90,7 +90,8 @@ class SweepSettings:
     forward: Optional[list] = None
     up: Optional[list] = None
     order: int = 2  # FEM element order
-    sphere_points: int = 256  # full-sphere far field for sound power / DI / balloon (0 = off)
+    sphere_points: int = 256
+    boundary_losses: bool = True  # viscothermal wall losses (fem/solver.boundary_layer_terms)  # full-sphere far field for sound power / DI / balloon (0 = off)
     probes: list = field(default_factory=list)  # user ProbeSpec dicts (fem/probes.py); wizard adds its own
 
 
