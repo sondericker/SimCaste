@@ -29,7 +29,13 @@ Last updated: 2026-11-29
 - Known nits: the port bore looks faceted in the viewport (display tessellation too coarse on small faces); the inspector is read-only.
 
 **Phase 2: Mesh & run**: not started (basic Run/Cancel/progress/ETA already works from Phase 0)
-**Phase 3: Results / graphs / 3D field**: not started (quick plots dock exists)
+**Phase 3: Results / graphs / 3D field**: in progress
+- [x] Field probes sampled every frequency (point / disc flux / line path): `fem/probes.py`, stored in SweepResult.G; wizard adds port (mid-duct) + interior probes
+- [x] Full-sphere far field (Fibonacci, `sweep.sphere_points`, default 256) for sound power / DI
+- [x] Analysis engine `post/analysis.py`: SPL/phase/min-phase/excess phase+GD, CTA-2034 spinorama (LW/ER/SP/PIR/DIs), beamwidth, polar maps, impedance (R/X/peaks with Q), power/efficiency, excursion/velocity/acceleration, port velocity/Mach/monopole SPL, max SPL (excursion/thermal/port limits), impulse/step/ETC/CSD, F3/F6/F10/ripple/fb. Tests: `test_analysis.py` (port velocity vs lumped ±12 %, sound power vs monopole ±1 dB, DI≈0 at LF, min-phase, resonance Q)
+- [x] Analysis workspace (`app/.../analysis/`): ~35 graph types in a catalogue, 1/2/3/4-panel layouts + presets, linked crosshair, A/B cursors with deltas, markers, peak/dip finder with Q, band statistics (mean/ripple/slope/σ), reference line, smoothing, normalisation, run overlays + difference mode, PNG/clipboard/CSV/FRD/ZMA export, key-metrics dashboard, live drive & crossover panel, Design | Analysis mode switch
+- [ ] 3D field view (animated pressure on sections / surfaces, SPL balloon)
+- [ ] Report export (PDF/HTML summary of a run)
 **Phase 4: Engine scale + viscothermal losses**: not started, re-confirm with the user first
 **Phase 5: Packaging / installers**: not started, re-confirm with the user first
 
@@ -42,6 +48,10 @@ Last updated: 2026-11-29
 - 2026-11-29: Target use: complex quarter-wave/TL enclosures with multiple drivers. This drives Phase 4 (solver scaling, boundary-layer losses).
 - 2026-11-29: PyInstaller is GPL-2.0+ *with the bootloader exception*. It is a build tool only and bundled apps are not affected, so it is allowed. PySide6 is used under LGPL-3.0, which requires a onedir build (no static linking) and shipping licence notices.
 - 2026-11-29: **Branding: SpeakerSim is a Subcaste Sound product.** Brand colours are red/white/black from the logo. The user called the colour "pink", but the logo red is #E60D0B, and that's what is used (one constant, `theme.BRAND_RED`). Dark theme is primary. Serif display face (Georgia) echoes the logo; Segoe UI for the UI. Assets are generated reproducibly by `tools/make_brand_assets.py` from the master logo in `app/speakersim_app/theme/brand/source/`. Surfaces: splash, toolbar lockup (SS monogram + "SUBCASTE SOUND / SpeakerSim"), welcome page, About dialog, taskbar icon (AppUserModelID `SubcasteSound.SpeakerSim`), QSettings org "Subcaste Sound".
+- 2026-11-29: Brand accent shifted toward pink at the user's request: `BRAND_RED` = #EC2D5E (pink-red) with tokens BRAND_DEEP/DARK/HOVER; the logo artwork itself is unchanged.
+- 2026-11-29: The user said "go ahead and finish": treat Phases 4–5 as approved. Priority: extensive scientific analysis with "fancy graphs of all kinds and flavors" plus analysis tools.
+- 2026-11-29: Port flux is measured with a disc probe at mid-duct, not at the mouth: at the mouth plane the flow spreads and the central-difference gradient under-reads by ~18 %.
+- 2026-11-29: Impulse/CSD: linear grid df <= f0/16, low-end slope extrapolation (no brick wall), 1/8-record pre-delay against circular wrap; CSD slices start at the impulse onset, not the peak.
 - 2026-11-29: Simulations run in a separate process (spawn) so the UI never blocks and Cancel is clean.
 
 ## How to resume after an interruption

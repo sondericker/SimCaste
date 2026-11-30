@@ -1,6 +1,7 @@
 """Subcaste Sound visual identity: palette, typography, stylesheet.
 
-Brand: red / white / black, taken from the Subcaste Sound logo (red #E60D0B).
+Brand: pink-red / white / black. The accent (#EC2D5E) is the logo red (#E60D0B) shifted
+toward pink at the user's request; the logo artwork itself is unchanged.
 Colours are defined once here and reused by the 3D viewport and the plots so
 the whole app reads as one system. Dark is the primary (brand) theme.
 """
@@ -15,7 +16,10 @@ from PySide6.QtWidgets import QApplication
 COMPANY = "Subcaste Sound"
 PRODUCT = "SpeakerSim"
 TAGLINE = "Loudspeaker Design & Acoustic Simulation"
-BRAND_RED = "#e60d0b"
+BRAND_RED = "#ec2d5e"  # primary accent (pink-red)
+BRAND_HOVER = "#ff5683"
+BRAND_DEEP = "#7c1733"  # gradients, pressed states
+BRAND_DARK = "#2a0812"  # tinted backgrounds
 BRAND_DIR = Path(__file__).with_name("brand")
 
 SERIF = "Georgia"  # display face: echoes the logo's serif letterforms (on Windows + macOS)
@@ -54,22 +58,22 @@ class Theme:
 
 DARK = Theme(
     name="dark", bg="#0b0b0c", panel="#121214", raised="#1c1c1f", border="#29292d",
-    text="#f4f4f5", text_dim="#8f8f96", accent=BRAND_RED, accent_hover="#ff2e2a", accent_text="#ffffff",
-    warn="#e0a43a", error="#ff4d4a", ok="#4cc38a",
+    text="#f4f4f5", text_dim="#8f8f96", accent=BRAND_RED, accent_hover=BRAND_HOVER, accent_text="#ffffff",
+    warn="#e0a43a", error="#ff5a52", ok="#4cc38a",
     brand_bar="#000000", view_top="#26262a", view_bottom="#050506",
     enclosure="#3b3b40", edge="#6c6c73", cone="#151517",
     plot_bg="#0f0f11", plot_grid="#2a2a2e",
-    series=(BRAND_RED, "#f4f4f5", "#9a9aa2", "#ff7a6b", "#6fa3e0", "#e0b44a", "#5fc7a5", "#c58af0"),
+    series=(BRAND_RED, "#f4f4f5", "#9a9aa2", "#ff8fa8", "#6fa3e0", "#e0b44a", "#5fc7a5", "#c58af0"),
 )
 
 LIGHT = Theme(
     name="light", bg="#f4f4f5", panel="#ffffff", raised="#ececee", border="#d6d6da",
-    text="#111113", text_dim="#62626a", accent="#d10b09", accent_hover="#e60d0b", accent_text="#ffffff",
+    text="#111113", text_dim="#62626a", accent="#d81f50", accent_hover=BRAND_RED, accent_text="#ffffff",
     warn="#b7791f", error="#c53030", ok="#2f855a",
     brand_bar="#000000", view_top="#fbfbfc", view_bottom="#d9d9de",
     enclosure="#4a4a50", edge="#2a2a2e", cone="#1a1a1c",
     plot_bg="#ffffff", plot_grid="#e1e1e5",
-    series=("#d10b09", "#111113", "#7a7a82", "#e8664f", "#2f6fbf", "#b7791f", "#2f9e7a", "#8a4fc9"),
+    series=("#d81f50", "#111113", "#7a7a82", "#e8664f", "#2f6fbf", "#b7791f", "#2f9e7a", "#8a4fc9"),
 )
 
 THEMES = {"dark": DARK, "light": LIGHT}
@@ -132,15 +136,20 @@ def _qss(t: Theme) -> str:
     QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 8px; }}
     QToolBar#BrandBar {{ background: {t.brand_bar}; spacing: 2px; padding: 6px 10px;
         border: none; border-bottom: 2px solid qlineargradient(x1:0, y1:0, x2:1, y2:0,
-            stop:0 {BRAND_RED}, stop:0.45 #7a0605, stop:1 #000000); }}
+            stop:0 {BRAND_RED}, stop:0.45 {BRAND_DEEP}, stop:1 #000000); }}
     QToolBar#BrandBar QToolButton {{ padding: 6px; border-radius: 5px; color: #e8e8ea; }}
     QToolBar#BrandBar QToolButton:hover {{ background: #1c1c1f; }}
-    QToolBar#BrandBar QToolButton:checked {{ background: #24090a; border: 1px solid #5a0807; }}
+    QToolBar#BrandBar QToolButton:checked {{ background: {BRAND_DARK}; border: 1px solid {BRAND_DEEP}; }}
     QToolBar#BrandBar::separator {{ background: #2a2a2e; width: 1px; margin: 6px 8px; }}
     QToolButton#primary {{ background: {t.accent}; color: {t.accent_text}; font-weight: 600;
                            padding: 6px 16px; border-radius: 5px; letter-spacing: 0.5px; }}
     QToolButton#primary:hover {{ background: {t.accent_hover}; }}
-    QToolButton#primary:disabled {{ background: #3a1010; color: #b88; }}
+    QToolButton#primary:disabled {{ background: {BRAND_DARK}; color: #a7707f; }}
+    QToolBar#BrandBar QToolButton#segment {{ padding: 6px 16px; border: 1px solid #2a2a2e; border-radius: 0;
+                                             color: #b8b8bd; font-weight: 600; }}
+    QToolBar#BrandBar QToolButton#segment:checked {{ background: #1c1c1f; color: #ffffff;
+                                                     border-bottom: 2px solid {BRAND_RED}; }}
+    QToolBar#BrandBar QToolButton#segment:disabled {{ color: #4a4a50; }}
     QLabel#brandTitle {{ color: #ffffff; }}
     QLabel#brandSub {{ color: #8f8f96; }}
 
@@ -177,7 +186,7 @@ def _qss(t: Theme) -> str:
     QTabBar::tab:hover {{ color: {t.text}; }}
     QProgressBar {{ background: {t.raised}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }}
     QProgressBar::chunk {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                           stop:0 #8a0807, stop:1 {BRAND_RED}); }}
+                           stop:0 {BRAND_DEEP}, stop:1 {BRAND_RED}); }}
     QScrollBar:vertical {{ background: transparent; width: 10px; }}
     QScrollBar::handle:vertical {{ background: {t.border}; border-radius: 4px; min-height: 24px; }}
     QScrollBar::handle:hover {{ background: {t.text_dim}; }}

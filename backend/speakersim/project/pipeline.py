@@ -116,7 +116,23 @@ def observation_for(project: Project, placements, mesh):
         up = np.array([0.0, 0.0, 1.0]) if abs(fwd[2]) < 0.95 else np.array([1.0, 0.0, 0.0])
     # evaluation sphere must enclose the FEM domain as seen from ref
     r_eval = max(3.0, 2.0 * (mesh.domain_radius + np.linalg.norm(ref - mesh.domain_center)))
-    return Observation(ref, fwd, up, r_eval)
+    return Observation(ref, fwd, up, r_eval, sphere_n=int(s.sphere_points or 0))
+
+
+def default_snap_freqs(freqs, n=8):
+    """3D-field snapshot frequencies taken from the sweep grid (no extra solves)."""
+    idx = np.unique(np.round(np.linspace(0, len(freqs) - 1, n)).astype(int))
+    return [float(freqs[i]) for i in idx]
+
+
+def probes_for(project: Project) -> list:
+    from ..fem.probes import ProbeSpec
+    from ..geometry import wizard
+    specs = []
+    if project.enclosure.kind == "wizard":
+        specs += wizard.default_probes(project.enclosure.params)
+    specs += list(project.sweep.probes)
+    return [ProbeSpec.from_dict(d) for d in specs]
 
 
 # ------------------------------------------------------------------ run
@@ -141,7 +157,9 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
         progress("solve", n / total, f"{n}/{total} frequencies ({f:.1f} Hz)")
 
     progress("solve", 0.0, f"solving {len(freqs)} frequencies")
-    sweep = run_sweep(model, freqs, obs, snap_freqs=p.sweep.snap_freqs, progress=on_freq, workers=workers)
+    snaps = p.sweep.snap_freqs or default_snap_freqs(freqs)
+    sweep = run_sweep(model, freqs, obs, snap_freqs=snaps, progress=on_freq, workers=workers,
+                      probes=probes_for(p))
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")
     sweep.save(doc.results_dir(rec.id))
@@ -181,3 +199,15 @@ def _jsonable(x):
     if isinstance(x, np.generic):
         return x.item()
     return x
+
+
+def analyze_run(doc: ProjectDocument, run_id: str, opts=None, lib: DriverLibrary | None = None, drives=None):
+    """(evaluated response, full analysis) for a stored run with the current drive settings."""
+    from ..post.analysis import analyze
+    lib = lib or DriverLibrary()
+    res = evaluate_run(doc, run_id, lib, drives)
+    rec = next(r for r in doc.project.runs if r.id == run_id)
+    snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
+    labels = [i.label for i in snap.drivers]
+    drivers = [lib.get(i.driver_id) for i in snap.drivers]
+    return res, analyze(res, drivers, labels, opts)

@@ -45,7 +45,7 @@ class Splash(QSplashScreen):
         p.setFont(f)
         p.drawText(QRectF(50, y + 50, 600, 24), Qt.AlignLeft | Qt.AlignVCenter, TAGLINE.upper())
         lg = QLinearGradient(0, 0, self.W, 0)
-        lg.setColorAt(0, QColor(BRAND_RED)); lg.setColorAt(0.6, QColor("#5a0605")); lg.setColorAt(1, QColor("#000"))
+        lg.setColorAt(0, QColor(BRAND_RED)); lg.setColorAt(0.6, QColor(theme.BRAND_DEEP)); lg.setColorAt(1, QColor("#000"))
         p.fillRect(QRectF(0, self.H - 3, self.W, 3), lg)
         p.setPen(QColor("#5f5f66"))
         p.setFont(QFont(theme.SANS, 8))

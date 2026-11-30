@@ -1,0 +1,125 @@
+"""Analysis session: which runs are shown, analysis options, cached results."""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import asdict, dataclass
+
+from PySide6.QtCore import QObject, Signal
+
+from speakersim.drivers import DriverLibrary
+from speakersim.post.analysis import AnalysisOptions
+from speakersim.project.pipeline import analyze_run
+
+log = logging.getLogger("speakersim.app.analysis")
+
+
+@dataclass
+class Dataset:
+    run_id: str
+    label: str
+    res: dict
+    A: dict
+    primary: bool
+    index: int  # colour slot for overlays
+
+
+@dataclass
+class ViewOptions:
+    """Display options shared by all graphs (tools panel)."""
+    smoothing_oct: float = 0.0  # 0 = off, else 1/N octave
+    normalize: str = "none"  # none | on_axis | at_freq
+    normalize_freq: float = 100.0
+    difference: bool = False  # overlays drawn as (overlay - primary)
+    show_contributions: bool = True
+    db_range: float = 0.0  # 0 = auto, else fixed span below the max
+
+
+class AnalysisSession(QObject):
+    changed = Signal()  # data or options changed: graphs redraw
+    cursorMoved = Signal(float)  # linked frequency cursor (Hz)
+    markersChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.doc = None
+        self.lib = DriverLibrary()
+        self.primary: str | None = None
+        self.overlays: list[str] = []
+        self.opts = AnalysisOptions()
+        self.view = ViewOptions()
+        self.markers: list[dict] = []  # {graph, label, x, y, curve}
+        self._cache: dict = {}
+
+    # ------------------------------------------------------------------ setup
+    def set_document(self, doc, run_id=None):
+        self.doc = doc
+        self._cache.clear()
+        runs = [r.id for r in doc.project.runs] if doc else []
+        self.primary = run_id if run_id in runs else (runs[-1] if runs else None)
+        self.overlays = [o for o in self.overlays if o in runs and o != self.primary]
+        self.markers.clear()
+        self.changed.emit()
+
+    def set_primary(self, run_id):
+        self.primary = run_id
+        self.overlays = [o for o in self.overlays if o != run_id]
+        self.changed.emit()
+
+    def set_overlays(self, ids):
+        self.overlays = [i for i in ids if i != self.primary]
+        self.changed.emit()
+
+    def invalidate(self):
+        """Drive settings or analysis options changed."""
+        self._cache.clear()
+        self.changed.emit()
+
+    def set_view(self, **kw):
+        for k, v in kw.items():
+            setattr(self.view, k, v)
+        if "smoothing_oct" in kw:
+            self.opts.smoothing_oct = kw["smoothing_oct"]
+        self.changed.emit()
+
+    # ------------------------------------------------------------------ data
+    def run_name(self, run_id):
+        return next((r.name for r in self.doc.project.runs if r.id == run_id), run_id)
+
+    def _key(self, run_id):
+        drives = [asdict(d.drive) for d in self.doc.project.drivers]
+        return run_id, json.dumps(drives, sort_keys=True), json.dumps(asdict(self.opts), sort_keys=True, default=str)
+
+    def get(self, run_id):
+        k = self._key(run_id)
+        if k not in self._cache:
+            try:
+                self._cache[k] = analyze_run(self.doc, run_id, self.opts, self.lib)
+            except Exception as e:  # noqa: BLE001
+                log.error("analysis of %s failed: %s", self.run_name(run_id), e)
+                self._cache[k] = None
+        return self._cache[k]
+
+    def datasets(self) -> list[Dataset]:
+        if not self.doc or not self.primary:
+            return []
+        out = []
+        for i, rid in enumerate([self.primary] + self.overlays):
+            got = self.get(rid)
+            if got:
+                out.append(Dataset(rid, self.run_name(rid), got[0], got[1], i == 0, i))
+        return out
+
+    def primary_data(self) -> Dataset | None:
+        ds = self.datasets()
+        return ds[0] if ds else None
+
+    # ------------------------------------------------------------------ markers
+    def add_marker(self, graph, x, y, curve=""):
+        self.markers.append({"graph": graph, "x": float(x), "y": float(y), "curve": curve,
+                             "label": f"M{len(self.markers) + 1}"})
+        self.markersChanged.emit()
+
+    def clear_markers(self, graph=None):
+        self.markers = [m for m in self.markers if graph is not None and m["graph"] != graph]
+        self.markersChanged.emit()

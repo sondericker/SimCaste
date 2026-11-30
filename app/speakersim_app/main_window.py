@@ -19,7 +19,7 @@ from .jobs import JobRunner
 from .panels.inspector import Inspector
 from .panels.log_panel import LogPanel
 from .panels.project_tree import ProjectTree
-from .results.quick_plots import QuickPlots
+from .analysis.workspace import AnalysisWorkspace
 from .theme.icons import icon
 from .viewport import Viewport
 
@@ -53,21 +53,20 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.welcome)
         self.stack.addWidget(self.viewport)
+        self.analysis = AnalysisWorkspace()
+        self.analysis.driveChanged.connect(self._mark_dirty)
+        self.stack.addWidget(self.analysis)
         self.setCentralWidget(self.stack)
+        self.mode = "design"
         self.tree = ProjectTree()
         self.tree.selected.connect(self._on_tree_select)
         self.inspector = Inspector()
         self.log_panel = LogPanel()
-        self.plots = QuickPlots()
-        self.plots.setMinimumHeight(260)
         self.d_tree = self._dock("Project", self.tree, Qt.LeftDockWidgetArea)
         self.d_insp = self._dock("Properties", self.inspector, Qt.RightDockWidgetArea)
-        self.d_plots = self._dock("Results", self.plots, Qt.BottomDockWidgetArea)
         self.d_log = self._dock("Log", self.log_panel, Qt.BottomDockWidgetArea)
-        self.tabifyDockWidget(self.d_log, self.d_plots)
-        self.d_plots.raise_()
         self.resizeDocks([self.d_tree, self.d_insp], [270, 320], Qt.Horizontal)
-        self.resizeDocks([self.d_plots], [330], Qt.Vertical)
+        self.resizeDocks([self.d_log], [190], Qt.Vertical)
         self._default_state = self.saveState()
 
         self._build_actions()
@@ -141,7 +140,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_xray, self.a_clip])
         m.addSeparator()
-        for d in (self.d_tree, self.d_insp, self.d_plots, self.d_log):
+        for d in (self.d_tree, self.d_insp, self.d_log):
             m.addAction(d.toggleViewAction())
         m.addAction(self.a_reset_layout)
         m.addSeparator()
@@ -176,6 +175,14 @@ class MainWindow(QMainWindow):
         tb.addActions([self.a_xray, self.a_clip])
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
+        # Design | Analysis mode switch (segmented)
+        self.mode_btns = {}
+        for key, txt in (("design", "Design"), ("analysis", "Analysis")):
+            b = QToolButton(); b.setText(txt); b.setCheckable(True); b.setObjectName("segment")
+            b.clicked.connect(lambda _=False, k=key: self.set_mode(k))
+            tb.addWidget(b)
+            self.mode_btns[key] = b
+        gap = QWidget(); gap.setFixedWidth(18); tb.addWidget(gap)
         run_btn = QToolButton(); run_btn.setDefaultAction(self.a_run); run_btn.setObjectName("primary")
         run_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.a_run.setIcon(icon("run", theme.current().accent_text))
@@ -322,19 +329,34 @@ class MainWindow(QMainWindow):
 
     def _refresh_all(self, reset_camera=False):
         empty = self._is_empty()
-        self.stack.setCurrentWidget(self.welcome if empty else self.viewport)
-        for d in (self.d_tree, self.d_insp, self.d_plots, self.d_log):
-            d.setVisible(not empty)
         self.tree.populate(self.doc)
         self.viewport.show_document(self.doc, reset_camera=reset_camera)
-        self.plots.set_document(self.doc)
+        self.analysis.set_document(self.doc)
+        self.set_mode("welcome" if empty else ("analysis" if self.mode == "analysis" and self.doc.project.runs
+                                               else "design"))
         p = self.doc.project
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
         self.log_panel.set_progress(None, "Ready" if p.drivers else "")
-        QTimer.singleShot(0, (self.d_plots if p.runs else self.d_log).raise_)  # after show/restore
         if self.tree.currentItem() is None:
             self.tree.select("enclosure")
+
+    def set_mode(self, mode):
+        """welcome | design | analysis"""
+        if mode == "analysis" and not (self.doc and self.doc.project.runs):
+            mode = "design" if not self._is_empty() else "welcome"
+        if mode != "welcome":
+            self.mode = mode
+        w = {"welcome": self.welcome, "design": self.viewport, "analysis": self.analysis}[mode]
+        self.stack.setCurrentWidget(w)
+        self.d_tree.setVisible(mode == "design")
+        self.d_insp.setVisible(mode == "design")
+        self.d_log.setVisible(mode == "design")
+        for k, b in self.mode_btns.items():
+            b.setChecked(k == mode)
+            b.setEnabled(mode != "welcome" and (k != "analysis" or bool(self.doc and self.doc.project.runs)))
+        for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip):
+            a.setEnabled(mode == "design")
 
     def _on_tree_select(self, kind, key):
         if self.doc is None:
@@ -344,8 +366,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             log.error("inspector: %s", e)
         if kind == "run":
-            self.plots.set_document(self.doc, select_run=key)
-            self.d_plots.raise_()
+            self.analysis.set_document(self.doc, key)
 
     # ------------------------------------------------------------------ simulation
     def run_simulation(self):
@@ -376,8 +397,8 @@ class MainWindow(QMainWindow):
         p = self.doc.project
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.tree.select("run", rec.id)
-        self.plots.set_document(self.doc, select_run=rec.id)
-        self.d_plots.raise_()
+        self.analysis.set_document(self.doc, rec.id)
+        self.set_mode("analysis")
 
     def _on_run_failed(self, msg, tb):
         self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)
@@ -400,7 +421,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             e.ignore(); return
         self.settings.setValue("geometry", self.saveGeometry())
-        if self.doc is None or not self._is_empty():  # welcome page hides the docks: don't persist that
+        if self.doc is not None and self.mode == "design" and not self._is_empty():  # only persist the design layout
             self.settings.setValue("windowState", self.saveState())
         if self.doc:
             self.doc.close()

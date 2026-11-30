@@ -23,6 +23,8 @@ def main(argv=None):
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
     ap.add_argument("--theme", choices=["dark", "light"])
+    ap.add_argument("--mode", choices=["design", "analysis"], help="start in this mode")
+    ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")
     ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
     a = ap.parse_args(argv)
 
@@ -59,6 +61,10 @@ def main(argv=None):
         w.open_path(a.project, confirm=False)
     elif a.example:
         w.new_document(example=True)
+    if a.mode:
+        w.set_mode(a.mode)
+    if a.preset:
+        w.analysis.apply_preset(a.preset)
     w.show()
     splash.finish(w)
 

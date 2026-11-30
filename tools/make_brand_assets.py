@@ -65,7 +65,7 @@ def tile(mono: Image.Image, size: int = 1024) -> Image.Image:
     d = ImageDraw.Draw(base)
     d.rounded_rectangle((0, 0, size - 1, size - 1), radius=r, fill=(12, 12, 13, 255))
     k = max(2, size // 128)
-    d.rounded_rectangle((k, k, size - 1 - k, size - 1 - k), radius=r - k, outline=(230, 13, 11, 255), width=k)
+    d.rounded_rectangle((k, k, size - 1 - k, size - 1 - k), radius=r - k, outline=(236, 45, 94, 255), width=k)  # theme.BRAND_RED
     glyph = square(mono, size, fill=0.74)
     shadow = Image.new("RGBA", glyph.size, (0, 0, 0, 0))
     shadow.putalpha(glyph.getchannel("A").filter(ImageFilter.GaussianBlur(size // 90)))

@@ -30,32 +30,59 @@ def log_frequencies(f_min: float, f_max: float, ppo: int = 24) -> np.ndarray:
 
 @dataclass
 class Observation:
-    """Observation set: on-axis point + horizontal/vertical polar arcs.
+    """Far-field observation set: on-axis point, horizontal/vertical polar arcs
+    and (optionally) a full sphere for sound power / directivity index.
 
     ref: acoustic reference point (e.g. baffle or horn mouth centre)
     forward/up: unit vectors defining on-axis and the vertical plane.
     r_eval: evaluation radius (must be outside the FEM sphere); results are
         normalised to 1 m by spherical spreading (far-field convention).
+    sphere_n: number of quasi-uniform (Fibonacci) points on the full sphere;
+        equal-area, so sound power is the plain mean of |p|^2.
     """
     ref: np.ndarray
     forward: np.ndarray
     up: np.ndarray
     r_eval: float
     angles_deg: np.ndarray = field(default_factory=lambda: np.arange(-180, 180, 5.0))
+    sphere_n: int = 0
 
-    def points(self):
+    def frame(self):
         fwd = self.forward / np.linalg.norm(self.forward)
         up = self.up - np.dot(self.up, fwd) * fwd
         up /= np.linalg.norm(up)
         side = np.cross(up, fwd)
+        return fwd, up, side
+
+    def sphere_dirs(self) -> np.ndarray:
+        """Unit directions (n, 3) in the global frame."""
+        n = self.sphere_n
+        if n <= 0:
+            return np.zeros((0, 3))
+        k = np.arange(n) + 0.5
+        z = 1 - 2 * k / n
+        phi = np.pi * (1 + 5 ** 0.5) * k
+        r = np.sqrt(1 - z * z)
+        local = np.c_[r * np.cos(phi), r * np.sin(phi), z]  # x=fwd, y=side, z=up
+        fwd, up, side = self.frame()
+        return local[:, :1] * fwd + local[:, 1:2] * side + local[:, 2:3] * up
+
+    def points(self):
+        fwd, up, side = self.frame()
         a = np.radians(self.angles_deg)
         hor = self.ref + self.r_eval * (np.cos(a)[:, None] * fwd + np.sin(a)[:, None] * side)
         ver = self.ref + self.r_eval * (np.cos(a)[:, None] * fwd + np.sin(a)[:, None] * up)
-        return np.vstack([self.ref + self.r_eval * fwd, hor, ver])
+        sph = self.ref + self.r_eval * self.sphere_dirs()
+        return np.vstack([self.ref + self.r_eval * fwd, hor, ver, sph])
 
     def split(self, arr):
+        """(on_axis, horizontal, vertical) for backward compatibility."""
         n = len(self.angles_deg)
         return arr[0], arr[1:1 + n], arr[1 + n:1 + 2 * n]
+
+    def sphere(self, arr):
+        n = len(self.angles_deg)
+        return arr[1 + 2 * n:1 + 2 * n + self.sphere_n]
 
 
 @dataclass
@@ -71,26 +98,33 @@ class SweepResult:
     snap_fields: np.ndarray  # (nsnap, nverts, nsrc)
     timings: dict
     mesh_summary: dict
+    # probes (see fem/probes.py): G[f, row, src] per unit excitation; layout per probe
+    probes: list = field(default_factory=list)  # [ProbeSpec dict + {"rows": [start, stop], "kind_rows": ...}]
+    G: np.ndarray = None  # (nf, nrows, nsrc)
 
     def save(self, folder):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(folder / "sweep.npz", freqs=self.freqs, Za=self.Za, D=self.D, H=self.H,
+        G = self.G if self.G is not None else np.zeros((len(self.freqs), 0, len(self.source_labels)), complex)
+        np.savez_compressed(folder / "sweep.npz", freqs=self.freqs, Za=self.Za, D=self.D, H=self.H, G=G,
                             snap_freqs=self.snap_freqs, snap_fields=self.snap_fields,
                             obs_ref=self.obs.ref, obs_forward=self.obs.forward, obs_up=self.obs.up,
-                            obs_r=self.obs.r_eval, obs_angles=self.obs.angles_deg)
+                            obs_r=self.obs.r_eval, obs_angles=self.obs.angles_deg, obs_sphere_n=self.obs.sphere_n)
         (folder / "sweep.json").write_text(json.dumps({
             "source_labels": self.source_labels, "source_kinds": self.source_kinds,
-            "timings": self.timings, "mesh": self.mesh_summary}, indent=2))
+            "timings": self.timings, "mesh": self.mesh_summary, "probes": self.probes}, indent=2))
 
     @staticmethod
     def load(folder):
         folder = Path(folder)
         z = np.load(folder / "sweep.npz")
         meta = json.loads((folder / "sweep.json").read_text())
-        obs = Observation(z["obs_ref"], z["obs_forward"], z["obs_up"], float(z["obs_r"]), z["obs_angles"])
+        sn = int(z["obs_sphere_n"]) if "obs_sphere_n" in z else 0
+        obs = Observation(z["obs_ref"], z["obs_forward"], z["obs_up"], float(z["obs_r"]), z["obs_angles"], sn)
+        G = z["G"] if "G" in z else None
         return SweepResult(z["freqs"], meta["source_labels"], meta["source_kinds"], z["Za"], z["D"], z["H"], obs,
-                           z["snap_freqs"], z["snap_fields"], meta["timings"], meta["mesh"])
+                           z["snap_freqs"], z["snap_fields"], meta["timings"], meta["mesh"],
+                           meta.get("probes", []), G)
 
 
 def default_workers() -> int:
@@ -100,7 +134,9 @@ def default_workers() -> int:
 
 
 def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(), progress=None,
-              workers: int | None = None) -> SweepResult:
+              workers: int | None = None, probes=()) -> SweepResult:
+    """probes: list of fem.probes.ProbeSpec, sampled at every frequency (drive-independent)."""
+    from .probes import build_probe_operator
     srcs = model.sources
     widx = [j for j, s in enumerate(srcs) if not s.is_cd]
     cidx = [j for j, s in enumerate(srcs) if s.is_cd]
@@ -116,6 +152,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     D = np.zeros((nf, len(widx), len(cidx)), complex)
     H = np.zeros((nf, len(pts), len(srcs)), complex)
     snaps = np.zeros((len(snap_freqs), len(vdofs), len(srcs)), complex)
+    R, probe_meta = build_probe_operator(model, list(probes))
+    G = np.zeros((nf, R.shape[0], len(srcs)), complex)
     t0 = time.time()
     all_f = np.union1d(freqs, snap_freqs)
     snap_set, freq_set = set(snap_freqs.tolist()), set(np.asarray(freqs).tolist())
@@ -133,6 +171,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             D[i] = F[np.ix_(widx, cidx)]
             t1 = time.time()
             H[i] = model.far_field(P, f, pts)
+            if R.shape[0]:
+                G[i] = R @ P
             tf = time.time() - t1
         return f, tl, tf
 
@@ -149,4 +189,4 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     timings = {"setup_s": model.setup_time, "lu_s": t_lu, "farfield_s": t_ff, "total_s": time.time() - t0,
                "ndofs": int(model.ndofs), "workers": workers}
     return SweepResult(freqs, [s.placement.label for s in srcs], [s.driver.kind for s in srcs], Za, D, H, obs,
-                       snap_freqs, snaps, timings, model.mesh.summary())
+                       snap_freqs, snaps, timings, model.mesh.summary(), probe_meta, G)

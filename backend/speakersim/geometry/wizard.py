@@ -92,3 +92,24 @@ def ported_sub_example() -> tuple[dict, list[dict]]:
     drivers = [{"label": "Woofer", "driver_id": "generic-12-woofer",
                 "center": [cx, t + 0.17, fr["baffle_z_mid"]], "axis": [0.0, 0.0, 1.0]}]
     return params, drivers
+
+
+def default_probes(p: dict) -> list:
+    """Probes every wizard box gets automatically (ProbeSpec dicts)."""
+    if not p:
+        return []
+    fr = frame(p)
+    lo, hi = np.array(fr["inner_min"]), np.array(fr["inner_max"])
+    out = []
+    if p["type"] == "ported":
+        # flux is measured at mid-length INSIDE the duct, where the flow is plane and uniform;
+        # at the mouth plane it spreads and a central-difference gradient under-reads (~18 %)
+        port = p["port"]
+        L = describe(p)["port_length"]
+        out.append({"name": "Port", "kind": "disc", "role": "port",
+                    "center": [port["x"], port["y"], fr["baffle_z_outer"] - L / 2], "normal": [0.0, 0.0, 1.0],
+                    "radius": port["radius"]})
+    # cavity pressure: a quarter of the way in from the back, off-centre (avoids port tube + driver)
+    c = lo + (hi - lo) * np.array([0.25, 0.25, 0.25])
+    out.append({"name": "Box interior", "kind": "point", "role": "box", "center": c.tolist()})
+    return out

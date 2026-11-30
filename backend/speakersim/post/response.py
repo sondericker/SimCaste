@@ -110,8 +110,41 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive]) -> 
             Z = np.where(np.abs(I) > 0, V[j] / I, np.nan)
         out["drivers"][sweep.source_labels[j]] = {
             "velocity": u[k], "excursion": u[k] / (1j * w), "current": I, "impedance": Z,
-            "power_in": 0.5 * 0 + np.real(V[j] * np.conj(I)),
+            "power_in": np.real(V[j] * np.conj(I)), "voltage": V[j],
         }
+    out["sphere"] = sweep.obs.sphere(total)  # (n_sphere, nf), normalised to 1 m
+    out["sphere_dirs"] = sweep.obs.sphere_dirs()
+    out["probes"] = _probe_values(sweep, excit, w)
+    return out
+
+
+def _probe_values(sweep: SweepResult, excit: np.ndarray, w: np.ndarray) -> dict:
+    """Physical probe quantities for this drive (rms complex amplitudes)."""
+    from ..constants import RHO0
+    if sweep.G is None or not sweep.probes:
+        return {}
+    vals = np.einsum("frs,sf->rf", sweep.G, excit)  # (nrows, nf)
+    out = {}
+    for pm in sweep.probes:
+        if not pm.get("valid"):
+            continue
+        a, b = pm["rows"]
+        v = vals[a:b]
+        d = {"kind": pm["kind"], "role": pm.get("role", "")}
+        if pm["kind"] == "point":
+            d["p"] = v[0]
+        elif pm["kind"] == "disc":
+            d["p"] = v[0]
+            d["Q"] = -v[1] / (1j * w * RHO0)  # volume velocity along the disc normal, m^3/s
+            d["area"] = pm["area"]
+            d["u"] = d["Q"] / pm["area"]  # mean particle velocity, m/s
+        elif pm["kind"] == "line":
+            k = (b - a) // 2
+            d["s"] = np.array(pm["s"])
+            d["p"] = v[:k]
+            d["u"] = -v[k:] / (1j * w[None] * RHO0)
+            d["length"] = pm["length"]
+        out[pm["name"]] = d
     return out
 
 
@@ -127,23 +160,37 @@ def group_delay(f, p):
 def impulse_response(f, p, fs=None, n=None):
     """Band-limited impulse + step response from a log-spaced complex response.
 
-    The response is interpolated (magnitude in dB, unwrapped phase) onto a
-    linear grid, tapered above the highest simulated frequency, and inverse
-    FFT'd. Returns t, h, step.
+    The response is interpolated (log magnitude, unwrapped phase) onto a linear
+    grid fine enough to resolve the lowest frequency (df <= f0/16, so the
+    record is >= 16 periods of f0 long and does not time-alias). Below f0 the
+    magnitude continues the low-end slope (a natural high-pass roll-off rather
+    than a brick-wall edge, which would ring); above 0.8 fmax it is tapered to
+    zero with a raised cosine. Returns t, h, step.
     """
+    f = np.asarray(f, float)
     fmax = f[-1]
     fs = fs or 4 * fmax
-    n = n or int(2 ** np.ceil(np.log2(fs / (f[0] / 2))))
+    n = n or int(2 ** np.ceil(np.log2(16 * fs / f[0])))
+    n = min(n, 2 ** 20)
     fl = np.fft.rfftfreq(n, 1 / fs)
-    mag = np.interp(fl, f, np.abs(p), left=0, right=0)
-    ph = np.interp(fl, f, np.unwrap(np.angle(p)))
+    lmag = np.log(np.maximum(np.abs(p), 1e-30))
+    ph = np.unwrap(np.angle(p))
+    k = max(np.polyfit(np.log(f[:4]), lmag[:4], 1)[0], 1.0)  # low-end slope, at least 6 dB/oct
+    lm = np.interp(fl, f, lmag)
+    lo = fl < f[0]
+    lm[lo] = lmag[0] + k * (np.log(np.maximum(fl[lo], 1e-9)) - np.log(f[0]))
+    phl = np.interp(fl, f, ph)
     win = np.ones_like(fl)
     hi = fl > 0.8 * fmax
     win[hi] = 0.5 * (1 + np.cos(np.pi * np.clip((fl[hi] - 0.8 * fmax) / (0.2 * fmax), 0, 1)))
-    lo = fl < f[0]
-    win[lo] = 0
-    Hl = mag * win * np.exp(1j * ph)
+    Hl = np.exp(lm) * win * np.exp(1j * phl)
+    Hl[0] = 0.0
     h = np.fft.irfft(Hl, n) * fs
-    t = np.arange(n) / fs
+    # circular FFT: energy arriving "before" t=0 (band-limiting pre-ringing, removed
+    # propagation delay) wraps to the end of the record. Rotate by 1/8 of the record
+    # so the whole response is contiguous; t keeps 0 at the reference time.
+    pre = n // 8
+    h = np.roll(h, pre)
+    t = (np.arange(n) - pre) / fs
     step = np.cumsum(h) / fs
     return t, h, step
