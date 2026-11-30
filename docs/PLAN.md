@@ -3,8 +3,57 @@
 > **This is the master plan and progress record.** Read it first when resuming work.
 > Update the **Status** checklist and the **Decision log** whenever something is finished or decided.
 
+## ▶ START HERE: handoff to the Mac (2026-11-29, end of the Windows session)
+The user is moving to their Mac and will ask Claude to "pick up where we left off". The new session has
+**no chat history and no memory** from the Windows PC: this section, `CLAUDE.md` and the rest of this file
+are the whole context.
+
+**How the code gets to the Mac.** There is no online remote. The user carries the git bundle
+`SimCaste.bundle`, which holds every branch; work is on branch **`app-phase0`**, last commit
+"Windows installer: find per-user Inno Setup…". Clone it with
+`git clone -b app-phase0 <path>/SimCaste.bundle SimCaste`, then optionally
+`git remote remove origin` so nothing points back at the bundle file. Push to GitHub only if the user
+explicitly asks and gives a repo URL; it must be a private repo.
+
+**State: everything below is done, tested and committed on Windows.**
+- 56 tests pass (`pytest -q`, about 1.5 min).
+- Windows app and installer build and pass the smoke test (`tools\build_windows.ps1` → `dist\installer\SimCaste-0.1.0-setup.exe`).
+- Latest features:
+  - ELI5/F1 help that works, with tooltips that add information.
+  - Three different para-flex example topologies.
+  - Para-flex in the design wizard.
+  - Line-path probe tracing for imports.
+  - Parameter sweeps (GUI + CLI).
+  - Windows installer.
+- Details: the session notes at the end of this file.
+
+**First job on the Mac: build `SimCaste.dmg`. Never run before, so expect fixes.**
+1. Install Python **3.12** (python.org installer) if missing; check with `python3.12 --version`.
+2. `bash tools/build_macos.sh`. It does: venv → `pip install -r requirements.txt` (Windows-only pins filtered) → `pip install -e .` → brand assets incl. `app.icns` → quick tests → PyInstaller (`packaging/speakersim.spec`, BUNDLE branch) → smoke test → `hdiutil` dmg.
+3. Likely trouble spots:
+   - **Pins frozen on Windows.** `requirements.txt` may contain versions without macOS wheels: `netgen-mesher`, `netgen_occt`, `PySide6_WebEngine`/`PySide6_Pdf` `.140` builds. Relax only those pins to the nearest version that has macOS wheels, keeping licences permissive/LGPL. Never add GPL (no gmsh, scikit-umfpack).
+   - **OCCT libraries.** On Windows they are collected from `<env>/bin/TK*.dll` and loaded by `rthook_netgen.py` (Windows-only). On macOS check where `netgen_occt` puts its dylibs (`libTK*.dylib`) and make sure the spec collects them (line ~24 globs `sys.prefix` patterns). If the frozen app fails with `'tkernel'`-type import errors, this is why.
+   - **Gatekeeper.** The app is unsigned: first launch = right-click → Open.
+4. Run the app from source to check it: `.venv/bin/python -m speakersim_app --example`. Commands in `CLAUDE.md` use Windows paths (`.venv/Scripts/python`); on macOS use `.venv/bin/python`.
+
+**Working with this user (carried over from the Windows session).**
+- Company **Subcaste Sound**; product **SimCaste** (internal packages are still `speakersim` and `speakersim_app`).
+- Brand: pink-red #EC2D5E / white / black, through the theme tokens only.
+- Works in **inches**.
+- Wants polished, novice-friendly visual UX **and** deep scientific analysis.
+- Check every UI change visually (`--screenshot`).
+- Before launching the GUI, check no SimCaste instance is already running (they once ended up with three).
+- Never invent driver T/S data: placeholders carry `"generic": true`.
+- Don't work around website bot protection when fetching driver data.
+- Para-flex reference ("the bible"): Hovorka, TU Graz 2023, https://download.spsc.tugraz.at/thesis/BA_Hovorka.pdf
+
+**Remaining ideas after the Mac build (none requested yet):**
+- Sign/notarise the Mac app if the user gets an Apple developer account.
+- Expose the para-flex mid's "mid-bass" passband more clearly.
+- Sweeps over driver/drive parameters (today: wizard geometry + placement gaps).
+
 ## Status (update as work progresses)
-Last updated: 2026-11-29 (evening)
+Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
 
 **Engine (done before the GUI work started)**
 - [x] Helmholtz FEM solver (scikit-fem P2, BGT absorbing sphere, Kirchhoff-Helmholtz far field), `fem/solver.py`
