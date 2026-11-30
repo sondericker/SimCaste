@@ -19,9 +19,9 @@ MODES = ["Section · side", "Section · top", "Section · front", "Inside walls"
 
 
 def _diverging():
-    """Blue (suction) → black (rest) → pink-red (compression), in the brand palette."""
+    """Blue (suction) → black (rest) → pink (compression), in the brand palette."""
     from matplotlib.colors import LinearSegmentedColormap
-    return LinearSegmentedColormap.from_list("simcaste_div", ["#3fa7ff", "#12324f", "#050506", "#5a1024",
+    return LinearSegmentedColormap.from_list("simcaste_div", ["#3fa7ff", "#12324f", "#050506", theme.BRAND_DEEP,
                                                              theme.BRAND_RED])
 
 

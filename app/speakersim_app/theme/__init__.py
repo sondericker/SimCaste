@@ -1,7 +1,8 @@
 """Subcaste Sound visual identity: palette, typography, stylesheet.
 
-Brand: pink-red / white / black. The accent (#EC2D5E) is the logo red (#E60D0B) shifted
-toward pink at the user's request; the logo artwork itself is unchanged.
+Brand: pink / white / black. The accent (#F2449A) started as the logo red (#E60D0B) and was
+shifted toward pink twice at the user's request (less red, more pink); the logo artwork itself
+is unchanged.
 Colours are defined once here and reused by the 3D viewport and the plots so
 the whole app reads as one system. Dark is the primary (brand) theme.
 """
@@ -16,10 +17,10 @@ from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 COMPANY = "Subcaste Sound"
 PRODUCT = "SimCaste"
 TAGLINE = "Loudspeaker Design & Acoustic Simulation"
-BRAND_RED = "#ec2d5e"  # primary accent (pink-red)
-BRAND_HOVER = "#ff5683"
-BRAND_DEEP = "#7c1733"  # gradients, pressed states
-BRAND_DARK = "#2a0812"  # tinted backgrounds
+BRAND_RED = "#f2449a"  # primary accent (Subcaste pink; name kept for compatibility)
+BRAND_HOVER = "#ff6db3"
+BRAND_DEEP = "#7d1a4f"  # gradients, pressed states
+BRAND_DARK = "#2b0a1c"  # tinted backgrounds
 BRAND_DIR = Path(__file__).with_name("brand")
 
 SERIF = "Georgia"  # display face: echoes the logo's serif letterforms (on Windows + macOS)

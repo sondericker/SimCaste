@@ -1,6 +1,6 @@
 """Build the example projects: CAD (STEP + STL), 3D thumbnail, simulation, .ssim.
 
-    python tools/build_examples.py [example_id ...]
+    python tools/build_examples.py [example_id ...] [--thumbs-only]
 
 Output: app/speakersim_app/examples/<id>/{<id>.ssim, <id>.step, <id>.stl, thumb.png}
 """
@@ -51,7 +51,7 @@ def thumbnail(solid, project, path: Path):
         a = lib.get(inst.driver_id).piston_radius
         ax = np.asarray(inst.axis, float)
         c = np.asarray(inst.center, float) + ax * 0.006
-        pl.add_mesh(pv.Disc(center=c, inner=a * 0.86, outer=a, normal=ax, c_res=72), color="#ec2d5e")
+        pl.add_mesh(pv.Disc(center=c, inner=a * 0.86, outer=a, normal=ax, c_res=72), color="#f2449a")
         pl.add_mesh(pv.Cone(center=c - ax * a * 0.1, direction=-ax, height=a * 0.2, radius=a * 0.86, resolution=72,
                             capping=False), color="#151517")
     b = pd.bounds
@@ -63,7 +63,7 @@ def thumbnail(solid, project, path: Path):
     pl.close()
 
 
-def build(ex):
+def build(ex, thumbs_only=False):
     from speakersim.project import ProjectDocument
     from speakersim.project.pipeline import run
     folder = OUT / ex.id
@@ -79,16 +79,22 @@ def build(ex):
         doc = ProjectDocument(ex.build())
         step_h, solid_h = export_cad(doc.project.enclosure.params, doc.project.drivers, folder, ex.id)
     thumbnail(solid_h, doc.project, folder / "thumb.png")
+    if thumbs_only:
+        print(f"{ex.id}: thumbnail + CAD refreshed")
+        return
     rec = run(doc, name="Example run")
     doc.save(folder / f"{ex.id}.ssim")
     print(f"{ex.id}: {rec.timings.get('ndofs')} dofs, {time.time() - t0:.0f} s -> {folder}")
 
 
 def main(ids):
+    """ids: example ids (default all); --thumbs-only refreshes CAD + thumbnails without simulating."""
     from speakersim.project.examples import EXAMPLES
+    thumbs_only = "--thumbs-only" in ids
+    ids = [i for i in ids if not i.startswith("--")]
     for ex in EXAMPLES:
         if not ids or ex.id in ids:
-            build(ex)
+            build(ex, thumbs_only)
 
 
 if __name__ == "__main__":

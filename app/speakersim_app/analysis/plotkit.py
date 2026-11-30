@@ -95,7 +95,7 @@ def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
 
 
 def colormap(name="brand") -> pg.ColorMap:
-    """Directivity / waterfall colour map: black -> deep brand -> brand pink-red -> peach -> white."""
+    """Directivity / waterfall colour map: black -> deep brand -> brand pink -> peach -> white."""
     if name == "brand":
         pos = [0.0, 0.25, 0.5, 0.72, 0.88, 1.0]
         cols = ["#000000", theme.BRAND_DARK, theme.BRAND_DEEP, theme.BRAND_RED, "#ffb38a", "#ffffff"]

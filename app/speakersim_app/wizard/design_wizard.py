@@ -526,7 +526,7 @@ class DesignWizard(QDialog):
         self.p_spl.getPlotItem().clear()
         self.p_spl.plot(f, rp["spl"], pen=pk.pen(color=t.text_dim, width=1.4, style="dash"), name="Recommended")
         self.p_spl.plot(f, pr["spl"], pen=pk.pen(0, 2.6), name="Your design",
-                        fillLevel=float(pr["spl"].min()) - 30, brush=pg.mkBrush(QColor(236, 45, 94, 22)))
+                        fillLevel=float(pr["spl"].min()) - 30, brush=pg.mkBrush(QColor(theme.BRAND_RED).red(), QColor(theme.BRAND_RED).green(), QColor(theme.BRAND_RED).blue(), 22))
         if pr["f3"]:
             self.p_spl.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
                                                label=f"F3 {pr['f3']:.0f} Hz",

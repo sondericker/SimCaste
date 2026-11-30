@@ -9,7 +9,7 @@ from datetime import datetime
 
 import numpy as np
 
-BRAND = "#ec2d5e"
+BRAND = "#f2449a"  # = app theme.BRAND_RED (engine stays Qt-free)
 INK = "#111113"
 DIM = "#62626a"
 GRID = "#e1e1e5"
