@@ -117,9 +117,37 @@ def observation_for(project: Project, placements, mesh):
     up = np.array(s.up, float) if s.up else np.array([0.0, 1.0, 0.0])
     if abs(np.dot(up, fwd)) > 0.95:
         up = np.array([0.0, 0.0, 1.0]) if abs(fwd[2]) < 0.95 else np.array([1.0, 0.0, 0.0])
-    # evaluation sphere must enclose the FEM domain as seen from ref
-    r_eval = max(3.0, 2.0 * (mesh.domain_radius + np.linalg.norm(ref - mesh.domain_center)))
-    return Observation(ref, fwd, up, r_eval, sphere_n=int(s.sphere_points or 0))
+    planes = placement_planes(project, mesh)
+    reach = max([0.0] + [abs(c - mesh.domain_center[a]) for a, c in planes])
+    # evaluation sphere must enclose the FEM domain (and keep every image point outside it)
+    r_eval = max(3.0, 2.0 * (mesh.domain_radius + np.linalg.norm(ref - mesh.domain_center)) + 4 * reach)
+    if planes:  # images must be in the true far field too: evaluate far away (results are scaled to 1 m)
+        r_eval = max(r_eval, 30.0)
+    return Observation(ref, fwd, up, r_eval, sphere_n=int(s.sphere_points or 0), planes=planes)
+
+
+PLACEMENTS = {"free": [], "floor": ["floor"], "floor_back": ["floor", "back"], "corner": ["floor", "back", "side"]}
+
+
+def placement_planes(project: Project, mesh) -> list:
+    """Rigid mirror planes [(axis, coordinate)] from the placement preset, relative to the enclosure's
+    bounding box (enclosure coordinates: +Y up, +Z front, X width)."""
+    pl = project.sweep.placement or {}
+    kinds = PLACEMENTS.get(pl.get("preset", "free"), [])
+    if not kinds:
+        return []
+    wall = mesh.tris_with_tag("wall")
+    P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
+    lo, hi = P.min(axis=0), P.max(axis=0)
+    out = []
+    if "floor" in kinds:
+        out.append((1, float(lo[1] - pl.get("floor", 0.0))))
+    if "back" in kinds:
+        out.append((2, float(lo[2] - pl.get("back", 0.0))))
+    if "side" in kinds:
+        out.append((0, float(lo[0] - pl.get("side", 0.0)) if pl.get("side_dir", "left") == "left"
+                    else float(hi[0] + pl.get("side", 0.0))))
+    return out
 
 
 def default_snap_freqs(freqs, n=8):

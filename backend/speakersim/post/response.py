@@ -113,6 +113,8 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive]) -> 
             "power_in": np.real(V[j] * np.conj(I)), "voltage": V[j],
         }
     out["sphere"] = sweep.obs.sphere(total)  # (n_sphere, nf), normalised to 1 m
+    out["solid_angle"] = sweep.obs.solid_angle
+    out["planes"] = list(sweep.obs.planes)
     out["sphere_dirs"] = sweep.obs.sphere_dirs()
     out["probes"] = _probe_values(sweep, excit, w)
     return out

@@ -217,6 +217,20 @@ Graph workspace: tabbed or tiled pyqtgraph plots with log-frequency axes, cursor
   7. Import `wiseboxr2.stl` (inches) and confirm the import report and 3D display work.
 - Screenshots of each phase's deliverable are shared for review.
 
+## Status after the "do it all" session (2026-11-29, late)
+Done:
+- **Para-flex rebuilt after Hovorka (TU Graz 2023, the reference the user calls "the bible": https://download.spsc.tugraz.at/thesis/BA_Hovorka.pdf):** two quarter-wave lines sharing one mouth; the driver lies on a horizontal panel firing DOWN into the short HTR (front column); its back drives the long folded LTR through the rear region, which joins the column above the mouth. Sub example = the thesis case (HTR 0.71 m, LTR 2.89 m, thesis driver `hovorka-thesis-15`); FEM impedance peaks 21.6/39.6 Hz (around the LTR) and 99/131 Hz (around the HTR), thesis LTR 29.5 Hz / HTR 95 Hz. Top (LaVoce 10") and mid (6.5") scaled.
+- **Room placement pickers:** free / floor / floor + back wall / corner with gaps (`sweep.placement`), image method on the far field (`fem/simulation.image_points`), far field evaluated at 30 m when boundaries exist, sound power in the reduced solid angle; planes drawn in the viewport; Setup card. Test: floor +6 dB at LF (`test_placement.py`).
+- **Driver library browser:** sortable table with category/maker/data-quality filters, datasheet link, suggested boxes; **PDF datasheet import** button (parse -> pre-filled editor -> review -> save).
+- **Drivers:** 35 total (8 Celestion added; Eminence, Beyma, RCF, Precision Devices sites blocked/unreadable by the fetcher).
+- **Mac build prepared:** `tools/build_macos.sh`, `app.icns`, mac branches in `packaging/speakersim.spec` (BUNDLE, dylibs). Untested until run on a Mac.
+
+Next:
+1. Run `bash tools/build_macos.sh` on the user's Mac (fix whatever the first build needs: netgen-occt dylib location, hooks).
+2. Para-flex in the design wizard (needs a 1-D two-line preview model, e.g. the thesis' transmission-line formulation).
+3. Line-path probe picking for imported models.
+4. Parameter sweeps / optimisation.
+
 ## Session end 2026-11-29: where to pick up
 Done this session (after Phase 5): product renamed **SimCaste**; 8 example projects with results + STEP/STL + thumbnails (`project/examples.py`, `tools/build_examples.py`, gallery `panels/examples_gallery.py`, File ▸ Example projects / Ctrl+E), including a para-flex family (sub as imported-STEP workflow, top, mid; wizard type `paraflex`); 19 real drivers added from manufacturer pages (Faital Pro, B&C, 18 Sound, Dayton, SB Acoustics; SB values marked unverified); PDF datasheet parser `drivers/pdf_import.py` (+ tests).
 

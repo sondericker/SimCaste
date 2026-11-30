@@ -88,6 +88,7 @@ def main(src: Path | None = None):
     ic = tile(mono)
     ic.save(BRAND / "app_icon.png")
     ic.save(BRAND / "app.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    ic.save(BRAND / "app.icns")  # macOS app icon
     print("brand assets written to", BRAND)
 
 

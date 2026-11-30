@@ -313,7 +313,8 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
 
     # ---- acoustic power -------------------------------------------------------
     # W = 4 pi r^2 <|p|^2>/(rho c) at r = 1 m (curves are normalised to 1 m)
-    W_ac = 4 * np.pi * 10 ** (sp["sound_power"] / 10) * P_REF ** 2 / (RHO0 * C0)
+    omega = res.get("solid_angle", 4 * np.pi)  # 4pi free field, 2pi on the floor, ...
+    W_ac = omega * 10 ** (sp["sound_power"] / 10) * P_REF ** 2 / (RHO0 * C0)
     A["acoustic"] = {"power_W": W_ac, "power_level_dB": 10 * np.log10(W_ac / 1e-12 + 1e-30)}
 
     # ---- electrical / mechanical per driver ----------------------------------

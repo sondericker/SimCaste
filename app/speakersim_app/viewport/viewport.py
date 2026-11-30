@@ -133,6 +133,7 @@ class Viewport(QWidget):
                 self.plotter.add_point_labels([ref + fwd * L * 1.04], ["on-axis"], font_size=10, text_color="#ffffff",
                                               shape_color="#000000", shape_opacity=0.6, show_points=False,
                                               name="axis_label", always_visible=True)
+        self._add_boundaries(p, size)
         try:
             probes = probes_for(p)
         except Exception:
@@ -151,6 +152,38 @@ class Viewport(QWidget):
             elif pr.kind == "line" and len(pr.path) > 1:
                 self.plotter.add_mesh(pv.lines_from_points(np.asarray(pr.path, float)), color="#f4f4f5",
                                       line_width=2, opacity=0.6, name=name, pickable=False)
+
+    def _add_boundaries(self, p, size):
+        """Translucent floor / wall planes for the placement preset (same rule as pipeline.placement_planes)."""
+        from speakersim.project.pipeline import PLACEMENTS
+        pl = p.sweep.placement or {}
+        kinds = PLACEMENTS.get(pl.get("preset", "free"), [])
+        b = self._bounds
+        if not kinds or not b:
+            return
+        lo = np.array([b[0], b[2], b[4]])
+        hi = np.array([b[1], b[3], b[5]])
+        c = (lo + hi) / 2
+        S = size * 2.6
+        col = "#9a9aa2"
+        if "floor" in kinds:
+            y = lo[1] - pl.get("floor", 0.0)
+            self.plotter.add_mesh(pv.Plane(center=(c[0], y, c[2] - S * 0.2), direction=(0, 1, 0), i_size=S, j_size=S,
+                                           i_resolution=12, j_resolution=12), color=col, opacity=0.18,
+                                  show_edges=True, edge_color="#5a5a60", name="bnd_floor", pickable=False)
+        if "back" in kinds:
+            z = lo[2] - pl.get("back", 0.0)
+            yb = lo[1] - pl.get("floor", 0.0) if "floor" in kinds else c[1] - S / 2
+            self.plotter.add_mesh(pv.Plane(center=(c[0], yb + S / 2, z), direction=(0, 0, 1), i_size=S, j_size=S,
+                                           i_resolution=12, j_resolution=12), color=col, opacity=0.14,
+                                  show_edges=True, edge_color="#5a5a60", name="bnd_back", pickable=False)
+        if "side" in kinds:
+            x = lo[0] - pl.get("side", 0.0) if pl.get("side_dir", "left") == "left" else hi[0] + pl.get("side", 0.0)
+            yb = lo[1] - pl.get("floor", 0.0)
+            zb = lo[2] - pl.get("back", 0.0)
+            self.plotter.add_mesh(pv.Plane(center=(x, yb + S / 2, zb + S / 2), direction=(1, 0, 0), i_size=S, j_size=S,
+                                           i_resolution=12, j_resolution=12), color=col, opacity=0.12,
+                                  show_edges=True, edge_color="#5a5a60", name="bnd_side", pickable=False)
 
     def show_mesh(self, mesh):
         """Mesh preview: the air-domain tetrahedra cut in half, edges shown."""

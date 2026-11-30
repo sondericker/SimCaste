@@ -16,9 +16,9 @@ EXAMPLES = {
     "ported": {"type": "ported", "inner": [0.32, 0.5, 0.34], "wall": 0.019,
                "port": {"shape": "round", "radius": 0.035, "length": 0.18, "fb": 40, "x": 0.18, "y": 0.44}},
     "tl": {"type": "tl", "inner": [0.3, 0.75, 0.32], "wall": 0.018, "tl": {"folds": 2, "panel": 0.018}},
-    "paraflex": {"type": "paraflex", "inner": [0.42, 1.0, 0.52], "wall": 0.019,
-                 "paraflex": {"rear_depth": 0.24, "panel": 0.019, "mouth_height": 0.11, "driver_y": 0.83,
-                              "vent": {"radius": 0.05, "length": None, "fb": 32.0, "y": 0.26}}},
+    "paraflex": {"type": "paraflex", "inner": [0.55, 1.00, 0.95], "wall": 0.019,
+                 "paraflex": {"front_depth": 0.38, "panel": 0.019, "folds": 3, "junction_height": 0.22,
+                              "htr_length": 0.48}},
     "bandpass4": {"type": "bandpass4", "inner": [0.32, 0.42, 0.46], "wall": 0.019,
                   "bandpass": {"rear_fraction": 0.42, "panel": 0.019,
                                "port": {"shape": "round", "radius": 0.035, "length": 0.12, "fb": 60, "x": 0.18,
@@ -88,28 +88,21 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
         dr = d * bp.get("rear_fraction", 0.4)
         p.drawRect(R(t + dr, t, t + dr + tp, t + h))
     elif kind == "paraflex":
-        pf = par["paraflex"]
-        tp = pf.get("panel", t)
-        dr = pf["rear_depth"]
-        p.drawRect(R(t + dr, t, t + dr + tp, t + h))  # partition
-        hm = pf["mouth_height"]
+        L = wizard._pf_layout(par)
+        p.drawRect(R(L["zp0"], t + L["hj"], L["zp1"], L["part_top"]))  # partition
+        p.drawRect(R(L["zp1"], L["y_panel"], t + d, L["y_panel"] + L["tp"]))  # driver panel
+        for (a, b, z0, z1) in L["shelves"]:
+            p.drawRect(R(z0, a, z1, b))
         p.setBrush(air_c)
-        p.drawRect(R(t + d - 0.001, t + 0.005, D + 0.001, t + hm))  # mouth
-        vent = pf["vent"]
-        Lv = info.get("vent_length", 0.1)
-        z0 = t + dr + tp
-        r = vent["radius"]
-        p.drawRect(R(z0 - Lv, vent["y"] - r, z0 + 0.001, vent["y"] + r))
-        p.setBrush(QColor("#7a7a82"))
-        p.drawRect(R(z0 - Lv, vent["y"] + r, z0 - tp, vent["y"] + r + 0.004))
-        p.drawRect(R(z0 - Lv, vent["y"] - r - 0.004, z0 - tp, vent["y"] - r))
-        # flow: rear chamber -> vent -> front resonator -> mouth
-        zc = (z0 + t + d) / 2
-        _arrow(p, P(z0 - Lv * 0.5, vent["y"]), P(zc, vent["y"]), accent, dashed=True)
-        pen = QPen(accent, 1.6 if compact else 2.0, Qt.DashLine)
-        p.setPen(pen); p.setBrush(Qt.NoBrush)
-        p.drawPolyline(QPolygonF([P(zc, t + h - 0.03), P(zc, t + hm / 2)]))
-        _arrow(p, P(zc, t + hm / 2), P(D + 0.04, t + hm / 2), accent)
+        p.drawRect(R(t + d - 0.001, t + 0.004, D + 0.001, t + L["hj"] - 0.004))  # mouth
+        ltr, htr = wizard._pf_paths(par)
+        p.setPen(QPen(accent, 1.6 if compact else 2.0, Qt.DashLine)); p.setBrush(Qt.NoBrush)
+        poly = QPolygonF([P(q[2], q[1]) for q in ltr])
+        p.drawPolyline(poly)
+        _arrow(p, poly[len(poly) - 2], poly[len(poly) - 1], accent)
+        white = QColor("#f4f4f5")
+        p.setPen(QPen(white, 1.4 if compact else 1.8, Qt.DotLine))
+        p.drawPolyline(QPolygonF([P(q[2], q[1]) for q in htr[:-1]]))
         p.setPen(Qt.NoPen)
     if kind in ("ported", "bandpass4"):
         port = par["port"] if kind == "ported" else par["bandpass"]["port"]
@@ -134,6 +127,15 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
     try:
         m = wizard.mounts(par)[0]
         zc, yc = m["center"][2], m["center"][1]
+        if abs(m["axis"][2]) < 0.5:  # driver on a horizontal panel (fires up/down)
+            rr = driver_radius or min(m["max_radius"], 0.12)
+            sgn = 1 if m["axis"][1] > 0 else -1
+            cone = QPolygonF([P(zc - rr, yc + sgn * 0.004), P(zc + rr, yc + sgn * 0.004),
+                              P(zc + rr * 0.35, yc - sgn * rr * 0.55), P(zc - rr * 0.35, yc - sgn * rr * 0.55)])
+            p.setBrush(accent); p.setPen(Qt.NoPen); p.drawPolygon(cone)
+            p.setBrush(QColor("#1b1b1e"))
+            p.drawRect(R(zc - rr * 0.3, yc - sgn * rr * 0.95, zc + rr * 0.3, yc - sgn * rr * 0.55))
+            raise StopIteration
         rr = driver_radius or min(m["max_radius"], 0.12)
         cone = QPolygonF([P(zc + 0.004, yc - rr), P(zc + 0.004, yc + rr), P(zc - rr * 0.55, yc + rr * 0.35),
                           P(zc - rr * 0.55, yc - rr * 0.35)])
@@ -142,7 +144,7 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
         p.drawPolygon(cone)
         p.setBrush(QColor("#1b1b1e"))
         p.drawRect(R(zc - rr * 0.95, yc - rr * 0.3, zc - rr * 0.55, yc + rr * 0.3))  # magnet
-    except Exception:
+    except Exception:  # includes StopIteration from the horizontal-driver branch
         pass
     if dims_units:
         from ..units import fmt_len

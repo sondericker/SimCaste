@@ -46,6 +46,12 @@ class Observation:
     r_eval: float
     angles_deg: np.ndarray = field(default_factory=lambda: np.arange(-180, 180, 5.0))
     sphere_n: int = 0
+    planes: list = field(default_factory=list)  # rigid mirror planes [(axis 0/1/2, coordinate m)]
+
+    @property
+    def solid_angle(self) -> float:
+        """Radiation space: 4pi free field, halved by each (orthogonal) boundary."""
+        return 4 * np.pi / 2 ** len(self.planes)
 
     def frame(self):
         fwd = self.forward / np.linalg.norm(self.forward)
@@ -109,7 +115,8 @@ class SweepResult:
         np.savez_compressed(folder / "sweep.npz", freqs=self.freqs, Za=self.Za, D=self.D, H=self.H, G=G,
                             snap_freqs=self.snap_freqs, snap_fields=self.snap_fields,
                             obs_ref=self.obs.ref, obs_forward=self.obs.forward, obs_up=self.obs.up,
-                            obs_r=self.obs.r_eval, obs_angles=self.obs.angles_deg, obs_sphere_n=self.obs.sphere_n)
+                            obs_r=self.obs.r_eval, obs_angles=self.obs.angles_deg, obs_sphere_n=self.obs.sphere_n,
+                            obs_planes=np.array(self.obs.planes, float).reshape(-1, 2))
         (folder / "sweep.json").write_text(json.dumps({
             "source_labels": self.source_labels, "source_kinds": self.source_kinds,
             "timings": self.timings, "mesh": self.mesh_summary, "probes": self.probes}, indent=2))
@@ -120,7 +127,8 @@ class SweepResult:
         z = np.load(folder / "sweep.npz")
         meta = json.loads((folder / "sweep.json").read_text())
         sn = int(z["obs_sphere_n"]) if "obs_sphere_n" in z else 0
-        obs = Observation(z["obs_ref"], z["obs_forward"], z["obs_up"], float(z["obs_r"]), z["obs_angles"], sn)
+        planes = [(int(a), float(c)) for a, c in z["obs_planes"]] if "obs_planes" in z else []
+        obs = Observation(z["obs_ref"], z["obs_forward"], z["obs_up"], float(z["obs_r"]), z["obs_angles"], sn, planes)
         G = z["G"] if "G" in z else None
         return SweepResult(z["freqs"], meta["source_labels"], meta["source_kinds"], z["Za"], z["D"], z["H"], obs,
                            z["snap_freqs"], z["snap_fields"], meta["timings"], meta["mesh"],
@@ -131,6 +139,19 @@ def default_workers() -> int:
     """Parallel frequency solves: leave a couple of cores free, cap for memory."""
     n = os.cpu_count() or 2
     return max(1, min(n - 2, 12))
+
+
+def image_points(pts, planes):
+    """All mirror images of the observation points for orthogonal rigid planes (2^n sets, first = direct)."""
+    out = [np.asarray(pts, float)]
+    for axis, c in planes:
+        new = []
+        for P in out:
+            Q = P.copy()
+            Q[:, axis] = 2 * c - Q[:, axis]
+            new.append(Q)
+        out += new
+    return out
 
 
 def frequency_clusters(freqs, span_oct=0.5):
@@ -186,7 +207,10 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             Za[i] = F[np.ix_(widx, widx)]
             D[i] = F[np.ix_(widx, cidx)]
             t1 = time.time()
-            H[i] = model.far_field(P, f, pts)
+            if obs.planes:  # rigid room boundaries: direct + image contributions
+                H[i] = sum(model.far_field(P, f, q) for q in image_points(pts, obs.planes))
+            else:
+                H[i] = model.far_field(P, f, pts)
             if R.shape[0]:
                 G[i] = R @ P
             tf = time.time() - t1

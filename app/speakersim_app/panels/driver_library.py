@@ -11,9 +11,10 @@ import json
 import re
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-                               QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QGridLayout,
+                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from speakersim.drivers import DriverLibrary
 from speakersim.drivers.library import record_to_driver
@@ -42,7 +43,7 @@ class DriverLibraryDialog(QDialog):
     def __init__(self, parent=None, select_id=None):
         super().__init__(parent)
         self.setWindowTitle("Driver library")
-        self.resize(1180, 820)
+        self.resize(1480, 880)
         self.lib = DriverLibrary()
         self.current = None  # record dict being edited
         self.read_only = True
@@ -52,18 +53,41 @@ class DriverLibraryDialog(QDialog):
         root.addWidget(split)
         # ---- list
         left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 6, 0)
-        self.search = QLineEdit(); self.search.setPlaceholderText("Search drivers…")
-        self.search.textChanged.connect(self._fill)
-        lv.addWidget(self.search)
-        self.list = QListWidget(); self.list.currentItemChanged.connect(self._select)
-        lv.addWidget(self.list, 1)
+        frow = QHBoxLayout()
+        self.search = QLineEdit(); self.search.setPlaceholderText("Search model or maker…")
+        self.cat = QComboBox(); self.cat.addItems(["All types", "Subwoofers (12\" and up)", "Woofers (8-10\")",
+                                                    "Mid/bass (7\" and under)", "Compression drivers"])
+        self.maker = QComboBox()
+        self.quality = QComboBox(); self.quality.addItems(["Any data", "Datasheet (verified)", "Unverified", "Placeholder"])
+        for w in (self.search,):
+            w.textChanged.connect(lambda *_: self._fill())
+        for w in (self.cat, self.maker, self.quality):
+            w.currentIndexChanged.connect(lambda *_: self._fill())
+        frow.addWidget(self.search, 2); frow.addWidget(self.cat, 1)
+        lv.addLayout(frow)
+        frow2 = QHBoxLayout(); frow2.addWidget(self.maker, 1); frow2.addWidget(self.quality, 1)
+        lv.addLayout(frow2)
+        self.table = QTableWidget(0, 10)
+        self.table.setHorizontalHeaderLabels(["Maker", "Model", "Size", "Fs", "Qts", "Vas L", "Sd cm²", "Xmax",
+                                              "Power", "Data"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSortingEnabled(True)
+        self.table.itemSelectionChanged.connect(self._select)
+        lv.addWidget(self.table, 1)
+        self.count = QLabel(""); self.count.setObjectName("dim"); lv.addWidget(self.count)
         row = QHBoxLayout()
         for txt, fn in (("New", self._new), ("Duplicate", self._duplicate), ("Delete", self._delete)):
             b = QPushButton(txt); b.clicked.connect(fn); b.setAutoDefault(False); row.addWidget(b)
             setattr(self, f"b_{txt.lower()}", b)
         lv.addLayout(row)
         row2 = QHBoxLayout()
-        for txt, fn in (("Import…", self._import), ("Export…", self._export)):
+        b = QPushButton("Import datasheet PDF…"); b.setObjectName("primary"); b.setAutoDefault(False)
+        b.setToolTip("Read the Thiele-Small parameters from a manufacturer's PDF datasheet, then review and save")
+        b.clicked.connect(self._import_pdf); row2.addWidget(b)
+        for txt, fn in (("Import JSON…", self._import), ("Export…", self._export)):
             b = QPushButton(txt); b.clicked.connect(fn); b.setAutoDefault(False); row2.addWidget(b)
         lv.addLayout(row2)
         split.addWidget(left)
@@ -112,42 +136,98 @@ class DriverLibraryDialog(QDialog):
         close = QPushButton("Close"); close.clicked.connect(self.reject)
         for b in (self.b_use, close):
             b.setAutoDefault(False)
+        self.b_sheet = QPushButton("Open datasheet"); self.b_sheet.setAutoDefault(False)
+        self.b_sheet.clicked.connect(self._open_sheet)
+        bot.addWidget(self.b_sheet)
         bot.addWidget(self.b_save); bot.addWidget(self.b_use); bot.addWidget(close)
         rv.addLayout(bot)
         split.addWidget(right)
-        split.setSizes([300, 880])
+        split.setSizes([780, 620])
         self._timer = QTimer(self); self._timer.setSingleShot(True); self._timer.setInterval(200)
         self._timer.timeout.connect(self._validate)
         self._fill(select_id=select_id)
 
     # ------------------------------------------------------------------ list
+    @staticmethod
+    def _category(rec):
+        if rec.get("kind") == "compression":
+            return 4
+        d = rec.get("nominal_diameter_mm") or (2 * (rec.get("Sd_cm2", 0) / 3.1416) ** 0.5 * 10 * 1.25)
+        return 1 if d >= 290 else (2 if d >= 195 else 3)
+
+    @staticmethod
+    def _quality(rec):
+        return 3 if rec.get("generic") else (1 if rec.get("verified") else 2)
+
     def _fill(self, *_, select_id=None):
         q = self.search.text().lower()
         cur = select_id or (self.current or {}).get("id")
-        self.list.blockSignals(True)
-        self.list.clear()
-        for rec in sorted(self.lib.records(), key=lambda r: (r.get("builtin", True), r.get("manufacturer", ""), r.get("model", ""))):
+        recs = self.lib.records()
+        makers = sorted({r.get("manufacturer", "") for r in recs if r.get("manufacturer")})
+        if self.maker.count() != len(makers) + 1:
+            self.maker.blockSignals(True)
+            keep = self.maker.currentText()
+            self.maker.clear(); self.maker.addItem("All makers"); self.maker.addItems(makers)
+            i = self.maker.findText(keep); self.maker.setCurrentIndex(max(i, 0))
+            self.maker.blockSignals(False)
+        cat, mk, qual = self.cat.currentIndex(), self.maker.currentIndex(), self.quality.currentIndex()
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(0)
+        t = theme.current()
+        shown = 0
+        for rec in recs:
             name = f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip()
             if q and q not in name.lower() and q not in rec["id"]:
                 continue
-            tag = "built-in" if rec.get("builtin") else "my driver"
-            if rec.get("generic"):
-                tag += " · placeholder"
-            it = QListWidgetItem(f"{name}\n{tag}")
-            it.setData(Qt.UserRole, rec["id"])
-            self.list.addItem(it)
-        self.list.blockSignals(False)
-        for i in range(self.list.count()):
-            if self.list.item(i).data(Qt.UserRole) == cur:
-                self.list.setCurrentRow(i)
+            if cat and self._category(rec) != cat:
+                continue
+            if mk and rec.get("manufacturer") != self.maker.currentText():
+                continue
+            if qual and self._quality(rec) != qual:
+                continue
+            try:
+                d = record_to_driver(dict(rec)).complete()
+            except Exception:
+                d = None
+            r = self.table.rowCount()
+            self.table.insertRow(r)
+            size = rec.get("nominal_diameter_mm")
+            vals = [rec.get("manufacturer", ""), rec.get("model", ""),
+                    (size / 25.4 if size else None), d and d.Fs, d and d.Qts, d and (d.Vas * 1e3 if d.Vas else None),
+                    rec.get("Sd_cm2"), rec.get("Xmax_mm"), rec.get("power_aes_W"),
+                    ["", "datasheet", "unverified", "placeholder"][self._quality(rec)] + ("" if rec.get("builtin") else " · mine")]
+            fmts = [None, None, "{:.1f}\"", "{:.1f}", "{:.2f}", "{:.0f}", "{:.0f}", "{:.1f}", "{:.0f} W", None]
+            for col, (v, fm) in enumerate(zip(vals, fmts)):
+                it = QTableWidgetItem()
+                if fm and v is not None:
+                    it.setData(Qt.DisplayRole, float(v)) if col not in (2, 8) else it.setText(fm.format(v))
+                    if col in (3, 4, 5, 6, 7):
+                        it.setText(fm.format(v)); it.setData(Qt.UserRole + 1, float(v))
+                else:
+                    it.setText("" if v is None else str(v))
+                it.setData(Qt.UserRole, rec["id"])
+                if col == 9:
+                    it.setForeground({1: Qt.green, 2: Qt.yellow, 3: Qt.gray}.get(self._quality(rec), Qt.white))
+                self.table.setItem(r, col, it)
+            shown += 1
+        self.table.setSortingEnabled(True)
+        self.table.resizeColumnsToContents()
+        self.table.setColumnWidth(1, max(self.table.columnWidth(1), 190))
+        self.table.setColumnWidth(0, min(self.table.columnWidth(0), 120))
+        self.count.setText(f"{shown} of {len(recs)} drivers")
+        for r in range(self.table.rowCount()):
+            if self.table.item(r, 0).data(Qt.UserRole) == cur:
+                self.table.selectRow(r)
                 return
-        if self.list.count():
-            self.list.setCurrentRow(0)
+        if self.table.rowCount():
+            self.table.selectRow(0)
 
-    def _select(self, item, *_):
-        if item is None:
+    def _select(self, *_):
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
             return
-        rec = next(r for r in self.lib.records() if r["id"] == item.data(Qt.UserRole))
+        rid = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
+        rec = next(r for r in self.lib.records() if r["id"] == rid)
         self._load(dict(rec), read_only=rec.get("builtin", True))
 
     def _load(self, rec, read_only):
@@ -171,6 +251,7 @@ class DriverLibraryDialog(QDialog):
         self.badge.setTextFormat(Qt.RichText)
         self.b_save.setEnabled(not read_only)
         self.b_delete.setEnabled(not read_only)
+        self.b_sheet.setEnabled("http" in rec.get("source", ""))
         self._validate()
 
     # ------------------------------------------------------------------ editing
@@ -223,12 +304,51 @@ class DriverLibraryDialog(QDialog):
             txt = (f"<b>Derived:</b> Qts {d.Qts:.3f} · Vas {d.Vas * 1e3:.1f} L · Mms {d.Mms * 1e3:.1f} g · "
                    f"Cms {d.Cms * 1e3:.3f} mm/N · BL {d.Bl:.2f} T·m · Rms {d.Rms:.2f} kg/s · "
                    f"piston radius {d.piston_radius * 1e3:.0f} mm · EBP {eb:.0f} (suits {fit})")
+        if d.kind != "compression":
+            try:
+                from speakersim.lumped import preview as pv
+                sb, pb = pv.suggest("sealed", d), pv.suggest("ported", d)
+                rs = pv.predict("sealed", d, {"volume": sb["volume"]})
+                f3s, _ = pv.f3(rs["f"], rs["spl"], d.Fs)
+                txt += (f"<br><b>Suggested boxes:</b> sealed {sb['volume'] * 1e3:.0f} L (Qtc {sb['qtc']:.2f}"
+                        + (f", F3 ≈ {f3s:.0f} Hz" if f3s else "") + f") · ported {pb['volume'] * 1e3:.0f} L tuned to "
+                        f"{pb['fb']:.0f} Hz · quarter-wave line {343.2 / (4 * d.Fs) * 100:.0f} cm")
+            except Exception:
+                pass
         if d.warnings:
             txt += "<br>" + "<br>".join(f"<span style='color:{t.warn}'>! {w}</span>" for w in d.warnings)
         else:
             txt += f"<br><span style='color:{t.ok}'>✓ Parameters are consistent.</span>"
         self.derived.setText(txt)
         return rec
+
+    def _open_sheet(self):
+        src = (self.current or {}).get("source", "")
+        import re as _re
+        m = _re.search(r"https?://\S+", src)
+        if m:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(m.group(0).rstrip(").,")))
+
+    def _import_pdf(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Import driver datasheet", "", "Datasheet (*.pdf *.txt)")
+        if not path:
+            return
+        from speakersim.drivers.pdf_import import import_datasheet
+        try:
+            rec, ev = import_datasheet(path)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Could not read the datasheet", str(e))
+            return
+        found = [k for k in rec if k.endswith(("_Hz", "_ohm", "_mH", "_L", "_cm2", "_g", "_N", "_Tm", "_mm", "_dB", "_W"))
+                 or k in ("Qms", "Qes", "Qts")]
+        self._load(rec, read_only=False)
+        self.title.setText(f"Imported: {rec.get('manufacturer', '')} {rec.get('model', '')}".strip())
+        t = theme.current()
+        self.badge.setText(f"<span style='color:{t.warn}'>Read {len(found)} values from the datasheet. Check every value "
+                           "against the PDF, fill in the model name and anything missing, then Save.</span>")
+        self.badge.setTextFormat(Qt.RichText)
 
     def _new(self):
         self._load({"kind": "woofer", "manufacturer": "", "model": "New driver"}, read_only=False)

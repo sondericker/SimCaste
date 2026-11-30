@@ -80,25 +80,27 @@ def bandpass_sub():
                         "Sealed rear chamber + ported front chamber; only the port radiates.", f=(15.0, 250.0))
 
 
-def paraflex_params(w, h, d, rear_depth, mouth_h, vent_r, vent_fb, vent_y, seal_r, t=0.019):
-    """Para-flex wizard params: driver high on the partition, vent low near the mouth."""
+def paraflex_params(w, h, d, front_depth, junction_height, htr_length, folds=3, t=0.019):
+    """Para-flex wizard params (Hovorka two-line layout, see geometry/wizard.py)."""
     return {"type": "paraflex", "inner": [w, h, d], "wall": t,
-            "paraflex": {"rear_depth": rear_depth, "panel": t, "mouth_height": mouth_h,
-                         "driver_y": t + h - seal_r - 0.02,
-                         "vent": {"radius": vent_r, "length": None, "fb": vent_fb, "y": t + vent_y}}}
+            "paraflex": {"front_depth": front_depth, "panel": t, "folds": folds, "junction_height": junction_height,
+                         "htr_length": htr_length}}
 
 
-# sub: 15" — vent ~32 Hz, front resonator ~70 Hz
-PARAFLEX_SUB = paraflex_params(0.45, 1.10, 0.55, 0.25, 0.12, 0.06, 32.0, 0.28, 0.0 + 0.165 + 0.015)
-# top: LaVoce 10" (real driver) — vent ~65 Hz, resonator ~140 Hz
-PARAFLEX_TOP = paraflex_params(0.30, 0.60, 0.33, 0.16, 0.07, 0.035, 65.0, 0.16, 0.106 + 0.015)
-# mid: 6.5" — vent ~100 Hz, resonator ~230 Hz
-PARAFLEX_MID = paraflex_params(0.20, 0.36, 0.21, 0.10, 0.045, 0.02, 100.0, 0.09, 0.066 + 0.015)
+# sub: the thesis case (ch. 5.2): HTR 0.5 m + 0.2 m shared, LTR 2.5 m (+0.2 shared), areas ~2000 cm2,
+# driver = the thesis' 15" (hovorka-thesis-15); thesis tunings 95 Hz (HTR) / 29.5 Hz (LTR)
+PARAFLEX_SUB = paraflex_params(0.55, 1.00, 0.85, 0.38, 0.22, 0.40, folds=3)
+# top: same layout scaled for the LaVoce 10" (real driver)
+PARAFLEX_TOP = paraflex_params(0.34, 0.62, 0.50, 0.25, 0.12, 0.26, folds=3)
+# mid: 6.5"
+PARAFLEX_MID = paraflex_params(0.22, 0.40, 0.29, 0.17, 0.075, 0.15, folds=3)
 
-PARAFLEX_NOTE = ("Approximation of the para-flex idea: driver on a full-height partition; the front chamber is a "
-                 "quarter-wave resonator opening through a bottom mouth; the rear chamber vents INTO the front "
-                 "resonator near its mouth. The vent and the resonator are tuned to two different frequencies "
-                 "and work in parallel like a high-order bandpass.")
+PARAFLEX_NOTE = ("Para-flex after Hovorka (TU Graz, 2023): two quarter-wave lines sharing one mouth. The driver lies "
+                 "on a horizontal panel and fires down: its front drives the short High Tuned Resonator (the front "
+                 "column), its back the long, folded Low Tuned Resonator that winds through the rear and joins the "
+                 "front column just above the mouth. "
+                 "Two resonances (LTR low, HTR about 1.5-2 octaves higher) combine like a high-order bandpass; "
+                 "expect response ripple that wants DSP equalisation.")
 
 
 def _paraflex(name, params, driver_id, f_range, step_asset=None):
@@ -111,12 +113,14 @@ def _paraflex(name, params, driver_id, f_range, step_asset=None):
         p.enclosure = EnclosureSpec(kind="wizard", params=params)
     fr = wizard.frame(params)
     p.sweep.ref = [fr["outer"][0] / 2, fr["outer"][1] / 2, fr["baffle_z_outer"]]
+    p.sweep.points_per_octave = 16  # the two-line response is detailed
     p.sweep.forward, p.sweep.up = [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]
     return _sweep(p, *f_range)
 
 
 def paraflex_sub(step_asset=None):
-    return _paraflex('Para-flex sub 15"', PARAFLEX_SUB, "generic-15-sub", (15.0, 250.0), step_asset)
+    return _paraflex('Para-flex sub 15" (TU Graz thesis case)', PARAFLEX_SUB, "hovorka-thesis-15", (15.0, 250.0),
+                     step_asset)
 
 
 def paraflex_top():
@@ -143,15 +147,15 @@ EXAMPLES = [
     Example("tl_10", "Folded transmission line 10\"", 4, "Two-fold quarter-wave line, real LaVoce driver.",
             "A long folded channel behind the driver: its quarter-wave resonance reinforces the bass. "
             "The line-pressure maps show the standing waves.", tl_lavoce),
-    Example("paraflex_sub", "Para-flex sub 15\"", 5, "Two parallel resonators; imported-CAD workflow.",
-            "Front quarter-wave resonator (~70 Hz) + rear chamber venting into it near the mouth (~32 Hz). "
-            "Delivered as an imported STEP model with drivers, listening axis and probes already set up.",
+    Example("paraflex_sub", 'Para-flex sub 15" (thesis case)', 5, "The TU Graz para-flex, rebuilt; imported-CAD workflow.",
+            "Hovorka's thesis geometry and driver: the front of the cone drives a 0.7 m High Tuned Resonator "
+            "(thesis: 95 Hz), the back a 2.7 m folded Low Tuned Resonator (thesis: 29.5 Hz), sharing one mouth. "
+            "Delivered as an imported STEP model with drivers, axis and probes set up.",
             paraflex_sub, import_route=True, params=PARAFLEX_SUB),
-    Example("paraflex_top", 'Para-flex top 10"', 5, "The para-flex idea scaled up for a mid-bass top cabinet.",
-            'Real LaVoce 10" driver; vent ~65 Hz and front resonator ~140 Hz give a strong upper-bass band '
-            "for a top box.", paraflex_top),
+    Example("paraflex_top", 'Para-flex top 10"', 5, "The thesis layout scaled up for a mid-bass top.",
+            'Real LaVoce 10" driver, firing down into a short front line; the rear line folds through the cabinet.',
+            paraflex_top),
     Example("paraflex_mid", 'Para-flex mid 6.5"', 5, "A compact para-flex for the midrange.",
-            '6.5" driver; vent ~100 Hz and resonator ~230 Hz. The same two-resonator principle a full octave '
-            "higher.", paraflex_mid),
+            '6.5" driver, same two-line layout scaled to the midrange.', paraflex_mid),
 ]
 BY_ID = {e.id: e for e in EXAMPLES}

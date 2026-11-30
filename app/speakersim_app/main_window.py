@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         from .panels.setup_panel import SetupPanel
         self.setup = SetupPanel()
         self.setup.action.connect(self._setup_action)
+        self.setup.placementChanged.connect(self._placement_changed)
         self.d_setup = self._dock("Setup", self.setup, Qt.LeftDockWidgetArea)
         self.tabifyDockWidget(self.d_tree, self.d_setup)
         self.tree.setMinimumWidth(300)
@@ -531,6 +532,11 @@ class MainWindow(QMainWindow):
         fn = acts.get(key)
         if fn:
             fn()
+
+    def _placement_changed(self, pl):
+        self.doc.project.sweep.placement = pl
+        names = {"free": "free space", "floor": "on the floor", "floor_back": "floor + back wall", "corner": "corner"}
+        self._changed(f"placement: {names.get(pl.get('preset'), pl.get('preset'))}")
 
     def preview_mesh(self):
         from PySide6.QtCore import QThread, Signal as _Sig

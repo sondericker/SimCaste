@@ -54,8 +54,15 @@ class _Card(QFrame):
         return b
 
 
+PRESETS = [("free", "Free space", "No boundaries (anechoic, 4π)"),
+           ("floor", "On the floor", "Floor reflection (2π)"),
+           ("floor_back", "Floor + wall", "Floor and the wall behind (π)"),
+           ("corner", "Corner", "Floor + back wall + side wall (π/2)")]
+
+
 class SetupPanel(QScrollArea):
     action = Signal(str)
+    placementChanged = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -88,21 +95,76 @@ class SetupPanel(QScrollArea):
                                 "SimCaste measures air speed and port output inside the duct")
         self.c_probe.add_button("Interior probe", A("point_probe"), tip="Click an inside wall: records the pressure "
                                 "5 cm into the air")
-        self.c_sim = _Card(5, "Simulation settings")
+        self.c_place = _Card(5, "Placement (room boundaries)")
+        from PySide6.QtWidgets import QButtonGroup, QComboBox, QDoubleSpinBox, QFormLayout
+        self.place_group = QButtonGroup(self)
+        for i, (key, txt, tip) in enumerate(PRESETS):
+            b = QPushButton(txt); b.setCheckable(True); b.setAutoDefault(False); b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=key: self._place(preset=k))
+            self.place_group.addButton(b)
+            self.c_place.buttons.addWidget(b, i // 2, i % 2)
+            setattr(self, f"b_place_{key}", b)
+        pf = QFormLayout(); pf.setHorizontalSpacing(10)
+        self.sp_floor, self.sp_back, self.sp_side = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
+        for sp, key in ((self.sp_floor, "floor"), (self.sp_back, "back"), (self.sp_side, "side")):
+            sp.setDecimals(1); sp.setKeyboardTracking(False)
+            sp.valueChanged.connect(lambda v, k=key: self._place(**{k: v * self._ls}))
+        self.side_dir = QComboBox(); self.side_dir.addItems(["left", "right"])
+        self.side_dir.currentTextChanged.connect(lambda t: self._place(side_dir=t))
+        self.lab_floor, self.lab_back, self.lab_side = QLabel("Gap to floor"), QLabel("Gap to back wall"), QLabel("Gap to side wall")
+        pf.addRow(self.lab_floor, self.sp_floor)
+        pf.addRow(self.lab_back, self.sp_back)
+        pf.addRow(self.lab_side, self.sp_side)
+        pf.addRow(QLabel("Side wall on the"), self.side_dir)
+        self.c_place.layout().addLayout(pf)
+        self.c_sim = _Card(6, "Simulation settings")
         self.c_sim.add_button("Frequency range…", A("edit_sweep"))
         self.c_sim.add_button("Mesh quality…", A("edit_mesh"))
         self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Build the mesh and show it, with its size")
-        self.c_pre = _Card(6, "Preflight")
+        self.c_pre = _Card(7, "Preflight")
         self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True, row=0, col=0)
-        for c in (self.c_enc, self.c_drv, self.c_axis, self.c_probe, self.c_sim, self.c_pre):
+        for c in (self.c_enc, self.c_drv, self.c_axis, self.c_probe, self.c_place, self.c_sim, self.c_pre):
             v.addWidget(c)
         v.addStretch(1)
         self.setWidget(host)
         self._lib = DriverLibrary()
 
+    def _place(self, **kw):
+        if getattr(self, "_loading", False) or getattr(self, "_doc", None) is None:
+            return
+        pl = dict(self._doc.project.sweep.placement or {})
+        pl.update(kw)
+        self.placementChanged.emit(pl)
+
+    def _refresh_placement(self, p):
+        from ..units import LENGTH
+        self._loading = True
+        s, lab, dec = LENGTH[p.units]
+        self._ls = s
+        pl = p.sweep.placement or {"preset": "free"}
+        preset = pl.get("preset", "free")
+        for key, *_ in PRESETS:
+            getattr(self, f"b_place_{key}").setChecked(key == preset)
+        need = {"free": (), "floor": ("floor",), "floor_back": ("floor", "back"),
+                "corner": ("floor", "back", "side")}[preset]
+        for key, sp, labw in (("floor", self.sp_floor, self.lab_floor), ("back", self.sp_back, self.lab_back),
+                              ("side", self.sp_side, self.lab_side)):
+            sp.setSuffix(f" {lab}"); sp.setRange(0, 3.0 / s); sp.setSingleStep(1 if lab == "in" else 10 if lab == "mm" else 1)
+            sp.setValue(pl.get(key, 0.0) / s)
+            sp.setVisible(key in need); labw.setVisible(key in need)
+        self.side_dir.setCurrentText(pl.get("side_dir", "left"))
+        self.side_dir.setVisible("side" in need)
+        self.side_dir.parentWidget()
+        txt = {k: d for k, _, d in PRESETS}[preset]
+        self.c_place.set_state("ok", txt + ". Boundaries are rigid mirrors in the far field (image method); "
+                                     "they apply to the next simulation run.")
+        self._loading = False
+
     def refresh(self, doc, running=False):
         t = theme.current()
+        self._doc = doc
         p = doc.project
+        self._refresh_placement(p)
         self._lib = DriverLibrary()
         items = preflight.checks(p, self._lib)
         enc = p.enclosure
