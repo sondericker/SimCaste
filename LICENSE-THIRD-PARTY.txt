@@ -1,0 +1,27 @@
+SpeakerSim by Subcaste Sound bundles the following open-source components.
+Each remains under its own licence; full texts are distributed with the respective packages.
+
+PySide6 6.12.0: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only  ()
+shiboken6 6.12.0: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only  ()
+vtk 9.7.2: BSD  (https://vtk.org)
+pyvista 0.49.3: MIT  ()
+pyvistaqt 0.14.1: MIT  ()
+pyqtgraph 0.14.0: MIT  (http://www.pyqtgraph.org)
+netgen-mesher 6.2.2608: LGPL-2.1-only  ()
+scipy 1.18.1: Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Develope  ()
+numpy 2.5.5: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0  ()
+trimesh 5.2.2: The MIT License (MIT)  ()
+meshio 5.3.5: The MIT License (MIT)  ()
+matplotlib 3.11.2: License agreement for matplotlib versions 1.3.0 and later  ()
+scikit-image 0.26.0: Files: *  ()
+fast_simplification 0.2.0: MIT  ()
+QtPy 2.4.3: MIT  (https://github.com/spyder-ide/qtpy)
+scooby 0.12.1: MIT  ()
+pillow 13.0.0: MIT-CMU  ()
+bempp-cl 0.4.2: Copyright 2019-2020 The Bempp Team (www.bempp.com)  ()
+networkx 3.7: BSD-3-Clause  ()
+rtree 1.4.1: MIT  ()
+
+Qt for Python (PySide6) is used under the GNU LGPL v3. The Qt libraries are shipped as separate
+shared libraries in this folder and may be replaced by the user with compatible versions.
+Source code for Qt and PySide6: https://code.qt.io/ .

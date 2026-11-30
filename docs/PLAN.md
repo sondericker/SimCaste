@@ -4,7 +4,7 @@
 > Update the **Status** checklist and the **Decision log** whenever something is finished or decided.
 
 ## Status (update as work progresses)
-Last updated: 2026-11-29
+Last updated: 2026-11-29 (evening)
 
 **Engine (done before the GUI work started)**
 - [x] Helmholtz FEM solver (scikit-fem P2, BGT absorbing sphere, Kirchhoff-Helmholtz far field), `fem/solver.py`
@@ -25,27 +25,43 @@ Last updated: 2026-11-29
 - [x] Subcaste Sound branding: palette/QSS (`theme/__init__.py`), brand assets + icon, splash, welcome page, About (`brand_ui.py`), branded 3D look (charcoal cabinet, dark cones with red surrounds) and plots (red primary series)
 - Also done early: minimal wizard (`geometry/wizard.py`: sealed + ported round port), display tessellation (`geometry/tessellate.py`), quick results dock (SPL/impedance/excursion; Xmax line; log axis 20/50/100…)
 
-**Phase 1: Geometry, drivers, 3D placement**: in progress
-- [x] Wizard engine: sealed, ported (round/slot), folded quarter-wave/TL (N folds, taller closed-end channel), 4th-order bandpass; mounts + automatic probes (port mid-duct, TL line path + mouth, chambers): `geometry/wizard.py`
+**Phase 1: Geometry, drivers, 3D placement**: done
+- [x] Wizard engine: sealed, ported (round/slot), folded quarter-wave/TL (N folds, taller closed-end channel), 4th-order bandpass; mounts + automatic probes: `geometry/wizard.py`
 - [x] Instant preview models + alignments (closed/vented/1-D lossy TL/bandpass; Qtc, QB3, Fs-tuned line): `lumped/preview.py`
-- [x] Wizard design solver + plain-language checks (Xmax at power, port noise, EBP, port/driver fit, auto "make the port fit"): `geometry/wizard_design.py`
-- [x] Visual 5-step wizard dialog (illustrated type cards, driver match verdict + glossary, live response/excursion/port-speed/impedance preview vs recommendation, to-scale section + 3D preview, review + run): `app/.../wizard/`
-- [ ] Driver library manager (browse, add/edit with T/S validation, import/export)
-- [ ] STEP/STL import with report + unit guess
-- [ ] Driver placement/editing on picked faces; inspector editing
-- Earlier plan line follows: Start with: editable wizard dialog (sealed/ported first, then QW/TL), STEP/STL import with report, driver library panel, drag-to-place drivers on picked faces.
-- Known nits: the port bore looks faceted in the viewport (display tessellation too coarse on small faces); the inspector is read-only.
+- [x] Wizard design solver + plain-language checks + auto "make the port fit": `geometry/wizard_design.py`
+- [x] Visual 5-step wizard dialog (type cards, driver match + glossary, live preview, to-scale section + 3D, review): `app/.../wizard/`
+- [x] Driver library manager (browse/search, add/edit in datasheet units with live T/S validation, duplicate, import/export): `panels/driver_library.py`
+- [x] Import (STEP exact / STL repaired) with report, unit guess and **orientation** (live 3D UP/FRONT arrows, 90° rotations; `EnclosureSpec.rotations`, `geometry/orient.py`): `panels/import_dialog.py`
+- [x] **Setup checklist** dock (Enclosure → Drivers → Listening axis → Ports & probes → Simulation → Preflight): `panels/setup_panel.py`, `project/preflight.py`
+- [x] Picking in the main 3D view: drivers (snap to existing cut-outs via `tessellate.nearest_opening`), listening axis from a panel or driver, port probes (snap to opening, measured inside the duct), interior probes; axis arrow + probe markers drawn in the viewport
+- [x] Editable Properties: drivers (label, model, XYZ, direction, flip, hole, delete), listening axis, probes, mesh quality, sweep (range, density, sphere points, snapshots, losses)
+- [x] Undo/redo (snapshot history, coalesced spin edits), run rename/delete/compare (tree context menu)
 
-**Phase 2: Mesh & run**: not started (basic Run/Cancel/progress/ETA already works from Phase 0)
-**Phase 3: Results / graphs / 3D field**: in progress
-- [x] Field probes sampled every frequency (point / disc flux / line path): `fem/probes.py`, stored in SweepResult.G; wizard adds port (mid-duct) + interior probes
-- [x] Full-sphere far field (Fibonacci, `sweep.sphere_points`, default 256) for sound power / DI
-- [x] Analysis engine `post/analysis.py`: SPL/phase/min-phase/excess phase+GD, CTA-2034 spinorama (LW/ER/SP/PIR/DIs), beamwidth, polar maps, impedance (R/X/peaks with Q), power/efficiency, excursion/velocity/acceleration, port velocity/Mach/monopole SPL, max SPL (excursion/thermal/port limits), impulse/step/ETC/CSD, F3/F6/F10/ripple/fb. Tests: `test_analysis.py` (port velocity vs lumped ±12 %, sound power vs monopole ±1 dB, DI≈0 at LF, min-phase, resonance Q)
-- [x] Analysis workspace (`app/.../analysis/`): ~35 graph types in a catalogue, 1/2/3/4-panel layouts + presets, linked crosshair, A/B cursors with deltas, markers, peak/dip finder with Q, band statistics (mean/ripple/slope/σ), reference line, smoothing, normalisation, run overlays + difference mode, PNG/clipboard/CSV/FRD/ZMA export, key-metrics dashboard, live drive & crossover panel, Design | Analysis mode switch
-- [x] 3D field view (section-plane SPL / animated pressure / phase with cabinet; directivity balloon): `post/field.py`, `analysis/field_view.py`
-- [ ] Report export (PDF/HTML summary of a run)
-**Phase 4: Engine scale + viscothermal losses**: not started, re-confirm with the user first
-**Phase 5: Packaging / installers**: not started, re-confirm with the user first
+**Phase 2: Mesh & run**: done
+- [x] Quality presets + DOF/time estimate (Properties ▸ Mesh), mesh preview in the viewport (Design ▸ Preview mesh, `M`)
+- [x] Preflight gate before running; progress, ETA, cancel; runs stored per project
+
+**Phase 3: Results / graphs / 3D field**: done
+- [x] Field probes (point / disc flux / line path) + full-sphere far field
+- [x] Analysis engine `post/analysis.py` (see tests `test_analysis.py`)
+- [x] Analysis workspace: ~37 graph types, layouts/presets, linked cursor, A/B, markers, peaks with Q, band stats, ref line, smoothing, normalisation, overlays + difference, exports, metrics dashboard, live drive & crossover
+- [x] 3D field view (section-plane SPL / animated pressure / phase; directivity balloon)
+- [x] Design report PDF (`post/report.py`; File ▸ Export report, `speakersim report x.ssim out.pdf`) and Help ▸ Quick start (F1)
+
+**Phase 4: Engine scale + accuracy**: done
+- [x] Clustered sweep: one LU per half-octave, LU-preconditioned GMRES for members (3.7× faster on the example, identical to 1e-10): `fem/simulation.run_sweep(method="auto")`
+- [x] Viscothermal boundary-layer losses (thin-layer wall condition) validated against Kirchhoff duct theory to 1.8 %: `fem/solver.boundary_layer_terms`, `test_losses.py`; on by default (`sweep.boundary_losses`)
+
+**Phase 5: Packaging**: in progress
+- [x] PyInstaller one-folder spec (`packaging/speakersim.spec`, entry `packaging/launch.py`), build script with frozen smoke test (`tools/build_windows.ps1`), Inno Setup installer with `.ssim` association (`packaging/installer.iss`), third-party licence notice (`LICENSE-THIRD-PARTY.txt`)
+- [x] Frozen build verified on Windows: 739 MB one-folder app starts, renders, and runs a full simulation in a spawned worker (OCCT DLLs bundled + `packaging/rthook_netgen.py`)
+- [ ] Installer: needs Inno Setup 6 installed (script ready); macOS build needs a Mac (GitHub Actions matrix still to set up)
+
+**Ideas / next**
+- Real driver datasheets in the built-in library (only one verified entry today)
+- Line-path probe picking for imported TL models (wizard TLs get one automatically)
+- Multi-run parameter sweeps (e.g. port length variations) and optimisation
+- Room/half-space boundary (floor) option; listening distance other than 1 m
 
 ## Decision log
 - 2026-11-29: GUI stack = PySide6 + PyVista/VTK + pyqtgraph (pure Python). The user chose it over Electron/Tauri. The machine has only Python (no Node/Rust).
@@ -60,6 +76,9 @@ Last updated: 2026-11-29
 - 2026-11-29: The user said "go ahead and finish": treat Phases 4–5 as approved. Priority: extensive scientific analysis with "fancy graphs of all kinds and flavors" plus analysis tools.
 - 2026-11-29: Port flux is measured with a disc probe at mid-duct, not at the mouth: at the mouth plane the flow spreads and the central-difference gradient under-reads by ~18 %.
 - 2026-11-29: Impulse/CSD: linear grid df <= f0/16, low-end slope extrapolation (no brick wall), 1/8-record pre-delay against circular wrap; CSD slices start at the impulse onset, not the peak.
+- 2026-11-29: Import workflow decision: the import dialog only handles geometry (units, STL repair, orientation); drivers, listening axis and probes are set up in the main 3D view through the Setup checklist, which also guides wizard projects. Reason: one set of picking tools for every project, no duplicated 3D UI in a modal wizard.
+- 2026-11-29: Listening axis: `sweep.ref/forward/up`; if unset it follows the first driver. Port probes from picks are placed ~1 equivalent radius inside the duct (mouth-plane flux under-reads).
+- 2026-11-29: Saved dock layouts are versioned (`LAYOUT_VERSION` in main_window.py): bump it whenever docks change.
 - 2026-11-29: Simulations run in a separate process (spawn) so the UI never blocks and Cancel is clean.
 
 ## How to resume after an interruption
