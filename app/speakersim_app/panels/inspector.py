@@ -46,6 +46,9 @@ class Inspector(QScrollArea):
         form = QFormLayout(); form.setLabelAlignment(Qt.AlignLeft); form.setHorizontalSpacing(14)
         lay.addLayout(form)
         self.setWidget(w)
+        from PySide6.QtCore import QTimer
+        from ..explain import tag_form
+        QTimer.singleShot(0, lambda f=form: tag_form(f))  # after the page has been filled in
         return lay, form
 
     def _ro(self, form, k, v):

@@ -92,6 +92,16 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
         self._build_statusbar()
         self._restore_window()
+        from .explain import ExplainManager, tag
+        self.eli5 = ExplainManager(self, self.eli5_btn)
+        tag(self.eli5_btn, "act:explain")
+        tag(self.viewport, "panel:viewport"); tag(self.tree, "panel:tree"); tag(self.inspector, "panel:properties")
+        tag(self.log_panel, "panel:log"); tag(self.analysis, "panel:analysis")
+        for a, k in ((self.a_run, "act:run"), (self.a_xray, "act:xray"), (self.a_clip, "act:section")):
+            for w in a.associatedObjects():
+                if isinstance(w, QWidget):
+                    tag(w, k)
+        tag(self.mode_btns["design"], "act:design"); tag(self.mode_btns["analysis"], "act:analysis")
         self.new_document(example=False)
 
     # ------------------------------------------------------------------ layout helpers
@@ -142,7 +152,7 @@ class MainWindow(QMainWindow):
         self.a_dark = A("Dark theme", lambda: self._set_theme("dark"), checkable=True)
         self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
-        self.a_guide = A("Quick start guide", self._guide, "F1")
+        self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
         self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
                           tip="A multi-page PDF of the selected run: metrics and the key graphs")
         self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
@@ -234,6 +244,10 @@ class MainWindow(QMainWindow):
             tb.addWidget(b)
             self.mode_btns[key] = b
         gap = QWidget(); gap.setFixedWidth(18); tb.addWidget(gap)
+        self.eli5_btn = QToolButton(); self.eli5_btn.setText("ELI5")
+        self.eli5_btn.setToolTip("Explain the selected thing in plain words (F1)")
+        tb.addWidget(self.eli5_btn)
+        gap2 = QWidget(); gap2.setFixedWidth(10); tb.addWidget(gap2)
         run_btn = QToolButton(); run_btn.setDefaultAction(self.a_run); run_btn.setObjectName("primary")
         run_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.a_run.setIcon(icon("run", theme.current().accent_text))

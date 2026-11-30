@@ -87,6 +87,11 @@ class GraphPanel(QFrame):
             b.toggled.connect(lambda *_: self.redraw())
             hdr.addWidget(b)
         hdr.addWidget(self.freq_spin)
+        from ..explain import tag
+        for b, k in ((self.b_ab, "tool:ab"), (self.b_peaks, "tool:peaks"), (self.b_band, "tool:band"),
+                     (self.b_target, "tool:ref"), (self.b_marker, "tool:mark")):
+            tag(b, k)
+        self.setFocusPolicy(Qt.ClickFocus)
         self.b_menu = _tool("⋯", "Export and graph options", checkable=False)
         self.b_menu.setPopupMode(QToolButton.InstantPopup)
         self.b_menu.setMenu(self._build_menu())
@@ -163,6 +168,7 @@ class GraphPanel(QFrame):
     # ------------------------------------------------------------------ drawing
     def redraw(self):
         gd = BY_ID.get(self.graph_id)
+        self.setProperty("eli5", f"graph:{self.graph_id}")
         dsets = self.session.datasets()
         self.freq_spin.setVisible(bool(gd and gd.freq_param))
         if gd and gd.freq_param and dsets and self.freq_spin.value() <= 1:
@@ -653,6 +659,9 @@ class GraphPanel(QFrame):
             b.setTextFormat(Qt.RichText)
             c = QLabel(detail); c.setObjectName("dim"); c.setWordWrap(True)
             v.addWidget(a); v.addWidget(b); v.addWidget(c)
+            from ..explain import tag
+            from ..explain_kb import topic_for_label
+            tag(card, topic_for_label(title)); card.setFocusPolicy(Qt.ClickFocus)
             g.addWidget(card, i // cols, i % cols)
         g.setRowStretch(len(spec.cards) // cols + 1, 1)
         sc.setWidget(host)

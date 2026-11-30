@@ -46,6 +46,11 @@ class _DriverDrive(QFrame):
         v.addLayout(form)
         for w in (self.volt, self.gain, self.delay, self.hp_f, self.lp_f):
             w.valueChanged.connect(self._emit)
+        from ..explain import tag
+        for w, k in ((self.volt, "drive:voltage"), (self.gain, "drive:gain"), (self.delay, "drive:delay"),
+                     (self.pol, "drive:polarity"), (self.hp_type, "drive:hp"), (self.hp_f, "drive:hp"),
+                     (self.lp_type, "drive:lp"), (self.lp_f, "drive:lp")):
+            tag(w, k)
         for w in (self.enabled, self.pol):
             w.toggled.connect(self._emit)
         for w in (self.hp_type, self.lp_type):
@@ -94,6 +99,8 @@ class DrivePanel(QWidget):
         while self.v.count():
             w = self.v.takeAt(0).widget()
             if w:
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
         for inst in doc.project.drivers:
             w = _DriverDrive(inst)

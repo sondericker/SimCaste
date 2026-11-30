@@ -123,6 +123,13 @@ class SetupPanel(QScrollArea):
         self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Build the mesh and show it, with its size")
         self.c_pre = _Card(7, "Preflight")
         self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True, row=0, col=0)
+        from ..explain import tag
+        for c, k in ((self.c_enc, "setup:enclosure"), (self.c_drv, "setup:drivers"), (self.c_axis, "setup:axis"),
+                     (self.c_probe, "setup:probes"), (self.c_place, "setup:placement"),
+                     (self.c_sim, "setup:simulation"), (self.c_pre, "setup:preflight")):
+            tag(c, k)
+        for key, *_ in PRESETS:
+            tag(getattr(self, f"b_place_{key}"), f"place:{key}")
         for c in (self.c_enc, self.c_drv, self.c_axis, self.c_probe, self.c_place, self.c_sim, self.c_pre):
             v.addWidget(c)
         v.addStretch(1)

@@ -47,6 +47,10 @@ no new solve.</li>
 <li>Export graphs (PNG, CSV, FRD/ZMA) or a full <b>design report</b> (File ▸ Export report).</li>
 </ul>
 
+<h3 style="color:{accent}">Not sure what something means?</h3>
+<p>Click it (a field, a graph, a panel, a button) and press <b>F1</b>, or click the <b>ELI5</b> button in the top bar.
+The button flashes when the thing you picked has an explanation.</p>
+
 <h3 style="color:{accent}">Keyboard</h3>
 <table cellspacing="6">
 <tr><td><b>Ctrl+Shift+N</b></td><td>New design wizard</td><td><b>F5</b></td><td>Run simulation</td></tr>
@@ -54,6 +58,7 @@ no new solve.</li>
 <tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>Undo / redo</td><td><b>M</b></td><td>Preview mesh</td></tr>
 <tr><td><b>0 1 3 7</b></td><td>Iso / front / side / top view</td><td><b>X / C</b></td><td>X-ray / section</td></tr>
 <tr><td><b>Ctrl+L</b></td><td>Driver library</td><td><b>Esc</b></td><td>Cancel picking</td></tr>
+<tr><td><b>F1</b></td><td>ELI5: explain what you selected</td><td><b>Shift+F1</b></td><td>This guide</td></tr>
 </table>
 """
 

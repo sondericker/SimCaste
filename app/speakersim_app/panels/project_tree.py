@@ -74,6 +74,11 @@ class ProjectTree(QTreeWidget):
 
     def _sel(self):
         k = self._current_key()
+        kind = k[0] if k else None
+        self.setProperty("eli5", {"enclosure": "item:enclosure", "driver": "item:driver", "drivers": "item:driver",
+                                  "axis": "item:axis", "probes": "item:probes", "probe": "item:probes",
+                                  "mesh": "item:mesh", "sweep": "item:sweep", "run": "item:run",
+                                  "runs": "item:run"}.get(kind, "panel:tree"))
         self.selected.emit(*(k if k else (None, None)))
 
     def contextMenuEvent(self, e):

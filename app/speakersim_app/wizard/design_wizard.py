@@ -134,6 +134,8 @@ class TypeCard(QPushButton):
             v.addWidget(w)
         v.addStretch(1)
         sk.setAttribute(Qt.WA_TransparentForMouseEvents)
+        from ..explain import tag
+        tag(self, f"type:{kind}")
 
 
 class DesignWizard(QDialog):
@@ -291,6 +293,8 @@ class DesignWizard(QDialog):
         right.addStretch(1)
         h.addLayout(right, 2)
         self.pages.addWidget(w)
+        from ..explain import tag
+        tag(self.table, "panel:driver_table")
         self._fill_drivers()
 
     def _fill_drivers(self):
@@ -402,9 +406,11 @@ class DesignWizard(QDialog):
         self.p_x = pk.freq_plot(None, "Cone excursion (peak)", "mm")
         self.p_v = pk.freq_plot(None, "Air speed (peak)", "m/s")
         self.p_z = pk.freq_plot(None, "|Z|", "Ω")
-        for wdg, n in ((self.p_spl, "Response"), (self.p_x, "Cone excursion"), (self.p_v, "Port air speed"),
-                       (self.p_z, "Impedance")):
+        from ..explain import tag
+        for wdg, n, k in ((self.p_spl, "Response", "graph:spl"), (self.p_x, "Cone excursion", "graph:x"),
+                          (self.p_v, "Port air speed", "graph:port_v"), (self.p_z, "Impedance", "graph:z")):
             self.tune_tabs.addTab(wdg, n)
+            tag(wdg, k)
         rv = QVBoxLayout()
         self.big_numbers = QLabel(""); self.big_numbers.setTextFormat(Qt.RichText)
         rv.addWidget(self.big_numbers)
@@ -434,6 +440,8 @@ class DesignWizard(QDialog):
             lab = QLabel(label); lab.setToolTip(tip); widget.setToolTip(tip)
             f.addRow(lab, widget)
             self.ctl[key] = widget
+            from ..explain import tag
+            tag(widget, f"wiz:{key}"); tag(lab, f"wiz:{key}")
             if isinstance(widget, ValueSlider):
                 widget.valueChanged.connect(lambda v, k=key: self._ctl_changed(k, v))
 
@@ -552,14 +560,18 @@ class DesignWizard(QDialog):
         self.prop = QComboBox(); self.prop.addItems(list(wd.PROPORTIONS))
         self.prop.currentTextChanged.connect(lambda s: self._shape_changed("proportions", s))
         form.addRow("Proportions", self.prop)
+        from ..explain import tag
+        tag(self.prop, "wiz:proportions")
         ls = LENGTH[self.units][0]
         self.wall = ValueSlider(0.009, 0.05, 0.019, f" {LENGTH[self.units][1]}", ls, log=False, decimals=2)
         self.wall.valueChanged.connect(lambda v: self._shape_changed("wall", v))
         form.addRow("Wall thickness", self.wall)
+        tag(self.wall, "wiz:wall")
         self.folds = QComboBox(); self.folds.addItems(["Automatic"] + [str(i) for i in range(0, 7)])
         self.folds.currentIndexChanged.connect(lambda i: self._shape_changed("folds", None if i == 0 else i - 1))
         self.folds_label = QLabel("Line folds")
         form.addRow(self.folds_label, self.folds)
+        tag(self.folds, "wiz:folds")
         left.addLayout(form)
         self.fix_btn = QPushButton("Make the port fit automatically"); self.fix_btn.setObjectName("primary")
         self.fix_btn.clicked.connect(self._fix_port)

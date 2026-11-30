@@ -165,6 +165,11 @@ class AnalysisWorkspace(QWidget):
         split.setSizes([240, 1100, 310])
         split.setStretchFactor(1, 1)
 
+        from ..explain import tag
+        for w, k in ((self.smooth, "view:smoothing"), (self.norm, "view:normalize"), (self.norm_f, "view:normalize"),
+                     (self.range, "view:range"), (self.c_contrib, "view:contrib"), (self.c_diff, "view:diff"),
+                     (self.catalog, "panel:catalog")):
+            tag(w, k)
         self.session.markersChanged.connect(self._refresh_markers)
         self.session.changed.connect(self._refresh_catalog)
         self.set_layout("4")

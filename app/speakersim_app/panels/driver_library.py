@@ -76,6 +76,8 @@ class DriverLibraryDialog(QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.setSortingEnabled(True)
         self.table.itemSelectionChanged.connect(self._select)
+        from ..explain import tag
+        tag(self.table, "panel:driver_table")
         lv.addWidget(self.table, 1)
         self.count = QLabel(""); self.count.setObjectName("dim"); lv.addWidget(self.count)
         row = QHBoxLayout()
@@ -112,6 +114,8 @@ class DriverLibraryDialog(QDialog):
                         w.setPlaceholderText("—")
                     w.textEdited.connect(self._changed)
                 self.fields[key] = w
+                from ..explain import tag
+                tag(w, f"param:{key}")
                 form.addRow(f"{label}" + (f" ({unit})" if unit else ""), w)
             grid.addWidget(box, gi // 2, gi % 2)
         notes = QGroupBox("Source & notes"); nf = QFormLayout(notes)
