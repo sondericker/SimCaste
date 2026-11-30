@@ -8,12 +8,15 @@ The user is moving to their Mac and will ask Claude to "pick up where we left of
 **no chat history and no memory** from the Windows PC: this section, `CLAUDE.md` and the rest of this file
 are the whole context.
 
-**How the code gets to the Mac.** There is no online remote. The user carries the git bundle
-`SimCaste.bundle`, which holds every branch; work is on branch **`app-phase0`**, last commit
-"Windows installer: find per-user Inno Setup…". Clone it with
-`git clone -b app-phase0 <path>/SimCaste.bundle SimCaste`, then optionally
-`git remote remove origin` so nothing points back at the bundle file. Push to GitHub only if the user
-explicitly asks and gives a repo URL; it must be a private repo.
+**How the code gets to the Mac.** The project is on GitHub as a **private** repo owned by the
+user's account: **https://github.com/sondericker/SimCaste**. Work is on branch **`app-phase0`**; `main` is
+older. Clone with `git clone -b app-phase0 https://github.com/sondericker/SimCaste.git SimCaste`. The Mac
+needs a GitHub sign-in first: `brew install gh` (or the installer from cli.github.com), then
+`gh auth login --web` (device code, user approves in the browser), then `gh auth setup-git`.
+Fallback with no network login: the git bundle `SimCaste.bundle` the user may have copied
+(`git clone -b app-phase0 <path>/SimCaste.bundle SimCaste`).
+Commit and push to `origin app-phase0` at the end of each work session so Windows and Mac stay in sync;
+keep the repo private.
 
 **State: everything below is done, tested and committed on Windows.**
 - 56 tests pass (`pytest -q`, about 1.5 min).
