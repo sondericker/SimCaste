@@ -60,3 +60,23 @@ def test_tl_quarter_wave_reinforcement():
     fq = 343.2 / (4 * L)
     v = r["port_v_peak"]
     assert abs(f[m][np.argmax(v[m])] - fq) / fq < 0.25
+
+
+@pytest.mark.parametrize("fold", ["horizontal", "vertical"])
+@pytest.mark.parametrize("orient", ["down", "up"])
+def test_paraflex_wizard_sizes_both_tunings(fold, orient):
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry import wizard, wizard_design as wd
+    drv = DriverLibrary().get("hovorka-thesis-15")
+    c = wd.recommended("paraflex", drv)
+    c.pf_fold, c.pf_orientation = fold, orient
+    p, inst, info = wd.build(c, drv)
+    assert abs(info["fb"] / c.fb - 1) < 0.03 and abs(info["f_quarter"] / c.f_htr - 1) < 0.05
+    assert info["ltr_length"] > info["htr_length"] > info["shared_length"]
+    assert info["driver_fits"] and wizard._pf_geom(p)["ok"]
+    assert inst["axis"][1] == (1 if orient == "up" else -1)
+    assert len(list(wizard.build_solid(p).solids)) >= 1
+    pr = wd.predict(c, drv, info=info)
+    f, spl = pr["f"], pr["spl"]
+    band = (f > 0.7 * c.fb) & (f < 1.5 * c.fb)
+    assert spl[band].max() > spl[f < 0.4 * c.fb].max() + 10  # the low line resonance lifts the bass

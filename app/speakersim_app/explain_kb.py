@@ -454,3 +454,20 @@ SHORT.update({
     "sweep:range": "Lowest and highest frequency", "sweep:density": "Frequencies per octave",
     "mesh:quality": "Finer = more accurate, slower",
 })
+
+
+# para-flex wizard controls
+_t("wiz:f_htr", "High tuning (short line)",
+   "The front of the cone feeds a short channel. Like blowing across a short bottle, it rings at a high note: "
+   "this sets that note.", "It fills in the upper bass, above the long line's tuning.",
+   "Usually 1.5 to 2 octaves above the low tuning (about 3 to 4 times the frequency).")
+_t("wiz:pf_fold", "Long-line folding",
+   "The long line is too long to fit straight, so it is folded. Shelves fold it back and forth like a "
+   "zig-zag lying down; the serpentine folds it up and down like a snake standing up.",
+   "Same sound idea, different cabinet shape: shelves suit deep boxes, the serpentine suits taller ones.", "")
+_t("wiz:pf_orientation", "Orientation",
+   "Which way the driver points inside the box. Firing down puts the shared mouth at the bottom (near the "
+   "floor, good for subs); firing up puts it at the top (closer to your ears, good for mids and tops).",
+   "The floor helps bass; height helps clarity.", "")
+SHORT.update({"wiz:f_htr": "Short line (HTR) tuning", "wiz:pf_fold": "How the long line folds",
+              "wiz:pf_orientation": "Driver up or down; mouth position"})

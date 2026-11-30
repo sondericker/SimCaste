@@ -8,12 +8,17 @@ reference. All models: driver + enclosure into free space (4pi), 1 m, rms.
   tl         1-D lossy transmission line: driver back at the closed end,
              radiating mouth (Z_in = Z0 (Zr + j Z0 tan kL)/(Z0 + j Zr tan kL))
   bandpass4  sealed rear chamber + vented front chamber, port output only
+  paraflex   1-D two-line network (Hovorka): cone front -> HTR line, cone back -> LTR line,
+             both meet at a junction feeding the shared segment that radiates from the mouth
+             (transfer matrices; the cone sees p_front - p_back)
 
 Alignments (Small / Thiele approximations):
   sealed     Qtc target:  Vb = Vas / ((Qtc/Qts)^2 - 1)
   ported     QB3-like:    Vb = 15 Qts^2.87 Vas,  fb = 0.42 Fs Qts^-0.9
   tl         line tuned to Fs: L = c / (4 Fs), area ~ Sd
   bandpass4  rear as sealed Qtc 0.707, front = rear, fb = 1.4 Fs
+  paraflex   LTR tuned a little below Fs (0.85 Fs), HTR ~1.7 octaves higher (3.2 x),
+             line areas ~1.5 Sd (thesis case: 29.5 / 95 Hz with Fs 34 Hz)
 """
 from __future__ import annotations
 
@@ -53,7 +58,48 @@ def suggest(kind: str, drv: Driver) -> dict:
     elif kind == "bandpass4":
         rear = Vas / ((0.707 / Qts) ** 2 - 1) if Qts < 0.65 else Vas
         out.update(rear_volume=rear, front_volume=rear, volume=2 * rear, fb=1.4 * Fs)
+    elif kind == "paraflex":
+        fb = 0.85 * Fs
+        out.update(fb=fb, f_htr=3.2 * fb, line_length=C0 / (4 * fb), line_area=1.5 * drv.Sd)
+        out["volume"] = out["line_length"] * out["line_area"] * 1.4
+        notes.append("Long line tuned just below Fs; short line about 1.7 octaves higher.")
     return out
+
+
+def _line(k, Z0, L):
+    """ABCD matrix entries of a uniform line: [p1, U1] = [[A, B], [C, D]] [p2, U2]."""
+    c, s = np.cos(k * L), np.sin(k * L)
+    return c, 1j * Z0 * s, 1j * s / Z0, c
+
+
+def paraflex_network(f, Sd, L_htr, S_htr, L_ltr, S_ltr, L_sh, S_sh, loss=0.02):
+    """Acoustic two-line network. Returns (Zbox, mouth_per_U): the load the cone sees
+    (p_front - p_back per unit cone volume velocity) and the mouth volume velocity per unit
+    cone volume velocity. L_htr/L_ltr are the lengths up to the junction (shared part excluded)."""
+    w = 2 * np.pi * np.asarray(f, float)
+    k = w / C0 * (1 - 1j * loss)
+    k0 = w / C0
+    a_m = np.sqrt(S_sh / np.pi)
+    Zs0 = RHO0 * C0 / S_sh
+    Zr = Zs0 * ((k0 * a_m) ** 2 / 2 + 1j * 0.61 * k0 * a_m)
+    As, Bs, Cs, Ds = _line(k, Zs0, L_sh)
+    Zj = (As * Zr + Bs) / (Cs * Zr + Ds)  # looking from the junction into the shared segment
+    Ah, Bh, Ch, Dh = _line(k, RHO0 * C0 / S_htr, L_htr)
+    Al, Bl, Cl, Dl = _line(k, RHO0 * C0 / S_ltr, L_ltr)
+    Y = 1 / Zj + Ch / Dh + Cl / Dl
+
+    def solve(Uf, Ub):
+        pj = (Uf / Dh + Ub / Dl) / Y
+        Uhj = (Uf - Ch * pj) / Dh
+        Ulj = (Ub - Cl * pj) / Dl
+        pf = Ah * pj + Bh * Uhj
+        pb = Al * pj + Bl * Ulj
+        Um = (Uhj + Ulj) / (Cs * Zr + Ds)
+        return pf, pb, Um
+
+    # the cone pushes +U into the HTR (front) and draws -U from the LTR (back)
+    pf, pb, Um = solve(1.0, -1.0)
+    return pf - pb, Um
 
 
 def _radiation_resistance(w):
@@ -115,6 +161,16 @@ def predict(kind: str, drv: Driver, p: dict, V: float = 2.83, f=FREQS) -> dict:
         Up = drv.Sd * u * Zf / Zp
         pr = 1j * w * RHO0 * Up / (4 * np.pi) * np.exp(-1j * k)
         out["port_v_peak"] = np.abs(Up) / A * np.sqrt(2)
+    elif kind == "paraflex":
+        S_sh = p.get("mouth_area", p["line_area"])
+        Zbox, mU = paraflex_network(f, drv.Sd, p["htr_length"] - p["shared_length"], p.get("htr_area", p["line_area"]),
+                                    p["line_length"] - p["shared_length"], p["line_area"], p["shared_length"], S_sh,
+                                    p.get("line_loss", 0.02))
+        # _drive adds the cone's own front radiation; here the front is enclosed, which is a tiny term
+        u, Z = _drive(drv, Zbox, w, V)
+        Qm = drv.Sd * u * mU
+        pr = 1j * w * RHO0 * Qm / (4 * np.pi) * np.exp(-1j * k)
+        out["port_v_peak"] = np.abs(Qm) / S_sh * np.sqrt(2)
     else:
         raise ValueError(kind)
     out["spl"] = 20 * np.log10(np.abs(pr) / P_REF + 1e-30)

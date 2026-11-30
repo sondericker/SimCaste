@@ -36,6 +36,9 @@ class Choice:
     line_loss: float = 0.03
     rear_volume: float = 0.02
     front_volume: float = 0.02
+    f_htr: float = 90.0  # para-flex: short (high tuned) line
+    pf_fold: str = "horizontal"  # para-flex: "horizontal" shelves | "vertical" serpentine
+    pf_orientation: str = "down"  # para-flex: driver fires "down" (mouth at the bottom) | "up" (mouth at the top)
     proportions: str = "Golden ratio (0.62 : 1 : 0.62²)"
     wall: float = 0.019
     power_w: float = 100.0
@@ -58,6 +61,11 @@ def recommended(kind: str, drv: Driver) -> Choice:
         c.line_area_ratio = 1.1
     if kind == "bandpass4":
         c.rear_volume, c.front_volume = float(s["rear_volume"]), float(s["front_volume"])
+    if kind == "paraflex":
+        c.f_htr = float(s["f_htr"])
+        c.line_length = float(s["line_length"])
+        c.line_area_ratio = 1.5
+        c.line_loss = 0.02
     c.power_w = float(drv.power_aes or 50.0)
     c.port_diameter = min_port_diameter(c, drv)
     return c
@@ -97,7 +105,25 @@ def preview_params(c: Choice, drv: Driver, inner_w: float | None = None) -> dict
         from ..lumped.reference import port_end_correction
         p["port_area"] = A
         p["port_length"] = max(C0 ** 2 * A / ((2 * np.pi * c.fb) ** 2 * V) - port_end_correction(np.sqrt(A / np.pi)), 0.005)
+    if c.kind == "paraflex":
+        p.update(_pf_targets(c, drv))
     return p
+
+
+def _pf_targets(c: Choice, drv: Driver, info: dict | None = None) -> dict:
+    """1-D line lengths/areas for the para-flex preview: from the built geometry when known,
+    otherwise from the tuning targets."""
+    from ..lumped.reference import port_end_correction
+    if info:
+        return {"line_length": info["ltr_length"], "htr_length": info["htr_length"],
+                "shared_length": info["shared_length"], "line_area": info["ltr_area"],
+                "htr_area": info["htr_area"], "mouth_area": info["mouth_area"]}
+    S = c.line_area_ratio * drv.Sd
+    ec = port_end_correction(np.sqrt(S / np.pi))
+    L_l = C0 / (4 * c.fb) - ec
+    L_h = C0 / (4 * c.f_htr) - ec
+    return {"line_length": L_l, "htr_length": L_h, "shared_length": 0.3 * L_h, "line_area": S,
+            "htr_area": max(S, (2 * seal_radius(drv) + 0.03) ** 2), "mouth_area": S}
 
 
 def min_port_diameter(c: Choice, drv: Driver) -> float:
@@ -114,9 +140,12 @@ def min_port_diameter(c: Choice, drv: Driver) -> float:
     return float(np.clip(d, 0.025, 0.3))
 
 
-def predict(c: Choice, drv: Driver, inner_w=None) -> dict:
-    """Preview curves at 2.83 V (SPL) and at the chosen power (excursion, port speed)."""
+def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None) -> dict:
+    """Preview curves at 2.83 V (SPL) and at the chosen power (excursion, port speed).
+    info (para-flex): the built geometry's describe(), so the preview uses the real line lengths."""
     p = preview_params(c, drv, inner_w)
+    if c.kind == "paraflex" and info and "ltr_length" in info:
+        p.update(_pf_targets(c, drv, info))
     r = pv.predict(c.kind, drv, p, V=2.83)
     Vp = pv.voltage_for_power(drv, c.power_w)
     rp = pv.predict(c.kind, drv, p, V=Vp)
@@ -140,9 +169,10 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None) -> list
             out.append(("ok", f"Cone stays within Xmax at {c.power_w:.0f} W."))
     if pred["port_v"] is not None:
         v = float(np.nanmax(pred["port_v"]))
-        name = "Line mouth" if c.kind == "tl" else "Port"
+        name = "Line mouth" if c.kind in ("tl", "paraflex") else "Port"
         if v > PORT_NOISE:
-            fix = "make the port larger (and longer to keep the tuning)" if c.kind != "tl" else "use a larger line area"
+            fix = ("use a larger line area" if c.kind in ("tl", "paraflex")
+                   else "make the port larger (and longer to keep the tuning)")
             out.append(("warn", f"{name} air speed reaches {v:.0f} m/s at {c.power_w:.0f} W: audible chuffing likely; {fix}."))
         else:
             out.append(("ok", f"{name} air speed peaks at {v:.1f} m/s (quiet below ~17 m/s)."))
@@ -152,6 +182,29 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None) -> list
             out.append(("warn", f"EBP {eb:.0f}: this driver prefers a vented box."))
         if c.kind in ("ported", "bandpass4") and eb < 50:
             out.append(("warn", f"EBP {eb:.0f}: this driver prefers a sealed box."))
+    if c.kind == "paraflex":
+        ratio = c.f_htr / c.fb
+        octv = np.log2(ratio)
+        if octv < 1.0:
+            out.append(("warn", f"The two tunings are only {octv:.1f} octaves apart: the resonances merge into one "
+                                "peak. Spread them 1.5-2 octaves apart."))
+        elif octv > 2.5:
+            out.append(("warn", f"The tunings are {octv:.1f} octaves apart: expect a dip between them. "
+                                "1.5-2 octaves is the usual spread."))
+        else:
+            out.append(("ok", f"Tunings {c.fb:.0f} Hz and {c.f_htr:.0f} Hz ({octv:.1f} octaves apart)."))
+        if info and "ltr_length" in info:
+            Ll, Lh, Ls = info["ltr_length"], info["htr_length"], info["shared_length"]
+            if not (Ll > Lh > Ls):
+                out.append(("error", "Line lengths break the para-flex rule (long > short > shared). "
+                                     "Move the two tunings further apart."))
+            if abs(info["fb"] / c.fb - 1) > 0.08:
+                out.append(("warn", f"The box can only reach a long-line tuning of {info['fb']:.0f} Hz "
+                                    f"(target {c.fb:.0f} Hz). Try another fold style or more folds."))
+            if info["f_quarter"] < 0.92 * c.f_htr:
+                out.append(("warn", f"The short line can only reach {info['f_quarter']:.0f} Hz (target "
+                                    f"{c.f_htr:.0f} Hz): the driver needs a front column this deep. "
+                                    "Lower the high tuning or use a smaller driver."))
     if info:
         if info.get("port_fits") is False:
             out.append(("error", f"The port ({info['port_length'] * 1e3:.0f} mm) is longer than the box is deep. "
@@ -180,6 +233,8 @@ def build(c: Choice, drv: Driver) -> tuple[dict, dict, dict]:
             L = wizard.describe(p)["line_length"]
             d *= c.line_length / L
             p["inner"][2] = d
+    elif c.kind == "paraflex":
+        p = _build_paraflex(c, drv)
     elif c.kind == "bandpass4":
         total = c.rear_volume + c.front_volume
         s = (total * 1.08 / ratios.prod()) ** (1 / 3)
@@ -226,3 +281,77 @@ def build(c: Choice, drv: Driver) -> tuple[dict, dict, dict]:
             "center": [float(v) for v in m["center"]], "axis": [float(v) for v in m["axis"]]}
     p["inner"] = [float(v) for v in p["inner"]]
     return p, inst, {k: (float(v) if isinstance(v, (np.floating, float)) else v) for k, v in info.items()}
+
+
+# ------------------------------------------------------------------ para-flex sizing
+def _pf_params(w, h, d, af, hj, htr, N, c: Choice):
+    t = c.wall
+    return {"type": "paraflex", "inner": [float(w), float(h), float(d)], "wall": t,
+            "paraflex": {"front_depth": float(af), "panel": t, "folds": int(N), "junction_height": float(hj),
+                         "htr_length": float(htr), "fold": c.pf_fold, "orientation": c.pf_orientation}}
+
+
+def _pf_solve(c: Choice, drv: Driver, N: int, wf: float = 0.9):
+    """Exact para-flex box for one fold count: hits the short-line length by the driver panel
+    height and the long-line length by the depth (horizontal) or height (vertical)."""
+    from ..lumped.reference import port_end_correction
+    t = c.wall
+    sr = seal_radius(drv)
+    S = c.line_area_ratio * drv.Sd
+    af = 2 * sr + 0.03  # the front column holds the driver
+    w = max(2 * sr + 0.03, wf * np.sqrt(S))
+    hj = S / w  # junction/mouth channel and line channels carry the line area
+    ec = port_end_correction(np.sqrt(S / np.pi))
+    Lt_l, Lt_h = C0 / (4 * c.fb) - ec, C0 / (4 * c.f_htr) - ec
+    htr = max(Lt_h - hj / 2 - af / 2 - t, 0.05)
+    if c.pf_fold == "vertical":
+        cw = S / w
+        d = af + t + N * cw + (N - 1) * t + t
+        hx = max(cw, hj)
+        h_min = hj + htr + t + hx + 0.04
+        h = max(h_min, Lt_l / (N + 1))
+        for _ in range(14):
+            p = _pf_params(w, h, d, af, hj, htr, N, c)
+            info = wizard.describe(p)
+            htr = max(htr + (Lt_h - info["htr_length"]), 0.05)
+            h_min = hj + htr + t + hx + 0.04
+            h = max(h_min, h + (Lt_l - info["ltr_length"]) / (N + 1))
+    else:
+        hc = S / w
+        h = max(hj + N * (hc + t), hj + htr + t + 0.07)
+        d = max(af + t + 0.1, Lt_l / (N + 1))
+        for _ in range(14):
+            p = _pf_params(w, h, d, af, hj, htr, N, c)
+            info = wizard.describe(p)
+            htr = max(htr + (Lt_h - info["htr_length"]), 0.05)
+            h = max(hj + N * (hc + t), hj + htr + t + 0.07)
+            d = max(af + t + 0.1, d + (Lt_l - info["ltr_length"]) / (N + 1))
+    p = _pf_params(w, h, d, af, hj, htr, N, c)
+    return p, wizard.describe(p)
+
+
+def _build_paraflex(c: Choice, drv: Driver) -> dict:
+    """Search fold count (or use the user's) and cabinet width for a well-proportioned box
+    that hits both tunings, then return the exact params."""
+    if c.folds is not None:
+        cands = [max(1, c.folds if c.folds % 2 == 1 else c.folds + 1)]
+    else:
+        cands = [1, 3, 5, 7]
+    best, best_score = None, None
+    hd = 1.2 if c.pf_fold == "vertical" else 1.1  # preferred height / depth
+    for N in cands:
+        for wf in (1.0, 1.3, 1.6, 2.0):
+            try:
+                p, info = _pf_solve(c, drv, N, wf)
+                G = wizard._pf_geom(p)
+            except Exception:  # noqa: BLE001
+                continue
+            w, h, d = p["inner"]
+            score = (abs(np.log((h / d) / hd)) + 0.5 * abs(np.log((w / h) / 0.55))
+                     + 12 * abs(np.log(info["fb"] / c.fb)) + 2 * abs(np.log(info["f_quarter"] / c.f_htr))
+                     + (0 if G["ok"] else 10))
+            if best_score is None or score < best_score:
+                best, best_score = p, score
+    if best is None:
+        raise ValueError("could not size a para-flex for these tunings")
+    return best

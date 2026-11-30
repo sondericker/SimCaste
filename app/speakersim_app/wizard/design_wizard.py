@@ -46,6 +46,10 @@ TYPE_TEXT = {
                   "The driver sits between a sealed and a ported chamber; only the port radiates.",
                   "Very high output in a narrow bass band (subwoofers)",
                   "Everything above the band is filtered out; harder to get flat"),
+    "paraflex": ("Para-flex (two quarter-wave lines)",
+                 "The cone's front feeds a short line, its back a long folded line; both share one mouth.",
+                 "Very high output over two tuned bands · deep bass from a compact sub",
+                 "Complex to build; response ripple that wants DSP equalisation"),
 }
 STEPS = ["Type", "Driver", "Tune", "Shape & size", "Review"]
 
@@ -239,7 +243,7 @@ class DesignWizard(QDialog):
             card = TypeCard(k)
             card.clicked.connect(lambda _=False, k=k: self._pick_type(k))
             self.type_group.addButton(card)
-            g.addWidget(card, 0, i)
+            g.addWidget(card, i // 3, i % 3)
             if k == self.kind:
                 card.setChecked(True)
         v.addLayout(g)
@@ -366,15 +370,18 @@ class DesignWizard(QDialog):
         t = theme.current()
         eb = d.Fs / d.Qes
         good = {"sealed": eb < 100 and d.Qts > 0.3, "ported": 50 < eb and d.Qts < 0.55, "tl": d.Qts < 0.5,
-                "bandpass4": d.Qts < 0.6}[self.kind]
+                "bandpass4": d.Qts < 0.6, "paraflex": d.Qts < 0.5}[self.kind]
         s = wd.recommended(self.kind, d)
-        size = fmt_vol(s.volume, self.units) if self.kind != "tl" else fmt_len(s.line_length, self.units) + " line"
+        size = (fmt_len(s.line_length, self.units) + " long line" if self.kind in ("tl", "paraflex")
+                else fmt_vol(s.volume, self.units))
         col = t.ok if good else t.warn
         msg = (f'<span style="color:{col};font-size:12pt">{"●  Good match" if good else "●  Possible, with compromises"}</span>'
                f"<br><br><b>{d.manufacturer} {d.model}</b> in a {TYPE_TEXT[self.kind][0].lower()}:<br>"
                f"suggested size <b>{size}</b>")
         if self.kind in ("ported", "bandpass4"):
             msg += f", tuned to <b>{s.fb:.0f} Hz</b>"
+        if self.kind == "paraflex":
+            msg += f", tuned to <b>{s.fb:.0f} Hz</b> and <b>{s.f_htr:.0f} Hz</b>"
         msg += f".<br>Qts {d.Qts:.2f} · EBP {eb:.0f}"
         if d.generic:
             msg += f'<br><br><span style="color:{t.warn}">This entry uses placeholder data (not a real product).</span>'
@@ -476,6 +483,13 @@ class DesignWizard(QDialog):
             add("fb", "Tuning", ValueSlider(20, 200, c.fb, " Hz", 1), "Port tuning frequency")
             add("port_diameter", "Port diameter", ValueSlider(0.02, 0.25, c.port_diameter, f" {lu}", ls, decimals=2),
                 "Port tube diameter")
+        if c.kind == "paraflex":
+            add("fb", "Low tuning", ValueSlider(12, 200, c.fb, " Hz", 1, decimals=1),
+                "Long line (LTR) tuning")
+            add("f_htr", "High tuning", ValueSlider(30, 600, c.f_htr, " Hz", 1, decimals=0),
+                "Short line (HTR) tuning")
+            add("line_area_ratio", "Line area", ValueSlider(0.8, 3.0, c.line_area_ratio, " × cone", 1, log=False,
+                                                             decimals=2), "Line width vs cone area")
         add("power_w", "Power", ValueSlider(1, 2000, c.power_w, " W", 1, decimals=0),
             "Amplifier power for the checks")
         self._sync_port_rows()
@@ -517,7 +531,7 @@ class DesignWizard(QDialog):
             self.p_spl.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
                                                label=f"F3 {pr['f3']:.0f} Hz",
                                                labelOpts={"color": t.text, "position": 0.12, "fill": pg.mkBrush(0, 0, 0, 160)}))
-        self.p_spl.setYRange(pr["ref"] - 30, pr["ref"] + 8)
+        self.p_spl.setYRange(pr["ref"] - 30, max(pr["ref"] + 8, float(np.nanmax(pr["spl"])) + 3))
         self.p_x.getPlotItem().clear()
         self.p_x.plot(f, pr["x_mm"], pen=pk.pen(0, 2.4), name=f"At {c.power_w:.0f} W")
         if d.Xmax:
@@ -529,8 +543,14 @@ class DesignWizard(QDialog):
         self.tune_tabs.setTabEnabled(2, pr["port_v"] is not None)
         self.p_z.getPlotItem().clear()
         self.p_z.plot(f, pr["Z"], pen=pk.pen(0, 2.2), name="|Z|")
-        size = fmt_vol(c.volume, self.units) if c.kind in ("sealed", "ported") else (
-            fmt_len(c.line_length, self.units) + " line" if c.kind == "tl" else fmt_vol(c.rear_volume + c.front_volume, self.units))
+        if c.kind in ("sealed", "ported"):
+            size = fmt_vol(c.volume, self.units)
+        elif c.kind == "tl":
+            size = fmt_len(c.line_length, self.units) + " line"
+        elif c.kind == "paraflex":
+            size = fmt_len(pr["params"]["line_length"], self.units) + " line"
+        else:
+            size = fmt_vol(c.rear_volume + c.front_volume, self.units)
         f3 = f"{pr['f3']:.0f} Hz" if pr["f3"] else "—"
         self.big_numbers.setText(
             f'<table cellspacing="18"><tr>'
@@ -559,6 +579,7 @@ class DesignWizard(QDialog):
         self.prop = QComboBox(); self.prop.addItems(list(wd.PROPORTIONS))
         self.prop.currentTextChanged.connect(lambda s: self._shape_changed("proportions", s))
         form.addRow("Proportions", self.prop)
+        self._shape_form = form
         from ..explain import tag
         tag(self.prop, "wiz:proportions")
         ls = LENGTH[self.units][0]
@@ -571,6 +592,20 @@ class DesignWizard(QDialog):
         self.folds_label = QLabel("Line folds")
         form.addRow(self.folds_label, self.folds)
         tag(self.folds, "wiz:folds")
+        self.pf_fold = QComboBox()
+        self.pf_fold.addItems(["Horizontal shelves (classic)", "Vertical serpentine"])
+        self.pf_fold.currentIndexChanged.connect(
+            lambda i: self._shape_changed("pf_fold", ("horizontal", "vertical")[i]))
+        self.pf_fold_label = QLabel("Long-line folding")
+        form.addRow(self.pf_fold_label, self.pf_fold)
+        tag(self.pf_fold, "wiz:pf_fold"); tag(self.pf_fold_label, "wiz:pf_fold")
+        self.pf_orient = QComboBox()
+        self.pf_orient.addItems(["Driver fires down · mouth at the bottom", "Driver fires up · mouth at the top"])
+        self.pf_orient.currentIndexChanged.connect(
+            lambda i: self._shape_changed("pf_orientation", ("down", "up")[i]))
+        self.pf_orient_label = QLabel("Orientation")
+        form.addRow(self.pf_orient_label, self.pf_orient)
+        tag(self.pf_orient, "wiz:pf_orientation"); tag(self.pf_orient_label, "wiz:pf_orientation")
         left.addLayout(form)
         self.fix_btn = QPushButton("Make the port fit automatically"); self.fix_btn.setObjectName("primary")
         self.fix_btn.clicked.connect(self._fix_port)
@@ -615,8 +650,19 @@ class DesignWizard(QDialog):
             return
         t = theme.current()
         u = self.units
-        self.folds.setVisible(self.c.kind == "tl")
-        self.folds_label.setVisible(self.c.kind == "tl")
+        lines = self.c.kind in ("tl", "paraflex")
+        self.prop.setVisible(not lines)
+        self._shape_form.labelForField(self.prop).setVisible(not lines)
+        self.folds.setVisible(lines)
+        self.folds_label.setVisible(lines)
+        pf = self.c.kind == "paraflex"
+        for wdg in (self.pf_fold, self.pf_fold_label, self.pf_orient, self.pf_orient_label):
+            wdg.setVisible(pf)
+        if pf:
+            for combo, val in ((self.pf_fold, ("horizontal", "vertical").index(self.c.pf_fold)),
+                               (self.pf_orient, ("down", "up").index(self.c.pf_orientation))):
+                if combo.currentIndex() != val:
+                    combo.blockSignals(True); combo.setCurrentIndex(val); combo.blockSignals(False)
         try:
             self.params, self.inst, self.info = wd.build(self.c, self.drv)
         except Exception as e:  # noqa: BLE001
@@ -630,13 +676,19 @@ class DesignWizard(QDialog):
         if "port_length" in info:
             rows.append(("Port length", fmt_len(info["port_length"], u)))
             rows.append(("Tuning", f"{info['fb']:.1f} Hz"))
-        if "line_length" in info:
+        if p["type"] == "tl":
             rows += [("Line length", fmt_len(info["line_length"], u)), ("Line folds", str(p["tl"]["folds"])),
                      ("Quarter-wave", f"{info['f_quarter']:.0f} Hz"), ("Mouth", info["mouth"])]
+        elif p["type"] == "paraflex":
+            rows += [("Long line (LTR)", f"{fmt_len(info['ltr_length'], u)} · {info['fb']:.0f} Hz"),
+                     ("Short line (HTR)", f"{fmt_len(info['htr_length'], u)} · {info['f_quarter']:.0f} Hz"),
+                     ("Shared to the mouth", fmt_len(info["shared_length"], u)),
+                     ("Folds", f"{info['folds']} ({'vertical' if info['fold'] == 'vertical' else 'horizontal'})"),
+                     ("Mouth", "top of the front" if info["orientation"] == "up" else "bottom of the front")]
         self.dims.setText("<table cellspacing='4'>" + "".join(
             f"<tr><td style='color:{t.text_dim};padding-right:14px'>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows)
             + "</table>")
-        pred = wd.predict(self.c, self.drv, p["inner"][0])
+        pred = wd.predict(self.c, self.drv, p["inner"][0], info=info)
         items = [x for x in wd.checks(self.c, self.drv, pred, info) if x[0] != "ok" or "Bass" in x[1]]
         self._show_checks_into(self.shape_checks, items)
         self.fix_btn.setVisible(info.get("port_fits") is False and self.c.port_shape == "round")
@@ -708,7 +760,7 @@ class DesignWizard(QDialog):
         t = theme.current()
         if not self.name.text():
             self.name.setText(f"{TYPE_TEXT[self.kind][0]} · {self.drv.model}")
-        pr = wd.predict(self.c, self.drv, self.params["inner"][0]) if self.params else self.pred
+        pr = wd.predict(self.c, self.drv, self.params["inner"][0], info=self.info) if self.params else self.pred
         items = wd.checks(self.c, self.drv, pr, self.info)
         errors = [m for l, m in items if l == "error"]
         self.b_next.setEnabled(not errors)
