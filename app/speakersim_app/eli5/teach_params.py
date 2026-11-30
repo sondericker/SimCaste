@@ -235,7 +235,8 @@ The size of the hole you cut in the baffle to mount the driver.
 The baffle cut-out diameter from the datasheet, in millimetres, for front mounting.
 
 ## Where you'll see it in SimCaste
-- **Driver library**: a stored datasheet value for your build. It is not used by the simulation: the simulated piston is sized from [[param:Sd_cm2|Sd]], and a solid frame ring seals around it.
+- **Build plans** ([[act:plans]]): the driver hole on the panel drawings is cut to exactly this diameter. If it is missing, the plans fall back to the cone diameter and warn you to measure the driver first, so fill it in from the datasheet.
+- **The simulation** doesn't use it: the simulated piston is sized from [[param:Sd_cm2|Sd]], and a solid frame ring seals around it.
 - **Click-to-place**: when you click inside an existing hole of an imported model, SimCaste centres the driver on that hole.
 
 ## Why you should care

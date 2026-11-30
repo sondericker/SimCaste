@@ -1,0 +1,278 @@
+"""Cut list for a wizard enclosure: every board a carpenter has to cut, with driver cut-outs, port holes and
+openings, grouped into identical parts. Qt-free; used by post/plans.py (the build-plans PDF).
+
+Joinery convention (plain butt joints, the usual flat-pack/DIY layout):
+  - the two SIDES are full outside height x full outside depth;
+  - TOP and BOTTOM sit between the sides (outside width - 2 t) and run the full outside depth;
+  - FRONT (baffle) and BACK sit between the sides and between top and bottom.
+Internal panels (partitions, shelves, the para-flex driver panel, a slot port's shelf) are exactly the wizard's
+internal boxes, which already fit between those inner faces.
+
+Coordinates are the wizard's (geometry/wizard.py): outer corner at the origin, x = width, y = height,
+z = depth with the front baffle at z = D (outer). All lengths in metres.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import wizard
+
+TOL = 5e-4  # 0.5 mm: positions closer than this are "the same"
+
+
+@dataclass
+class Hole:
+    u: float          # centre, from the board's left edge (drawing coordinates)
+    v: float          # centre, from the board's bottom edge
+    d: float          # diameter
+    what: str         # "driver cut-out", "port tube"
+    note: str = ""
+
+
+@dataclass
+class Cutout:
+    u0: float
+    v0: float
+    u1: float
+    v1: float
+    what: str
+
+
+@dataclass
+class Board:
+    name: str
+    lo: np.ndarray          # world box
+    hi: np.ndarray
+    taxis: int              # thickness axis (0 x, 1 y, 2 z)
+    holes: list = field(default_factory=list)
+    cutouts: list = field(default_factory=list)
+    role: str = "internal"  # side | topbottom | front | back | internal
+    letter: str = ""
+    notes: list = field(default_factory=list)
+
+    @property
+    def thickness(self):
+        return float(self.hi[self.taxis] - self.lo[self.taxis])
+
+    # in-plane drawing axes: (u axis, v axis, u flipped?, v flipped?)
+    #   thickness z (front, back, partitions): seen from the front  -> u = x, v = y
+    #   thickness x (sides):                 seen from the right   -> u = z (front on the right), v = y
+    #   thickness y (top, bottom, shelves):  seen from above       -> u = x, v = z flipped (front edge at the bottom)
+    @property
+    def axes(self):
+        return {2: (0, 1, False, False), 0: (2, 1, False, False), 1: (0, 2, False, True)}[self.taxis]
+
+    @property
+    def size(self):
+        ua, va, _, _ = self.axes
+        return float(self.hi[ua] - self.lo[ua]), float(self.hi[va] - self.lo[va])
+
+    def to_uv(self, p):
+        ua, va, fu, fv = self.axes
+        u = (self.hi[ua] - p[ua]) if fu else (p[ua] - self.lo[ua])
+        v = (self.hi[va] - p[va]) if fv else (p[va] - self.lo[va])
+        return float(u), float(v)
+
+    def contains(self, p, slack=TOL):
+        return bool(np.all(p >= self.lo - slack) and np.all(p <= self.hi + slack))
+
+    def key(self):
+        """Identity for grouping identical parts (sizes and holes to the nearest 0.5 mm)."""
+        r = lambda x: round(x / TOL)  # noqa: E731
+        u, v = self.size
+        dims = tuple(sorted((r(u), r(v)))) + (r(self.thickness),)
+        holes = tuple(sorted((r(h.u), r(h.v), r(h.d)) for h in self.holes))
+        cuts = tuple(sorted((r(c.u0), r(c.v0), r(c.u1), r(c.v1)) for c in self.cutouts))
+        return dims, holes, cuts
+
+
+@dataclass
+class PortTube:
+    inner_d: float
+    outer_d: float
+    length: float
+    board: str        # which part it passes through
+
+
+@dataclass
+class CutList:
+    boards: list
+    groups: list            # [(letter, [boards], qty)] in drawing order
+    tubes: list
+    outer: tuple
+    wall: float
+    kind: str
+    warnings: list
+    removed: float = 0.0    # volume of wall removed by openings (m^3), for the consistency check
+
+
+def _box(lo, hi):
+    return np.array(lo, float), np.array(hi, float)
+
+
+def _taxis(lo, hi):
+    return int(np.argmin(np.asarray(hi) - np.asarray(lo)))
+
+
+def _internal_boxes(p):
+    """(name, lo, hi) of the wizard's internal panels, and rectangular openings (lo, hi) cut through walls."""
+    kind = p["type"]
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
+    fr = wizard.frame(p)
+    zf = fr["baffle_z_outer"]
+    boxes, openings = [], []
+    if kind == "ported" and p["port"].get("shape", "round") == "slot":
+        hs = p["port"]["slot_height"]
+        L = wizard.describe(p)["port_length"]
+        boxes.append(("Slot-port shelf", (t, t + hs, zf - L), (t + w, t + hs + t, zf - t)))
+        openings.append(((t, t, zf - t - 0.001), (t + w, t + hs, zf + 0.001)))
+    elif kind == "tl":
+        lay = wizard._tl_layout(p)
+        for i in range(lay["N"]):
+            y_hi = lay["chans"][i][0]
+            y_lo = y_hi - lay["tp"]
+            z0, z1 = (t + lay["gap"], t + d) if i % 2 == 0 else (t, t + d - lay["gap"])
+            boxes.append(("Line partition", (t, y_lo, z0), (t + w, y_hi, z1)))
+        lo, hi = lay["chans"][-1]
+        if lay["mouth_front"]:
+            openings.append(((t, lo, d + t - 0.001), (t + w, hi, d + 2 * t + 0.001)))
+        else:
+            openings.append(((t, lo, -0.001), (t + w, hi, t + 0.001)))
+    elif kind == "paraflex":
+        G = wizard._pf_geom(p)
+        for i, (lo, hi) in enumerate(G["boxes"]):
+            boxes.append((f"Para-flex panel {i + 1}", lo, hi))
+        (mlo, mhi) = G["mouth"]
+        # the simulation leaves a hair (4 mm) of wall around the mouth; a builder cuts it the full inner width
+        openings.append(((t, mlo[1] - 0.004, mlo[2]), (t + w, mhi[1] + 0.004, mhi[2])))
+    elif kind == "bandpass4":
+        bp = p["bandpass"]
+        tp = bp.get("panel", t)
+        dr = d * bp.get("rear_fraction", 0.4)
+        boxes.append(("Bandpass inner panel", (t, t, t + dr), (t + w, t + h, t + dr + tp)))
+    return boxes, openings
+
+
+def _name_internal(board, kind):
+    if kind == "paraflex":
+        if any(h.what == "driver cut-out" for h in board.holes):
+            return "Driver panel"
+        return {1: "Shelf", 2: "Partition", 0: "Divider"}[board.taxis]
+    return board.name
+
+
+def build_cutlist(params: dict, drivers: list) -> CutList:
+    """drivers: [(DriverInstance or its dict with label/center/axis, Driver)]."""
+    p = params
+    kind = p["type"]
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
+    W, H, D = wizard.frame(p)["outer"]
+    warnings = []
+    boards = [
+        Board("Side", *_box((0, 0, 0), (t, H, D)), 0, role="side"),
+        Board("Side", *_box((W - t, 0, 0), (W, H, D)), 0, role="side"),
+        Board("Bottom", *_box((t, 0, 0), (W - t, t, D)), 1, role="topbottom"),
+        Board("Top", *_box((t, H - t, 0), (W - t, H, D)), 1, role="topbottom"),
+        Board("Back", *_box((t, t, 0), (W - t, H - t, t)), 2, role="back"),
+        Board("Front baffle", *_box((t, t, D - t), (W - t, H - t, D)), 2, role="front"),
+    ]
+    inner, openings = _internal_boxes(p)
+    for name, lo, hi in inner:
+        lo, hi = np.array(lo, float), np.array(hi, float)
+        boards.append(Board(name, lo, hi, _taxis(lo, hi)))
+
+    # rectangular openings through walls: a full-width opening at an edge shortens the board, others are cut-outs
+    removed = 0.0
+    for olo, ohi in openings:
+        olo, ohi = np.array(olo, float), np.array(ohi, float)
+        for b in boards:
+            if b.role in ("front", "back") or (b.role == "internal"):
+                ilo, ihi = np.maximum(b.lo, olo), np.minimum(b.hi, ohi)
+                if np.any(ihi - ilo <= TOL):
+                    continue
+                ua, va, _, _ = b.axes
+                removed += float(np.prod(ihi - ilo))
+                full_u = ilo[ua] <= b.lo[ua] + TOL and ihi[ua] >= b.hi[ua] - TOL
+                if full_u and ilo[va] <= b.lo[va] + TOL:      # opening along the bottom edge
+                    b.lo = b.lo.copy(); b.lo[va] = ihi[va]
+                    b.notes.append("Shortened at the bottom: the opening below it is the "
+                                   + ("slot port." if kind == "ported" else "mouth."))
+                elif full_u and ihi[va] >= b.hi[va] - TOL:    # along the top edge
+                    b.hi = b.hi.copy(); b.hi[va] = ilo[va]
+                    b.notes.append("Shortened at the top: the opening above it is the mouth.")
+                else:
+                    u0, v0 = b.to_uv(ilo)
+                    u1, v1 = b.to_uv(ihi)
+                    b.cutouts.append(Cutout(min(u0, u1), min(v0, v1), max(u0, u1), max(v0, v1), "opening"))
+
+    # driver cut-outs (front-mounted holes; screw holes and a wire hole are deliberately left out)
+    for inst, drv in drivers:
+        get = (lambda k: inst[k]) if isinstance(inst, dict) else (lambda k: getattr(inst, k))  # noqa: E731
+        c = np.array(get("center"), float)
+        a = np.abs(np.array(get("axis"), float))
+        label = get("label")
+        host = [b for b in boards if b.contains(c, slack=0.002) and int(np.argmax(a)) == b.taxis]
+        if not host:
+            warnings.append(f"Driver '{label}' is not on a flat panel of the box; cut its hole by hand.")
+            continue
+        b = host[0]
+        if drv.cutout_diameter:
+            dia, note = drv.cutout_diameter, "from the datasheet"
+        else:
+            dia = 2 * drv.piston_radius
+            note = "datasheet gives no cut-out: this is the cone diameter, check against the real driver"
+            warnings.append(f"{drv.manufacturer} {drv.model}: no cut-out diameter in the library; the plan uses the "
+                            f"cone diameter ({dia * 1e3:.0f} mm). Measure the driver before cutting.")
+        u, v = b.to_uv(c)
+        b.holes.append(Hole(u, v, dia, "driver cut-out", f"{label}: {drv.manufacturer} {drv.model} ({note})"))
+
+    # round port tubes through the baffle
+    tubes = []
+    port = p.get("port") if kind == "ported" else (p.get("bandpass", {}).get("port") if kind == "bandpass4" else None)
+    if port and port.get("shape", "round") == "round":
+        L = wizard.describe(p)["port_length"]
+        r = port["radius"]
+        od = 2 * (r + wizard.PORT_TUBE_WALL)
+        front = next(b for b in boards if b.role == "front")
+        u, v = front.to_uv(np.array([port["x"], port["y"], D]))
+        front.holes.append(Hole(u, v, od, "port tube",
+                                f"for a tube of {2 * r * 1e3:.0f} mm inside / {od * 1e3:.0f} mm outside diameter"))
+        tubes.append(PortTube(2 * r, od, L, front.name))
+
+    for b in boards:
+        if b.role == "internal":
+            b.name = _name_internal(b, kind)
+    # group identical boards; order: outer walls first (front, back, sides, top/bottom), then internal
+    order = {"front": 0, "back": 1, "side": 2, "topbottom": 3, "internal": 4}
+    groups: list = []
+    for b in sorted(boards, key=lambda b: (order[b.role], -b.size[0] * b.size[1])):
+        for g in groups:
+            if g[0].key() == b.key():
+                g.append(b)
+                break
+        else:
+            groups.append([b])
+    out = []
+    for i, g in enumerate(groups):
+        letter = chr(ord("A") + i) if i < 26 else f"A{chr(ord('A') + i - 26)}"
+        names = []
+        for b in g:
+            b.letter = letter
+            if b.name not in names:
+                names.append(b.name)
+        out.append((letter, g, len(g), " / ".join(names)))
+    return CutList(boards, out, tubes, (W, H, D), t, kind, warnings, removed)
+
+
+def wall_volume_check(params: dict, cl: CutList) -> float:
+    """Sum of board volumes minus the enclosure's solid volume (should be ~0): used by the tests."""
+    W, H, D = cl.outer
+    w, h, d = params["inner"]
+    walls = W * H * D - w * h * d
+    inner = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role == "internal")
+    shells = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role != "internal")
+    return shells + inner - (walls - cl.removed + inner)

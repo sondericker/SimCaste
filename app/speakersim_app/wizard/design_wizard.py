@@ -149,6 +149,21 @@ class TypeCard(QPushButton):
         from ..explain import tag
         tag(self, f"type:{kind}")
 
+    # A QPushButton sizes itself from its own (empty) text, not from the layout inside it, so the card got only
+    # its minimum height and the wrapped text was squeezed up over the drawing. Report the layout's needs instead.
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return max(self.minimumHeight(), self.layout().totalHeightForWidth(width))
+
+    def sizeHint(self):
+        s = self.layout().totalSizeHint()
+        return QSize(max(s.width(), self.minimumWidth()), self.heightForWidth(max(s.width(), self.minimumWidth())))
+
+    def minimumSizeHint(self):
+        return QSize(self.minimumWidth(), self.heightForWidth(self.width() if self.width() > 0 else 300))
+
 
 class DesignWizard(QDialog):
     def __init__(self, units="in", parent=None):

@@ -215,8 +215,8 @@ def c_mass_spring(plt):
         fs = 40.0
         h = 1 / np.sqrt((1 - (f / fs) ** 2) ** 2 + (f / fs / q) ** 2)
         ax2.semilogx(f, 20 * np.log10(h), color=PINK if q == 2.0 else DIM, ls=ls, lw=2, label=f"Q = {q}")
-    ax2.axvline(40, color=GRID, lw=1)
-    ax2.text(42, -28, "Fs", color=TEXT)
+    ax2.axvline(40, color=DIM, lw=1, ls=":")
+    ax2.text(43, -33, "Fs", color=TEXT)
     ax2.set_xlabel("frequency (Hz)"); ax2.set_ylabel("cone motion (dB)")
     ax2.set_title("How easily it moves", color=TEXT)
     ax2.legend(fontsize=9, loc="lower left")
@@ -395,8 +395,8 @@ def c_paraflex(plt):
 
 def c_wavelength(plt):
     """Wavelength vs frequency: why bass needs big boxes and why the mesh must be finer at high f."""
-    fig = plt.figure(figsize=(7.6, 3.6))
-    ax = fig.add_axes([0.08, 0.17, 0.88, 0.7])
+    fig = plt.figure(figsize=(7.6, 3.8))
+    ax = fig.add_axes([0.08, 0.3, 0.88, 0.58])
     x = np.linspace(0, 4, 800)
     for f, col, lw in ((86, DIM, 1.5), (343, PINK, 2.2)):
         lam = 343 / f
@@ -407,7 +407,7 @@ def c_wavelength(plt):
     ax.set_xlabel("distance (m)")
     ax.set_yticks([])
     ax.set_title("λ = speed of sound ÷ frequency = 343 m/s ÷ f", color=TEXT)
-    ax.legend(loc="lower right", fontsize=9)
+    ax.legend(fontsize=9, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.24), frameon=False)
     ax.grid(True, alpha=0.5)
     _save(fig, "concept_wavelength")
 
@@ -520,7 +520,7 @@ def c_pipeline(plt):
 def c_standing_wave(plt):
     """Quarter-wave pipe: pressure and air speed along a line closed at one end."""
     fig = plt.figure(figsize=(7.6, 3.4))
-    ax = fig.add_axes([0.08, 0.2, 0.88, 0.62])
+    ax = fig.add_axes([0.08, 0.32, 0.88, 0.52])
     x = np.linspace(0, 1, 300)
     ax.plot(x, np.cos(np.pi / 2 * x), color=PINK, lw=2.5, label="pressure (largest at the closed end)")
     ax.plot(x, np.sin(np.pi / 2 * x), color=BLUE, lw=2.5, label="air speed (largest at the open mouth)")
@@ -530,14 +530,14 @@ def c_standing_wave(plt):
     ax.set_xlim(-0.05, 1.02); ax.set_ylim(0, 1.3)
     ax.set_xlabel("position along the line (fraction of its length L)"); ax.set_yticks([])
     ax.set_title("Quarter-wave resonance: L = λ/4, so f ≈ 343 / (4 L)", color=TEXT)
-    ax.legend(loc="center right", fontsize=9)
+    ax.legend(fontsize=9, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.24), frameon=False)
     _save(fig, "concept_standing_wave")
 
 
 def c_helmholtz(plt):
     """Port tuning: the air in the port is a mass bouncing on the springy air in the box."""
     fig = plt.figure(figsize=(7.6, 3.6))
-    ax = fig.add_axes([0.0, 0.0, 0.45, 1]); ax.axis("off"); ax.set_xlim(0, 3.4); ax.set_ylim(0, 3.6)
+    ax = fig.add_axes([0.0, 0.0, 0.45, 1]); ax.axis("off"); ax.set_xlim(-0.35, 3.4); ax.set_ylim(0, 3.6)
     ax.set_aspect("equal")
     _box(ax, 0.4, 0.5, 2.4, 2.5)
     from matplotlib.patches import Rectangle
@@ -557,8 +557,8 @@ def c_helmholtz(plt):
     ported = np.abs(s ** 4 / (s ** 4 + 2.613 * s ** 3 + 3.414 * s ** 2 + 2.613 * s + 1))
     ax2.semilogx(f, 20 * np.log10(sealed), color=DIM, lw=2, ls="--", label="sealed (12 dB/oct)")
     ax2.semilogx(f, 20 * np.log10(ported), color=PINK, lw=2.5, label="ported (24 dB/oct)")
-    ax2.axvline(fb, color=GRID); ax2.text(fb * 1.05, -36, "Fb", color=TEXT)
-    ax2.set_ylim(-40, 5); ax2.set_xlabel("frequency (Hz)"); ax2.set_ylabel("SPL (dB)")
+    ax2.axvline(fb, color=DIM, ls=":"); ax2.text(fb * 1.06, 1.5, "Fb", color=TEXT)
+    ax2.set_ylim(-40, 6); ax2.set_xlabel("frequency (Hz)"); ax2.set_ylabel("SPL (dB)")
     ax2.set_title("More bass, steeper roll-off", color=TEXT)
     ax2.legend(fontsize=8.5, loc="lower right"); ax2.grid(True, which="both", alpha=0.5)
     _save(fig, "concept_helmholtz")
@@ -567,14 +567,14 @@ def c_helmholtz(plt):
 def c_phase(plt):
     """Phase: two waves the same size, one arriving later."""
     fig = plt.figure(figsize=(7.6, 3.2))
-    ax = fig.add_axes([0.06, 0.2, 0.9, 0.62])
+    ax = fig.add_axes([0.06, 0.32, 0.9, 0.52])
     t = np.linspace(0, 2, 600)
     ax.plot(t, np.sin(2 * np.pi * t), color=DIM, lw=2, label="input")
     ax.plot(t, np.sin(2 * np.pi * t - np.pi / 2), color=PINK, lw=2.5, label="output, 90° late")
     ax.plot(t, np.sin(2 * np.pi * t - np.pi), color=BLUE, lw=1.5, ls="--", label="180°: would cancel the input")
     ax.set_xlabel("time (cycles)"); ax.set_yticks([])
     ax.set_title("Phase = how far behind a wave is, as part of a 360° cycle", color=TEXT)
-    ax.legend(fontsize=9, loc="lower right", ncol=3); ax.set_ylim(-1.6, 1.3)
+    ax.legend(fontsize=9, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.24), frameon=False); ax.set_ylim(-1.2, 1.2)
     ax.grid(True, alpha=0.4)
     _save(fig, "concept_phase")
 
@@ -591,7 +591,7 @@ def c_impedance(plt):
         return a / np.sqrt(1 + q ** 2 * (x - 1 / x) ** 2)
     z = re + peak(24, 3.5, 40) + peak(62, 3.0, 38) + 2 * np.pi * f * le * 0.6
     ax.semilogx(f, z, color=PINK, lw=2.5)
-    ax.axhline(re, color=DIM, ls="--", lw=1); ax.text(500, re + 1.2, "Re (DC resistance)", color=DIM, fontsize=9)
+    ax.axhline(re, color=DIM, ls="--", lw=1); ax.text(10.5, re - 3.2, "Re (DC resistance)", color=DIM, fontsize=9)
     ax.annotate("lower peak", (24, z[np.argmin(abs(f - 24))]), (12, 52), color=TEXT,
                 arrowprops=dict(arrowstyle="->", color=DIM))
     ax.annotate("upper peak", (62, z[np.argmin(abs(f - 62))]), (110, 52), color=TEXT,
@@ -607,32 +607,33 @@ def c_impedance(plt):
 
 
 def c_boundaries(plt):
-    """Room placement: image sources for floor / wall / corner."""
-    fig, ax = _canvas(plt, 3.4)
+    """Room placement: image sources for floor / wall / corner (each panel kept clear of its neighbours)."""
+    fig, ax = _canvas(plt, 3.6)
     from matplotlib.patches import Circle, Rectangle
     for i, (name, walls) in enumerate((("Free space (4π)", 0), ("Floor (2π)", 1), ("Corner (π/2)", 3))):
-        x0 = 0.4 + i * 2.5
-        _label(ax, x0 + 1.0, 3.1, name, TEXT, 10.5, weight="bold")
-        ax.add_patch(Rectangle((x0 + 0.8, 1.55), 0.4, 0.5, color=PINK, zorder=4))
+        x0 = 0.35 + i * 2.55                       # panel spans about x0 - 0.25 .. x0 + 2.0
+        bx = x0 + 0.8                               # speaker box: bx .. bx + 0.4
+        _label(ax, x0 + 1.0, 3.35, name, TEXT, 10.5, weight="bold")
+        ax.add_patch(Rectangle((bx, 1.55), 0.4, 0.5, color=PINK, zorder=4))
         if walls >= 1:
-            ax.plot([x0, x0 + 2.1], [1.2, 1.2], color=TEXT, lw=2)
-            ax.add_patch(Rectangle((x0 + 0.8, 0.35), 0.4, 0.5, color=PINK, alpha=0.3, zorder=4))
+            ax.plot([x0 - (0.25 if walls >= 3 else -0.1), x0 + 1.75], [1.2, 1.2], color=TEXT, lw=2)
+            ax.add_patch(Rectangle((bx, 0.35), 0.4, 0.5, color=PINK, alpha=0.3, zorder=4))
         if walls >= 3:
-            ax.plot([x0 + 0.45, x0 + 0.45], [0.2, 2.8], color=TEXT, lw=2)
-            ax.add_patch(Rectangle((x0 - 0.3, 1.55), 0.4, 0.5, color=PINK, alpha=0.3, zorder=4))
-            ax.add_patch(Rectangle((x0 - 0.3, 0.35), 0.4, 0.5, color=PINK, alpha=0.3, zorder=4))
+            xw = x0 + 0.5                           # side wall; its mirror images sit at 2*xw - box
+            ax.plot([xw, xw], [0.25, 2.75], color=TEXT, lw=2)
+            ax.add_patch(Rectangle((2 * xw - bx - 0.4, 1.55), 0.4, 0.5, color=PINK, alpha=0.3, zorder=4))
+            ax.add_patch(Rectangle((2 * xw - bx - 0.4, 0.35), 0.4, 0.5, color=PINK, alpha=0.3, zorder=4))
         for r in (0.45, 0.75):
-            ax.add_patch(Circle((x0 + 1.0, 1.8), r, fill=False, ec=PINK, lw=1, alpha=0.6, zorder=3))
+            ax.add_patch(Circle((bx + 0.2, 1.8), r, fill=False, ec=PINK, lw=1, alpha=0.6, zorder=3))
         gain = ["+0 dB", "up to +6 dB", "up to +18 dB"][i]
-        _label(ax, x0 + 1.0, 0.08, f"bass gain {gain}", DIM, 9)
-    _label(ax, 3.8, 2.75, "faded boxes = mirror images that model the hard surfaces", DIM, 9)
+        _label(ax, x0 + 1.0, 0.1, f"bass gain {gain}", DIM, 9)
+    _label(ax, 3.8, 3.0, "faded boxes = mirror images that model the hard surfaces", DIM, 9)
     _save(fig, "concept_boundaries")
-
 
 def c_polar(plt):
     """Directivity: wide at low frequency, narrow at high."""
     fig = plt.figure(figsize=(7.6, 3.6))
-    ax = fig.add_axes([0.05, 0.04, 0.9, 0.78], projection="polar")
+    ax = fig.add_axes([0.22, 0.08, 0.56, 0.76], projection="polar")
     th = np.linspace(-np.pi, np.pi, 721)
     a = 0.13
     from scipy.special import j1
@@ -644,7 +645,8 @@ def c_polar(plt):
         ax.plot(th, db, color=col, lw=lw, label=f"{f} Hz")
     ax.set_theta_zero_location("N"); ax.set_yticklabels([]); ax.set_rlim(0, 31)
     ax.set_title("A 10-inch cone: wide in the bass, beaming in the treble", color=TEXT, pad=12)
-    ax.legend(loc="lower left", bbox_to_anchor=(-0.32, 0.0), fontsize=9)
+    fig.legend(*ax.get_legend_handles_labels(), loc="lower left", bbox_to_anchor=(0.03, 0.06), fontsize=9,
+               frameon=False)
     ax.set_facecolor(PANEL)
     _save(fig, "concept_polar")
 
@@ -726,7 +728,7 @@ def c_spl_reading(plt):
 def c_crossover(plt):
     """High-pass and low-pass filters and their sum."""
     fig = plt.figure(figsize=(7.6, 3.4))
-    ax = fig.add_axes([0.09, 0.18, 0.87, 0.66])
+    ax = fig.add_axes([0.09, 0.3, 0.87, 0.56])
     f = np.logspace(1, np.log10(2000), 500)
     fc = 80
     s = 1j * f / fc
@@ -736,10 +738,10 @@ def c_crossover(plt):
     ax.semilogx(f, 20 * np.log10(np.abs(lp)), color=PINK, lw=2.3, label="low-pass (to the sub)")
     ax.semilogx(f, 20 * np.log10(np.abs(hp)), color=BLUE, lw=2.3, label="high-pass (to the mains)")
     ax.semilogx(f, 20 * np.log10(np.abs(lp + hp)), color=TEXT, lw=1.4, ls="--", label="sum (LR4: flat)")
-    ax.axvline(fc, color=GRID); ax.text(fc * 1.05, -34, "crossover 80 Hz", color=TEXT, fontsize=9)
+    ax.axvline(fc, color=DIM, ls=":"); ax.text(fc * 0.92, -33, "crossover\n80 Hz", color=TEXT, fontsize=9, ha="right")
     ax.set_ylim(-40, 5); ax.set_xlabel("frequency (Hz)"); ax.set_ylabel("gain (dB)")
     ax.set_title("Crossover filters split the signal between speakers", color=TEXT)
-    ax.legend(fontsize=9, loc="lower center", ncol=3); ax.grid(True, which="both", alpha=0.5)
+    ax.legend(fontsize=9, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.24), frameon=False); ax.grid(True, which="both", alpha=0.5)
     _save(fig, "concept_crossover")
 
 
@@ -747,14 +749,14 @@ def c_absorbing(plt):
     """The simulation sphere: the air domain ends in a boundary that absorbs outgoing sound."""
     fig, ax = _canvas(plt, 3.6)
     from matplotlib.patches import Circle, Rectangle
-    for r, a in ((1.6, 0.9), (1.2, 0.5), (0.85, 0.35)):
-        ax.add_patch(Circle((3.8, 1.8), r, fill=False, ec=PINK if r == 1.6 else DIM, lw=2 if r == 1.6 else 1,
-                            ls="-" if r == 1.6 else ":", alpha=a))
+    for r, a in ((1.55, 0.9), (1.2, 0.5), (0.85, 0.35)):
+        ax.add_patch(Circle((3.8, 1.8), r, fill=False, ec=PINK if r == 1.55 else DIM, lw=2 if r == 1.55 else 1,
+                            ls="-" if r == 1.55 else ":", alpha=a))
     ax.add_patch(Rectangle((3.45, 1.4), 0.7, 0.8, color=WOOD))
     _driver(ax, 3.45, 1.85, 0.45)
     for ang in np.linspace(0.3, 2 * np.pi + 0.3, 8, endpoint=False):
-        _arrow(ax, 3.8 + 1.65 * np.cos(ang), 1.8 + 1.65 * np.sin(ang), 3.8 + 1.95 * np.cos(ang),
-               1.8 + 1.95 * np.sin(ang), PINK, 1.4)
+        _arrow(ax, 3.8 + 1.5 * np.cos(ang), 1.8 + 1.5 * np.sin(ang), 3.8 + 1.78 * np.cos(ang),
+               1.8 + 1.78 * np.sin(ang), PINK, 1.4)
     _label(ax, 6.3, 3.0, "absorbing boundary:\nsound leaves and\nnever comes back", PINK, 9.5)
     _label(ax, 1.3, 3.0, "meshed air\n(solved exactly)", DIM, 9.5)
     _label(ax, 1.3, 0.6, "far field (1 m, 2 m, polars)\ncomputed from the sphere's\nsurface (Kirchhoff-Helmholtz)",
@@ -767,11 +769,39 @@ CONCEPTS = [c_mass_spring, c_enclosures, c_paraflex, c_wavelength, c_decibels, c
             c_excursion, c_spl_reading, c_crossover, c_absorbing]
 
 
+def make_plans_pages():
+    """Two real pages of the build-plans PDF (the para-flex top example) for the help page about it."""
+    import tempfile
+    from PIL import Image
+    from speakersim.post.plans import write_plans
+    from speakersim.project.io import ProjectDocument
+    doc = ProjectDocument.open(EX / "paraflex_top" / "paraflex_top.ssim")
+    with tempfile.TemporaryDirectory() as td:
+        write_plans(doc, f"{td}/p.pdf", units="in", png_dir=td)
+        pages = sorted(Path(td).glob("page_*.png"))
+        driver_panel = next(i for i, pg in enumerate(pages) if i >= 4 and _has_hole_page(doc, i))
+        for src, name in ((pages[1], "plans_assembled"), (pages[driver_panel], "plans_panel")):
+            im = Image.open(src).convert("RGB")
+            im.resize((W, int(im.height * W / im.width)), Image.LANCZOS).save(OUT / f"{name}.png")
+            print("wrote", f"{name}.png")
+
+
+def _has_hole_page(doc, page_index):
+    """True if the panel drawn on page `page_index` (0-based) has a hole (panel pages start after page 4)."""
+    from speakersim.post.plans import build_cutlist_for
+    cl = build_cutlist_for(doc)
+    has_inner = any(b.role == "internal" for b in cl.boards)
+    first_panel = 4 if has_inner else 3
+    g = page_index - first_panel
+    return 0 <= g < len(cl.groups) and bool(cl.groups[g][1][0].holes) and cl.groups[g][1][0].role == "internal"
+
+
 def make_concepts():
     plt = _plt()
     OUT.mkdir(parents=True, exist_ok=True)
     for fn in CONCEPTS:
         fn(plt)
+    make_plans_pages()
 
 
 if __name__ == "__main__":

@@ -90,6 +90,16 @@ def _cmd_report(a):
     print("wrote", write_report(doc, doc.project.runs[-1].id, a.out))
 
 
+def _cmd_plans(a):
+    from .post.plans import write_plans
+    from .project import ProjectDocument
+    doc = ProjectDocument.open(a.project)
+    try:
+        print("wrote", write_plans(doc, a.out, units=a.units))
+    except ValueError as e:
+        sys.exit(str(e))
+
+
 def _cmd_sweep(a):
     from .project import ProjectDocument
     from .project import param_sweep as ps
@@ -130,6 +140,9 @@ def main(argv=None):
     s = sub.add_parser("info"); s.add_argument("project"); s.set_defaults(fn=_cmd_info)
     s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir"); s.set_defaults(fn=_cmd_export)
     s = sub.add_parser("report"); s.add_argument("project"); s.add_argument("out"); s.set_defaults(fn=_cmd_report)
+    s = sub.add_parser("plans", help="build plans PDF: dimensioned drawings and a cut list (wizard designs)")
+    s.add_argument("project"); s.add_argument("out"); s.add_argument("--units", choices=["in", "mm", "cm"], default="mm")
+    s.set_defaults(fn=_cmd_plans)
     s = sub.add_parser("sweep"); s.add_argument("project"); s.add_argument("param", nargs="?")
     s.add_argument("lo", nargs="?", type=float); s.add_argument("hi", nargs="?", type=float)
     s.add_argument("steps", nargs="?", type=int, default=3); s.add_argument("--workers", type=int)

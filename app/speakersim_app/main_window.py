@@ -111,7 +111,7 @@ class MainWindow(QMainWindow):
                      (self.a_save, "act:save"), (self.a_iso, "act:iso"), (self.a_front, "act:front"),
                      (self.a_top, "act:top"), (self.a_side, "act:side"), (self.a_fit, "act:fit"),
                      (self.a_add_driver, "act:add_driver"), (self.a_cancel, "act:cancel")) + tuple(
-                     (getattr(self, n), k) for n, k in (("a_example", "act:examples"), ("a_report", "act:report"),
+                     (getattr(self, n), k) for n, k in (("a_example", "act:examples"), ("a_report", "act:report"), ("a_plans", "act:plans"),
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
                                                          ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
@@ -178,6 +178,8 @@ class MainWindow(QMainWindow):
         self.a_glossary = A("Glossary of terms", lambda: self.help_center("guide:glossary"))
         self.a_graphs_help = A("How to read the graphs", lambda: self.help_center("guide:reading"))
         self.a_tour = A("Welcome tour", lambda: self.show_tour(force=True))
+        self.a_plans = A("Export &build plans (PDF)…", self.export_plans, "Ctrl+Shift+B",
+                         tip="Dimensioned drawings and a cut list for building the box")
         self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
                           tip="PDF report of the selected run")
         self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
@@ -206,6 +208,7 @@ class MainWindow(QMainWindow):
         m.addActions([self.a_save, self.a_save_as])
         m.addSeparator()
         m.addAction(self.a_report)
+        m.addAction(self.a_plans)
         m.addSeparator()
         m.addAction(self.a_quit)
         m = mb.addMenu("&Edit")
@@ -1013,6 +1016,33 @@ class MainWindow(QMainWindow):
         finally:
             self.log_panel.set_progress(None, "")
         self.log_panel.append("OK", f"report written to {path}")
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def export_plans(self):
+        """Build plans: dimensioned assembled + exploded drawings and one drawing per panel, as a PDF."""
+        if not self.doc:
+            return
+        from speakersim.post.plans import plans_available, write_plans
+        ok, why = plans_available(self.doc)
+        if not ok:
+            QMessageBox.information(self, "Build plans", why)
+            return
+        p = self.doc.project
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{p.name} build plans.pdf")
+        path, _ = QFileDialog.getSaveFileName(self, "Export build plans", start, "PDF (*.pdf)")
+        if not path:
+            return
+        self.log_panel.set_progress(0.5, "drawing the build plans…")
+        try:
+            write_plans(self.doc, path, units=self.doc.project.units)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Build plans failed", str(e))
+            return
+        finally:
+            self.log_panel.set_progress(None, "")
+        self.log_panel.append("OK", f"build plans written to {path}")
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))

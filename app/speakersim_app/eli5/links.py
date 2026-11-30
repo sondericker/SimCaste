@@ -297,3 +297,45 @@ img("type:paraflex", ("field", "The simulated pressure inside and around a para-
 PF = ("concept_paraflex", "Para-flex variants as SimCaste builds them: horizontal shelves, vertical serpentine, and flipped (fires up).")
 for k in ("wiz:pf_fold", "wiz:pf_orientation", "wiz:f_htr"):
     img(k, PF)
+
+# ------------------------------------------------------------------ build plans export
+from ..explain_kb import T as _T, _t as _tt  # noqa: E402
+if "act:plans" not in _T:
+    _tt("act:plans", "Export build plans",
+        "A PDF a carpenter can build from: a cut list, dimensioned drawings of the finished box, an exploded view, "
+        "and one dimensioned drawing for every panel you have to cut.", "", "")
+add("act:plans", "PDF to build it: cut list, dimensioned box and exploded drawings, one drawing per panel (Ctrl+Shift+B).", """
+## In plain words
+Design it, simulate it, analyse it, then **build it**. File ▸ **Export build plans (PDF)…** turns your design into drawings a carpenter can cut from.
+
+## What's in the PDF
+- **Cover and cut list**: every part with a letter, quantity, length, width and thickness, plus what is on it (driver cut-out, port hole, opening). Identical boards are listed once with their quantity, for example "Side ×2".
+- **Port tubes** for round ports: inside and outside diameter and length.
+- **Assembled box**: front, side (cut through the middle) and top views with the overall sizes, the driver and port holes dimensioned from the outside edges, and a 3D view.
+- **Internal layout** (lines, bandpass, para-flex, slot ports): where each internal panel goes, measured from the inside faces.
+- **Exploded view**: every part pulled apart and labelled.
+- **One page per panel**: a dimensioned drawing with every hole and opening located from the edges, and which edge is the front.
+
+@img plans_assembled | The assembled-box page of a para-flex: front, side cut, top and a 3D view.
+
+@img plans_panel | A panel page: the para-flex driver panel with its cut-out located from the left and front edges.
+
+## How the box goes together
+Plain butt joints: the **sides** are full height and depth; **top and bottom** fit between the sides; **front and back** fit between the sides and between top and bottom. Internal panels fit between the inside faces. Built this way, the air inside matches the simulation.
+
+## What it leaves out (on purpose)
+- **Driver screw holes**: mark them from your actual driver.
+- **A hole for the speaker wire**: the simulation has no such hole, and it is easy to add where your terminal goes.
+- Damping material, bracing and feet.
+
+## Check before cutting
+The driver cut-out comes from the driver's datasheet when the library has it. If not, the plan uses the cone diameter and says so in **Check before cutting**: measure your driver first.
+
+## Units
+The plans use the units chosen in the status bar: inches to the nearest 1/16" (with millimetres in the cut list) on US Letter paper, or millimetres on A4.
+
+## Good to know
+Build plans are made for boxes from the **design wizard**. Imported CAD can't be split into boards automatically.
+""")
+related("act:plans", "act:report", "act:wizard", "panel:driver_library", "param:cutout_diameter_mm", "view:units")
+img("act:plans")

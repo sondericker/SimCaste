@@ -375,3 +375,24 @@ operation for the whole simulation, and how FEM works.
   ("chambers joined by slots" was wrong).
 - Wizard Tune step: live to-scale side-cut preview (`SectionView`, `wd.build` < 10 ms) beside the key numbers, with
   outside size and net volume, redrawn on every slider change (topic `wiz:preview`).
+
+## Session 2026-11-30 (Mac, evening): build plans export, overlap fixes
+- **Build plans (PDF)**: File ▸ Export build plans… (Ctrl+Shift+B), CLI `plans x.ssim out.pdf --units in`. Wizard designs
+  only (imported CAD is refused with an explanation).
+  - `geometry/cutlist.py`: boards from the wizard params. Butt-joint convention: sides full H×D, top/bottom between the
+    sides, front/back between sides and top/bottom; internal boxes = wizard internal panels (TL partitions, para-flex
+    boxes, bandpass panel, slot-port shelf). Openings (mouths, slot) shorten the board when full-width at an edge, else
+    become cut-outs. Driver holes on the host board from DriverInstance center/axis, Ø = datasheet cutout_diameter
+    (fallback: cone diameter + warning). Round ports: hole = tube OD (ID 2r, wall 4 mm), tube length listed. Identical
+    boards grouped (sizes/holes to 0.5 mm) and lettered. `wall_volume_check` = 0 for every type (tested).
+  - `post/plans.py`: cover + cut list + port tubes + warnings + notes; assembled page (front / side cut / top with
+    dims, own isometric renderer: camera-facing faces, layered painter order far-outer → internal → near-outer);
+    internal layout (side cut + placement table from inside faces); exploded view; one dimensioned page per part
+    (holes/openings located from named edges; FRONT EDGE marked). Inches to 1/16" on US Letter, mm on A4.
+    `png_dir=` also saves each page as PNG (tests, help images).
+  - Deliberately not drawn: driver screw holes, wiring hole, damping, bracing.
+  - Help topic `act:plans` with two real plan pages (`make_help_images.make_plans_pages`); cutout_diameter page updated.
+  - `backend/tests/test_plans.py`: volume identity, no overlaps, hole inside board, grouping, port tube, units, PDF
+    page count for five examples, imported CAD refused.
+- Overlaps fixed: wizard TypeCard (QPushButton) now reports its layout's height-for-width (text no longer squeezed
+  over the drawing); legends/labels moved off curves in the help diagrams; boundaries diagram re-spaced.
