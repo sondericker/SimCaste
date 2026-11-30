@@ -22,9 +22,29 @@ def tag(widget, key):
     if widget is not None and key:
         widget.setProperty(PROP, key)
         # brief, non-intrusive tooltip on controls and labels only (never on whole panels/cards)
-        if key.split(":")[0] in LEAF and not widget.toolTip() and key in T:
-            widget.setToolTip(brief(key) + "  ·  F1 explains")
+        if key.split(":")[0] in LEAF and key in T:
+            shown = (widget.text() if hasattr(widget, "text") and callable(widget.text) else "") or ""
+            current = widget.toolTip() or ""
+            if not current or _same(current, shown):
+                widget.setToolTip(tooltip_for(key, shown))
     return widget
+
+
+def _same(a, b):
+    norm = lambda s: "".join(ch for ch in s.lower() if ch.isalnum())  # noqa: E731
+    na, nb = norm(a), norm(b)
+    return bool(na) and bool(nb) and (na == nb or abs(len(na) - len(nb)) <= 3 and (na.startswith(nb) or nb.startswith(na)))
+
+
+def tooltip_for(key, shown=""):
+    """A tooltip that ADDS something: the decoded acronym/short form, or the first idea of the
+    explanation when the short form would just repeat what the control already says."""
+    tip = brief(key)
+    if _same(tip, shown) or _same(tip.split(" = ")[0], shown) and " = " not in tip:
+        plain = T[key][1]
+        first = plain.split(". ")[0].rstrip(".")
+        tip = first if len(first) <= 80 else first[:77].rsplit(" ", 1)[0] + "…"
+    return tip + "  ·  F1 explains"
 
 
 LEAF = {"param", "wiz", "metric", "view", "drive", "tool", "sweep", "mesh", "place", "type", "act"}
@@ -64,8 +84,9 @@ def topic_of(widget):
 class ExplainCard(QFrame):
     """The pop-up: a soft card that gently explains one topic."""
 
-    def __init__(self, key, anchor: QPoint | None = None):
-        super().__init__(None, Qt.Popup | Qt.FramelessWindowHint)
+    def __init__(self, key, anchor: QPoint | None = None, parent=None):
+        # parented so Qt (not Python's garbage collector) owns it; Qt.Popup keeps it a top-level window
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_DeleteOnClose)
         t = theme.current()
         title, plain, why, typical = T[key]
@@ -110,6 +131,7 @@ class ExplainManager(QObject):
         self.window = window
         self.button = button
         self.key = None
+        self._card = None
         self._flash_n = 0
         self._flash = QTimer(self); self._flash.setInterval(130); self._flash.timeout.connect(self._flash_step)
         self._hover = QTimer(self); self._hover.setInterval(350); self._hover.timeout.connect(self._poll_hover)
@@ -125,14 +147,15 @@ class ExplainManager(QObject):
     # ---------------------------------------------------------------- tracking
     def _focus_changed(self, _old, new):
         k = topic_of(new) if new is not None else None
-        if k and k != self.key:
+        if k and k != "act:explain" and k != self.key:
             self._set(k, flash=True)
 
     def eventFilter(self, obj, ev):
         # a click on any tagged (even non-focusable) widget counts as "picking" it
-        if ev.type() == QEvent.MouseButtonPress and isinstance(obj, QWidget) and obj.window() is self.window:
+        if ev.type() == QEvent.MouseButtonPress and isinstance(obj, QWidget) and obj.window() is self.window \
+                and obj is not self.button:
             k = topic_of(obj)
-            if k and k != self.key:
+            if k and k != "act:explain" and k != self.key:
                 self._set(k, flash=True)
         return False
 
@@ -171,16 +194,40 @@ class ExplainManager(QObject):
                                   f"letter-spacing: 1px; }}")
 
     # ---------------------------------------------------------------- explaining
-    def current_key(self):
+    def current_key(self, from_button=False):
+        """F1: what has focus, else what is under the mouse, else the last pick.
+        ELI5 button: the last pick (the mouse is on the button itself)."""
+        if from_button and self.key:
+            return self.key
         w = QApplication.focusWidget()
         k = topic_of(w) if w is not None else None
-        if not k:
+        if not k or k == "act:explain":
             h = QApplication.widgetAt(QCursor.pos())
             k = topic_of(h) if h is not None else None
-        return k or self.key
+        if not k or k == "act:explain":
+            k = self.key
+        return k
 
-    def explain(self):
-        k = self.current_key()
-        if not k:
-            k = "act:explain"
-        ExplainCard(k).show()
+    def _card_gone(self, n):
+        if n == getattr(self, "_card_n", 0):   # only the newest card clears the reference
+            self._card = None
+
+    def explain(self, *_):
+        from_button = self.sender() is self.button
+        k = self.current_key(from_button) or "act:explain"
+        if self._card is not None:
+            try:
+                self._card.close()
+            except RuntimeError:
+                pass
+        anchor = None
+        if from_button:
+            anchor = self.button.mapToGlobal(self.button.rect().bottomLeft())
+        # keep a reference: an unparented popup with no Python owner is collected (and vanishes) at once
+        card = ExplainCard(k, anchor, self.window)
+        self._card_n = getattr(self, "_card_n", 0) + 1
+        card.destroyed.connect(lambda *_, n=self._card_n: self._card_gone(n))
+        self._card = card
+        self._card.show()
+        self._card.raise_()
+        self._card.activateWindow()

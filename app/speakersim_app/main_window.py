@@ -97,7 +97,13 @@ class MainWindow(QMainWindow):
         tag(self.eli5_btn, "act:explain")
         tag(self.viewport, "panel:viewport"); tag(self.tree, "panel:tree"); tag(self.inspector, "panel:properties")
         tag(self.log_panel, "panel:log"); tag(self.analysis, "panel:analysis")
-        for a, k in ((self.a_run, "act:run"), (self.a_xray, "act:xray"), (self.a_clip, "act:section")):
+        from .explain import tooltip_for
+        for a, k in ((self.a_run, "act:run"), (self.a_xray, "act:xray"), (self.a_clip, "act:section"),
+                     (self.a_wizard, "act:wizard"), (self.a_new, "act:new"), (self.a_open, "act:open"),
+                     (self.a_save, "act:save"), (self.a_iso, "act:iso"), (self.a_front, "act:front"),
+                     (self.a_top, "act:top"), (self.a_side, "act:side"), (self.a_fit, "act:fit"),
+                     (self.a_add_driver, "act:add_driver"), (self.a_cancel, "act:cancel")):
+            a.setToolTip(tooltip_for(k, a.text()))
             for w in a.associatedObjects():
                 if isinstance(w, QWidget):
                     tag(w, k)

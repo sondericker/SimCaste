@@ -416,3 +416,41 @@ def brief(key: str) -> str:
         return SHORT[key]
     title = T.get(key, ("",))[0]
     return title
+
+
+# toolbar / menu actions
+_t("act:wizard", "New design wizard", "A step-by-step guide that builds a speaker box for you: pick a box type and a driver, "
+   "move a few sliders while watching the predicted sound, and it sizes everything.", "The easiest way to start.", "")
+_t("act:new", "New project", "Starts an empty project.", "", "")
+_t("act:open", "Open project", "Opens a saved SimCaste project (.ssim file) with its designs and results.", "", "")
+_t("act:save", "Save project", "Saves the design and all simulation results in one .ssim file.", "", "")
+_t("act:iso", "3D view", "Turns the view to a 3/4 angle from the front, so you see the front, side and top at once.", "", "")
+_t("act:front", "Front view", "Looks straight at the front panel (the baffle).", "", "")
+_t("act:top", "Top view", "Looks down on the speaker from above.", "", "")
+_t("act:side", "Side view", "Looks at the speaker from the side, good for seeing folds and lines.", "", "")
+_t("act:fit", "Fit to window", "Zooms so the whole speaker fills the view.", "", "")
+_t("act:add_driver", "Add driver", "Choose a speaker model, then click the panel in the 3D view where it should be mounted.",
+   "Clicking inside an existing hole centres the driver on that hole.", "")
+_t("act:cancel", "Stop simulation", "Stops a simulation that is running. Nothing is saved from that run.", "", "")
+
+SHORT.update({
+    "act:wizard": "Build a box step by step", "act:new": "Start an empty project (Ctrl+N)",
+    "act:open": "Open a .ssim project (Ctrl+O)", "act:save": "Save design + results (Ctrl+S)",
+    "act:iso": "3/4 view (key 0)", "act:front": "Look at the baffle (key 1)", "act:top": "Look from above (key 7)",
+    "act:side": "Look from the side (key 3)", "act:fit": "Zoom to fit (F)", "act:xray": "See through the box (X)",
+    "act:section": "Cut the box in half (C)", "act:add_driver": "Mount a driver on a panel (D)",
+    "act:run": "Start the 3D simulation (F5)", "act:cancel": "Stop the simulation (Shift+F5)",
+    "act:design": "Build and set up the speaker", "act:analysis": "Explore the simulation results",
+    "act:explain": "Explain what you picked (F1)",
+    "place:free": "No walls nearby (4π)", "place:floor": "Floor reflection: about +6 dB bass",
+    "place:floor_back": "Floor + wall: up to +12 dB bass", "place:corner": "Three surfaces: up to +18 dB bass",
+    "type:sealed": "Air-tight box: tight, accurate bass", "type:ported": "Tuned port adds deep bass",
+    "type:bandpass4": "Two chambers, only the port plays",
+    "view:smoothing": "Average out small wiggles", "view:normalize": "Shift curves to compare shapes",
+    "view:range": "Vertical scale of the graphs", "view:contrib": "Each driver's own share",
+    "view:diff": "Show changes vs the main run",
+    "drive:voltage": "Signal level (2.83 V = standard)", "drive:gain": "Level trim in dB", "drive:delay": "Play later, in ms",
+    "drive:polarity": "Flip the signal upside down",
+    "sweep:range": "Lowest and highest frequency", "sweep:density": "Frequencies per octave",
+    "mesh:quality": "Finer = more accurate, slower",
+})
