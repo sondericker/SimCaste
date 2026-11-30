@@ -21,6 +21,7 @@ SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 ChangesAssociations=yes
+PrivilegesRequiredOverridesAllowed=dialog
 
 [Files]
 Source: "..\dist\SimCaste\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

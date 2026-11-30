@@ -248,3 +248,9 @@ Next, in order:
   - Top 10" = vertical serpentine, 3 channels (~37/137 Hz).
   - Mid 6.5" = inverted, fires up, mouth at the top, straight single LTR channel (~71/240 Hz).
 - Next: expose fold/orientation in the design wizard; rebuild dist (`tools\build_windows.ps1`).
+- Done later the same night:
+  - **Para-flex in the wizard.** 1-D two-line preview in `lumped/preview.paraflex_network` (within about 1-3 dB of the FEM up to roughly 140 Hz). `wizard_design._build_paraflex` searches fold count and width to hit both tunings exactly; the shape page has fold-style and orientation choices.
+  - **Line-path probes for imports.** Setup → "Trace a line…": each click snaps to the channel middle via a ray to the opposite wall; finish with Enter or the "Finish line" button.
+  - **Parameter sweeps.** `project/param_sweep.py` + `jobs.ParamSweepJob`: one worker process runs every step and skips impossible ones. Simulation menu → "Parameter sweep…" (Ctrl+Shift+P); results open overlaid. CLI: `simcaste sweep x.ssim [PARAM FROM TO STEPS]`.
+  - **Windows installer.** Inno Setup 6 installed per-user via winget; `build_windows.ps1` also finds ISCC in %LOCALAPPDATA%. Output: `dist\installer\SimCaste-0.1.0-setup.exe` (offers a per-user install).
+- Next: Mac build (`bash tools/build_macos.sh`) on the user's Mac.

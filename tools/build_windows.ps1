@@ -14,8 +14,9 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 if (-not (Test-Path "build\smoke.png")) { throw "frozen app did not start" }
 Write-Host "App built: dist\SimCaste\SimCaste.exe (smoke test passed)"
 
-$iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-if (Test-Path $iscc) {
+$iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
+          "${env:ProgramFiles}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
     & $iscc packaging\installer.iss
     Write-Host "Installer built in dist\installer"
 } else {
