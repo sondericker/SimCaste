@@ -76,6 +76,15 @@ def _cmd_export(a):
     print(f"exported run '{run.name}' to {out}")
 
 
+def _cmd_report(a):
+    from .post.report import write_report
+    from .project import ProjectDocument
+    doc = ProjectDocument.open(a.project)
+    if not doc.project.runs:
+        sys.exit("no runs in project")
+    print("wrote", write_report(doc, doc.project.runs[-1].id, a.out))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="speakersim")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -84,6 +93,7 @@ def main(argv=None):
     s.set_defaults(fn=_cmd_run)
     s = sub.add_parser("info"); s.add_argument("project"); s.set_defaults(fn=_cmd_info)
     s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir"); s.set_defaults(fn=_cmd_export)
+    s = sub.add_parser("report"); s.add_argument("project"); s.add_argument("out"); s.set_defaults(fn=_cmd_report)
     a = ap.parse_args(argv)
     a.fn(a)
 

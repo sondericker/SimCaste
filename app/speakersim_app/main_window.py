@@ -140,6 +140,9 @@ class MainWindow(QMainWindow):
         self.a_dark = A("Dark theme", lambda: self._set_theme("dark"), checkable=True)
         self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
+        self.a_guide = A("Quick start guide", self._guide, "F1")
+        self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
+                          tip="A multi-page PDF of the selected run: metrics and the key graphs")
         self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
                           tip="Use your own CAD model of the enclosure")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
@@ -164,6 +167,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_save, self.a_save_as])
         m.addSeparator()
+        m.addAction(self.a_report)
+        m.addSeparator()
         m.addAction(self.a_quit)
         m = mb.addMenu("&Edit")
         m.addActions([self.a_undo, self.a_redo])
@@ -187,6 +192,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_dark, self.a_light])
         m = mb.addMenu("&Help")
+        m.addAction(self.a_guide)
         m.addAction(self.a_about)
 
     def _build_toolbar(self):
@@ -811,6 +817,34 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Simulation failed", msg)
 
     # ------------------------------------------------------------------ misc
+    def _guide(self):
+        from .help import QuickStart
+        QuickStart(self).exec()
+
+    def export_report(self):
+        p = self.doc.project if self.doc else None
+        if not p or not p.runs:
+            QMessageBox.information(self, "No results", "Run a simulation first.")
+            return
+        run_id = self.analysis.session.primary or p.runs[-1].id
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{p.name} report.pdf")
+        path, _ = QFileDialog.getSaveFileName(self, "Export design report", start, "PDF (*.pdf)")
+        if not path:
+            return
+        from speakersim.post.report import write_report
+        self.log_panel.set_progress(0.5, "writing report…")
+        try:
+            write_report(self.doc, run_id, path, self.analysis.session.opts)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Report failed", str(e))
+            return
+        finally:
+            self.log_panel.set_progress(None, "")
+        self.log_panel.append("OK", f"report written to {path}")
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
     def _about(self):
         AboutDialog(self).exec()
 
