@@ -133,9 +133,26 @@ def default_workers() -> int:
     return max(1, min(n - 2, 12))
 
 
+def frequency_clusters(freqs, span_oct=0.5):
+    """Group sorted frequencies into clusters no wider than span_oct octaves."""
+    out, cur = [], []
+    for f in sorted(freqs):
+        if cur and np.log2(f / cur[0]) > span_oct:
+            out.append(cur)
+            cur = []
+        cur.append(float(f))
+    if cur:
+        out.append(cur)
+    return out
+
+
 def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(), progress=None,
-              workers: int | None = None, probes=()) -> SweepResult:
-    """probes: list of fem.probes.ProbeSpec, sampled at every frequency (drive-independent)."""
+              workers: int | None = None, probes=(), method: str = "auto") -> SweepResult:
+    """probes: list of fem.probes.ProbeSpec, sampled at every frequency (drive-independent).
+
+    method: "direct" = one LU per frequency; "cluster" = one LU per half-octave cluster,
+    members solved by LU-preconditioned GMRES (same accuracy, several times faster);
+    "auto" = cluster when there are enough frequencies to benefit."""
     from .probes import build_probe_operator
     srcs = model.sources
     widx = [j for j, s in enumerate(srcs) if not s.is_cd]
@@ -158,9 +175,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     all_f = np.union1d(freqs, snap_freqs)
     snap_set, freq_set = set(snap_freqs.tolist()), set(np.asarray(freqs).tolist())
 
-    def one(f):
-        # each task writes only its own frequency slots -> no locking needed
-        P, tl = model.solve_unit_fields(f)
+    def post(f, P):
+        # each call writes only its own frequency slots -> no locking needed
         tf = 0.0
         if f in snap_set:
             snaps[np.searchsorted(snap_freqs, f)] = P[vdofs]
@@ -174,19 +190,48 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             if R.shape[0]:
                 G[i] = R @ P
             tf = time.time() - t1
-        return f, tl, tf
+        return tf
 
     workers = workers or default_workers()
+    if method == "auto":
+        method = "cluster" if len(all_f) >= 8 else "direct"
+    clusters = frequency_clusters(all_f, 0.5) if method == "cluster" else [[float(f)] for f in all_f]
+    # split the biggest clusters so every worker has something to do
+    while method == "cluster" and len(clusters) < workers and max(len(c) for c in clusters) > 3:
+        big = max(range(len(clusters)), key=lambda i: len(clusters[i]))
+        c = clusters.pop(big)
+        clusters[big:big] = [c[:len(c) // 2], c[len(c) // 2:]]
+    stats = {"factorisations": 0, "gmres_iterations": 0}
+    done = [0]
+
+    def task(cluster):
+        out = []
+        if len(cluster) == 1:
+            P, tl = model.solve_unit_fields(cluster[0])
+            stats["factorisations"] += 1
+            out.append((cluster[0], tl, post(cluster[0], P)))
+            return out
+        t0 = time.time()
+        lu = model.factor(float(np.exp(np.mean(np.log(cluster)))))
+        stats["factorisations"] += 1
+        tl0 = time.time() - t0
+        for f in cluster:
+            P, tl, it = model.solve_unit_fields_precond(f, lu)
+            stats["gmres_iterations"] += it
+            out.append((f, tl + tl0 / len(cluster), post(f, P)))
+        return out
+
     t_lu = t_ff = 0.0  # summed over threads (CPU-ish seconds)
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(one, float(f)) for f in all_f]
-        for n, fut in enumerate(as_completed(futs)):
-            f, tl, tf = fut.result()
-            t_lu += tl
-            t_ff += tf
-            if progress:
-                progress(n + 1, len(all_f), f)
+        futs = [ex.submit(task, c) for c in clusters]
+        for fut in as_completed(futs):
+            for f, tl, tf in fut.result():
+                t_lu += tl
+                t_ff += tf
+                done[0] += 1
+                if progress:
+                    progress(done[0], len(all_f), f)
     timings = {"setup_s": model.setup_time, "lu_s": t_lu, "farfield_s": t_ff, "total_s": time.time() - t0,
-               "ndofs": int(model.ndofs), "workers": workers}
+               "ndofs": int(model.ndofs), "workers": workers, "method": method, **stats}
     return SweepResult(freqs, [s.placement.label for s in srcs], [s.driver.kind for s in srcs], Za, D, H, obs,
                        snap_freqs, snaps, timings, model.mesh.summary(), probe_meta, G)

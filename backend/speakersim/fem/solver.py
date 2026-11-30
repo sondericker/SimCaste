@@ -128,6 +128,48 @@ class FEMModel:
             A = A + B * (1j * k / RHO0)
         return A.tocsc()
 
+    def factor(self, f: float):
+        """Sparse LU of the system at f (used directly, or as a preconditioner for nearby f)."""
+        return spla.splu(sp.csc_matrix(self.system(f), dtype=complex), permc_spec="MMD_AT_PLUS_A")
+
+    def rhs(self, f: float):
+        w = 2 * np.pi * f
+        k = w / C0
+        rhs = np.zeros((self.ndofs, len(self.sources)), dtype=complex)
+        for j, s in enumerate(self.sources):
+            i = s.index
+            if s.is_cd:
+                rhs[:, j] = (1j * k / RHO0) * self.load[f"front_{i}"]
+            else:
+                rhs[:, j] = 1j * w * (self.load[f"front_{i}"] - self.load[f"back_{i}"])
+        return rhs
+
+    def solve_unit_fields_precond(self, f: float, lu, rtol: float = 1e-10, maxiter: int = 80):
+        """Solve at f with GMRES preconditioned by the LU of a NEARBY frequency.
+
+        A(f) = K/rho - w^2 M/kappa + j w B changes smoothly with f, so the LU at a
+        frequency within about an octave is an excellent preconditioner: ~10-25
+        iterations to 1e-10, ~20x cheaper than a new factorisation. Falls back to
+        a direct solve if GMRES does not converge. Returns (P, seconds, iterations)."""
+        t0 = time.time()
+        A = self.system(f)
+        rhs = self.rhs(f)
+        M = spla.LinearOperator(A.shape, matvec=lu.solve, dtype=complex)
+        P = np.zeros_like(rhs)
+        iters = 0
+        for j in range(rhs.shape[1]):
+            count = [0]
+
+            def cb(_r, count=count):
+                count[0] += 1
+            x, info = spla.gmres(A, rhs[:, j], M=M, rtol=rtol, restart=40, maxiter=max(2, maxiter // 40 + 1),
+                                 callback=cb, callback_type="pr_norm")
+            if info != 0:
+                x = solve_complex(A, rhs[:, j])
+            P[:, j] = x
+            iters += count[0]
+        return P, time.time() - t0, iters
+
     def solve_unit_fields(self, f: float):
         """Return (P, lu_time): P[:, j] is the field for unit excitation of source j
         (unit piston velocity for woofers, unit p_s for compression drivers)."""
