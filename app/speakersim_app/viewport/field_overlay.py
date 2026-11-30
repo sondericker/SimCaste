@@ -26,6 +26,39 @@ def _diverging():
 
 
 FREQ_STEPS = 1000   # fine frequency slider: positions across the stored range (log-spaced)
+
+
+def cone_state(X: dict, phase: float) -> str:
+    """'90°  ·  cone moving out' for the cycle label, from the drivers' complex excursions X at this phase."""
+    deg = int(round(np.rad2deg(phase))) % 360
+    if not X:
+        return f"{deg}°"
+    j0 = max(X, key=lambda j: abs(X[j]))
+    e = np.exp(1j * phase)
+    a = abs(X[j0]) or 1.0
+    x_now, v_now = (X[j0] * e).real / a, (1j * X[j0] * e).real / a
+    if x_now > 0.8:
+        what = "cone pushed out"
+    elif x_now < -0.8:
+        what = "cone pulled in"
+    else:
+        what = "cone moving out" if v_now > 0 else "cone moving in"
+    return f"{deg}°  ·  {what}"
+
+
+def freq_label(interp, f) -> str:
+    """'75.2 Hz  ·  simulated' or '75.2 Hz  ·  blended 72-79' for the fine frequency slider."""
+    if interp.is_simulated(f):
+        return f"{f:.1f} Hz  ·  simulated"
+    ls = interp.f_snap
+    i = int(np.clip(np.searchsorted(ls, f) - 1, 0, len(ls) - 2))
+    return f"{f:.1f} Hz  ·  blended {ls[i]:.0f}-{ls[i + 1]:.0f}"
+
+
+def slider_freq(interp, value) -> float:
+    """Frequency of a fine-slider position (log-spaced over the stored range)."""
+    x = value / FREQ_STEPS
+    return float(interp.fmin * (interp.fmax / interp.fmin) ** x) if interp.fmax > interp.fmin else interp.fmin
 PHASE_STEP_DEG = 2  # animation step per frame (2 deg at ~33 ms = one cycle in about 6 s)
 
 

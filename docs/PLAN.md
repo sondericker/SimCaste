@@ -417,3 +417,7 @@ operation for the whole simulation, and how FEM works.
   33 ms (~6 s per cycle); Sweep glides the fine slider. Bar is three fixed rows. Help: `field:phase`, updated
   field:freq/sweep/play. Tests: `test_field_interp.py`. Physics check: sealed box = suction when the cone is out;
   ported just below Fb = compression when the cone is out (port in antiphase), as expected.
+- Analysis "Pressure field (3D)" graph got the same controls as the Design pressure bar: fine frequency slider
+  (replaces the frequency pull-down), cone-cycle slider (0-359°) that pauses and moves the cones, 2°/33 ms animation,
+  default display "Pressure (animated)". Shared helpers in `viewport/field_overlay.py`: `cone_state`, `freq_label`,
+  `slider_freq`.
