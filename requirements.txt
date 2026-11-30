@@ -75,6 +75,8 @@ scipy==1.18.1
 scooby==0.12.1
 setuptools==84.2.1
 shiboken6==6.12.0
+# Editable Git install with no remote (simcaste==0.1.0)
+-e c:\users\sonde\speakersim
 starlette==1.10.0
 tbb==2023.2.0
 tcmlib==1.6.0

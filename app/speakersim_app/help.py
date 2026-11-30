@@ -7,14 +7,14 @@ from . import theme
 
 GUIDE = """
 <h1 style="font-family:{serif}">Quick start</h1>
-<p style="color:{dim}">SpeakerSim simulates the real acoustics of a loudspeaker: the air inside and around the
+<p style="color:{dim}">SimCaste simulates the real acoustics of a loudspeaker: the air inside and around the
 enclosure is solved in 3D, so box resonances, ports, folded lines, baffle diffraction and directivity are
 all included.</p>
 
 <h3 style="color:{accent}">1 · Create the enclosure</h3>
 <ul>
 <li><b>Design wizard</b> (File ▸ New design wizard): choose sealed, ported, transmission line or bandpass,
-pick a driver, tune with live predictions, and SpeakerSim sizes everything.</li>
+pick a driver, tune with live predictions, and SimCaste sizes everything.</li>
 <li><b>Import CAD</b> (File ▸ Import): STEP (exact) or STL (repaired automatically). Set the units and rotate
 the model until UP and FRONT are correct.</li>
 </ul>

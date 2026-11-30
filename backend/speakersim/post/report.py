@@ -37,7 +37,7 @@ def _freq_axis(ax):
 def _page(pdf, title, subtitle=""):
     import matplotlib.pyplot as plt
     fig = plt.figure(figsize=(8.27, 11.69))  # A4 portrait
-    fig.text(0.07, 0.965, "SUBCASTE SOUND  ·  SPEAKERSIM", color=BRAND, fontsize=8, fontweight="bold")
+    fig.text(0.07, 0.965, "SUBCASTE SOUND  ·  SIMCASTE", color=BRAND, fontsize=8, fontweight="bold")
     fig.text(0.07, 0.94, title, fontsize=16, family="serif", color=INK)
     if subtitle:
         fig.text(0.07, 0.922, subtitle, fontsize=8.5, color=DIM)

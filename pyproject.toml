@@ -3,17 +3,18 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "speakersim"
+name = "simcaste"
 version = "0.1.0"
-description = "Loudspeaker enclosure design and acoustic FEM analysis"
+description = "SimCaste by Subcaste Sound: loudspeaker enclosure design and acoustic FEM analysis"
 requires-python = ">=3.11"
 # exact pins live in requirements.txt
 
 [project.scripts]
+simcaste = "speakersim.cli:main"
 speakersim = "speakersim.cli:main"
 
 [project.gui-scripts]
-speakersim-app = "speakersim_app.main:main"
+simcaste-app = "speakersim_app.main:main"
 
 [tool.setuptools.packages.find]
 where = ["backend", "app"]
@@ -21,7 +22,7 @@ include = ["speakersim*", "speakersim_app*"]
 
 [tool.setuptools.package-data]
 speakersim = ["drivers/data/*.json"]
-speakersim_app = ["theme/brand/*.png", "theme/brand/*.ico"]
+speakersim_app = ["theme/brand/*.png", "theme/brand/*.ico", "examples/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]

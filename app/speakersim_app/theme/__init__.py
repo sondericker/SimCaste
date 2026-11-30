@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
 COMPANY = "Subcaste Sound"
-PRODUCT = "SpeakerSim"
+PRODUCT = "SimCaste"
 TAGLINE = "Loudspeaker Design & Acoustic Simulation"
 BRAND_RED = "#ec2d5e"  # primary accent (pink-red)
 BRAND_HOVER = "#ff5683"

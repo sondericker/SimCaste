@@ -1,4 +1,4 @@
-"""Orientation of imported CAD: rotate into SpeakerSim's frame (+Y up, +Z front) and
+"""Orientation of imported CAD: rotate into SimCaste's frame (+Y up, +Z front) and
 optionally move the bounding-box corner to the origin.
 
 `rotations` is a list of [axis, degrees] steps applied in order about the global

@@ -1,4 +1,4 @@
-# SpeakerSim desktop application: plan
+# SimCaste desktop application: plan
 
 > **This is the master plan and progress record.** Read it first when resuming work.
 > Update the **Status** checklist and the **Decision log** whenever something is finished or decided.
@@ -71,7 +71,7 @@ Last updated: 2026-11-29 (evening)
 - 2026-11-29: The user's `C:\Users\sonde\Downloads\wiseboxr2.stl` (inches, 18×30×13 in, multi-driver horn-like interior) is deferred as too complex/untested. Use it later as an STL-import smoke test.
 - 2026-11-29: Target use: complex quarter-wave/TL enclosures with multiple drivers. This drives Phase 4 (solver scaling, boundary-layer losses).
 - 2026-11-29: PyInstaller is GPL-2.0+ *with the bootloader exception*. It is a build tool only and bundled apps are not affected, so it is allowed. PySide6 is used under LGPL-3.0, which requires a onedir build (no static linking) and shipping licence notices.
-- 2026-11-29: **Branding: SpeakerSim is a Subcaste Sound product.** Brand colours are red/white/black from the logo. The user called the colour "pink", but the logo red is #E60D0B, and that's what is used (one constant, `theme.BRAND_RED`). Dark theme is primary. Serif display face (Georgia) echoes the logo; Segoe UI for the UI. Assets are generated reproducibly by `tools/make_brand_assets.py` from the master logo in `app/speakersim_app/theme/brand/source/`. Surfaces: splash, toolbar lockup (SS monogram + "SUBCASTE SOUND / SpeakerSim"), welcome page, About dialog, taskbar icon (AppUserModelID `SubcasteSound.SpeakerSim`), QSettings org "Subcaste Sound".
+- 2026-11-29: **Branding: SimCaste is a Subcaste Sound product.** Brand colours are red/white/black from the logo. The user called the colour "pink", but the logo red is #E60D0B, and that's what is used (one constant, `theme.BRAND_RED`). Dark theme is primary. Serif display face (Georgia) echoes the logo; Segoe UI for the UI. Assets are generated reproducibly by `tools/make_brand_assets.py` from the master logo in `app/speakersim_app/theme/brand/source/`. Surfaces: splash, toolbar lockup (SS monogram + "SUBCASTE SOUND / SimCaste"), welcome page, About dialog, taskbar icon (AppUserModelID `SubcasteSound.SimCaste`), QSettings org "Subcaste Sound".
 - 2026-11-29: Brand accent shifted toward pink at the user's request: `BRAND_RED` = #EC2D5E (pink-red) with tokens BRAND_DEEP/DARK/HOVER; the logo artwork itself is unchanged.
 - 2026-11-29: The user said "go ahead and finish": treat Phases 4–5 as approved. Priority: extensive scientific analysis with "fancy graphs of all kinds and flavors" plus analysis tools.
 - 2026-11-29: Port flux is measured with a disc probe at mid-duct, not at the mouth: at the mouth plane the flow spreads and the central-difference gradient under-reads by ~18 %.
@@ -150,7 +150,7 @@ Changing drive or crossover only re-runs `evaluate()`, which is instant because 
   - Move it with a constrained in-plane gizmo, or type exact coordinates in the inspector.
   - Flip front/back mounting.
   - Checks: cutout fits the panel, no overlap with other drivers, and the back of the driver has air (reuses the `_check_tags` logic before meshing).
-- **Driver library panel**: searchable table with filters (size, kind, Fs, Qts). Editor form in datasheet units with live T/S consistency warnings (`Driver.complete()` already produces these). Import/export JSON. User entries go in `%APPDATA%/SpeakerSim/drivers.json`, through the existing `DriverLibrary`. More real drivers are added to `builtin_drivers.json` as verified datasheets become available. Placeholder entries stay labelled "generic".
+- **Driver library panel**: searchable table with filters (size, kind, Fs, Qts). Editor form in datasheet units with live T/S consistency warnings (`Driver.complete()` already produces these). Import/export JSON. User entries go in `%APPDATA%/SimCaste/drivers.json`, through the existing `DriverLibrary`. More real drivers are added to `builtin_drivers.json` as verified datasheets become available. Placeholder entries stay labelled "generic".
 
 ### Phase 2: Mesh & run
 - Mesh settings presets: Draft, Standard, Fine, from f_max and elements per wavelength. Mesh preview in the viewport (wireframe + cut) with a DOF and memory estimate before running.
@@ -216,3 +216,13 @@ Graph workspace: tabbed or tiled pyqtgraph plots with log-frequency axes, cursor
   6. Save, reopen, compare.
   7. Import `wiseboxr2.stl` (inches) and confirm the import report and 3D display work.
 - Screenshots of each phase's deliverable are shared for review.
+
+## Session end 2026-11-29: where to pick up
+Done this session (after Phase 5): product renamed **SimCaste**; 8 example projects with results + STEP/STL + thumbnails (`project/examples.py`, `tools/build_examples.py`, gallery `panels/examples_gallery.py`, File ▸ Example projects / Ctrl+E), including a para-flex family (sub as imported-STEP workflow, top, mid; wizard type `paraflex`); 19 real drivers added from manufacturer pages (Faital Pro, B&C, 18 Sound, Dayton, SB Acoustics; SB values marked unverified); PDF datasheet parser `drivers/pdf_import.py` (+ tests).
+
+Next, in order:
+1. Wire the PDF import into the Driver library dialog (button "Import from datasheet PDF…" → parse → open pre-filled editor for review → save).
+2. Upgrade the driver library into a browser: sortable table, filters (category, size, manufacturer, Fs/Qts/Vas), datasheet link, "suggested boxes" panel (lumped/preview.suggest).
+3. Placement/room boundary pickers (user request): free space / floor / floor+back wall / corner with distances; image-source sum of the far field in run_sweep (mirrored observation points), solid-angle-aware sound power; planes drawn in the viewport; Setup card.
+4. Eminence drivers: their site rate-limited the fetcher (HTTP 429): retry /collections/pro-audio for product slugs.
+5. Rebuild the frozen app (`tools\build_windows.ps1`) so dist\SimCaste includes the rename + examples; the dist folder from earlier is stale (named SpeakerSim).

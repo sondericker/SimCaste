@@ -725,4 +725,4 @@ class GraphPanel(QFrame):
             path, _ = QFileDialog.getSaveFileName(self, "Export ZMA", f"{lab}.zma", "ZMA (*.zma *.txt)")
             data = np.c_[f, d["Z_mag"], d["Z_phase_deg"]]
         if path:
-            np.savetxt(path, data, fmt="%.6g", header=f"SpeakerSim export: {ds.label}", comments="* ")
+            np.savetxt(path, data, fmt="%.6g", header=f"SimCaste export: {ds.label}", comments="* ")

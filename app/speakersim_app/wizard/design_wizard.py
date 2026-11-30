@@ -546,7 +546,7 @@ class DesignWizard(QDialog):
         w = QWidget(); h = QHBoxLayout(w)
         left = QVBoxLayout()
         left.addWidget(_h("Shape & size", "h1"))
-        left.addWidget(_dim("Choose the box proportions and wall thickness. SpeakerSim solves the exact dimensions, "
+        left.addWidget(_dim("Choose the box proportions and wall thickness. SimCaste solves the exact dimensions, "
                             "port length and driver position for you."))
         form = QFormLayout()
         self.prop = QComboBox(); self.prop.addItems(list(wd.PROPORTIONS))

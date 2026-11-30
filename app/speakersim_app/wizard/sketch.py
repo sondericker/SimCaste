@@ -16,6 +16,9 @@ EXAMPLES = {
     "ported": {"type": "ported", "inner": [0.32, 0.5, 0.34], "wall": 0.019,
                "port": {"shape": "round", "radius": 0.035, "length": 0.18, "fb": 40, "x": 0.18, "y": 0.44}},
     "tl": {"type": "tl", "inner": [0.3, 0.75, 0.32], "wall": 0.018, "tl": {"folds": 2, "panel": 0.018}},
+    "paraflex": {"type": "paraflex", "inner": [0.42, 1.0, 0.52], "wall": 0.019,
+                 "paraflex": {"rear_depth": 0.24, "panel": 0.019, "mouth_height": 0.11, "driver_y": 0.83,
+                              "vent": {"radius": 0.05, "length": None, "fb": 32.0, "y": 0.26}}},
     "bandpass4": {"type": "bandpass4", "inner": [0.32, 0.42, 0.46], "wall": 0.019,
                   "bandpass": {"rear_fraction": 0.42, "panel": 0.019,
                                "port": {"shape": "round", "radius": 0.035, "length": 0.12, "fb": 60, "x": 0.18,
@@ -84,6 +87,30 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
         tp = bp.get("panel", t)
         dr = d * bp.get("rear_fraction", 0.4)
         p.drawRect(R(t + dr, t, t + dr + tp, t + h))
+    elif kind == "paraflex":
+        pf = par["paraflex"]
+        tp = pf.get("panel", t)
+        dr = pf["rear_depth"]
+        p.drawRect(R(t + dr, t, t + dr + tp, t + h))  # partition
+        hm = pf["mouth_height"]
+        p.setBrush(air_c)
+        p.drawRect(R(t + d - 0.001, t + 0.005, D + 0.001, t + hm))  # mouth
+        vent = pf["vent"]
+        Lv = info.get("vent_length", 0.1)
+        z0 = t + dr + tp
+        r = vent["radius"]
+        p.drawRect(R(z0 - Lv, vent["y"] - r, z0 + 0.001, vent["y"] + r))
+        p.setBrush(QColor("#7a7a82"))
+        p.drawRect(R(z0 - Lv, vent["y"] + r, z0 - tp, vent["y"] + r + 0.004))
+        p.drawRect(R(z0 - Lv, vent["y"] - r - 0.004, z0 - tp, vent["y"] - r))
+        # flow: rear chamber -> vent -> front resonator -> mouth
+        zc = (z0 + t + d) / 2
+        _arrow(p, P(z0 - Lv * 0.5, vent["y"]), P(zc, vent["y"]), accent, dashed=True)
+        pen = QPen(accent, 1.6 if compact else 2.0, Qt.DashLine)
+        p.setPen(pen); p.setBrush(Qt.NoBrush)
+        p.drawPolyline(QPolygonF([P(zc, t + h - 0.03), P(zc, t + hm / 2)]))
+        _arrow(p, P(zc, t + hm / 2), P(D + 0.04, t + hm / 2), accent)
+        p.setPen(Qt.NoPen)
     if kind in ("ported", "bandpass4"):
         port = par["port"] if kind == "ported" else par["bandpass"]["port"]
         L = info.get("port_length") or port.get("length") or 0.1

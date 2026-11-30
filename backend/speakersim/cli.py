@@ -86,7 +86,7 @@ def _cmd_report(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="speakersim")
+    ap = argparse.ArgumentParser(prog="simcaste", description="SimCaste (Subcaste Sound) command line")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("example"); s.add_argument("out"); s.set_defaults(fn=_cmd_example)
     s = sub.add_parser("run"); s.add_argument("project"); s.add_argument("--name"); s.add_argument("--workers", type=int)

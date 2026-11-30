@@ -1,4 +1,13 @@
-# SpeakerSim
+# SimCaste
+
+Loudspeaker design and acoustic simulation by **Subcaste Sound**.
+
+## Run it
+```
+.venv\Scripts\python -m speakersim_app
+```
+Start with *Explore example projects* or *Design a new speaker…* on the welcome page. F1 opens the quick-start guide.
+Command line: `.venv\Scripts\simcaste --help`. Tests: `.venv\Scripts\python -m pytest -q`.
 
 Desktop loudspeaker simulation (Windows + macOS): import an enclosure from CAD, add drivers from a library, and get frequency response, impedance, excursion, impulse response and animated 3D pressure fields.
 

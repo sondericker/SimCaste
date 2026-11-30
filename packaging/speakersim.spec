@@ -8,7 +8,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
 datas = []
 datas += collect_data_files("speakersim", includes=["drivers/data/*.json"])
-datas += collect_data_files("speakersim_app", includes=["theme/brand/*.png", "theme/brand/*.ico"])
+datas += collect_data_files("speakersim_app", includes=["theme/brand/*.png", "theme/brand/*.ico", "examples/*/*"])
 for pkg in ("netgen", "trimesh", "skfem", "pyvista", "pyqtgraph", "matplotlib", "skimage"):
     datas += collect_data_files(pkg)
 datas += [(os.path.join(ROOT, "LICENSE-THIRD-PARTY.txt"), ".")]
@@ -37,9 +37,9 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="SpeakerSim",
+    name="SimCaste",
     icon=os.path.join(ROOT, "app", "speakersim_app", "theme", "brand", "app.ico"),
     console=False,
     version=None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SpeakerSim")
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SimCaste")

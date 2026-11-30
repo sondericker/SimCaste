@@ -17,6 +17,14 @@ Common keys:  {"type", "inner": [w, h, d], "wall": 0.019}
              the top channel behind the driver and ends in a mouth cut in the
              front (or back) wall of the bottom channel.
   bandpass4  "bandpass": {"rear_fraction": 0.4, "panel": t, "port": {as ported, round}}
+  paraflex   "paraflex": {"rear_depth": m, "panel": t, "mouth_height": m, "driver_y": m,
+                          "vent": {"radius", "length" | None, "fb", "y"}}
+             approximate para-flex: a full-height partition splits the box into a rear
+             chamber and a front quarter-wave resonator (closed at the top, mouth cut in
+             the bottom of the front baffle). The driver is on the partition near the
+             top firing forward; the rear chamber vents through a duct in the partition
+             low down, INTO the front resonator near its mouth (the bent rear path that
+             distinguishes a para-flex from a planar design).
              sealed rear chamber, ported front chamber; the driver is mounted on
              the internal partition firing into the front chamber.
 
@@ -31,7 +39,7 @@ from . import occ_builder as ob
 
 PORT_TUBE_WALL = 0.004  # matches occ_builder.add_port
 TYPES = {"sealed": "Sealed", "ported": "Ported (bass reflex)", "tl": "Quarter-wave / transmission line",
-         "bandpass4": "4th-order bandpass"}
+         "bandpass4": "4th-order bandpass", "paraflex": "Para-flex style (quarter-wave bandpass)"}
 
 
 def _occ():
@@ -151,6 +159,21 @@ def describe(p: dict) -> dict:
         part = lay["N"] * lay["tp"] * w * (d - lay["gap"])
         out.update(net_volume=gross - part, line_length=Lline, channel_height=lay["hc"],
                    line_area=w * lay["hc"], f_quarter=C0 / (4 * Lline), mouth="front" if lay["mouth_front"] else "back")
+    elif kind == "paraflex":
+        pf = p["paraflex"]
+        tp = pf.get("panel", t)
+        dr = pf["rear_depth"]
+        vent = pf["vent"]
+        rear_gross = w * h * dr
+        Lv, rear_net, fv = _solve_port(vent, w, rear_gross, t)
+        df = d - dr - tp
+        L_res = h - pf["mouth_height"] / 2
+        from ..lumped.reference import port_end_correction
+        L_eff = L_res + port_end_correction(np.sqrt(w * pf["mouth_height"] / np.pi))
+        out.update(net_volume=rear_net + w * h * df, rear_volume=rear_net, front_volume=w * h * df,
+                   vent_length=Lv, fb=fv, port_length=Lv, resonator_length=L_res,
+                   f_quarter=C0 / (4 * L_eff), resonator_area=w * df, mouth_area=w * pf["mouth_height"],
+                   port_fits=bool(Lv < dr + tp - 0.01))
     elif kind == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)
@@ -196,6 +219,18 @@ def build_solid(p: dict):
         else:
             solid = solid - _box((t + m, lo + m, -0.001), (t + w - m, hi - m, t + 0.001))
         return solid
+    if kind == "paraflex":
+        pf = p["paraflex"]
+        tp = pf.get("panel", t)
+        dr = pf["rear_depth"]
+        solid = solid + _box((t, t, t + dr), (t + w, t + h, t + dr + tp))  # full-height partition
+        m = 0.005
+        solid = solid - _box((t + m, t + m, d + t - 0.001), (t + w - m, t + pf["mouth_height"], d + 2 * t + 0.001))
+        info = describe(p)
+        if not info["port_fits"]:
+            raise ValueError("the rear-chamber vent does not fit in the rear chamber depth")
+        vent = pf["vent"]
+        return ob.add_port(solid, (t + w / 2, vent["y"], t + dr + tp), (0, 0, 1), vent["radius"], info["vent_length"])
     if kind == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)
@@ -228,6 +263,12 @@ def mounts(p: dict) -> list[dict]:
         lo, hi = _tl_layout(p)["chans"][0]
         return [{"label": "Line closed end (front)", "center": [cx, (lo + hi) / 2, fr["baffle_z_mid"]],
                  "axis": [0, 0, 1], "max_radius": min(w, hi - lo) / 2}]
+    if p["type"] == "paraflex":
+        pf = p["paraflex"]
+        tp = pf.get("panel", t)
+        return [{"label": "Partition (fires into the front resonator)",
+                 "center": [cx, pf["driver_y"], t + pf["rear_depth"] + tp / 2], "axis": [0, 0, 1],
+                 "max_radius": min(w / 2, t + h - pf["driver_y"])}]
     if p["type"] == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)
@@ -279,6 +320,26 @@ def default_probes(p: dict) -> list:
         top_lo, top_hi = lay["chans"][0]
         out.append({"name": "Closed end", "kind": "point", "role": "box",
                     "center": [t + w * 0.25, (top_lo + top_hi) / 2, t + d - 0.03]})
+        return out
+    if kind == "paraflex":
+        pf = p["paraflex"]
+        tp = pf.get("panel", t)
+        dr = pf["rear_depth"]
+        info = describe(p)
+        vent = pf["vent"]
+        z_front = t + dr + tp
+        zc_res = (z_front + t + d) / 2
+        hm = pf["mouth_height"]
+        out.append({"name": "Rear vent", "kind": "disc", "role": "port",
+                    "center": [t + w / 2, vent["y"], z_front - info["vent_length"] / 2], "normal": [0.0, 0.0, 1.0],
+                    "radius": vent["radius"]})
+        out.append({"name": "Front mouth", "kind": "disc", "role": "port",
+                    "center": [t + w / 2, t + hm / 2, t + d + t / 2], "normal": [0.0, 0.0, 1.0],
+                    "radius": 0.45 * hm, "area_eff": w * hm})
+        out.append({"name": "Front resonator", "kind": "line", "role": "line", "n": 100,
+                    "path": [[t + w / 2, t + h - 0.02, zc_res], [t + w / 2, t + hm / 2, zc_res]]})
+        out.append({"name": "Rear chamber", "kind": "point", "role": "box",
+                    "center": [t + w * 0.25, t + h * 0.6, t + dr / 2]})
         return out
     if kind == "bandpass4":
         dr = d * p["bandpass"].get("rear_fraction", 0.4)

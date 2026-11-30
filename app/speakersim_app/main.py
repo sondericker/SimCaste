@@ -18,7 +18,7 @@ os.environ.setdefault("QT_API", "pyside6")
 
 def main(argv=None):
     mp.freeze_support()  # PyInstaller: spawned simulation workers re-enter here
-    ap = argparse.ArgumentParser(prog="speakersim-app")
+    ap = argparse.ArgumentParser(prog="simcaste")
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
@@ -32,7 +32,7 @@ def main(argv=None):
     if sys.platform == "win32":  # own taskbar identity + icon instead of python.exe's
         try:
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SubcasteSound.SpeakerSim")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SubcasteSound.SimCaste")
         except Exception:
             pass
     from PySide6.QtCore import QSettings, QTimer

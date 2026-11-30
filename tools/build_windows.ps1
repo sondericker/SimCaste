@@ -10,9 +10,9 @@ $py = Join-Path $root ".venv\Scripts\python.exe"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
 # smoke test: the frozen app must start, load the example and render
-& "dist\SpeakerSim\SpeakerSim.exe" --example --screenshot "build\smoke.png"
+& "dist\SimCaste\SimCaste.exe" --example --screenshot "build\smoke.png"
 if (-not (Test-Path "build\smoke.png")) { throw "frozen app did not start" }
-Write-Host "App built: dist\SpeakerSim\SpeakerSim.exe (smoke test passed)"
+Write-Host "App built: dist\SimCaste\SimCaste.exe (smoke test passed)"
 
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (Test-Path $iscc) {

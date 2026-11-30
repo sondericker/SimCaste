@@ -1,6 +1,6 @@
 """Import an enclosure from CAD: file report, units, repair settings and ORIENTATION.
 
-SpeakerSim's frame is +Y up and +Z = front (toward the listener). CAD exports are
+SimCaste's frame is +Y up and +Z = front (toward the listener). CAD exports are
 often Z-up or face another way, so the dialog shows a live 3D preview with UP and
 FRONT arrows and one-click 90° rotations. Drivers, listening axis and probes are
 set up afterwards in the main 3D view (Setup checklist).
@@ -120,7 +120,7 @@ class ImportDialog(QDialog):
                     f"<b>STL mesh</b>: {r['triangles']:,} triangles in {r['bodies']} bodies · "
                     f"{'watertight' if ok else 'not watertight'} · {r['open_edges']} open edges.<br>"
                     + (f"<span style='color:{t.ok}'>✓ Clean mesh.</span>" if ok else
-                       f"<span style='color:{t.warn}'>! Gaps or overlaps found. SpeakerSim repairs the model by "
+                       f"<span style='color:{t.warn}'>! Gaps or overlaps found. SimCaste repairs the model by "
                        "voxelising the surfaces (accurate to about the repair resolution).</span>"))
             else:
                 import netgen.occ as occ

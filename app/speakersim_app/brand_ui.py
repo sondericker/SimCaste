@@ -87,8 +87,8 @@ class WelcomePage(QWidget):
                                      "Step-by-step wizard: pick a box type and driver, tune it with live predictions")
         self.b_wizard.clicked.connect(self.wizardRequested)
         col.addWidget(self.b_wizard)
-        self.b_example = self._action("Ported subwoofer example",
-                                      "12-inch woofer in a 59 L box tuned to 38 Hz, ready to simulate")
+        self.b_example = self._action("Explore example projects",
+                                      "Sealed, ported, bandpass, transmission line and para-flex designs, with results")
         self.b_example.clicked.connect(self.exampleRequested)
         self.b_open = self._action("Open project…", "Open a .ssim design file")
         self.b_open.clicked.connect(self.openRequested)

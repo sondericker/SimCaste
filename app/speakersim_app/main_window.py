@@ -50,7 +50,7 @@ class MainWindow(QMainWindow):
 
         self.viewport = Viewport(self)
         self.welcome = WelcomePage()
-        self.welcome.exampleRequested.connect(lambda: self.new_document(example=True))
+        self.welcome.exampleRequested.connect(self.examples_gallery)
         self.welcome.wizardRequested.connect(self.design_wizard)
         self.welcome.openRequested.connect(self.open_dialog)
         self.welcome.recentRequested.connect(self.open_path)
@@ -117,7 +117,8 @@ class MainWindow(QMainWindow):
     def _build_actions(self):
         A = self._act
         self.a_new = A("&New project", lambda: self.new_document(), "Ctrl+N", "new")
-        self.a_example = A("New from example: ported subwoofer", lambda: self.new_document(example=True), ic="box")
+        self.a_example = A("Example projects…", self.examples_gallery, "Ctrl+E", "box",
+                           tip="Ready-to-explore designs with results and 3D models")
         self.a_wizard = A("New design &wizard…", self.design_wizard, "Ctrl+Shift+N", "wizard",
                           tip="Step-by-step: choose a box type and driver, tune it with live predictions")
         self.a_open = A("&Open…", self.open_dialog, "Ctrl+O", "open")
@@ -200,7 +201,7 @@ class MainWindow(QMainWindow):
         tb.setObjectName("BrandBar")
         tb.setMovable(False)
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
-        # brand lockup: SS monogram + "SUBCASTE SOUND / SpeakerSim"
+        # brand lockup: SS monogram + "SUBCASTE SOUND / SimCaste"
         logo = QLabel()
         pm = QPixmap(brand_path("monogram.png")).scaledToHeight(80, Qt.SmoothTransformation)
         pm.setDevicePixelRatio(2.0)
@@ -308,6 +309,23 @@ class MainWindow(QMainWindow):
             p.units = self.settings.value("units", "in")
         self._set_document(ProjectDocument(p), dirty=example)
         log.info("new project%s", " from the ported-subwoofer example" if example else "")
+
+    def examples_gallery(self):
+        if not self._confirm_discard():
+            return
+        from .panels.examples_gallery import ExamplesGallery, example_path
+        dlg = ExamplesGallery(self)
+        if dlg.exec() and dlg.chosen:
+            try:
+                doc = ProjectDocument.open(example_path(dlg.chosen))
+            except Exception as e:  # noqa: BLE001
+                QMessageBox.critical(self, "Could not open example", str(e))
+                return
+            doc.path = None  # never overwrite the shipped example: Save asks for a location
+            self._set_document(doc)
+            self.analysis.set_document(doc)
+            self.set_mode("analysis" if doc.project.runs else "design")
+            self.log_panel.append("INFO", f"opened example '{doc.project.name}'")
 
     def design_wizard(self):
         if not self._confirm_discard():
@@ -660,7 +678,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         start = self.settings.value("lastDir", str(Path.home()))
-        path, _ = QFileDialog.getOpenFileName(self, "Open project", start, "SpeakerSim project (*.ssim)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open project", start, "SimCaste project (*.ssim)")
         if path:
             self.open_path(path, confirm=False)
 
@@ -693,7 +711,7 @@ class MainWindow(QMainWindow):
 
     def save_as(self) -> bool:
         start = str(self.doc.path or Path(self.settings.value("lastDir", str(Path.home()))) / f"{self.doc.project.name}.ssim")
-        path, _ = QFileDialog.getSaveFileName(self, "Save project", start, "SpeakerSim project (*.ssim)")
+        path, _ = QFileDialog.getSaveFileName(self, "Save project", start, "SimCaste project (*.ssim)")
         if not path:
             return False
         self.doc.path = Path(path)

@@ -59,7 +59,15 @@ def user_data_dir() -> Path:
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return base / "SpeakerSim"
+    new, old = base / "SimCaste", base / "SpeakerSim"
+    # one-time migration from the product's former name
+    if not new.exists() and old.exists():
+        import shutil
+        try:
+            shutil.copytree(old, new)
+        except OSError:
+            return old
+    return new
 
 
 def record_to_driver(rec: dict) -> Driver:

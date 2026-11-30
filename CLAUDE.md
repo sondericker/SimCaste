@@ -1,4 +1,4 @@
-# SpeakerSim: guide for Claude
+# SimCaste: guide for Claude
 
 Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sound product**. Import or build an enclosure, place drivers from a library, and run a frequency-domain acoustic FEM. The output is the standard graphs plus 3D pressure fields. The main use case is complex quarter-wave/TL enclosures with multiple drivers.
 
@@ -7,7 +7,7 @@ Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sou
 ## Layout
 - `backend/speakersim/`: engine, Qt-free and headless-testable.
   - `fem/`: Helmholtz FEM (`solver.py`) + threaded frequency sweep (`simulation.py`)
-  - `drivers/`: T/S driver model + library (built-in JSON + `%APPDATA%/SpeakerSim/drivers.json`)
+  - `drivers/`: T/S driver model + library (built-in JSON + `%APPDATA%/SimCaste/drivers.json`)
   - `geometry/`: `occ_builder.py` (STEP + generated boxes, exact), `stl_builder.py` (voxel repair for messy STLs), `scene.py` (placements, mesh settings)
   - `mesh/`, `materials/` (porous foam), `post/` (drive evaluation, SPL, impulse), `lumped/` (analytic references for validation)
   - `project/`: Project model, `.ssim` I/O, pipeline, worker-process jobs, preflight. `geometry/wizard.py` + `wizard_design.py`: parametric boxes and the wizard's solver; `geometry/orient.py`: CAD orientation; `lumped/preview.py`: instant wizard predictions; `post/analysis.py`: all scientific analysis; `post/report.py`: PDF report; `cli.py`: command line

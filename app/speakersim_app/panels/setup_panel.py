@@ -85,7 +85,7 @@ class SetupPanel(QScrollArea):
         self.c_axis.add_button("Edit…", A("axis_edit"))
         self.c_probe = _Card(4, "Ports & probes")
         self.c_probe.add_button("Mark a port opening", A("port_probe"), tip="Click the rim of a port or line mouth: "
-                                "SpeakerSim measures air speed and port output inside the duct")
+                                "SimCaste measures air speed and port output inside the duct")
         self.c_probe.add_button("Interior probe", A("point_probe"), tip="Click an inside wall: records the pressure "
                                 "5 cm into the air")
         self.c_sim = _Card(5, "Simulation settings")
