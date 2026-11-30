@@ -375,8 +375,11 @@ class GraphPanel(QFrame):
             ln.sigPositionChanged.connect(self._update_readout)
             pi.addItem(ln)
             self._items["target"] = ln
-        if self.b_peaks.isChecked() and prim_main is not None:
-            self._draw_peaks(pi, X, prim_main)
+        if self.b_peaks.isChecked() and prim_main is not None and self._xlog and np.all(prim_main.x > 0):
+            try:  # peak finding works on frequency axes only
+                self._draw_peaks(pi, X, prim_main)
+            except Exception as e:  # noqa: BLE001 - never let an annotation break the graph
+                log.warning("peak finder skipped: %s", e)
         self._draw_markers()
         self._update_readout()
 

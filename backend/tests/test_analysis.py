@@ -91,3 +91,12 @@ def test_resonance_finder_q():
 def test_smoothing_preserves_flat():
     f = np.geomspace(20, 20000, 300)
     assert np.allclose(smooth_oct(f, np.full(300, 80.0), 1 / 3), 80.0)
+
+
+def test_resonance_finder_survives_bad_axes():
+    # non-frequency axes (time, resistance) and NaNs must not raise
+    t = np.linspace(-0.01, 0.2, 400)
+    assert isinstance(find_resonances(t, np.abs(np.sin(80 * t)) + 0.1, "max"), list)
+    f = np.geomspace(10, 100, 50)
+    y = np.ones(50); y[10] = np.nan
+    assert isinstance(find_resonances(f, y, "max"), list)

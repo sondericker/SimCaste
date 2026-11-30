@@ -182,8 +182,13 @@ def polar_map(angles, arc):
 def find_resonances(f, y, kind="max", prominence=0.15):
     """Peaks (or dips) of a positive curve with -3 dB (1/sqrt2) bandwidth Q estimate.
     Returns list of dicts {f, value, Q}."""
+    f = np.asarray(f, float)
     y = np.asarray(y, float)
-    z = y if kind == "max" else 1.0 / np.maximum(y, 1e-30)
+    ok = np.isfinite(y) & np.isfinite(f) & (f > 0)
+    if ok.sum() < 3:
+        return []
+    f, y = f[ok], np.maximum(y[ok], 1e-30)
+    z = y if kind == "max" else 1.0 / y
     out = []
     lz = np.log(z)
     for i in range(1, len(z) - 1):
@@ -195,7 +200,10 @@ def find_resonances(f, y, kind="max", prominence=0.15):
                 continue
             # parabolic refinement in log f
             x = np.log(f[i - 1:i + 2])
-            a, b, c = np.polyfit(x, lz[i - 1:i + 2], 2)
+            try:
+                a, b, c = np.polyfit(x, lz[i - 1:i + 2], 2)
+            except (np.linalg.LinAlgError, ValueError):
+                a, b, c = 0.0, 0.0, lz[i]
             fp = float(np.exp(-b / (2 * a))) if a < 0 else float(f[i])
             zp = float(np.exp(c - b * b / (4 * a))) if a < 0 else float(z[i])
             half = zp / SQ2
