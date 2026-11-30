@@ -84,6 +84,8 @@ def main(argv=None):
             QTimer.singleShot(2500, grab)
     elif a.run:
         QTimer.singleShot(500, w.run_simulation)
+    else:
+        QTimer.singleShot(700, w.show_tour)  # welcome tour (until "Don't show this again")
     return app.exec()
 
 

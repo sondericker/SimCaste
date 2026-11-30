@@ -488,7 +488,7 @@ SHORT.update({"sweep:param": "Value to step over several runs", "sweep:steps": "
 # pressure field in the Design view
 _t("field:show", "Pressure field",
    "Sound is the air being squeezed and stretched very fast. This shows that squeezing as colour, in slow motion: "
-   "red is air pushed together (higher pressure), blue is air pulled apart (lower pressure), black is calm. "
+   "pink is air pushed together (higher pressure), blue is air pulled apart (lower pressure), black is calm. "
    "Watch the colours swing back and forth: that is the sound wave moving.",
    "You can see where the box works hard: standing waves in a line, the port 'breathing', or a corner that "
    "rings at one note.",

@@ -49,3 +49,14 @@ def test_tooltips_stay_brief():
                 if isinstance(a, ast.Constant) and isinstance(a.value, str) and len(a.value) > 60:
                     long.append(f"{f.name}:{n.lineno}")
     assert not long, f"tooltips over 60 characters: {long}"
+
+
+def test_welcome_tour_shows_until_dismissed(tmp_path):
+    from PySide6.QtCore import QSettings
+    from speakersim_app.tour import PAGES, SETTING, TOUR_DIR, should_show
+    s = QSettings(str(tmp_path / "t.ini"), QSettings.IniFormat)
+    assert should_show(s)
+    s.setValue(SETTING, True)
+    assert not should_show(s)
+    missing = [img for img, *_ in PAGES if img != "__logo__" and not (TOUR_DIR / f"{img}.png").exists()]
+    assert not missing, f"tour images missing (run tools/make_tour_images.py): {missing}"

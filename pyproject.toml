@@ -22,7 +22,7 @@ include = ["speakersim*", "speakersim_app*"]
 
 [tool.setuptools.package-data]
 speakersim = ["drivers/data/*.json"]
-speakersim_app = ["theme/brand/*.png", "theme/brand/*.ico", "examples/*/*"]
+speakersim_app = ["theme/brand/*.png", "theme/brand/*.ico", "theme/tour/*.png", "examples/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]

@@ -161,6 +161,7 @@ class MainWindow(QMainWindow):
         self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
         self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
+        self.a_tour = A("Welcome tour", lambda: self.show_tour(force=True))
         self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
                           tip="PDF report of the selected run")
         self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
@@ -214,6 +215,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_dark, self.a_light])
         m = mb.addMenu("&Help")
+        m.addAction(self.a_tour)
         m.addAction(self.a_guide)
         m.addAction(self.a_about)
 
@@ -951,6 +953,16 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Simulation failed", msg)
 
     # ------------------------------------------------------------------ misc
+    def show_tour(self, force=False):
+        """The welcome tour: at start-up unless 'Don't show this again' was ticked; always from Help."""
+        from .tour import WelcomeTour, should_show
+        if not force and not should_show(self.settings):
+            return
+        tour = WelcomeTour(self.settings, self)
+        tour.wizardRequested.connect(self.design_wizard)
+        tour.examplesRequested.connect(self.examples_gallery)
+        tour.exec()
+
     def _guide(self):
         from .help import QuickStart
         QuickStart(self).exec()

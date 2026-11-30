@@ -293,7 +293,7 @@ class PressureField:
         for i, c in enumerate(self._cones[:8]):
             pl.add_mesh(c, color=theme.BRAND_RED, name=f"field_cone{i}", pickable=False)
         spl_in = 20 * np.log10(float(np.max(np.abs(p[self._inside]))) / 20e-6) if self._inside.any() else 0
-        b.info.setText(f"peak in the box {spl_in:.0f} dB SPL · red = compression, blue = suction")
+        b.info.setText(f"peak in the box {spl_in:.0f} dB SPL · pink = compression, blue = suction")
         pl.render()
 
     def _tick(self):

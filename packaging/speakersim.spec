@@ -8,7 +8,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
 datas = []
 datas += collect_data_files("speakersim", includes=["drivers/data/*.json"])
-datas += collect_data_files("speakersim_app", includes=["theme/brand/*.png", "theme/brand/*.ico", "theme/brand/*.icns",
+datas += collect_data_files("speakersim_app", includes=["theme/brand/*.png", "theme/brand/*.ico", "theme/brand/*.icns", "theme/tour/*.png",
                                                        "examples/*/*"])
 for pkg in ("netgen", "trimesh", "skfem", "pyvista", "pyqtgraph", "matplotlib", "skimage"):
     datas += collect_data_files(pkg)
