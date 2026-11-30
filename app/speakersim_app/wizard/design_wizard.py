@@ -436,9 +436,23 @@ class DesignWizard(QDialog):
             self.tune_tabs.addTab(wdg, n)
             tag(wdg, k)
         rv = QVBoxLayout()
+        top = QHBoxLayout()
         self.big_numbers = QLabel(""); self.big_numbers.setTextFormat(Qt.RichText)
-        rv.addWidget(self.big_numbers)
+        top.addWidget(self.big_numbers, 1)
+        # live, to-scale side cut of the design: redrawn on every slider move (the same drawing as the
+        # Shape & size page, from the real wizard geometry)
+        pv = QVBoxLayout(); pv.setSpacing(2)
+        pv.addWidget(_dim("Live preview · side cut, front on the right"))
+        self.tune_section = SectionView(compact=True)
+        self.tune_section.setFixedSize(300, 230)
+        pv.addWidget(self.tune_section)
+        self.tune_size = QLabel(""); self.tune_size.setObjectName("dim")
+        pv.addWidget(self.tune_size)
+        top.addLayout(pv)
+        rv.addLayout(top)
         rv.addWidget(self.tune_tabs, 1)
+        from ..explain import tag as _tag2
+        _tag2(self.tune_section, "wiz:preview")
         h.addLayout(rv, 1)
         self.pages.addWidget(_scroll(w))
 
@@ -531,9 +545,22 @@ class DesignWizard(QDialog):
         self._build_tune_controls()
         self._update_tune()
 
+    def _update_tune_preview(self):
+        """Redraw the live side-cut preview for the current slider values."""
+        try:
+            params, _inst, info = wd.build(self.c, self.drv)
+        except Exception as e:  # noqa: BLE001  (the design doesn't fit yet: say so, keep the last drawing)
+            self.tune_size.setText(f"Can't draw this yet: {e}")
+            return
+        self.tune_section.set(params, self.drv.piston_radius, None)
+        fr = wizard.frame(params)
+        self.tune_size.setText("Outside " + " × ".join(fmt_len(x, self.units) for x in fr["outer"])
+                               + f" · net {fmt_vol(info['net_volume'], self.units)}")
+
     def _update_tune(self):
         t = theme.current()
         c, d = self.c, self.drv
+        self._update_tune_preview()
         try:
             pr = wd.predict(c, d)
         except Exception as e:  # noqa: BLE001

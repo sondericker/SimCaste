@@ -385,3 +385,21 @@ add("wiz:run_now", "Start the full 3D simulation as soon as the design is create
 Ticked, SimCaste builds the 3D model and starts the FEM simulation right away; results appear in Analysis when it finishes. Unticked, you can look at the model and change settings first, then press Run (F5).
 """)
 related("wiz:run_now", "act:run", "setup:simulation")
+
+# ------------------------------------------------------------------ wizard live preview (Tune step)
+_t("wiz:preview", "Live preview", "A to-scale side cut of your design that redraws as you move the sliders.", "", "")
+add("wiz:preview", "To-scale side cut of your design, redrawn live as you move the sliders.", """
+## In plain words
+A cut-away picture of the box, seen from the side with the front on the right, drawn to scale from the exact geometry the wizard will build. Move any slider and watch it change: the box grows or shrinks, a port gets longer, a line gets more folds, a para-flex's short and long lines move.
+
+## What you see
+- **Walls and internal panels** at their real thickness.
+- **The driver** (pink) where it will be mounted, firing the way it will fire.
+- **Ports, line channels and mouths** where the air goes in and out.
+- Below it: the **outside size** and the **net air volume**.
+
+## Why it helps
+You can see straight away whether a port is getting too long for the box, whether a line has room to fold, or whether the box is turning into a shape you can't fit in your room. The **Shape & size** step then lets you change the proportions, folds and orientation, and shows a 3D view.
+""")
+related("wiz:preview", "panel:wizard", "wiz:volume", "wiz:fb", "wiz:line_length", "guide:enclosures")
+img("wiz:preview", ("concept_enclosures", "The five box families as SimCaste builds them."))

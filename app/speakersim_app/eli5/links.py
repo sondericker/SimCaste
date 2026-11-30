@@ -17,11 +17,11 @@ TYPES = {
                 ("ex_tl_10", "Example project: Transmission line 10\"."), "tl_10"),
     "type:bandpass4": (("concept_enclosures", "In a bandpass box the driver is hidden; only the port speaks."),
                        ("ex_bandpass_12", "Example project: 4th-order bandpass 12\"."), "bandpass_12"),
-    "type:paraflex": (("field", "The pressure inside and around a para-flex: chambers, slots and the shared mouth."),
+    "type:paraflex": (("concept_paraflex", "The two paths of a para-flex, drawn from SimCaste's own geometry: the cone's front feeds the short HTR, its rear the long folded LTR, and both share one mouth."),
                       ("ex_paraflex_sub", "Example project: Para-flex sub (one of three para-flex examples)."), "paraflex_sub"),
 }
 for key, (concept, example, ex) in TYPES.items():
-    img(key, ("concept_enclosures", "The five box families, side by side."), concept, example)
+    img(key, concept, ("concept_enclosures", "The five box families as SimCaste builds them, side by side."), example)
     more(key, f"""
 > **Try this:** open **File ▸ Example projects…** (Ctrl+E) and load the "{ex}" project. It has a finished simulation, so you can explore its graphs and 3D pressure field at once, then change it and run again.
 """)
@@ -292,3 +292,8 @@ Open an example, change one thing (a port length, the driver, the placement), ru
 ):
     more(key, body)
     related(key, *rel)
+
+img("type:paraflex", ("field", "The simulated pressure inside and around a para-flex at one frequency."))
+PF = ("concept_paraflex", "Para-flex variants as SimCaste builds them: horizontal shelves, vertical serpentine, and flipped (fires up).")
+for k in ("wiz:pf_fold", "wiz:pf_orientation", "wiz:f_htr"):
+    img(k, PF)

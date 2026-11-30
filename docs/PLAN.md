@@ -362,3 +362,16 @@ operation for the whole simulation, and how FEM works.
 - Tests: `test_eli5.py` now checks TIP ≤ 120 chars + page for every topic, graph/param pages ≥ 450 chars, guide
   pages > 2000, all links/images/related/glossary keys resolve, a screenshot per graph, and that every page renders.
 - Tour: ELI5 page text/image now show the Help Center (`tools/make_tour_images.py` updated).
+
+## Session 2026-11-30 (Mac, later): ELI5 pane fix, para-flex diagram fix, live wizard preview
+- ELI5 pick: an unused mouse press is re-delivered to each parent, so the Analysis workspace overwrote the pane's
+  graph topic. `explain.py` now handles only the innermost receiver per press (timestamp), and the ELI5 button
+  re-reads the topic from the picked tagged widget (`tagged_owner`), so a pane switched to another graph explains that.
+- Help diagrams checked against the wizard geometry. `concept_enclosures` was wrong for para-flex (driver drawn on the
+  outer wall; really: enclosed, horizontal panel, fires down; HTR below, LTR over the partition and folded through the
+  rear, shared mouth), ported (driver low, port above) and bandpass (vertical inner panel, port high on the baffle).
+  Redrawn; new `concept_paraflex` is drawn directly from `wizard._pf_geom` (shelves / serpentine / fires up).
+  Both now use front on the right, like the wizard's SectionView. Para-flex text in theory.py/glossary/links fixed
+  ("chambers joined by slots" was wrong).
+- Wizard Tune step: live to-scale side-cut preview (`SectionView`, `wd.build` < 10 ms) beside the key numbers, with
+  outside size and net volume, redrawn on every slider change (topic `wiz:preview`).

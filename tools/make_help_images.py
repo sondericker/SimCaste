@@ -225,55 +225,172 @@ def c_mass_spring(plt):
     _save(fig, "concept_mass_spring")
 
 
+def _driver_down(ax, x, y, size=0.5):
+    """A cone driver lying on a horizontal panel at height y, firing DOWN (cone opening below the panel)."""
+    from matplotlib.patches import Polygon, Rectangle
+    s = size
+    cone = [(x - s / 2, y), (x + s / 2, y), (x + 0.12 * s, y + 0.35 * s), (x - 0.12 * s, y + 0.35 * s)]
+    ax.add_patch(Polygon(cone, closed=True, color=PINK, zorder=5))
+    ax.add_patch(Rectangle((x - 0.16 * s, y + 0.35 * s), 0.32 * s, 0.22 * s, color="#777", zorder=5))
+
+
+def _panel(ax, x0, y0, x1, y1):
+    from matplotlib.patches import Rectangle
+    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, color=WOOD, zorder=3))
+
+
+def _hole(ax, x, y0, y1, wall=0.12):
+    """Opening in the front (left) wall between heights y0 and y1."""
+    from matplotlib.patches import Rectangle
+    ax.add_patch(Rectangle((x - 0.01, y0), wall + 0.02, y1 - y0, color=BG, zorder=4))
+
+
 def c_enclosures(plt):
-    """Side-view cross-sections of the five box families, with where the sound comes out."""
-    fig, ax = _canvas(plt, 4.0)
-    specs = [("Sealed", 0.25), ("Ported", 1.75), ("Transmission line", 3.25), ("Bandpass", 4.75),
-             ("Para-flex", 6.25)]
+    """Side-view cross-sections of the five box families as SimCaste's wizard builds them
+    (front = left). Paths: pink dotted = sound from the cone's front, blue dashed = from its rear."""
+    fig, ax = _canvas(plt, 4.1)
+    T = 0.07   # inner panels
+    W = 0.12   # outer walls
+    w, h, y0 = 1.15, 2.3, 0.95
+    specs = [("Sealed", 0.25), ("Ported", 1.75), ("Transmission line", 3.25), ("Bandpass", 4.75), ("Para-flex", 6.25)]
+    from matplotlib.transforms import Affine2D
     for name, x0 in specs:
-        w, h, y0 = 1.15, 2.3, 0.9
+        n_p, n_l, n_t = len(ax.patches), len(ax.lines), len(ax.texts)
         _box(ax, x0, y0, w, h)
-        _label(ax, x0 + w / 2, 3.55, name, TEXT, 10.5, weight="bold")
+        _label(ax, x0 + w / 2, 3.65, name, TEXT, 10.5, weight="bold")
         if name == "Sealed":
-            _driver(ax, x0 + 0.12, y0 + 1.5, 0.7)
-            _arrow(ax, x0 - 0.05, y0 + 1.5, x0 - 0.2, y0 + 1.5)
-            _label(ax, x0 + w / 2, 0.5, "air spring only", DIM, 9)
+            _driver(ax, x0 + W, y0 + 1.25, 0.75)
+            _arrow(ax, x0 - 0.02, y0 + 1.25, x0 - 0.22, y0 + 1.25)
+            _label(ax, x0 + w / 2, 0.55, "air spring only", DIM, 9)
         elif name == "Ported":
-            _driver(ax, x0 + 0.12, y0 + 1.6, 0.7)
-            from matplotlib.patches import Rectangle
-            ax.add_patch(Rectangle((x0, y0 + 0.35), 0.55, 0.06, color=WOOD, zorder=3))
-            ax.add_patch(Rectangle((x0, y0 + 0.62), 0.55, 0.06, color=WOOD, zorder=3))
-            ax.add_patch(Rectangle((x0 - 0.01, y0 + 0.41), 0.14, 0.21, color=BG, zorder=4))
-            _arrow(ax, x0 + 0.05, y0 + 0.515, x0 - 0.22, y0 + 0.515, BLUE)
-            _label(ax, x0 + w / 2, 0.5, "port = air mass\non the box spring", DIM, 9)
+            # driver low on the baffle, round port near the top running inward from the baffle
+            _driver(ax, x0 + W, y0 + 0.75, 0.7)
+            py, pr, pl = y0 + h - 0.42, 0.11, 0.6
+            _panel(ax, x0 + W, py - pr - T, x0 + pl, py - pr)
+            _panel(ax, x0 + W, py + pr, x0 + pl, py + pr + T)
+            _hole(ax, x0, py - pr, py + pr)
+            ax.plot([x0 + pl + 0.1, x0 + 0.15], [py, py], color=BLUE, lw=1.5, ls="--", zorder=6)
+            _arrow(ax, x0 + 0.04, py, x0 - 0.22, py, BLUE)
+            _arrow(ax, x0 - 0.02, y0 + 0.75, x0 - 0.22, y0 + 0.75)
+            _label(ax, x0 + w / 2, 0.55, "port = air mass\non the box spring", DIM, 9)
         elif name == "Transmission line":
-            from matplotlib.patches import Rectangle
-            ax.add_patch(Rectangle((x0, y0 + 1.15), w * 0.78, 0.07, color=WOOD, zorder=3))
-            ax.add_patch(Rectangle((x0 + w * 0.22, y0 + 0.6), w * 0.78, 0.07, color=WOOD, zorder=3))
-            ax.add_patch(Rectangle((x0 - 0.01, y0 + 0.12), 0.14, 0.45, color=BG, zorder=4))
-            _driver(ax, x0 + 0.12, y0 + 1.75, 0.6)
-            xs = [x0 + 0.6, x0 + 0.85, x0 + 0.85, x0 + 0.35, x0 + 0.35, x0 + 0.1]
-            ys = [y0 + 1.75, y0 + 1.75, y0 + 0.9, y0 + 0.9, y0 + 0.35, y0 + 0.35]
+            # driver at the front of the top channel; horizontal partitions; mouth at the bottom front
+            yA, yB = y0 + 1.5, y0 + 0.78
+            _panel(ax, x0 + W, yA, x0 + w - 0.32, yA + T)          # gap at the back
+            _panel(ax, x0 + 0.32, yB, x0 + w - W, yB + T)          # gap at the front
+            _hole(ax, x0, y0 + W + 0.04, yB - 0.04)
+            _driver(ax, x0 + W, y0 + 1.95, 0.55)
+            xs = [x0 + 0.5, x0 + w - 0.2, x0 + w - 0.2, x0 + 0.2, x0 + 0.2, x0 + 0.12]
+            ys = [y0 + 1.95, y0 + 1.95, y0 + 1.15, y0 + 1.15, y0 + 0.42, y0 + 0.42]
             ax.plot(xs, ys, color=BLUE, lw=1.5, ls="--", zorder=6)
-            _arrow(ax, x0 + 0.05, y0 + 0.35, x0 - 0.22, y0 + 0.35, BLUE)
-            _label(ax, x0 + w / 2, 0.5, "folded λ/4 pipe", DIM, 9)
+            _arrow(ax, x0 + 0.04, y0 + 0.42, x0 - 0.22, y0 + 0.42, BLUE)
+            _arrow(ax, x0 - 0.02, y0 + 1.95, x0 - 0.22, y0 + 1.95)
+            _label(ax, x0 + w / 2, 0.55, "folded λ/4 line", DIM, 9)
         elif name == "Bandpass":
-            from matplotlib.patches import Rectangle
-            ax.add_patch(Rectangle((x0, y0 + 1.1), w, 0.07, color=WOOD, zorder=3))
-            _driver(ax, x0 + w / 2, y0 + 1.14, 0.55, "left")
-            ax.add_patch(Rectangle((x0 - 0.01, y0 + 1.6), 0.14, 0.2, color=BG, zorder=4))
-            _arrow(ax, x0 + 0.05, y0 + 1.7, x0 - 0.22, y0 + 1.7, BLUE)
-            _label(ax, x0 + w / 2, 0.5, "driver hidden;\nonly ports speak", DIM, 9)
-        else:  # para-flex
-            from matplotlib.patches import Rectangle
-            ax.add_patch(Rectangle((x0, y0 + 1.25), w * 0.8, 0.06, color=WOOD, zorder=3))
-            ax.add_patch(Rectangle((x0 + w * 0.2, y0 + 0.75), w * 0.8, 0.06, color=WOOD, zorder=3))
-            ax.add_patch(Rectangle((x0 - 0.01, y0 + 0.2), 0.14, 0.35, color=BG, zorder=4))
-            _driver(ax, x0 + 0.12, y0 + 1.8, 0.55)
-            _arrow(ax, x0 + 0.05, y0 + 0.38, x0 - 0.22, y0 + 0.38, BLUE)
-            _label(ax, x0 + w / 2, 0.5, "chambers + slots,\ntwo tunings", DIM, 9)
-    _label(ax, 3.8, 0.12, "pink: the cone's sound  ·  blue: sound leaving a port or line mouth", DIM, 9)
+            # vertical inner panel 40 % from the back; driver on it firing forward; port high on the baffle
+            xp = x0 + w - W - 0.4 * (w - 2 * W)
+            _panel(ax, xp, y0 + W, xp + T, y0 + h - W)
+            _driver(ax, xp, y0 + 1.0, 0.7)
+            py, pr, pl = y0 + h - 0.4, 0.1, 0.42
+            _panel(ax, x0 + W, py - pr - T, x0 + pl, py - pr)
+            _panel(ax, x0 + W, py + pr, x0 + pl, py + pr + T)
+            _hole(ax, x0, py - pr, py + pr)
+            ax.plot([xp - 0.25, x0 + pl + 0.06, x0 + 0.15], [y0 + 1.0, py, py], color=PINK, lw=1.4, ls=":",
+                    zorder=6)
+            _arrow(ax, x0 + 0.04, py, x0 - 0.22, py, BLUE)
+            _label(ax, (xp + x0 + w) / 2 + 0.03, y0 + 1.85, "sealed", DIM, 8)
+            _label(ax, x0 + w / 2, 0.55, "driver hidden;\nonly the port speaks", DIM, 9)
+        else:
+            # para-flex (Hovorka): front column | partition | rear region with shelves (3 folds), driver on a
+            # horizontal panel in the front column firing DOWN into the HTR; LTR from the panel's top over the
+            # partition, folded down through the rear, forward along the bottom to the shared mouth
+            af, hj = 0.36, 0.3
+            xp = x0 + W + af                      # partition (front face)
+            yj = y0 + W + hj                      # top of the junction channel = bottom of the partition
+            top = y0 + h - W
+            hc = (top - yj - 3 * T) / 3.6
+            s0 = top - hc - T                     # shelf under the top channel
+            s1 = s0 - hc - T
+            s2 = s1 - hc - T
+            part_top = s0 + T
+            _panel(ax, xp, yj, xp + T, part_top)                       # partition
+            back_in = x0 + w - W
+            gap = 0.17
+            _panel(ax, xp + T, s0, back_in - gap, s0 + T)             # shelf 0: gap at the back
+            _panel(ax, xp + T + gap, s1, back_in, s1 + T)             # shelf 1: gap at the partition
+            _panel(ax, xp + T, s2, back_in - gap, s2 + T)             # shelf 2: gap at the back
+            yd = y0 + 1.25                                             # driver panel
+            _panel(ax, x0 + W, yd, xp, yd + T)
+            _driver_down(ax, x0 + W + af / 2, yd, 0.3)
+            _hole(ax, x0, y0 + W + 0.03, yj - 0.03)                    # shared mouth
+            xc = x0 + W + af / 2
+            ym = y0 + W + hj / 2
+            # HTR: from the cone front down the column to the mouth
+            ax.plot([xc, xc, x0 + 0.14], [yd - 0.12, ym + 0.02, ym + 0.02], color=PINK, lw=1.4, ls=":", zorder=6)
+            # LTR: from the cone back up, over the partition, down the folds, forward under the partition
+            xr0, xr1 = xp + T + 0.08, back_in - 0.08
+            ltr_x = [xc + 0.04, xc + 0.04, xr1, xr1, xr0, xr0, xr1, xr1, x0 + 0.14]
+            ltr_y = [yd + 0.25, top - hc / 2, top - hc / 2, (s0 + s1 + T) / 2, (s0 + s1 + T) / 2,
+                     (s1 + s2 + T) / 2, (s1 + s2 + T) / 2, ym - 0.03, ym - 0.03]
+            ax.plot(ltr_x, ltr_y, color=BLUE, lw=1.4, ls="--", zorder=6)
+            _arrow(ax, x0 + 0.04, ym, x0 - 0.22, ym, BLUE)
+            _label(ax, x0 + w / 2, 0.55, "short + long line,\none shared mouth", DIM, 9)
+        mirror = Affine2D().scale(-1, 1).translate(2 * (x0 + w / 2), 0) + ax.transData
+        for art in ax.patches[n_p:] + ax.lines[n_l:] + ax.texts[n_t:]:
+            art.set_transform(mirror)
+    _label(ax, 3.8, 0.12, "side cut, front on the right (as in the wizard)  ·  pink: the cone's front  ·  "
+           "blue dashed: the cone's rear wave", DIM, 8.5)
     _save(fig, "concept_enclosures")
+
+
+def c_paraflex(plt):
+    """Para-flex side sections drawn from SimCaste's own wizard geometry (geometry/wizard._pf_geom), so the
+    picture is exactly what the wizard builds: horizontal shelves, vertical serpentine, and driver-up."""
+    from matplotlib.patches import Rectangle
+    from speakersim.geometry.wizard import _pf_geom
+    base = {"type": "paraflex", "inner": [0.38, 0.62, 0.62], "wall": 0.019,
+            "paraflex": {"front_depth": 0.22, "panel": 0.019, "folds": 3, "junction_height": 0.1,
+                         "htr_length": 0.26, "fold": "horizontal", "orientation": "down"}}
+    variants = [("Horizontal shelves · fires down", {}),
+                ("Vertical serpentine · fires down", {"fold": "vertical"}),
+                ("Flipped: fires up, mouth at the top", {"orientation": "up"})]
+    fig = plt.figure(figsize=(7.6, 3.9))
+    for i, (title, change) in enumerate(variants):
+        p = {**base, "paraflex": {**base["paraflex"], **change}}
+        G = _pf_geom(p)
+        w, h, d = p["inner"]
+        t = p["wall"]
+        D, H = d + 2 * t, h + 2 * t
+        ax = fig.add_axes([0.02 + i * 0.33, 0.17, 0.30, 0.66])
+        ax.set_aspect("equal"); ax.axis("off")
+        ax.set_xlim(-0.02, D + 0.12); ax.set_ylim(-0.02, H + 0.03)
+        X = lambda z: z  # noqa: E731  (front, z = D, on the right, as in the wizard's section view)
+        for r in ((0, 0, D, t), (0, H - t, D, t), (0, 0, t, H), (D - t, 0, t, H)):  # outer walls (z, y)
+            ax.add_patch(Rectangle((X(r[0]), r[1]), r[2], r[3], color=WOOD))
+        for lo, hi in G["boxes"]:
+            ax.add_patch(Rectangle((X(lo[2]), lo[1]), hi[2] - lo[2], hi[1] - lo[1], color=WOOD))
+        mlo, mhi = G["mouth"]
+        ax.add_patch(Rectangle((X(D) - t - 0.002, mlo[1]), t + 0.004, mhi[1] - mlo[1], color=BG))
+        # driver: cone on the panel, opening along its axis
+        c, a = G["mount"]["center"], G["mount"]["axis"]
+        r = min(G["mount"]["max_radius"], 0.11)
+        s = -1 if a[1] < 0 else 1          # +1 fires up, -1 fires down
+        yb = c[1] - s * 0.012               # panel face the cone sits on (behind the firing side)
+        cone = [(X(c[2]) - r, yb), (X(c[2]) + r, yb), (X(c[2]) + 0.3 * r, yb - s * 0.6 * r),
+                (X(c[2]) - 0.3 * r, yb - s * 0.6 * r)]
+        from matplotlib.patches import Polygon
+        ax.add_patch(Polygon(cone, closed=True, color=PINK, zorder=5))
+        for path, col, ls, lab in ((G["htr"], PINK, ":", "HTR"), (G["ltr"], BLUE, "--", "LTR")):
+            ax.plot([X(q[2]) for q in path], [q[1] for q in path], color=col, lw=1.6, ls=ls, zorder=6)
+        ym = (mlo[1] + mhi[1]) / 2
+        _arrow(ax, X(D) - 0.005, ym, X(D) + 0.09, ym, BLUE, 1.6)
+        ax.set_title(title, color=TEXT, fontsize=9.5, pad=4)
+    fig.text(0.5, 0.94, "Para-flex as SimCaste builds it (side cut, front on the right)", ha="center", color=TEXT,
+             fontsize=11.5, weight="bold")
+    fig.text(0.5, 0.045, "pink dotted: front of the cone → short High Tuned Resonator (HTR)\n"
+             "blue dashed: rear of the cone → long folded Low Tuned Resonator (LTR)  ·  one shared mouth",
+             ha="center", color=DIM, fontsize=8.5, linespacing=1.4)
+    _save(fig, "concept_paraflex")
 
 
 def c_wavelength(plt):
@@ -645,7 +762,7 @@ def c_absorbing(plt):
     _save(fig, "concept_absorbing")
 
 
-CONCEPTS = [c_mass_spring, c_enclosures, c_wavelength, c_decibels, c_log_axis, c_fem_mesh, c_pipeline,
+CONCEPTS = [c_mass_spring, c_enclosures, c_paraflex, c_wavelength, c_decibels, c_log_axis, c_fem_mesh, c_pipeline,
             c_standing_wave, c_helmholtz, c_phase, c_impedance, c_boundaries, c_polar, c_time_domain, c_q_shapes,
             c_excursion, c_spl_reading, c_crossover, c_absorbing]
 

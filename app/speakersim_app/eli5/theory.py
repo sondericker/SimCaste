@@ -64,7 +64,7 @@ The [[guide:glossary]] explains every acronym (SPL, T/S, Qts, Vas, DI, CSD, FEMâ
 # ------------------------------------------------------------------ theory of operation
 add("guide:theory", "The whole simulation pipeline, from geometry to graphs.", """
 ## The big idea
-Most speaker calculators treat a box as a few ideal parts: a spring (the air), a mass (the port) and a piston (the cone). That works for simple boxes at low frequencies. It fails for folded lines, para-flex chambers, big boxes at higher frequencies, and anything where the **shape** matters.
+Most speaker calculators treat a box as a few ideal parts: a spring (the air), a mass (the port) and a piston (the cone). That works for simple boxes at low frequencies. It fails for folded lines, para-flex designs, big boxes at higher frequencies, and anything where the **shape** matters.
 
 SimCaste instead simulates the **air itself**, in 3D, inside and around the enclosure. The box shape, the folds, the port flares, the baffle edges and the room boundaries all come out of the physics. No "correction factors" are needed.
 
@@ -249,7 +249,14 @@ The back wave travels down a long folded pipe. At the frequency where the pipe i
 The driver sits inside, between a sealed chamber and a ported chamber. Only the port speaks. The output is a band of bass with filtering built in (it rolls off above and below). It can be very loud in a narrow band, and it is sensitive to tuning.
 
 ## Para-flex ([[type:paraflex]])
-A family of folded designs with chambers joined by slots, giving two tunings that spread the bass support over a wider range. SimCaste follows the TU Graz bachelor thesis by Hovorka (2023). Because of the folds and multiple resonances, these designs really need a 3D simulation.
+Two quarter-wave lines sharing one mouth, after the TU Graz bachelor thesis by Hovorka (2023). The driver is completely enclosed: it lies on an internal panel in a front column and fires **down**.
+- The **front** of the cone drives the short **High Tuned Resonator (HTR)**: the column below the driver, straight down to the mouth.
+- The **rear** of the cone drives the long **Low Tuned Resonator (LTR)**: up from the panel, over the top of an internal partition, folded back and forth down through the rear of the box, then forward along the bottom to join the HTR just above the mouth.
+- The two line resonances (for example about 30 Hz and 95 Hz) combine into one broad, very efficient band. The rule is L(LTR) > L(HTR) > L(shared).
+
+@img concept_paraflex | The two paths: pink, the cone's front into the short HTR; blue, the cone's rear through the long folded LTR. Both leave through one mouth.
+
+SimCaste's wizard can fold the long line as horizontal shelves or as a vertical serpentine, and flip the design so the driver fires up with the mouth at the top. Because of the folds and the two interacting resonances, these designs really need a 3D simulation.
 
 ## Where SimCaste helps most
 Sealed and ported boxes are well described by simple formulas, and the FEM agrees with them. Lines, bandpass and para-flex designs have internal resonances, folds and interactions that formulas miss. Those are where the 3D simulation pays off.
@@ -392,7 +399,7 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Nyquist plot": ("Impedance drawn as resistance versus reactance, a loop with one turn per resonance.", "graph:nyquist"),
     "Octave": ("A doubling of frequency (for example 50 to 100 Hz).", "guide:acoustics"),
     "On-axis": ("Straight in front of the speaker along the listening axis.", "setup:axis"),
-    "Para-flex": ("Folded multi-chamber designs with two tunings, after Hovorka (TU Graz, 2023).", "type:paraflex"),
+    "Para-flex": ("An enclosed, down-firing driver feeding a short line (HTR) from its front and a long folded line (LTR) from its rear, sharing one mouth; after Hovorka (TU Graz, 2023).", "type:paraflex"),
     "Passband": ("The frequency range where the speaker plays at full level.", "metric:ripple"),
     "Phase": ("Timing of a wave as a fraction of a cycle, in degrees.", "graph:phase"),
     "PIR": ("Predicted in-room response: a weighted mix of listening window, early reflections and sound power.", "graph:spin"),

@@ -7,6 +7,7 @@ inherits its nearest tagged ancestor, so tagging a panel covers everything insid
 """
 from __future__ import annotations
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFormLayout, QLabel, QToolButton, QWidget
@@ -76,6 +77,17 @@ def tag_form(form: QFormLayout, prefix_map=None):
             tag(lab.widget(), key)
 
 
+def tagged_owner(widget):
+    """The nearest widget (itself or an ancestor) that carries a known topic."""
+    w = widget
+    while w is not None:
+        k = w.property(PROP)
+        if k and k in T:
+            return w
+        w = w.parentWidget()
+    return None
+
+
 def topic_of(widget):
     w = widget
     while w is not None:
@@ -115,11 +127,16 @@ class ExplainManager(QObject):
 
     def eventFilter(self, obj, ev):
         # a click on any tagged (even non-focusable) widget counts as "picking" it
+        # Only the innermost receiver counts: an unused press is re-delivered to each parent in turn, and the
+        # outer containers (the Analysis workspace, a dock) must not overwrite the specific pick (a graph pane).
         if ev.type() == QEvent.MouseButtonPress and isinstance(obj, QWidget) and obj.window() is self.window \
-                and obj is not self.button:
+                and obj is not self.button and ev.timestamp() != getattr(self, "_press_ts", None):
+            self._press_ts = ev.timestamp()
             k = topic_of(obj)
-            if k and k != "act:explain" and k != self.key:
-                self._set(k, flash=True)
+            if k and k != "act:explain":
+                self._picked = tagged_owner(obj)   # re-read at ELI5 time: a pane's graph may change meanwhile
+                if k != self.key:
+                    self._set(k, flash=True)
         # F1 in other windows (the wizard, the driver library, other dialogs): a modal dialog blocks the main
         # window's shortcut, so catch the key here. The Help Center itself is left alone.
         if ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_F1 and ev.modifiers() == Qt.NoModifier \
@@ -173,7 +190,9 @@ class ExplainManager(QObject):
         """F1: what has focus, else what is under the mouse, else the last pick.
         ELI5 button: the last pick (the mouse is on the button itself)."""
         if from_button and self.key:
-            return self.key
+            w = getattr(self, "_picked", None)
+            k = topic_of(w) if w is not None and shiboken6.isValid(w) else None
+            return k if k and k != "act:explain" else self.key
         w = QApplication.focusWidget()
         k = topic_of(w) if w is not None else None
         if not k or k == "act:explain":
