@@ -1,0 +1,108 @@
+"""Toolbar actions, panels and project-tree items."""
+from ..explain_kb import T, _t
+from . import add
+
+# topics for buttons that had none before (title + plain text live in explain_kb.T)
+for key, title, plain in (
+    ("act:examples", "Example projects", "Ready-made designs with 3D models and finished simulations, from a simple sealed box to para-flex."),
+    ("act:report", "Design report", "A multi-page PDF of the selected run with the key numbers and graphs."),
+    ("act:import", "Import CAD", "Bring in your own enclosure model as STEP (exact) or STL (repaired automatically)."),
+    ("act:library", "Driver library", "Browse, search, add and edit drivers (Thiele-Small parameters), including PDF datasheet import."),
+    ("act:preview_mesh", "Preview mesh", "Builds the simulation mesh and shows it with its size, before you run."),
+    ("act:port_probe", "Mark a port opening", "Click the rim of a port or line mouth to measure its air speed and output."),
+    ("act:point_probe", "Interior probe", "Click an inside wall to record the pressure just inside the air there."),
+    ("act:line_probe", "Trace a line", "Click points along a channel to record pressure all along it."),
+    ("act:orient", "Units & orientation", "Set the units of an imported model and rotate it so UP and FRONT are right."),
+):
+    if key not in T:
+        _t(key, title, plain, "", "")
+
+add("act:wizard", "Guided new design: pick a box type and driver, tune with live curves, SimCaste sizes it (Ctrl+Shift+N).", """
+## What it does
+Opens the design wizard: five steps from box type to a finished, simulation-ready project. Every step shows predictions (response, excursion, port speed, impedance) and plain-language checks.
+
+## When to use it
+Whenever you start a new design and don't already have CAD. It is also a fast way to explore: try the same driver in a sealed, ported and para-flex box and compare.
+""")
+add("act:new", "Start an empty project (Ctrl+N). You then import CAD or use the wizard.", "## What it does\nCreates a blank project. Unsaved changes in the current one prompt you first.")
+add("act:open", "Open a saved .ssim project with all its designs and results (Ctrl+O).", "## What it does\nOpens a SimCaste project file. The .ssim contains the design, any imported CAD and every simulation run, so it is self-contained and can be shared.")
+add("act:save", "Save the design, imported CAD and all simulation results in one .ssim file (Ctrl+S).", "## What it does\nWrites the project file. Results are stored compactly (drive-independent transfer data), so analysis and crossover changes stay instant after reopening.")
+add("act:iso", "Three-quarter view from the front right, above (key 0).", "## What it does\nTurns the camera to a classic product view. Drag to orbit, scroll to zoom, right-drag to pan.")
+add("act:front", "Look straight at the front baffle (key 1).", "## What it does\nFront view, looking along the listening axis toward the speaker.")
+add("act:top", "Look down from above (key 7). Good for checking driver and port positions.", "## What it does\nTop view.")
+add("act:side", "Side view (key 3). Best for seeing folds, lines and the pressure field sections.", "## What it does\nSide view; combine with Section (C) to see the inside of folded designs.")
+add("act:fit", "Zoom so the whole speaker fills the view (F).", "## What it does\nResets the zoom to fit everything in the scene.")
+add("act:xray", "See-through cabinet (X): shows internal panels, lines and drivers.", "## What it does\nMakes the enclosure translucent so internal structure is visible. Picking still hits the outer surface; use Section to click inside walls.")
+add("act:section", "Cut the box in half (C) so you can see and click the inside.", "## What it does\nClips the model with a vertical plane through the middle. Needed for clicking inside walls (interior probes, tracing lines).")
+add("act:add_driver", "Choose a driver model, then click the panel it mounts on (D). Snaps into existing cut-outs.", """
+## What it does
+Asks for a driver from the library, then waits for a click on a panel in the 3D view. The driver is mounted flush with that panel, facing outward.
+
+## Tips
+- Clicking inside an existing hole of an imported model centres the driver exactly in it.
+- Select the driver in the Project tree afterwards to move it numerically, change the model or flip it.
+""")
+add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; results open in Analysis.", """
+## What it does
+Builds the mesh, solves the coupled driver and air model at every frequency, and stores the results as a run in the project.
+
+## What to expect
+Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress shows in the Log. When finished, the Analysis workspace opens and the Show pressure bar becomes available in Design.
+""")
+add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the cancelled run is kept.")
+add("act:explain", "Explains whatever you last clicked or focused (F1). Flashes when an explanation exists.", """
+## What it does
+Opens the ELI5 card for the thing you picked: a field, a graph, a button, a panel. Hover gives a one-line hint; this card gives the full story.
+
+## Tips
+F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Shift+F1 opens the quick-start guide; Help ▸ Welcome tour replays the tour.
+""")
+add("act:design", "Design workspace: the 3D model, setup checklist and properties.", "## What it is\nWhere you build and set up the speaker, and watch the pressure field after a run.")
+add("act:analysis", "Analysis workspace: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
+add("act:examples", "Open ready-made projects with 3D models and finished results.", "## What it does\nOpens the examples gallery. Each example is a complete project you can modify and re-run; the 3D models (STEP/STL) are included.")
+add("act:report", "Export a PDF report of the selected run: key numbers and the main graphs.", "## What it does\nWrites a multi-page PDF with the project summary, metrics and graphs, ready to share.")
+add("act:import", "Load your own enclosure from STEP (exact) or STL (auto-repaired).", """
+## What it does
+Opens a CAD file and walks you through units and orientation. STEP models are used exactly; STL meshes are repaired into a watertight volume automatically.
+
+## Tips
+Model the enclosure as solid walls with the air cavities empty. Existing driver cut-outs are detected so drivers snap into them.
+""")
+add("act:library", "Browse and edit drivers: real datasheet entries, filters, PDF datasheet import.", "## What it does\nOpens the driver library: a searchable table with filters, details and suggested boxes for each driver. You can add your own drivers or read values from a PDF datasheet.")
+add("act:preview_mesh", "Build the mesh and show it with its element count and estimated solve size.", "## What it does\nMeshes the current design and draws the mesh in the 3D view, so you can see whether small features are resolved before committing to a run.")
+add("act:port_probe", "Click a port or line mouth: SimCaste measures air speed and port output inside the duct.", "## What it does\nAdds a disc probe a little inside the opening, where the flow is even, so air speed and port output can be reported.")
+add("act:point_probe", "Click an inside wall: records the pressure 5 cm into the air there.", "## What it does\nAdds a point probe; its pressure appears in the Interior pressure graph.")
+add("act:line_probe", "Click points along a channel (closed end → mouth); Enter or Finish line to end.", "## What it does\nEach click lands in the middle of the channel. The finished line records pressure and velocity along its whole length for the line maps.")
+add("act:orient", "Set import units and rotate the model so UP is up and FRONT faces the listener.", "## What it does\nReopens the import settings for an imported model: units (mm, cm, in, m) and 90° rotations about each axis.")
+
+for key, tip, text in (
+    ("panel:viewport", "The 3D view of your design. Drag to orbit, scroll to zoom, click to pick.",
+     "## What it is\nThe interactive 3D scene: the enclosure, drivers, listening axis, probes and boundary planes. After a run, Show pressure animates the field here.\n\n## Controls\nLeft-drag orbit, scroll zoom, right-drag pan; keys 0/1/3/7 for views, X see-through, C section."),
+    ("panel:tree", "Everything in the project: enclosure, drivers, axis, probes, mesh, sweep and runs.",
+     "## What it is\nThe project structure. Select an item to edit it in Properties; select a run to open it in Analysis."),
+    ("panel:properties", "Editable details of what is selected in the Project tree.",
+     "## What it is\nThe inspector: numbers and options for the selected item, in your display units."),
+    ("panel:log", "Progress and messages from simulations and actions.",
+     "## What it is\nThe log: progress bars, finished runs and warnings. Look here if something didn't work as expected."),
+    ("panel:analysis", "The graph tiles: choose layouts and graphs, compare runs.",
+     "## What it is\nThe main analysis area. Each tile shows one graph with its own tools."),
+    ("panel:catalog", "All graph types grouped by topic. Click one to show it in the selected tile.",
+     "## What it is\nThe graph catalog. Each graph has its own ELI5 explanation."),
+    ("panel:driver_table", "The driver catalogue: sort and filter by size, Fs, Qts, Vas, Xmax and more.",
+     "## What it is\nAll drivers in the library with their key parameters. Real entries cite their datasheet; placeholders are marked generic."),
+    ("item:enclosure", "The box: wizard parameters or imported CAD with units and orientation.",
+     "## What it is\nThe enclosure item. For wizard boxes, Properties shows dimensions, volumes and tunings; for imports, the units, orientation and file."),
+    ("item:driver", "A mounted driver: model, position, direction and drive settings.",
+     "## What it is\nOne driver instance. Its position and direction can be edited numerically; its drive settings (level, delay, polarity, filters) live in Analysis."),
+    ("item:axis", "The listening axis (pink arrow): reference point and direction for on-axis results.",
+     "## What it is\nThe on-axis definition used by SPL, polar plots and the spinorama."),
+    ("item:probes", "Measurement probes in ports, lines and inside the box.",
+     "## What it is\nThe list of probes, both your own and the automatic ones from the wizard."),
+    ("item:mesh", "Mesh settings: the highest frequency and how fine the elements are.",
+     "## What it is\nControls the accuracy and size of the simulation mesh."),
+    ("item:sweep", "Simulation settings: frequency range, resolution, far-field sphere, losses, placement.",
+     "## What it is\nEverything about which frequencies are solved and what is computed."),
+    ("item:run", "A finished simulation. Open it in Analysis; several runs can be compared.",
+     "## What it is\nA stored result with a snapshot of the design at the time it was run, so old runs stay meaningful after you change the design."),
+):
+    add(key, tip, text)

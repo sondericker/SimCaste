@@ -306,3 +306,16 @@ Next, in order:
   - **Parameter sweeps.** `project/param_sweep.py` + `jobs.ParamSweepJob`: one worker process runs every step and skips impossible ones. Simulation menu → "Parameter sweep…" (Ctrl+Shift+P); results open overlaid. CLI: `simcaste sweep x.ssim [PARAM FROM TO STEPS]`.
   - **Windows installer.** Inno Setup 6 installed per-user via winget; `build_windows.ps1` also finds ISCC in %LOCALAPPDATA%. Output: `dist\installer\SimCaste-0.1.0-setup.exe` (offers a per-user install).
 - Next: Mac build (`bash tools/build_macos.sh`) on the user's Mac.
+
+## Session 2026-11-29 (late night): field view, pink, tour, screen fit, deep ELI5
+- Done:
+  - Animated pressure field in the Design view (`viewport/field_overlay.py`). Snapshots are stored at every sweep frequency within `SNAP_BUDGET_BYTES`.
+  - Pinker brand colour, #F2449A.
+  - Welcome tour (`tour.py`, images from `tools/make_tour_images.py`).
+  - Fit to small/high-DPI screens (`theme.fit_to_screen`). The user's laptop is 1820x912 logical.
+- In progress (committed, not yet visually checked): deep help in the `eli5/` package. Each of the 183 topics has a TIP (informative tooltip) and a DEEP explanation; the ELI5 card is now a scrollable reading panel, and setup and toolbar buttons are tagged.
+- Next:
+  1. Screenshot the new ELI5 card and some tooltips.
+  2. Lengthen the shorter DEEP entries (act/item/panel/view/tool/metric average 100-300 chars; the user wants long explanations for every element).
+  3. Extend `test_eli5` to require TIP and DEEP for every topic.
+  4. Rebuild the exe/installer.

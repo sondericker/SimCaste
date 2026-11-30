@@ -110,7 +110,12 @@ class MainWindow(QMainWindow):
                      (self.a_wizard, "act:wizard"), (self.a_new, "act:new"), (self.a_open, "act:open"),
                      (self.a_save, "act:save"), (self.a_iso, "act:iso"), (self.a_front, "act:front"),
                      (self.a_top, "act:top"), (self.a_side, "act:side"), (self.a_fit, "act:fit"),
-                     (self.a_add_driver, "act:add_driver"), (self.a_cancel, "act:cancel")):
+                     (self.a_add_driver, "act:add_driver"), (self.a_cancel, "act:cancel")) + tuple(
+                     (getattr(self, n), k) for n, k in (("a_example", "act:examples"), ("a_report", "act:report"),
+                                                         ("a_import", "act:import"), ("a_drivers", "act:library"),
+                                                         ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"),
+                                                         ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
+                     if hasattr(self, n)):
             a.setToolTip(tooltip_for(k, a.text()))
             for w in a.associatedObjects():
                 if isinstance(w, QWidget):

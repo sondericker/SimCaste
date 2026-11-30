@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QFormLayout, QFrame, QLabel, QPushB
 
 from . import theme
 from .explain_kb import T, brief, topic_for_label
+from .eli5 import DEEP, TIP, to_html
 
 PROP = "eli5"
 
@@ -21,11 +22,12 @@ def tag(widget, key):
     """Attach a topic to a widget (and, implicitly, everything inside it)."""
     if widget is not None and key:
         widget.setProperty(PROP, key)
-        # brief, non-intrusive tooltip on controls and labels only (never on whole panels/cards)
+        # informative, non-intrusive tooltip on controls and labels only (never on whole panels/cards):
+        # a topic's TIP always wins, because it says something ABOUT the item, not just its name
         if key.split(":")[0] in LEAF and key in T:
             shown = (widget.text() if hasattr(widget, "text") and callable(widget.text) else "") or ""
             current = widget.toolTip() or ""
-            if not current or _same(current, shown):
+            if key in TIP or not current or _same(current, shown):
                 widget.setToolTip(tooltip_for(key, shown))
     return widget
 
@@ -37,8 +39,10 @@ def _same(a, b):
 
 
 def tooltip_for(key, shown=""):
-    """A tooltip that ADDS something: the decoded acronym/short form, or the first idea of the
-    explanation when the short form would just repeat what the control already says."""
+    """A tooltip that ADDS something: the topic's informative one-liner (eli5.TIP), else the decoded
+    short form, or the first idea of the explanation when that would just repeat the control's text."""
+    if key in TIP:
+        return TIP[key] + "  ·  F1 for the full story"
     tip = brief(key)
     if _same(tip, shown) or _same(tip.split(" = ")[0], shown) and " = " not in tip:
         plain = T[key][1]
@@ -47,7 +51,7 @@ def tooltip_for(key, shown=""):
     return tip + "  ·  F1 explains"
 
 
-LEAF = {"param", "wiz", "metric", "view", "drive", "tool", "sweep", "mesh", "place", "type", "act"}
+LEAF = {"param", "wiz", "metric", "view", "drive", "tool", "sweep", "mesh", "place", "type", "act", "field", "setup"}
 
 
 def tag_form(form: QFormLayout, prefix_map=None):
@@ -82,12 +86,13 @@ def topic_of(widget):
 
 
 class ExplainCard(QFrame):
-    """The pop-up: a soft card that gently explains one topic."""
+    """The pop-up: a calm, scrollable reading card with the full explanation of one topic."""
 
     def __init__(self, key, anchor: QPoint | None = None, parent=None):
         # parented so Qt (not Python's garbage collector) owns it; Qt.Popup keeps it a top-level window
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_DeleteOnClose)
+        from PySide6.QtWidgets import QTextBrowser
         t = theme.current()
         title, plain, why, typical = T[key]
         self.setObjectName("eli5card")
@@ -95,31 +100,49 @@ class ExplainCard(QFrame):
             QFrame#eli5card {{ background: {t.panel}; border: 1px solid {t.accent}; border-radius: 12px; }}
             QLabel {{ background: transparent; }}
             QLabel#k {{ color: {t.accent}; font-size: 8pt; font-weight: 700; letter-spacing: 2px; }}
-            QLabel#h {{ font-family: "{theme.SERIF}"; font-size: 16pt; color: {t.text}; }}
-            QLabel#b {{ font-size: 10.5pt; color: {t.text}; }}
-            QLabel#s {{ font-size: 9.5pt; color: {t.text_dim}; }}
+            QLabel#h {{ font-family: "{theme.SERIF}"; font-size: 17pt; color: {t.text}; }}
+            QTextBrowser {{ background: transparent; border: none; color: {t.text}; font-size: 10.5pt; }}
         """)
         v = QVBoxLayout(self)
-        v.setContentsMargins(20, 16, 20, 16)
-        v.setSpacing(8)
+        v.setContentsMargins(22, 16, 22, 14)
+        v.setSpacing(6)
         k = QLabel("EXPLAIN LIKE I'M FIVE"); k.setObjectName("k"); v.addWidget(k)
         h = QLabel(title); h.setObjectName("h"); h.setWordWrap(True); v.addWidget(h)
-        b = QLabel(plain); b.setObjectName("b"); b.setWordWrap(True); v.addWidget(b)
-        for head, text in (("Why it matters", why), ("Good to know", typical)):
-            if text:
-                lab = QLabel(f"<b style='color:{t.text}'>{head}.</b> {text}")
-                lab.setObjectName("s"); lab.setWordWrap(True); lab.setTextFormat(Qt.RichText)
-                v.addWidget(lab)
+        body = [f"<p style='font-size:11.5pt'>{plain}</p>"]
+        if TIP.get(key):
+            body.append(f"<p style='color:{t.text_dim}'><i>In one line:</i> {TIP[key]}</p>")
+        if key in DEEP:
+            body.append(to_html(DEEP[key], t.accent, t.text_dim))
+        extra = [(hd, tx) for hd, tx in (("Why it matters", why), ("Good to know", typical)) if tx]
+        if extra:
+            body.append(f"<h3 style='color:{t.accent}; margin-top:14px'>In short</h3>")
+            body += [f"<p><b>{hd}.</b> {tx}</p>" for hd, tx in extra]
+        self.text = QTextBrowser(); self.text.setOpenExternalLinks(True)
+        self.text.setHtml("".join(body))
+        v.addWidget(self.text, 1)
+        row = QHBoxLayout_()
+        hint = QLabel("Scroll for more · Esc closes"); hint.setStyleSheet(f"color:{t.text_dim}; font-size:8.5pt")
+        row.addWidget(hint); row.addStretch(1)
         close = QPushButton("Got it"); close.setObjectName("primary"); close.clicked.connect(self.close)
-        v.addWidget(close, 0, Qt.AlignRight)
-        self.setFixedWidth(430)
-        self.adjustSize()
+        row.addWidget(close)
+        v.addLayout(row)
         pos = anchor or QCursor.pos()
         scr = QApplication.screenAt(pos) or QApplication.primaryScreen()
         g = scr.availableGeometry()
+        w = int(min(660, g.width() * 0.9))
+        self.setFixedWidth(w)
+        # height: the text's natural height, capped to 80 % of the screen (then it scrolls)
+        self.text.document().setTextWidth(w - 60)
+        natural = int(self.text.document().size().height()) + 150
+        self.resize(w, int(min(natural, g.height() * 0.8)))
         x = min(max(pos.x() + 16, g.left() + 8), g.right() - self.width() - 8)
         y = min(max(pos.y() + 16, g.top() + 8), g.bottom() - self.height() - 8)
         self.move(x, y)
+
+
+def QHBoxLayout_():
+    from PySide6.QtWidgets import QHBoxLayout
+    return QHBoxLayout()
 
 
 class ExplainManager(QObject):

@@ -127,6 +127,20 @@ class SetupPanel(QScrollArea):
             tag(c, k)
         for key, *_ in PRESETS:
             tag(getattr(self, f"b_place_{key}"), f"place:{key}")
+        # every button gets a topic, so its tooltip says something useful and F1 explains it
+        for lay, keys in ((self.c_enc.buttons, None), (self.c_drv.buttons, ["act:add_driver", "act:library"]),
+                          (self.c_axis.buttons, ["setup:axis", "setup:axis", "setup:axis"]),
+                          (self.c_probe.buttons, ["act:port_probe", "act:point_probe", "act:line_probe"]),
+                          (self.c_sim.buttons, ["sweep:range", "mesh:quality", "act:preview_mesh", "sweep:param"]),
+                          (self.c_pre.buttons, ["act:run"])):
+            if keys is None:
+                continue
+            for i, k in enumerate(keys):
+                it = lay.itemAt(i)
+                if it is not None and it.widget() is not None:
+                    tag(it.widget(), k)
+        for b, k in ((self.b_orient, "act:orient"), (self.b_newenc, "act:wizard"), (self.b_import, "act:import")):
+            tag(b, k)
         for c in (self.c_enc, self.c_drv, self.c_axis, self.c_probe, self.c_place, self.c_sim, self.c_pre):
             v.addWidget(c)
         v.addStretch(1)

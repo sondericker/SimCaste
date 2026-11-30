@@ -1,0 +1,600 @@
+"""Box types, wizard controls, metrics, placement, setup, simulation settings, drive and graph tools."""
+from . import add
+
+# ------------------------------------------------------------------ box types
+add("type:sealed", "Air-tight box: 12 dB/oct roll-off, tight and forgiving. Needs the most excursion per dB of bass.", """
+## How it works
+The back wave of the cone is trapped in a closed box. The trapped air acts as an extra spring behind the cone, raising its resonance to fc and controlling its movement. Nothing from the back is used for output.
+
+## What it sounds like
+Tight, well-damped, accurate bass with a gentle 12 dB/octave roll-off. Because that slope is gentle, it blends very naturally with room gain, so sealed subs often sound deeper in a room than their free-field F3 suggests.
+
+## The key design number: Qtc
+- 0.5: very damped, dry, rolls off early.
+- 0.707: maximally flat (Butterworth), the usual target.
+- 0.8-1.0: a little bump before roll-off, "punchier", more output from a smaller box.
+- Above 1.1: boomy.
+
+## Strengths
+- Small boxes possible.
+- Excellent transient response and low group delay.
+- Very tolerant of driver parameter errors and build mistakes.
+- The cone is controlled by the air spring at all frequencies, so it is safe below the passband.
+
+## Weaknesses
+- Least efficient way to make bass: every decibel comes from cone excursion, so long-throw drivers and more power are needed.
+
+## When to choose it
+Drivers with Qts 0.35-0.7, limited space, music where tight bass matters more than ultimate depth, or when you will equalise the bass (sealed boxes take EQ boost well, within excursion limits).
+""")
+
+add("type:ported", "Tuned port reuses the back wave for ~+3-6 dB of deep bass. 24 dB/oct roll-off, watch port noise.", """
+## How it works
+A tube or slot (the port) lets air in and out of the box. The air mass in the port bounces on the springy air in the box at one frequency: the tuning fb. Around fb the port radiates most of the sound and the cone hardly moves.
+
+## What it sounds like
+More output and deeper extension from the same driver and box size than sealed, with a steeper 24 dB/octave roll-off below fb. Well designed, it is full and powerful; badly designed (wrong tuning, small port) it sounds boomy, one-note, or noisy.
+
+## Design choices
+- Box volume and tuning together set the alignment (flat, slightly peaked, or extended with a gentle droop).
+- Port area: bigger is quieter (lower air speed) but needs a longer port for the same tuning.
+- Port shape: round tubes with flared ends are quietest; slots along a wall save space and use the wall as part of the port.
+
+## Strengths
+- About 3 dB more efficiency and deeper bass than sealed in the same volume.
+- Much less cone excursion around fb: higher maximum output there.
+
+## Weaknesses
+- Below fb the cone is unloaded: excursion rises very fast, so a high-pass filter is mandatory.
+- More group delay, port noise at high levels, and pipe resonances in long ports.
+
+## When to choose it
+Drivers with Qts around 0.2-0.45 and EBP above roughly 70-100, when you want maximum bass per litre and per watt.
+""")
+
+add("type:tl", "Long folded channel behind the driver; its quarter-wave resonance reinforces the bass.", """
+## How it works
+The back wave of the cone travels down a long channel (the line) and comes out at the mouth. At the frequency where the line is a quarter wavelength long, the wave leaving the mouth is back in step with the front of the cone and reinforces it. The line also loads the cone, reducing its excursion around that frequency.
+
+## Variants
+- Transmission line (TL): heavily damped with stuffing, so mostly the fundamental helps; smooth, deep, low-coloration bass.
+- Quarter-wave resonator (QW): lightly damped, more output and efficiency, but more higher-mode ripple.
+- Tapered lines (narrowing or widening) shift the mode frequencies to tame ripple.
+
+## Strengths
+- Deep bass with modest cone excursion around the tuning.
+- Low port noise thanks to a big mouth area.
+- Smooth, natural low-end when well damped.
+
+## Weaknesses
+- Large and complex to build (folds, partitions).
+- Higher resonances (at 3, 5, 7 times the fundamental) cause response ripple and need damping or careful driver placement along the line.
+
+## When to choose it
+Drivers with low Qts (≈ 0.2-0.45), tower designs, and when you value low distortion and a large radiating mouth over compactness. SimCaste's line maps show exactly which modes need damping.
+""")
+
+add("type:bandpass4", "Driver between a sealed and a ported chamber; only the port radiates. Loud in a narrow band.", """
+## How it works
+The driver is mounted on an internal wall between two chambers. The rear chamber is sealed (an air spring); the front chamber is ported. No cone is visible: all the sound comes out of the port. The front chamber and port form an acoustic band-pass filter.
+
+## What it sounds like
+Very high output over a limited band, with steep roll-offs on both sides. Everything above the band is filtered acoustically, which hides cone breakup and distortion products.
+
+## Trade-offs
+- Bandwidth vs gain: a narrow band gives a lot of gain; a wide band gives less. You cannot have both.
+- Large group delay and port noise risk, since the port carries everything.
+- Sensitive to tuning errors; hard to get flat.
+
+## When to choose it
+Car audio and dedicated subwoofers where a known narrow band (for example 35-90 Hz) must be loud from a limited amplifier.
+""")
+
+add("type:paraflex", "Two quarter-wave lines (short and long) sharing one mouth: high output over two tuned bands.", """
+## How it works
+Following Hovorka (TU Graz, 2023): the driver sits on an internal panel. The front of the cone drives a short channel, the High Tuned Resonator (HTR). The back of the cone drives a long folded channel, the Low Tuned Resonator (LTR). The two lines join near the end and leave through one shared mouth. Each line is a quarter-wave resonator; their resonances (for example about 30 Hz and 95 Hz in the thesis case) combine into a broad, efficient, high-order bandpass.
+
+## Design rules (from the thesis)
+- Lengths: L_LTR > L_HTR > L_shared.
+- Line areas at least the cone area (Sd); larger areas lower air speed and losses.
+- Tunings typically 1.5-2 octaves apart. Too close and they merge into one peak; too far and a dip opens between them.
+
+## Strengths
+- Very high efficiency and maximum output for the cone area in its band.
+- Moderate excursion across the band, low port noise thanks to large mouths.
+- Fully enclosed driver: protected and acoustically filtered at high frequencies.
+
+## Weaknesses
+- Large, complex folded construction.
+- Response ripple and significant group delay; designed to be equalised with DSP.
+- Sensitive to dimensions: simulate before building (that is exactly what SimCaste is for).
+
+## When to choose it
+High-output subwoofers and mid-bass for live sound, low-Qts high-Bl drivers, and when you have DSP to shape the final response. The wizard can size the fold style (horizontal shelves or vertical serpentine) and orientation (mouth at the bottom or the top) for your tunings.
+""")
+
+# ------------------------------------------------------------------ wizard controls
+add("wiz:volume", "Net internal air volume. Bigger = deeper bass and lower Q, but a bigger box.", """
+## What it is
+The air volume inside the box after subtracting panels, ports and the driver. It is the spring the cone works against.
+
+## How it changes the sound
+- Sealed: smaller box = higher resonance fc and higher Qtc (more peak, less depth). Bigger box = lower fc and a more damped response, down to the driver's own limits.
+- Ported: volume and tuning go together; a bigger box lets you tune lower with a flat response.
+
+## Why you should care
+It is the main trade-off between size and bass. The prediction graph updates as you move it: watch F3 and the shape just above it.
+
+## Rule of thumb
+Box volumes are relative to the driver's Vas. A sealed box of about Vas / 2 to Vas typically gives Qtc 0.7-0.8 for a Qts 0.4 driver.
+""")
+
+add("wiz:fb", "Port/line tuning frequency. Lower = deeper bass but longer port and more excursion below it.", """
+## What it is
+The frequency at which the port air mass resonates with the box air spring (or the long line's quarter-wave frequency in a para-flex). Around it, the port or line does most of the work.
+
+## How to choose it
+- Near the driver's Fs (±30 %) for flat alignments.
+- Lower tuning gives deeper bass but a gentler slope above it (less output in the upper bass), a longer port, and more excursion just above the tuning.
+- Higher tuning gives punch and output but less depth, and some peaking.
+
+## Why you should care
+It sets the bottom of the bass. Below the tuning output falls at 24 dB per octave and the cone is unloaded, so set a high-pass filter slightly below fb.
+""")
+
+add("wiz:port_diameter", "Port size. Bigger = lower air speed and less noise, but the port must get longer.", """
+## What it is
+The inner diameter of a round port tube.
+
+## The trade-off
+Port air speed goes down with area (doubling the diameter quarters the speed), but the required port length for the same tuning goes up with area (roughly with diameter squared). Large ports in small boxes may not fit; the wizard tells you and can fit the largest port that does.
+
+## Rule of thumb
+Keep peak air speed below about 17 m/s at your intended power (the wizard checks this). Flared ends lower noise further.
+""")
+
+add("wiz:slot_height", "Height of a slot port along the bottom. Slots use a wall as one side of the port.", """
+## What it is
+The opening height of a slot port that spans the inner width of the box.
+
+## Why choose a slot
+Slots give a large area in little space and can be built from flat panels; the box wall forms one side. They are slightly noisier per m/s than round flared ports and their length must be checked against the box depth.
+""")
+
+add("wiz:line_length", "Acoustic length of the line. Quarter-wave tuning ≈ 343 / (4 × length) Hz.", """
+## What it is
+The path length from the closed end (the driver) to the mouth of a quarter-wave line, measured along the centre of the folds.
+
+## How it sets the tuning
+The fundamental resonance is about c / (4·L) (c = 343 m/s), slightly lowered by the end correction at the mouth. A 2.5 m line tunes to about 30-34 Hz.
+
+## Why you should care
+Longer lines go deeper but are larger and introduce more higher-mode ripple in the band you care about.
+""")
+
+add("wiz:line_area_ratio", "Line cross-section relative to the cone area. ~1-2× Sd is typical; bigger = less loss and noise.", """
+## What it is
+The cross-sectional area of the line (or para-flex channels) compared with the cone area Sd.
+
+## The trade-off
+Bigger areas mean lower air speeds (less noise and loss) and a stronger, cleaner line resonance, but a bigger box. Smaller areas raise losses and air speed and constrict the cone.
+
+## Rules of thumb
+TL designs often use 1-1.5 × Sd; quarter-wave and para-flex designs ≥ 1 × Sd (the thesis case used about 2.3 × Sd).
+""")
+
+add("wiz:line_loss", "How much damping (stuffing) the line has. More = smoother but less bass gain.", """
+## What it is
+A simple loss factor for the preview model that represents stuffing (fibre damping) in the line.
+
+## Why you should care
+Light damping gives the most output and efficiency but more ripple from higher modes; heavy damping smooths the response and lowers the higher modes but also lowers the fundamental's gain. The FEM simulation includes viscothermal wall losses; extra fibrous damping is a future addition, so use this setting to explore the trade-off.
+""")
+
+add("wiz:rear_volume", "Bandpass sealed (rear) chamber. Controls the low end and the cone's damping.", """
+## What it is
+The volume of the sealed chamber behind the driver in a 4th-order bandpass.
+
+## How it works
+It works like a sealed box: smaller = stiffer spring, higher low-frequency corner and more damping. It mostly sets where the low side of the band rolls off.
+""")
+
+add("wiz:front_volume", "Bandpass ported (front) chamber. With the port tuning it sets the band's width and gain.", """
+## What it is
+The volume of the ported chamber in front of the driver in a 4th-order bandpass.
+
+## How it works
+Together with the port it forms a resonator centred on the tuning. A smaller front chamber gives a wider band with less gain; a larger one a narrower band with more gain.
+""")
+
+add("wiz:power_w", "Amplifier power used for the checks (excursion and port speed). It does not change the 2.83 V curve.", """
+## What it is
+The power level at which the wizard checks cone excursion and port air speed.
+
+## Why you should care
+The response curve is shown at the standard 2.83 V, but limits depend on how hard you will drive it. Enter your real amplifier power (or the power you expect to use for loud music) to get honest warnings.
+""")
+
+add("wiz:proportions", "Box shape ratio. Unequal sides spread internal standing waves; golden ratio is a classic choice.", """
+## What it is
+The width : height : depth ratio of the box.
+
+## Why it matters
+Parallel inner walls create standing waves at frequencies where a dimension is half a wavelength. If two dimensions are equal those modes stack up; ratios like the golden ratio spread them. For subwoofers used below about 100 Hz it matters little; for full-range and mid-bass boxes it matters more. Proportions also change the baffle width (diffraction and baffle step).
+""")
+
+add("wiz:wall", "Panel thickness. Thicker = stiffer, quieter cabinet but less inner volume for the same outside.", """
+## What it is
+The thickness of the panels (19 mm / 0.75" MDF or plywood is typical).
+
+## Why you should care
+Cabinet walls vibrate and radiate sound of their own; thicker, braced panels reduce this. SimCaste treats walls as rigid, so wall thickness affects the inner dimensions but not panel resonances.
+""")
+
+add("wiz:folds", "How many times the line folds. More folds = more compact box, more bends in the path.", """
+## What it is
+The number of internal partitions that fold the line back and forth.
+
+## Why you should care
+More folds fit a long line into a smaller footprint, but each bend adds a little path length and affects higher modes. "Automatic" lets the wizard choose a sensible shape for the target length.
+""")
+
+add("wiz:f_htr", "Para-flex short line tuning. Usually ~3-4× the low tuning (1.5-2 octaves above).", """
+## What it is
+The quarter-wave resonance of the High Tuned Resonator, the short channel fed by the front of the cone.
+
+## How to choose it
+Place it 1.5-2 octaves above the low tuning (about 2.8-4 times the frequency). It extends the upper end of the useful band and fills the region where the long line's output falls away. Too close to the low tuning and the two peaks merge; too far and a dip opens between them.
+
+## Watch out for
+The short line cannot be shorter than the space the driver needs, so big drivers limit how high it can go. The wizard warns when that happens.
+""")
+
+add("wiz:pf_fold", "How the long para-flex line folds: horizontal shelves (deep box) or vertical serpentine (tall box).", """
+## What it is
+The geometry used to fold the long line into the rear of the cabinet.
+
+## The choices
+- Horizontal shelves: the line runs back and forth front-to-back, stacked vertically. This is the thesis layout; it suits deep cabinets.
+- Vertical serpentine: the line snakes up and down through vertical channels from front to back. It suits taller, shallower cabinets.
+
+## Why you should care
+Both obey the same acoustic rules; the choice is mostly about which box shape fits your space and how easy it is to build. Bend geometry slightly changes higher modes, so simulate both.
+""")
+
+add("wiz:pf_orientation", "Driver fires down (mouth at the floor, best for subs) or up (mouth at the top, for mids/tops).", """
+## What it is
+Which way the driver faces inside the para-flex, and therefore where the shared mouth ends up.
+
+## Why you should care
+- Firing down puts the mouth near the floor: the floor acts as a boundary that boosts bass (up to +6 dB), which is ideal for subwoofers.
+- Firing up puts the mouth at the top of the front panel, nearer ear height when the box stands on a sub or a stand; better for mid-bass and tops.
+""")
+
+# ------------------------------------------------------------------ metrics
+add("metric:sensitivity", "Average level at 2.83 V / 1 m in the passband. +3 dB = half the amplifier power needed.", """
+## What it is
+The mean on-axis SPL over a reference band of the passband, at 2.83 V and 1 m. SimCaste uses a band that starts at 2.5 times the lowest impedance peak, so the bass roll-off doesn't drag the number down.
+
+## Why you should care
+It is the efficiency of the complete system, not just the driver: the box shape, ports and lines all change it. Every 3 dB more means you need half the amplifier power for the same loudness.
+""")
+
+add("metric:f3", "Frequency where the bass is 3 dB below the passband. The usual 'how deep does it go' number.", """
+## What it is
+The frequency where the response falls 3 dB below the reference level, searching downward from the passband.
+
+## How to use it
+Compare designs, but read it together with the slope: a sealed box with F3 = 40 Hz still has useful output at 30 Hz (12 dB/oct), while a ported box with F3 = 35 Hz falls off a cliff below 30 Hz (24 dB/oct). In a room, boundary gain adds a lot below 100 Hz, so real-room bass goes deeper than the free-field F3.
+""")
+
+add("metric:f6", "Frequency where the bass is 6 dB down. Closer to where bass audibly fades in a room.", """
+## What it is
+Same as F3 but 6 dB down.
+
+## Why you should care
+Many designers prefer F6 as a practical extension figure, especially for systems with gentle slopes, because room gain often compensates the first few dB.
+""")
+
+add("metric:f10", "Frequency where the bass is 10 dB down: the practical 'last usable note' in a room.", """
+## What it is
+The −10 dB point of the bass roll-off.
+
+## Why you should care
+With room gain, output at F10 is often still clearly audible. It is a good comparison point for subwoofers with different slopes.
+""")
+
+add("metric:ripple", "Peak-to-peak variation (dB) in the reference band. Lower = flatter, more neutral.", """
+## What it is
+The difference between the highest and lowest level within the reference band.
+
+## How to read it
+±1.5 dB (3 dB peak-to-peak) is very good for a full-range system; quarter-wave and para-flex designs often show 6-15 dB, which DSP equalisation then corrects. Narrow dips matter less than broad deviations.
+""")
+
+add("metric:max spl", "Loudest clean output at its best frequency, before excursion, power or port speed limits.", """
+## What it is
+The highest value of the Maximum SPL curve and the frequency where it occurs, together with the limit that applies.
+
+## Why you should care
+It tells you the system's ceiling. Look at the Maximum SPL graph for the full picture: the deep bass is usually much lower than the peak value because excursion limits dominate there.
+""")
+
+add("metric:zmin", "Lowest impedance above resonance: the hardest load your amplifier will see.", """
+## What it is
+The minimum of the impedance magnitude (excluding very low frequencies below resonance).
+
+## Why you should care
+Amplifiers are rated for minimum loads (for example 4 Ω or 2 Ω). With several drivers in parallel, Zmin can drop below what the amplifier can safely drive.
+""")
+
+add("metric:tuning fb", "Port tuning read from the impedance dip of the simulated system.", """
+## What it is
+The frequency of the impedance minimum between the two bass peaks of a vented system: where the port resonates and the cone barely moves.
+
+## Why you should care
+It verifies the built design hits the intended tuning. SimCaste's ported validation matches the analytic tuning to within about 0.1 Hz.
+""")
+
+add("metric:z peak", "Frequency of an impedance peak: a box or driver resonance.", """
+## What it is
+The frequency of a local maximum in the impedance curve.
+
+## Why you should care
+In a sealed box the peak is the system resonance fc; in vented and line designs the peaks sit either side of each tuning. Watching them move as you change the design shows what changed acoustically.
+""")
+
+add("metric:max excursion", "Highest cone excursion at the current drive and the frequency where it occurs.", """
+## What it is
+The peak of the cone excursion curve at the drive voltage set in the Drive panel.
+
+## Why you should care
+Compare it with the driver's Xmax. If it is above Xmax at the level you plan to play, add a high-pass filter or reduce the low-bass level.
+""")
+
+add("metric:max air velocity", "Highest air speed in any port or line mouth at the current drive. Keep it under ~17 m/s.", """
+## What it is
+The maximum peak air velocity across all port probes.
+
+## Why you should care
+Above roughly 17 m/s ports become audible (chuffing) and compress. Enlarge the port area if it is too high at your intended level.
+""")
+
+add("metric:peak efficiency", "Best electrical-to-acoustic efficiency in the band, in percent.", """
+## What it is
+The maximum of the efficiency curve: acoustic power out divided by electrical power in.
+
+## Why you should care
+It shows how well the enclosure loads the driver. Horn-like designs (para-flex, quarter-wave) reach several times the efficiency of a sealed box in their band.
+""")
+
+# ------------------------------------------------------------------ placement
+add("place:free", "No boundaries (4π, anechoic). The standard reference; real rooms add bass on top.", """
+## What it is
+The speaker floats in infinite space with nothing nearby: full-space (4π) radiation. This is how datasheets and anechoic measurements are referenced.
+
+## Why you should care
+It is the cleanest way to compare designs. Remember that any real floor, wall or corner will add bass below a few hundred hertz.
+""")
+
+add("place:floor", "Floor reflection: up to +6 dB of bass (half space, 2π), with a dip where the bounce arrives late.", """
+## What it is
+A rigid floor at the distance you set below the box. SimCaste uses the image method: the floor is replaced by a mirror image of the speaker.
+
+## What it does
+At low frequencies the image adds in phase: up to +6 dB. At the frequency where the path difference is half a wavelength, the reflection cancels and you get a dip (floor bounce). Putting the source very close to the floor pushes that dip higher, out of the bass range: one reason subwoofers sit on the floor.
+""")
+
+add("place:floor_back", "Floor + back wall: up to +12 dB of bass (quarter space, π). Distances set the dip frequencies.", """
+## What it is
+A floor and the wall behind the speaker, both rigid mirrors.
+
+## What it does
+Each boundary can add up to 6 dB in the deep bass (+12 dB with both), and each causes its own cancellation dip at a frequency set by its distance. A speaker far from the back wall gets a dip in the upper bass; pushing it close to the wall moves the dip up and makes the bass stronger.
+""")
+
+add("place:corner", "Floor + back + side wall: up to +18 dB of bass (eighth space, π/2). Loudest, least even.", """
+## What it is
+Three boundaries: the floor, the back wall and a side wall.
+
+## What it does
+The deepest bass gain (up to +18 dB), which is why subwoofers in corners sound so loud. The trade-off is uneven room response: corners excite all room modes strongly. SimCaste models only the three boundaries (not the whole room), so real rooms will add their own modes.
+""")
+
+# ------------------------------------------------------------------ setup checklist
+for key, tip, text in (
+    ("setup:enclosure", "The box geometry: from the wizard or an imported STEP/STL model, with units and orientation.",
+     "## What it is\nThe first setup step: the enclosure the simulation will use. Wizard boxes are exact parametric geometry. Imported CAD needs the right units and orientation so that UP is up and FRONT faces the listener.\n\n## Why you should care\nWrong units make the box 25 times too big or small (inches vs millimetres), which moves every resonance. Wrong orientation makes 'on-axis' point at the ceiling. Use Units & orientation… to check."),
+    ("setup:drivers", "Mount each driver by clicking the panel it sits on. Clicking inside a cut-out centres it there.",
+     "## What it is\nThe drivers placed in the enclosure, each with a model from the library, a position and a direction.\n\n## Why you should care\nPosition matters acoustically: a driver's place along a quarter-wave line suppresses or excites line modes; its place on the baffle changes diffraction. In imported models with existing cut-outs, clicking inside the hole snaps the driver exactly into it."),
+    ("setup:axis", "Which direction is 'straight ahead' (the pink arrow). All on-axis and polar graphs use it.",
+     "## What it is\nThe listening axis: a reference point and direction. On-axis SPL, polar plots and the spinorama are all measured relative to it.\n\n## Why you should care\nFor a para-flex with a mouth at the bottom, or a sub with a side-firing driver, the 'front' is not obvious. Choose the direction a listener will face the speaker from. By default it follows the first driver."),
+    ("setup:probes", "Measurement points: port/line mouths (air speed) and interior points (pressure inside).",
+     "## What it is\nVirtual microphones and flow meters placed in the air: disc probes in ports and mouths measure volume flow and air speed; point probes record pressure; line probes record pressure along a channel.\n\n## Why you should care\nWithout a probe in a port, SimCaste can't report port air speed or port noise limits. Wizard boxes add probes automatically; imported models need you to mark each opening (and optionally trace lines)."),
+    ("setup:placement", "Room boundaries for the simulation: free space, floor, floor + wall, or corner, with distances.",
+     "## What it is\nRigid planes (floor, back wall, side wall) added to the far-field calculation by the image method.\n\n## Why you should care\nReal speakers sit on floors and near walls; each boundary adds bass and creates interference dips. Comparing presets shows how placement changes the bass you will actually hear."),
+    ("setup:simulation", "Frequency range, resolution and mesh fineness: accuracy vs computing time.",
+     "## What it is\nThe frequencies to solve and how finely the air is meshed.\n\n## Why you should care\nThe mesh must be fine enough for the highest frequency (about 5-6 elements per wavelength). Finer meshes and more frequencies take longer. Preview mesh shows the element count before you run."),
+    ("setup:preflight", "The final check before running. Red items block the run; yellow ones are warnings.",
+     "## What it is\nAn automatic list of problems: missing drivers, a mesh too coarse for the frequency range, unknown driver ids, probes outside the air, and so on.\n\n## Why you should care\nIt catches mistakes before you wait minutes for a simulation that can't be right."),
+):
+    add(key, tip, text)
+
+# ------------------------------------------------------------------ simulation settings
+add("mesh:quality", "Element size vs frequency. Finer = more accurate at high frequency, slower to solve.", """
+## What it is
+SimCaste fills the air with small tetrahedra (the mesh) and solves the wave equation on them. Quality sets how many elements per wavelength are used at the highest frequency.
+
+## Why you should care
+Too coarse and high-frequency results become wrong (resonances shift, wiggles appear). Too fine and solves take long. The presets are tuned for good accuracy; use Fine to confirm a result you will build from.
+""")
+add("mesh:f_max", "Highest frequency the mesh is built for. Must be at least the sweep's top frequency.", """
+## What it is
+The frequency the mesh element size is designed for.
+
+## Why you should care
+Results above it are unreliable. The preflight check warns when the sweep goes higher than the mesh supports.
+""")
+add("sweep:range", "Lowest and highest frequency simulated. Cover about an octave below and above what you care about.", """
+## What it is
+The frequency span of the simulation.
+
+## Why you should care
+Wider ranges take longer (and the top end needs a finer mesh). Include at least an octave below the box tuning so the roll-off and group delay are visible.
+""")
+add("sweep:density", "Frequencies per octave. More = smoother curves and better resonance detail, slower.", """
+## What it is
+How many frequencies are solved in each octave (logarithmically spaced).
+
+## Why you should care
+Sharp resonances (lightly damped lines and ports) need 12-24 per octave to be captured accurately. Analysis smoothing can't recreate detail that wasn't solved.
+""")
+add("sweep:sphere", "Far-field points on a full sphere: needed for sound power, DI, spinorama and the balloon.", """
+## What it is
+The number of directions around the speaker where the far-field level is computed.
+
+## Why you should care
+Sound power, directivity index, the spinorama and the 3D balloon need them; 0 turns them off for faster runs. A few hundred points are enough for bass and mid-bass.
+""")
+add("sweep:snap", "Frequencies for the 3D field view. Normally every sweep frequency is stored automatically.", """
+## What it is
+The frequencies at which the full 3D pressure field is saved for the field views.
+
+## Why you should care
+Leave it empty: SimCaste stores every simulated frequency when the mesh is small enough, so the pressure-field slider is smooth. Enter a list only to save space on huge meshes.
+""")
+add("sweep:losses", "Air friction and heat exchange at the walls. Keeps port and line resonances realistically damped.", """
+## What it is
+Viscothermal boundary-layer losses: the thin layer of air at every wall loses energy through friction and heat exchange.
+
+## Why you should care
+Without them, narrow ports and long lines show unrealistically sharp resonances. SimCaste's implementation is validated against Kirchhoff's duct theory (within about 2 %). Leave it on unless you compare with a lossless textbook model.
+""")
+add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
+## What it is
+A parameter sweep: pick a design value (a line length, box depth, port tuning, wall distance), a range and a number of steps. SimCaste simulates each variant in turn and opens the results overlaid in Analysis.
+
+## Why you should care
+It answers "what if it were a bit longer?" without guessing, and shows the sensitivity of the design: if a 5 % change in a dimension moves the response a lot, build carefully.
+
+## Watch out for
+Each step is a full simulation. Steps that don't fit geometrically are skipped, and the dialog tells you which in advance.
+""")
+add("sweep:steps", "Number of variants to simulate, evenly spaced between From and To.", """
+## What it is
+How many versions are simulated.
+
+## Why you should care
+3-5 steps usually show the trend clearly. Time grows linearly: 5 steps take five times as long as one run.
+""")
+
+# ------------------------------------------------------------------ drive & crossover
+add("drive:voltage", "Drive level in volts rms. 2.83 V is the standard (1 W into 8 Ω); +6 dB per doubling.", """
+## What it is
+The voltage applied to the driver for all graphs that depend on level (SPL, excursion, port air speed, current).
+
+## Why you should care
+Raise it to see behaviour at your real listening level: double the voltage = +6 dB SPL, double the excursion and double the port air speed. The SPL graph's shape doesn't change, but the limits come closer.
+""")
+add("drive:gain", "Level trim for this driver in dB, applied instantly without re-simulating.", """
+## What it is
+A gain adjustment in decibels for this driver's signal.
+
+## Why you should care
+In multi-driver systems it balances levels between drivers (for example padding a sensitive mid down to match the woofer).
+""")
+add("drive:delay", "Delays this driver's signal (ms). Aligns sources so they arrive together.", """
+## What it is
+A pure time delay applied to the driver's signal.
+
+## Why you should care
+Drivers and mouths at different depths arrive at different times; delay realigns them so they sum properly through a crossover. 1 ms ≈ 34 cm of path difference.
+""")
+add("drive:polarity", "Flips the signal (+/−). Fixes cancellation when two sources are 180° out of step.", """
+## What it is
+Inverts the driver's signal.
+
+## Why you should care
+Around a crossover, two sources can be roughly opposite in phase; inverting one turns a deep cancellation dip into a sum. Also used in cardioid arrays.
+""")
+add("drive:hp", "High-pass filter for this driver. Essential below a ported box's tuning to protect the cone.", """
+## What it is
+A filter that removes frequencies below its corner frequency (Butterworth or Linkwitz-Riley, chosen order).
+
+## Why you should care
+Below a vented box's tuning the cone is unloaded and excursion soars; a high-pass slightly below fb protects the driver. In multi-way systems it keeps low frequencies out of mids and tweeters.
+""")
+add("drive:lp", "Low-pass filter for this driver: keeps it out of frequencies it shouldn't play.", """
+## What it is
+A filter that removes frequencies above its corner.
+
+## Why you should care
+Subwoofers and woofers are usually low-passed at the crossover to the mains or mids, which also hides their cone breakup.
+""")
+
+# ------------------------------------------------------------------ graph tools and view options
+for key, tip, text in (
+    ("tool:ab", "Two draggable cursors that read values at two frequencies and show the difference.",
+     "## What it is\nCursors A and B on a graph. The readout shows each curve's value at both and the difference.\n\n## Why you should care\nPerfect for measuring how much one design gains over another at a given frequency, or the slope of a roll-off between two points."),
+    ("tool:peaks", "Finds and labels peaks and dips, with their Q (sharpness).",
+     "## What it is\nAutomatic peak and dip detection on the main curve, with frequency, level and Q.\n\n## Why you should care\nIdentifies resonances quickly; Q tells you how narrow they are (high Q = narrow and often less audible, but longer ringing)."),
+    ("tool:band", "Statistics over a draggable band: mean level, ripple and slope.",
+     "## What it is\nA band you drag over the graph; the readout reports the mean, peak-to-peak ripple and slope (dB/octave) inside it.\n\n## Why you should care\nGives honest numbers for 'how flat is it from 40 to 120 Hz?' or 'what slope is this roll-off?'."),
+    ("tool:ref", "A draggable horizontal reference line for reading levels against a target.",
+     "## What it is\nA horizontal line you can drag to any level.\n\n## Why you should care\nUseful to check where curves cross a target (for example −3 dB from the passband) by eye."),
+    ("tool:mark", "Markers: double-click a curve to pin its value; markers are listed on the right.",
+     "## What it is\nPinned points on curves with their exact values.\n\n## Why you should care\nKeep track of interesting points (tuning, dips) while you change drive settings or compare runs."),
+    ("view:smoothing", "Averages the curve over a fraction of an octave. Hides fine detail, shows the trend.",
+     "## What it is\nFractional-octave smoothing (1/24 to 1/3 octave).\n\n## Why you should care\nSmoothing reflects how we hear broad balance, but it hides narrow resonances. Use it to compare trends, and turn it off when hunting for problems."),
+    ("view:normalize", "Shifts curves so they meet at one frequency: compare shapes, not levels.",
+     "## What it is\nNormalisation sets every curve to 0 dB at a chosen frequency (or to the on-axis curve).\n\n## Why you should care\nWhen comparing designs with different sensitivities, normalising makes shape differences obvious."),
+    ("view:range", "Vertical scale span of the graphs (dB).",
+     "## What it is\nHow many decibels the vertical axis spans.\n\n## Why you should care\nA 50 dB span makes everything look flat; a 20 dB span exaggerates small ripples. Compare designs at the same span."),
+    ("view:contrib", "Shows each source separately: the cone and every port or line mouth.",
+     "## What it is\nThin extra curves for each driver and each port probe's estimated contribution.\n\n## Why you should care\nExplains where peaks and dips come from: sources adding or cancelling."),
+    ("view:diff", "Shows overlaid runs as the difference from the main run.",
+     "## What it is\nCompared runs are drawn as overlay − primary in dB.\n\n## Why you should care\nMakes small design changes easy to quantify; parameter sweeps read beautifully this way."),
+):
+    add(key, tip, text)
+
+# ------------------------------------------------------------------ pressure field
+add("field:show", "Animates the simulated air pressure inside and around the box (pink = compression).", """
+## What it is
+The pressure field from the last simulation, shown in the 3D view and animated in slow motion: pink is compressed air, blue is rarefied air, black is at rest.
+
+## How to read it
+- Uniform colour inside the box swinging back and forth: the air acts as one spring (low frequencies, below any internal resonance).
+- Patterns with pink and blue regions inside: standing waves. Their nodes (black lines) are where pressure stays still.
+- Waves moving away outside: the radiated sound. Choose the radiated colour scale to see them.
+
+## Why you should care
+It makes the physics visible. You can see a port breathing at its tuning, a quarter-wave line's pressure maximum at its closed end, or both para-flex lines at work, which builds real intuition for design decisions.
+""")
+add("field:freq", "Which frequency's field to show. Slide through to watch patterns form at resonances.", """
+## What it is
+Selects the frequency of the displayed field (all simulated frequencies are stored).
+
+## Why you should care
+Jump to the frequencies of peaks and dips you saw in the graphs and look at what the air is doing there: it is the fastest way to understand an unexpected dip.
+""")
+add("field:mode", "Section through the air, or pressure painted on the inner walls with the box cut open.", """
+## What it is
+How the field is displayed: a flat slice (side, top or front, positioned with the Cut slider), or the interior wall surfaces.
+
+## Why you should care
+Slices show the pattern in the air; the walls view shows where panels are pushed hardest, which is where bracing and damping help most.
+""")
+add("field:scale", "Colour range: tuned to the loud inside, or to the much quieter wave leaving the box.", """
+## What it is
+Which pressure counts as full colour. Inside the box pressure is often 20-40 dB higher than outside.
+
+## Why you should care
+The inside scale shows internal patterns; the radiated scale shows the sound leaving the box (the inside then looks saturated).
+""")
+add("field:sweep", "Steps through the frequencies automatically, one cycle each: a slow movie of the box.", """
+## What it is
+Automatic stepping of the frequency slider.
+
+## Why you should care
+A relaxing way to see how the field evolves from deep bass upward, and to spot frequencies worth a closer look.
+""")
