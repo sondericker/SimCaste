@@ -267,6 +267,10 @@ class DesignWizard(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.itemSelectionChanged.connect(self._driver_selected)
         left.addWidget(self.table, 1)
+        lib_btn = QPushButton("Add or edit drivers in the library…")
+        lib_btn.setAutoDefault(False)
+        lib_btn.clicked.connect(self._open_library)
+        left.addWidget(lib_btn)
         h.addLayout(left, 3)
         right = QVBoxLayout()
         self.verdict = QLabel(""); self.verdict.setWordWrap(True); self.verdict.setTextFormat(Qt.RichText)
@@ -316,6 +320,19 @@ class DesignWizard(QDialog):
                 self.table.setItem(r, col, it)
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+
+    def _open_library(self):
+        from ..panels.driver_library import DriverLibraryDialog
+        dlg = DriverLibraryDialog(self, select_id=self.drv.id if self.drv else None)
+        if dlg.exec() and dlg.chosen_id:
+            self.lib = DriverLibrary()
+            self._fill_drivers()
+            for r in range(self.table.rowCount()):
+                if self.table.item(r, 0).data(Qt.UserRole) == dlg.chosen_id:
+                    self.table.selectRow(r)
+        else:
+            self.lib = DriverLibrary()
+            self._fill_drivers()
 
     def _select_default_driver(self):
         if self.table.rowCount():

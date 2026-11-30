@@ -13,7 +13,7 @@ os.environ.setdefault("QT_API", "pyside6")
 import numpy as np
 import pyvista as pv
 from pyvistaqt import QtInteractor
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from speakersim.geometry.tessellate import DisplaySurface, tessellate_occ, tessellate_trimesh
@@ -130,6 +130,43 @@ class Viewport(QWidget):
         self.plotter.add_point_labels([front + ax * pl.radius * 0.35], [pl.label], font_size=11,
                                       text_color="#ffffff", shape_color="#000000", shape_opacity=0.75,
                                       show_points=False, name=name + "_label", always_visible=True)
+
+    # ------------------------------------------------------------------ picking
+    def start_pick(self):
+        """One-shot: the next left click on the enclosure emits facePicked(face_id, point, outward normal)."""
+        if self.surface is None:
+            return False
+        self.stop_pick()
+        self._pick_obs = self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_pick_click)
+        self.plotter.interactor.setCursor(Qt.CrossCursor)
+        return True
+
+    def stop_pick(self):
+        obs = getattr(self, "_pick_obs", None)
+        if obs is not None:
+            self.plotter.iren.remove_observer(obs)
+            self._pick_obs = None
+        self.plotter.interactor.unsetCursor()
+
+    def _on_pick_click(self, *_):
+        import vtk
+        x, y = self.plotter.iren.get_event_position()
+        picker = vtk.vtkCellPicker()
+        picker.SetTolerance(0.0005)
+        actor = self._actors.get("enclosure")
+        if actor is not None:
+            picker.PickFromListOn()
+            picker.AddPickList(actor)
+        if not picker.Pick(x, y, 0, self.plotter.renderer) or picker.GetCellId() < 0:
+            return
+        ds = pv.wrap(picker.GetDataSet())
+        if "face_id" not in ds.cell_data:
+            return
+        fid = int(ds.cell_data["face_id"][picker.GetCellId()])
+        pos = np.array(picker.GetPickPosition())
+        _, normal = self.surface.face_plane(fid)
+        self.stop_pick()
+        self.facePicked.emit(fid, pos, normal)
 
     # ------------------------------------------------------------------ view controls
     def set_xray(self, on: bool, doc=None):

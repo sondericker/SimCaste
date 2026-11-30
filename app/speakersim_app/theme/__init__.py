@@ -177,6 +177,8 @@ def _qss(t: Theme) -> str:
     QPushButton:default, QPushButton#primary {{ background: {t.accent}; color: {t.accent_text}; border-color: {t.accent};
                                                 font-weight: 600; }}
     QPushButton:default:hover, QPushButton#primary:hover {{ background: {t.accent_hover}; }}
+    QPushButton:disabled, QPushButton#primary:disabled {{ background: {t.raised}; color: {t.text_dim};
+                                                         border-color: {t.border}; }}
     QPushButton#ghost {{ background: transparent; border: 1px solid {t.border}; text-align: left; padding: 10px 14px; }}
     QPushButton#ghost:hover {{ border-color: {t.accent}; background: {t.raised}; }}
 

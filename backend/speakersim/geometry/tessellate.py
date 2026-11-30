@@ -25,6 +25,8 @@ class DisplaySurface:
         a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
         n = np.cross(b - a, c - a)
         area = np.linalg.norm(n, axis=1)
+        if area.sum() <= 0:  # degenerate (zero-area) face in a messy STL
+            return (a + b + c).mean(0) / 3, np.array([0.0, 0.0, 1.0])
         cen = ((a + b + c) / 3 * area[:, None]).sum(0) / area.sum()
         nn = n.sum(0)
         return cen, nn / (np.linalg.norm(nn) + 1e-30)

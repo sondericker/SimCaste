@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+
+import numpy as np
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QSettings, Qt, QTimer
@@ -62,6 +64,9 @@ class MainWindow(QMainWindow):
         self.tree = ProjectTree()
         self.tree.selected.connect(self._on_tree_select)
         self.inspector = Inspector()
+        self.inspector.changed.connect(self._inspector_changed)
+        self.inspector.deleteDriver.connect(self._delete_driver)
+        self.viewport.facePicked.connect(self._face_picked)
         self.log_panel = LogPanel()
         self.d_tree = self._dock("Project", self.tree, Qt.LeftDockWidgetArea)
         self.d_insp = self._dock("Properties", self.inspector, Qt.RightDockWidgetArea)
@@ -124,11 +129,17 @@ class MainWindow(QMainWindow):
         self.a_dark = A("Dark theme", lambda: self._set_theme("dark"), checkable=True)
         self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
+        self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
+                          tip="Use your own CAD model of the enclosure")
+        self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
+                              tip="Add a driver, then click the panel in the 3D view where it mounts")
+        self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
+                           tip="Browse, add and edit drivers (Thiele-Small parameters)")
 
     def _build_menus(self):
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open):
+        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open, self.a_import):
             m.addAction(a)
         self.m_recent = m.addMenu("Open &recent")
         self._refresh_recent()
@@ -136,6 +147,9 @@ class MainWindow(QMainWindow):
         m.addActions([self.a_save, self.a_save_as])
         m.addSeparator()
         m.addAction(self.a_quit)
+        m = mb.addMenu("&Drivers")
+        m.addAction(self.a_add_driver)
+        m.addAction(self.a_drivers)
         m = mb.addMenu("&Simulation")
         m.addActions([self.a_run, self.a_cancel])
         m = mb.addMenu("&View")
@@ -176,6 +190,8 @@ class MainWindow(QMainWindow):
         tb.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
         tb.addSeparator()
         tb.addActions([self.a_xray, self.a_clip])
+        tb.addSeparator()
+        tb.addAction(self.a_add_driver)
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
         # Design | Analysis mode switch (segmented)
@@ -269,6 +285,107 @@ class MainWindow(QMainWindow):
             log.info("created '%s' with the design wizard", dlg.project.name)
             if dlg.run_now:
                 QTimer.singleShot(300, self.run_simulation)
+
+    # ------------------------------------------------------------------ design editing
+    def _inspector_changed(self, kind):
+        self._mark_dirty()
+        cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
+        if kind == "driver":
+            self.viewport.show_document(self.doc)
+        self.tree.blockSignals(True)
+        self.tree.populate(self.doc)
+        if cur:
+            self.tree.select(*cur)
+        self.tree.blockSignals(False)
+        p = self.doc.project
+        self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
+
+    def _delete_driver(self, inst_id):
+        self.doc.project.drivers = [d for d in self.doc.project.drivers if d.id != inst_id]
+        self._mark_dirty()
+        self._refresh_all()
+        self.tree.select("drivers")
+
+    def add_driver(self):
+        from PySide6.QtWidgets import QInputDialog
+        from speakersim.drivers import DriverLibrary
+        recs = DriverLibrary().records()
+        names = [f"{r.get('manufacturer', '')} {r.get('model', '')}".strip()
+                 + ("  (placeholder)" if r.get("generic") else "") for r in recs]
+        name, ok = QInputDialog.getItem(self, "Add driver", "Driver model:", names, 0, False)
+        if not ok:
+            return
+        self._pending_driver = recs[names.index(name)]["id"]
+        self.set_mode("design")
+        if not self.viewport.start_pick():
+            self._pending_driver = None
+            QMessageBox.information(self, "Add driver", "Create or import an enclosure first.")
+            return
+        self.log_panel.set_progress(None, "Click the panel in the 3D view where the driver mounts (Esc cancels)")
+        self.statusBar().showMessage("Click a panel face to mount the driver", 8000)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape and getattr(self, "_pending_driver", None):
+            self.viewport.stop_pick()
+            self._pending_driver = None
+            self.log_panel.set_progress(None, "Driver placement cancelled")
+            return
+        super().keyPressEvent(e)
+
+    def _face_picked(self, fid, pos, normal):
+        did = getattr(self, "_pending_driver", None)
+        if not did:
+            return
+        from speakersim.project import DriverInstance
+        p = self.doc.project
+        wall = p.enclosure.params.get("wall", 0.019) if p.enclosure.kind == "wizard" else 0.019
+        center = (np.asarray(pos) - np.asarray(normal) * wall / 2).tolist()
+        labels = {d.label for d in p.drivers}
+        label = next(f"Driver {k}" for k in range(1, 200) if f"Driver {k}" not in labels)
+        inst = DriverInstance(label=label, driver_id=did, center=center, axis=[float(x) for x in normal],
+                              cut_hole=p.enclosure.kind != "stl")
+        p.drivers.append(inst)
+        self._pending_driver = None
+        self._mark_dirty()
+        self._refresh_all()
+        self.tree.select("driver", inst.id)
+        self.log_panel.append("INFO", f"mounted {label} ({did}) on face {fid}")
+
+    def import_cad(self):
+        start = self.settings.value("lastDir", str(Path.home()))
+        path, _ = QFileDialog.getOpenFileName(self, "Import enclosure", start, "CAD (*.step *.stp *.stl)")
+        if not path:
+            return
+        from .panels.import_dialog import ImportDialog
+        dlg = ImportDialog(path, self)
+        if not dlg.exec():
+            return
+        spec = dlg.result_spec()
+        if self.doc is None or self._is_empty():
+            self._set_document(ProjectDocument(Project(name=Path(path).stem,
+                                                       units=self.settings.value("units", "in"))))
+        p = self.doc.project
+        if p.drivers and QMessageBox.question(self, "Replace enclosure",
+                                              "Remove the drivers placed on the previous enclosure?") == QMessageBox.Yes:
+            p.drivers = []
+        from speakersim.project import EnclosureSpec
+        asset = self.doc.add_asset(path)
+        p.enclosure = EnclosureSpec(kind=spec["kind"], asset=asset, units=spec["units"],
+                                    voxel_pitch=spec["voxel_pitch"], max_wall_thickness=spec["max_wall_thickness"])
+        for d in p.drivers:
+            d.cut_hole = spec["kind"] == "step"
+        self.settings.setValue("lastDir", str(Path(path).parent))
+        self._mark_dirty()
+        self._refresh_all(reset_camera=True)
+        self.set_mode("design")
+        self.log_panel.append("INFO", f"imported {asset} ({spec['units']}); add drivers with Drivers ▸ Add driver")
+
+    def driver_library(self):
+        from .panels.driver_library import DriverLibraryDialog
+        DriverLibraryDialog(self).exec()
+        if self.doc is not None:
+            self.inspector._lib = type(self.inspector._lib)()  # reload user drivers
+            self._refresh_all()
 
     def open_dialog(self):
         if not self._confirm_discard():
@@ -369,7 +486,8 @@ class MainWindow(QMainWindow):
         for k, b in self.mode_btns.items():
             b.setChecked(k == mode)
             b.setEnabled(mode != "welcome" and (k != "analysis" or bool(self.doc and self.doc.project.runs)))
-        for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip):
+        for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip,
+                  self.a_add_driver):
             a.setEnabled(mode == "design")
 
     def _on_tree_select(self, kind, key):
