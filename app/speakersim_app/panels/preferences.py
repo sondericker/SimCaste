@@ -1,0 +1,62 @@
+"""Settings dialog (app menu ▸ Settings… on macOS, Edit ▸ Settings… elsewhere)."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel,
+                               QVBoxLayout)
+
+from .. import theme
+from ..theme import COMPANY, PRODUCT
+
+DEFAULT_FEM_FMAX = 2000.0
+
+
+def fem_fmax_default() -> float:
+    """The cut-over new projects start with (Hz; 0 = 3D solver over the whole range)."""
+    try:
+        return float(QSettings(COMPANY, PRODUCT).value("sim/fem_fmax", DEFAULT_FEM_FMAX))
+    except (TypeError, ValueError):
+        return DEFAULT_FEM_FMAX
+
+
+class PreferencesDialog(QDialog):
+    def __init__(self, parent=None, project=None):
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        self.setProperty("eli5", "sweep:fem_fmax")
+        self.project = project
+        self.applied_to_project = False
+        v = QVBoxLayout(self)
+        h = QLabel("Simulation"); h.setObjectName("h2"); v.addWidget(h)
+        form = QFormLayout()
+        self.cut = QDoubleSpinBox(); self.cut.setRange(0, 20000); self.cut.setDecimals(0); self.cut.setSingleStep(250)
+        self.cut.setSuffix(" Hz"); self.cut.setSpecialValueText("everything (slow)")
+        self.cut.setValue(fem_fmax_default())
+        self.cut.setToolTip("Above this the fast analytic model takes over")
+        form.addRow("3D solver up to", self.cut)
+        v.addLayout(form)
+        note = QLabel(
+            "SimCaste is a hybrid solver. Below this frequency the full 3D (FEM) simulation is used: it captures "
+            "the box, port, line and room exactly. Above it, a fast analytic model takes over (each driver as a "
+            "piston on its baffle, with edge diffraction). The two are blended smoothly across the cut-over.\n\n"
+            "Raise it, or set it to 0 for “everything”, to run the 3D solver higher. It is more accurate "
+            "but the run time and memory grow roughly with the frequency cubed: a 20 kHz 3D run can take hours.")
+        note.setWordWrap(True); note.setStyleSheet(f"color:{theme.current().text_dim}")
+        v.addWidget(note)
+        self.apply_cur = QCheckBox("Also apply to the open project")
+        self.apply_cur.setVisible(project is not None)
+        self.apply_cur.setChecked(project is not None)
+        v.addWidget(self.apply_cur)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        from ..explain import tag
+        tag(self.cut, "sweep:fem_fmax")
+
+    def _ok(self):
+        val = float(self.cut.value())
+        QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax", val)
+        if self.project is not None and self.apply_cur.isChecked():
+            self.project.sweep.fem_fmax = val
+            self.applied_to_project = True
+        self.accept()

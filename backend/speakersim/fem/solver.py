@@ -85,6 +85,8 @@ class FEMModel:
             self.load[f"front_{i}"] = _asm_load(fbf)
             if s.is_cd:
                 self.B_throat[i] = _asm_mass(fbf)
+            elif getattr(s.placement, "one_sided", False):   # sealed-back velocity source (dome tweeter)
+                self.load[f"back_{i}"] = np.zeros_like(self.load[f"front_{i}"])
             else:
                 fbb = FacetBasis(self.m, self.elem, facets=self._facets_for(f"cone_back_{i}"))
                 self.load[f"back_{i}"] = _asm_load(fbb)

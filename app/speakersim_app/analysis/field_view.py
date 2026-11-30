@@ -279,22 +279,39 @@ class FieldView(_Base):
 
 
 class BalloonView(_Base):
-    """3D directivity balloon from the full-sphere far field."""
+    """3D directivity balloon from the full-sphere far field, with the cabinet drawn at its centre (shrunk to fit,
+    oriented as in the room) and the listening axis as an arrow."""
 
     def __init__(self, session, parent=None):
         super().__init__(session, parent)
-        self._label("Frequency")
-        self.slider = QSlider(Qt.Horizontal); self.slider.setFixedWidth(220); self.bar.addWidget(self.slider)
-        self.flab = QLabel(""); self.bar.addWidget(self.flab)
-        self._label("Range")
-        self.rng = QComboBox(); self.rng.addItems(["20 dB", "30 dB", "40 dB"]); self.rng.setCurrentIndex(1)
-        self.bar.addWidget(self.rng)
-        self.bar.addStretch(1)
+        # two rows, so nothing overlaps in a narrow tile: frequency on top, range + cabinet below
+        def name(text):
+            lab = QLabel(text); lab.setObjectName("dim"); lab.setFixedWidth(74); return lab
+        self.bar.addWidget(name("Frequency"))
+        self.slider = QSlider(Qt.Horizontal); self.slider.setMinimumWidth(100); self.bar.addWidget(self.slider, 1)
+        self.flab = QLabel(""); self.flab.setMinimumWidth(70)
+        f = self.flab.font(); f.setBold(True); self.flab.setFont(f)
+        self.bar.addWidget(self.flab)
+        row2 = QHBoxLayout(); row2.setSpacing(8)
+        self.layout().insertLayout(self.layout().indexOf(self.plotter.interactor), row2)
+        row2.addWidget(name("Range"))
+        self.rng = QSlider(Qt.Horizontal); self.rng.setRange(3, 40); self.rng.setValue(30); self.rng.setSingleStep(1)
+        self.rng.setPageStep(5); self.rng.setMinimumWidth(100)
+        self.rng.setTickPosition(QSlider.TicksBelow); self.rng.setTickInterval(5)
+        row2.addWidget(self.rng, 1)
+        self.rlab = QLabel("30 dB"); self.rlab.setMinimumWidth(70); row2.addWidget(self.rlab)
+        self.cab = QCheckBox("Cabinet"); self.cab.setChecked(True); row2.addWidget(self.cab)
+        self.plotter.enable_depth_peeling(number_of_peels=6)   # correct see-through balloon around the cabinet
         self.slider.valueChanged.connect(self._draw)
-        self.rng.currentIndexChanged.connect(self._draw)
+        self.rng.valueChanged.connect(self._draw)
+        self.cab.toggled.connect(self._draw)
         from ..explain import tag
-        tag(self.slider, "balloon:freq"); tag(self.rng, "balloon:range")
+        tag(self.slider, "balloon:freq"); tag(self.rng, "balloon:range"); tag(self.rlab, "balloon:range")
+        tag(self.cab, "field:cabinet")
         self._tri = None
+        self._run = None
+        self._cabinet = None
+        self._fwd = np.array([0.0, 0.0, 1.0])
 
     def refresh(self):
         ds = self.session.primary_data()
@@ -305,6 +322,9 @@ class BalloonView(_Base):
         self.bspl = D["balloon_spl"]
         self.f = ds.A["freqs"]
         self._tri = balloon_triangles(self.dirs)
+        if self._run != ds.run_id:
+            self._run = ds.run_id
+            self._load_cabinet(ds.run_id)
         self.slider.blockSignals(True)
         self.slider.setRange(0, len(self.f) - 1)
         if self.slider.value() == 0:
@@ -312,27 +332,228 @@ class BalloonView(_Base):
         self.slider.blockSignals(False)
         self._draw()
 
+    def _load_cabinet(self, run_id):
+        """The cabinet's wall surface (from the run's mesh), centred on the far-field reference point and scaled so
+        it sits inside the balloon. The balloon is direction-only, so the cabinet is not to scale with it."""
+        self._cabinet, self._cones = None, []
+        doc = self.session.doc
+        try:
+            obs = doc.load_run(run_id).obs
+            self._fwd = np.asarray(obs.forward, float) / (np.linalg.norm(obs.forward) or 1.0)
+            mpath = doc.results_dir(run_id) / "mesh.npz"
+            if not mpath.exists():
+                return
+            mesh = load_mesh(mpath)
+            wall = mesh.tris_with_tag("wall")
+            if not len(wall):
+                return
+            wp = mesh.points[np.unique(wall)]
+            lo, hi = wp.min(0), wp.max(0)
+            centre = (lo + hi) / 2
+            scale = 0.42 / (float(np.max(hi - lo)) / 2 or 1.0)   # half the largest side -> 0.42 balloon units
+            tf = lambda P: (P - centre) * scale  # noqa: E731  (the cabinet, centred in the balloon)
+            self._cabinet = pv.PolyData(tf(mesh.points), np.hstack([np.full((len(wall), 1), 3), wall]).ravel())
+            for name in mesh.tag_names:
+                if name.startswith("cone_front"):
+                    tris = mesh.tris_with_tag(name)
+                    if len(tris):
+                        self._cones.append(pv.PolyData(tf(mesh.points), np.hstack([np.full((len(tris), 1), 3),
+                                                                                   tris]).ravel()))
+        except Exception as e:  # noqa: BLE001  (an old run without mesh / observation data: balloon only)
+            log.info("balloon: no cabinet (%s)", e)
+
     def _draw(self, *_):
         if self._tri is None:
             return
         t = theme.current()
         j = self.slider.value()
-        R = (20, 30, 40)[self.rng.currentIndex()]
+        R = float(self.rng.value())
+        self.rlab.setText(f"{R:.0f} dB")
         db = self.bspl[:, j] - self.bspl[:, j].max()
         r = 0.08 + 0.92 * np.clip((db + R) / R, 0, 1)
-        # local frame: forward (on-axis) = +z in the global frame for the default boxes; draw as-is
         pts = self.dirs * r[:, None]
         faces = np.hstack([np.full((len(self._tri), 1), 3), self._tri]).ravel()
         pd = pv.PolyData(pts, faces)
         pd.point_data["dB"] = db
+        # the far field is sampled at a few hundred directions: smooth the surface (and the dB colours with it) so
+        # the lighting doesn't pick out every facet
+        try:
+            pd = pd.subdivide(2, subfilter="loop").compute_normals(auto_orient_normals=True)
+        except Exception:  # noqa: BLE001
+            pass
         _, seq = _cmaps()
+        show_cab = self.cab.isChecked() and self._cabinet is not None
         self.plotter.clear_actors()
         self.plotter.add_mesh(pd, scalars="dB", cmap=seq, clim=(-R, 0), smooth_shading=True, name="balloon",
+                              opacity=0.62 if show_cab else 1.0, culling="back" if show_cab else None,
                               scalar_bar_args=dict(title="dB re max", color=t.text, fmt="%.0f"))
-        self.plotter.add_mesh(pv.Arrow(start=(0, 0, 0), direction=(0, 0, 1.25), scale=1.0), color="#ffffff", opacity=0.6, name="axis")
+        if show_cab:
+            from ..viewport.lighting import CABINET
+            self.plotter.add_mesh(self._cabinet, color=t.enclosure, name="cabinet", smooth_shading=False, **CABINET)
+            for k, c in enumerate(self._cones[:8]):
+                self.plotter.add_mesh(c, color=theme.BRAND_RED, name=f"cone{k}")
+        self.plotter.add_mesh(pv.Arrow(start=(0, 0, 0), direction=tuple(self._fwd * 1.25), scale=1.0),
+                              color="#ffffff", opacity=0.6, name="axis")
         self.flab.setText(f"{self.f[j]:.0f} Hz")
         if not hasattr(self, "_cam"):
             self.plotter.camera_position = [(2.4, 1.6, 3.0), (0, 0, 0), (0, 1, 0)]
             self.plotter.reset_camera()
+            self.plotter.camera.zoom(1.35)
             self._cam = True
         self.plotter.render()
+
+
+class SurfaceView(_Base):
+    """A level landscape in 3D (waterfall, directivity, line pressure): x = frequency (log), depth = the second axis,
+    height and colour = level. Labelled axes with units, a level-range slider, a height slider and Reset view."""
+
+    LX, LY, LZ = 1.6, 1.0, 0.55    # scene box (the data are normalised into it; the labels carry the real values)
+
+    def __init__(self, session, parent=None):
+        super().__init__(session, parent)
+
+        def name(text):
+            lab = QLabel(text); lab.setObjectName("dim"); return lab
+        self.bar.addWidget(name("Range"))
+        self.rng = QSlider(Qt.Horizontal); self.rng.setRange(6, 60); self.rng.setValue(40); self.rng.setMinimumWidth(90)
+        self.rng.setPageStep(5)
+        self.bar.addWidget(self.rng, 1)
+        self.rlab = QLabel("40 dB"); self.rlab.setMinimumWidth(48); self.bar.addWidget(self.rlab)
+        self.bar.addWidget(name("Height"))
+        self.hgt = QSlider(Qt.Horizontal); self.hgt.setRange(20, 200); self.hgt.setValue(100); self.hgt.setMinimumWidth(70)
+        self.bar.addWidget(self.hgt, 1)
+        self.reset = QPushButton("Reset view"); self.bar.addWidget(self.reset)
+        self.rng.valueChanged.connect(lambda *_: self._draw())
+        self.hgt.valueChanged.connect(lambda *_: self._draw())
+        self.reset.clicked.connect(self._reset_view)
+        from ..explain import tag
+        tag(self.rng, "view:range"); tag(self.rlab, "view:range")
+        self.spec = None
+        self._gid = None
+
+    def set_spec(self, spec, gid):
+        first = self.spec is None or gid != self._gid
+        self.spec, self._gid = spec, gid
+        if first:
+            self.rng.blockSignals(True); self.rng.setValue(int(round(spec.span))); self.rng.blockSignals(False)
+        self._draw(reset_camera=first)
+
+    # ---------------------------------------------------------------- geometry
+    def _xn(self, f):
+        lf = np.log10(np.asarray(f, float))
+        return (lf - self._lx0) / (self._lx1 - self._lx0 or 1.0) * self.LX
+
+    def _yn(self, y):
+        u = (np.asarray(y, float) - self._y0) / (self._y1 - self._y0 or 1.0)
+        if self.spec is not None and self.spec.style == "waterfall":
+            u = 1 - u          # waterfall: time zero at the back, later (decayed) slices step towards the viewer
+        return u * self.LY
+
+    def _zn(self, z):
+        return (np.clip(z, self._zlo, self._zhi) - self._zlo) / (self._zhi - self._zlo or 1.0) * self._lz
+
+    def _draw(self, reset_camera=False):
+        sp = self.spec
+        if sp is None:
+            return
+        t = theme.current()
+        f = np.asarray(sp.x, float)
+        y = np.asarray(sp.y, float)
+        z = np.asarray(sp.z, float)
+        keep = np.isfinite(f) & (f > 0)
+        f, z = f[keep], z[:, keep]
+        R = float(self.rng.value())
+        if sp.style == "waterfall":   # stop the time axis where everything has decayed below the floor
+            live = np.where(np.nanmax(z, axis=1) > np.nanmax(z) - R + 1.0)[0]
+            if len(live) and live[-1] + 2 < len(y):
+                n = live[-1] + 2
+                y, z = y[:n], z[:n]
+        self._lx0, self._lx1 = np.log10(f.min()), np.log10(f.max())
+        self._y0, self._y1 = float(y.min()), float(y.max())
+        self.rlab.setText(f"{R:.0f} dB")
+        self._zhi = float(np.nanmax(z))
+        self._zlo = self._zhi - R
+        self._lz = self.LZ * self.hgt.value() / 100
+        X, Y = np.meshgrid(self._xn(f), self._yn(y))
+        Zc = np.clip(z, self._zlo, self._zhi)
+        grid = pv.StructuredGrid(X, Y, self._zn(Zc))
+        grid.point_data["level"] = Zc.ravel(order="F")
+        _, seq = _cmaps()
+        pl = self.plotter
+        pl.clear_actors()
+        pl.add_mesh(grid, scalars="level", cmap=seq, clim=(self._zlo, self._zhi), smooth_shading=True,
+                    name="surface", show_scalar_bar=True,
+                    scalar_bar_args=dict(title=f"{sp.zlabel}\n", color=t.text, fmt="%.0f", n_labels=4, vertical=True,
+                                         position_x=0.89, position_y=0.22, height=0.56, width=0.045))
+        if sp.style == "waterfall":   # a ridge line along every time slice, like a printed waterfall
+            for j in range(0, len(y), max(1, len(y) // 40)):
+                pts = np.c_[X[j], Y[j], self._zn(Zc[j]) + 0.002]
+                pl.add_mesh(pv.lines_from_points(pts), color="#ffffff", opacity=0.55, line_width=1.2,
+                            name=f"ridge{j}")
+        for c in sp.contours:          # iso-level lines (e.g. -3 / -6 / -10 dB beamwidth contours)
+            if self._zlo < c < self._zhi:
+                try:
+                    iso = grid.contour([c], scalars="level")
+                    if iso.n_points:
+                        iso.points[:, 2] += 0.003
+                        pl.add_mesh(iso, color="#ffffff", line_width=2, name=f"iso{c}")
+                except Exception:  # noqa: BLE001
+                    pass
+        self._axes(sp, f, y)
+        if reset_camera or not hasattr(self, "_cam_set"):
+            self._reset_view()
+        else:
+            pl.render()
+
+    def _axes(self, sp, f, y):
+        """Floor frame, tick labels with units, and axis titles (the scene is normalised; labels carry real values)."""
+        t = theme.current()
+        pl = self.plotter
+        LX, LY, lz = self.LX, self.LY, self._lz
+        frame = [((0, 0, 0), (LX, 0, 0)), ((0, 0, 0), (0, LY, 0)), ((0, LY, 0), (LX, LY, 0)), ((LX, 0, 0), (LX, LY, 0)),
+                 ((0, LY, 0), (0, LY, lz))]
+        for k, (a, b) in enumerate(frame):
+            pl.add_mesh(pv.Line(a, b), color=t.text_dim, line_width=1, name=f"frame{k}")
+        # frequency ticks along the front edge
+        cands = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
+        fts = [v for v in cands if f.min() * 0.999 <= v <= f.max() * 1.001]
+        if len(fts) < 3:
+            fts = list(np.round(np.geomspace(f.min(), f.max(), 4), 0))
+        lab = lambda v: (f"{v / 1000:g}k" if v >= 1000 else f"{v:g}") + " Hz"  # noqa: E731
+        pts = np.c_[self._xn(fts), np.full(len(fts), -0.07), np.zeros(len(fts))]
+        pl.add_point_labels(pts, [lab(v) for v in fts], font_size=11, text_color=t.text, shape_opacity=0,
+                            show_points=False, always_visible=True, name="xt")
+        # second axis ticks along the left edge
+        unit = sp.ylabel[sp.ylabel.rindex("(") + 1:sp.ylabel.rindex(")")] if "(" in sp.ylabel else ""
+        yts = np.linspace(self._y0, self._y1, 5)
+        ytxt = [(f"{v:.0f}" if abs(self._y1 - self._y0) >= 20 else f"{v:.1f}") + ("" if unit == "°" else " ") + unit
+                for v in yts]
+        pts = np.c_[np.full(5, -0.1), self._yn(yts), np.zeros(5)]
+        pl.add_point_labels(pts, ytxt, font_size=11, text_color=t.text, shape_opacity=0, show_points=False,
+                            always_visible=True, name="yt")
+        # level ticks up the back-right post
+        zts = np.linspace(self._zlo, self._zhi, 3)
+        zl = sp.zlabel or ""
+        zu = zl[zl.rindex("(") + 1:zl.rindex(")")] if "(" in zl and zl.endswith(")") else (zl.split()[0] if zl else "")
+        pl.add_mesh(pv.Line((LX, LY, 0), (LX, LY, lz)), color=t.text_dim, line_width=1, name="zpost")
+        pts = np.c_[np.full(3, LX + 0.05), np.full(3, LY), self._zn(zts)]
+        pl.add_point_labels(pts, [f"{v:.0f} {zu}" for v in zts], font_size=10, text_color=t.text_dim,
+                            shape_opacity=0, show_points=False, always_visible=True, name="zt")
+        # axis titles
+        titles = [((LX / 2, -0.2, 0), "Frequency"), ((-0.5, LY / 2, 0), sp.ylabel.split(" (")[0])]
+        pl.add_point_labels(np.array([p for p, _ in titles], float), [s for _, s in titles], font_size=12,
+                            text_color=t.accent, shape_opacity=0, show_points=False, always_visible=True,
+                            name="titles")
+
+    def _reset_view(self):
+        pl = self.plotter
+        c = (self.LX / 2, self.LY / 2, self._lz / 3 if hasattr(self, "_lz") else 0.15)
+        pl.camera_position = [(self.LX * 0.55, -1.75, 1.35), c, (0, 0, 1)]
+        pl.reset_camera()
+        pl.camera.zoom(1.25)
+        self._cam_set = True
+        pl.render()
+
+    def refresh(self):
+        if self.spec is not None:
+            self._draw()

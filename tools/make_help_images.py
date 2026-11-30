@@ -94,12 +94,34 @@ def make_graphs():
         view.close()
         return base
 
+    def grab_surface(s, gd):
+        """3D landscapes: the panel (controls + note) with the VTK render composited in."""
+        from PySide6.QtGui import QImage, QPainter
+        panel = GraphPanel(s, gd.id)
+        panel.resize(980, 640)
+        panel.show()
+        panel.set_graph(gd.id)
+        QTest.qWait(1500)
+        view = panel.stack.currentWidget()
+        view.plotter.render(); QTest.qWait(300)
+        base = panel.grab().toImage()
+        arr = np.ascontiguousarray(view.plotter.screenshot(return_img=True)[:, :, :3])
+        h, w_ = arr.shape[:2]
+        shot = QImage(arr.data, w_, h, 3 * w_, QImage.Format_RGB888).copy()
+        it = view.plotter.interactor
+        pos = it.mapTo(panel, it.rect().topLeft())
+        p = QPainter(base)
+        p.drawImage(pos, shot.scaled(it.width(), it.height(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+        p.end()
+        panel.close()
+        return base
+
     def go():
         try:
             for gd in CATALOG:
                 # directivity needs the widest band to show beaming: prefer the 800 Hz para-flex mid
-                order = (["paraflex_mid"] + EXAMPLE_ORDER) if gd.category == "Directivity" or gd.id == "balloon" \
-                    else EXAMPLE_ORDER
+                order = (["paraflex_mid"] + EXAMPLE_ORDER) if gd.category == "Directivity" or \
+                    gd.id in ("balloon", "hmap3d", "vmap3d") else EXAMPLE_ORDER
                 for name in order:
                     s = session_for(name)
                     ds = s.primary_data()
@@ -110,6 +132,9 @@ def make_graphs():
                     continue
                 if gd.kind in ("field3d", "balloon"):
                     img = grab_3d(s, gd.kind)
+                    panel = None
+                elif gd.kind == "surface3d":
+                    img = grab_surface(s, gd)
                     panel = None
                 else:
                     panel = GraphPanel(s, gd.id)

@@ -88,7 +88,8 @@ class AnalysisSession(QObject):
 
     def _key(self, run_id):
         drives = [asdict(d.drive) for d in self.doc.project.drivers]
-        return run_id, json.dumps(drives, sort_keys=True), json.dumps(asdict(self.opts), sort_keys=True, default=str)
+        xo = json.dumps(self.doc.project.crossover or {}, sort_keys=True, default=str)
+        return run_id, json.dumps(drives, sort_keys=True), xo, json.dumps(asdict(self.opts), sort_keys=True, default=str)
 
     def get(self, run_id):
         k = self._key(run_id)
@@ -115,9 +116,9 @@ class AnalysisSession(QObject):
         return ds[0] if ds else None
 
     # ------------------------------------------------------------------ markers
-    def add_marker(self, graph, x, y, curve=""):
+    def add_marker(self, graph, x, y, curve="", yunit="", xunit="Hz"):
         self.markers.append({"graph": graph, "x": float(x), "y": float(y), "curve": curve,
-                             "label": f"M{len(self.markers) + 1}"})
+                             "label": f"M{len(self.markers) + 1}", "yunit": yunit, "xunit": xunit})
         self.markersChanged.emit()
 
     def clear_markers(self, graph=None):

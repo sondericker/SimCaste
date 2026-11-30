@@ -421,3 +421,37 @@ operation for the whole simulation, and how FEM works.
   (replaces the frequency pull-down), cone-cycle slider (0-359°) that pauses and moves the cones, 2°/33 ms animation,
   default display "Pressure (animated)". Shared helpers in `viewport/field_overlay.py`: `cone_state`, `freq_label`,
   `slider_freq`.
+
+## Session 2026-11-30 (Mac, afternoon): balloon cabinet, units everywhere, help placement, 3D landscapes
+- Balloon: cabinet (wall + cone meshes from the run, centred and shrunk to fit, real orientation) inside a
+  see-through balloon (depth peeling, back-face culling, loop-subdivided surface), arrow along the real listening
+  axis (obs.forward), Range is a 3-40 dB slider, Cabinet checkbox, controls in two rows.
+- Units in every graph readout: hover, A|B (values + Δ), peaks, markers (+ the Markers list), band stats (slope in
+  unit/oct), Ref line, map readouts. `_unit_of` / `_with_unit` in graph_panel; markers store yunit/xunit.
+- Help Center: a Qt.Tool window, left-justified with the main window (same left/top, its height, ~60 % width,
+  `theme.align_with`). Needed because a normal window is forced full-screen when the app is in macOS full screen.
+  `_PlaceOnShow` now replaces an earlier pending placement. (User declined a docked help panel.)
+- New `Surface3D` graph kind + `SurfaceView` (pyvista): Waterfall (3D) (time 0 at the back, ridge lines, time axis
+  cropped to where it is still above the floor), Horizontal/Vertical directivity (3D) (iso lines -3/-6/-10 dB),
+  Line pressure (3D). Labelled axes with units, Range/Height sliders, Reset view. Preset "3D graphs". Help pages +
+  screenshots; `test_3d_views.py`.
+- User manual: requested, then postponed by the user ("when we're done").
+
+## Session 2026-11-30 (Mac, night): 2-way / multi-driver, crossover, baffle layout, hybrid solver
+- **Hybrid solver**: `SweepSettings.fem_fmax` (default 2000 Hz; Settings… dialog stores the default in QSettings
+  `sim/fem_fmax`, the Sweep inspector page edits it per project, 0 = 3D everywhere). FEM runs up to cut×1.12; above
+  it `fem/analytic.py` (baffled piston + −½-weighted edge diffraction, Struve radiation load, mutual coupling,
+  image planes); blended in log-f over cut/1.12…cut×1.12. Graphs mark "3D | analytic". Mesh f_max capped at fem_top.
+- **Crossover**: `Project.crossover` = {enabled, voltage, channels[{name, drivers, wiring, hp, lp, gain_db,
+  delay_s, polarity}]}, max 2 channels, ideal filters. `pipeline.crossover_setup` → drives + channels; series wiring
+  solved exactly in `post/response.evaluate` (shared current unknown). Analysis ▸ Drive & crossover has the channel
+  editor (`analysis/drive_panel.CrossoverBox`); impedance graph shows each amp channel. Cache key includes it.
+- **Tweeters**: kind "tweeter" (one-sided, sealed back). Library: SB26STC-C000-4 and Peerless DX25TG59-04 (datasheet),
+  two `generic` 1" dome placeholders. Library "Tweeters" category.
+- **Wizard**: sealed/ported take 1–2 woofers + optional tweeter (driver page card); Tune has wiring, crossover
+  freq/type, tweeter level (+Match), polarity; Shape has the `BaffleEditor` tab (drag, snap, X/Y, Centre, Space evenly,
+  Mirror, Reset, tweeter-top/MTM, front/back view) and Port position (front/back, round ports). Holes cut per
+  driver in 3D, solver and plans (rear port hole on the back board). Creates Low/High channels, sweep to 20 kHz.
+- Help: `eli5/multiway.py` (wizard multi-driver controls, xo:*, sweep:fem_fmax). Tests: `test_multiway.py`.
+- Open ideas: passive crossover components; 3-way; tweeter waveguides; analytic model ignores port/other faces above
+  the cut-over.

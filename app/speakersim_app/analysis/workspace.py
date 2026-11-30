@@ -21,6 +21,7 @@ PRESETS = {
     "Ports & limits": ["port_v", "maxspl", "port_cone", "vmax"],
     "Time domain": ["impulse", "step", "csd", "etc"],
     "3D field": ["field", "balloon"],
+    "3D graphs": ["csd3d", "hmap3d", "vmap3d", "balloon"],
 }
 
 
@@ -308,4 +309,6 @@ class AnalysisWorkspace(QWidget):
         from . import plotkit as pk
         for m in self.session.markers:
             title = BY_ID[m["graph"]].title if m["graph"] in BY_ID else m["graph"]
-            self.marker_list.addItem(f"{m['label']}  {pk.fmt_hz(m['x'])}  {m['y']:.2f}   ({title})")
+            from .graph_panel import _with_unit
+            xs = pk.fmt_hz(m["x"]) if m.get("xunit", "Hz") == "Hz" else _with_unit(m["x"], m.get("xunit", ""), "{:.4g}")
+            self.marker_list.addItem(f"{m['label']}  {xs}  {_with_unit(m['y'], m.get('yunit', ''))}   ({title})")

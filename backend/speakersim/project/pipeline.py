@@ -37,7 +37,7 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
             label=inst.label, driver_id=inst.driver_id, center=np.array(inst.center, float),
             axis=np.array(inst.axis, float), radius=a,
             seal_radius=inst.seal_radius or a + 0.015, thickness=inst.thickness,
-            one_sided=drv.kind == "compression"))
+            one_sided=drv.kind in ("compression", "tweeter")))
         drivers.append(drv)
     if not placements:
         raise ValueError("the project has no drivers; place at least one driver before running")
@@ -77,6 +77,16 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
     return "occ", solid
 
 
+def fem_top(project: Project) -> float:
+    """Highest frequency the 3D solver has to cover (the hybrid cut-over plus its blend band, or the sweep top)."""
+    s = project.sweep
+    cut = float(getattr(s, "fem_fmax", 0) or 0)
+    return min(s.f_max, cut * HYBRID_BLEND) if cut > 0 else s.f_max
+
+
+HYBRID_BLEND = 1.12   # FEM and analytic overlap from cut/1.12 to cut*1.12 and are blended there
+
+
 def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     from ..geometry import occ_builder as ob
     from ..geometry import stl_builder as sb
@@ -84,9 +94,12 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     p = doc.project
     enc = p.enclosure
     settings = replace(p.mesh)
-    if settings.f_max < p.sweep.f_max:
-        log.warning("mesh f_max (%.0f Hz) is below the sweep f_max (%.0f Hz); results above it are unreliable",
-                    settings.f_max, p.sweep.f_max)
+    top = fem_top(p)
+    if settings.f_max < top:
+        log.warning("mesh f_max (%.0f Hz) is below the 3D solver's top frequency (%.0f Hz); results above it "
+                    "are unreliable", settings.f_max, top)
+    elif settings.f_max > top * 1.05:   # no need to resolve frequencies the 3D solver won't be asked for
+        settings.f_max = top
     progress("geometry", 0.0, f"building {enc.kind} geometry")
     kind, geo = enclosure_geometry(doc, placements)
     if kind == "none":
@@ -191,14 +204,21 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     progress("assemble", 1.0, f"{model.ndofs} degrees of freedom")
     freqs = log_frequencies(p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave)
     obs = observation_for(p, placements, mesh)
+    cut = float(getattr(p.sweep, "fem_fmax", 0) or 0)
+    hybrid = cut > 0 and freqs[-1] > cut * HYBRID_BLEND
+    f_fem = freqs[freqs <= cut * HYBRID_BLEND] if hybrid else freqs
 
     def on_freq(n, total, f):
         progress("solve", n / total, f"{n}/{total} frequencies ({f:.1f} Hz)")
 
-    progress("solve", 0.0, f"solving {len(freqs)} frequencies")
-    snaps = p.sweep.snap_freqs or default_snap_freqs(freqs, nverts=len(mesh.points), nsrc=len(placements))
-    sweep = run_sweep(model, freqs, obs, snap_freqs=snaps, progress=on_freq, workers=workers,
+    progress("solve", 0.0, f"solving {len(f_fem)} frequencies in 3D"
+             + (f" (analytic driver-on-baffle model above {cut:.0f} Hz)" if hybrid else ""))
+    snaps = [x for x in (p.sweep.snap_freqs or default_snap_freqs(f_fem, nverts=len(mesh.points),
+                                                                    nsrc=len(placements))) if x <= f_fem[-1]]
+    sweep = run_sweep(model, f_fem, obs, snap_freqs=snaps, progress=on_freq, workers=workers,
                       probes=probes_for(p))
+    if hybrid:
+        sweep = _add_analytic(sweep, freqs, cut, placements, obs, mesh)
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")
     sweep.save(doc.results_dir(rec.id))
@@ -213,6 +233,40 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     return rec
 
 
+def crossover_setup(project: Project, insts):
+    """(drives, channels) for drivers `insts` (in source order) from the project's crossover, or (None, None) when
+    the crossover is off. A driver in a channel takes the channel's filters, level, delay and polarity at the
+    crossover's amplifier voltage (its own Enabled switch still applies); drivers in no channel keep their own drive."""
+    from .model import DriveSpec
+    xo = project.crossover or {}
+    if not xo.get("enabled") or not xo.get("channels"):
+        return None, None
+    current = {d.id: d for d in project.drivers}
+    by_label = {d.label: d for d in project.drivers}
+    drives, chans = [], []
+    member_of = {}
+    for c, ch in enumerate(xo["channels"]):
+        for did in ch.get("drivers", []):
+            member_of[did] = c
+    for j, inst in enumerate(insts):
+        live = current.get(inst.id) or by_label.get(inst.label) or inst
+        c = member_of.get(inst.id, member_of.get(live.id))
+        if c is None:
+            drives.append(live.drive)
+            continue
+        ch = xo["channels"][c]
+        drives.append(DriveSpec(voltage=float(xo.get("voltage", 2.83)), polarity=int(ch.get("polarity", 1)),
+                                gain_db=float(ch.get("gain_db", 0.0)), delay_s=float(ch.get("delay_s", 0.0)),
+                                hp=ch.get("hp"), lp=ch.get("lp"), enabled=live.drive.enabled))
+    for c, ch in enumerate(xo["channels"]):
+        mem = [j for j, inst in enumerate(insts) if member_of.get(inst.id) == c or
+               member_of.get((current.get(inst.id) or by_label.get(inst.label) or inst).id) == c]
+        if mem:
+            chans.append({"name": ch.get("name", f"Channel {c + 1}"), "members": mem,
+                          "wiring": ch.get("wiring", "parallel")})
+    return drives, chans
+
+
 def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = None, drives=None) -> dict:
     """Curves for a stored run with the project's CURRENT drive settings
     (or `drives`: list of DriveSpec in source order). Instant: no FEM solve."""
@@ -225,9 +279,52 @@ def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = 
     current = {d.label: d for d in doc.project.drivers}
     insts = snap.drivers
     drv = [lib.get(i.driver_id) for i in insts]
+    channels = None
     if drives is None:
-        drives = [(current.get(i.label) or i).drive for i in insts]
-    return evaluate(sweep, drv, [d.to_drive() for d in drives])
+        drives, channels = crossover_setup(doc.project, insts)
+        if drives is None:
+            drives = [(current.get(i.label) or i).drive for i in insts]
+    return evaluate(sweep, drv, [d.to_drive() for d in drives], channels)
+
+
+def _add_analytic(sweep, freqs, cut, placements, obs, mesh):
+    """Extend a FEM sweep above the cut-over with the analytic driver-on-baffle model (fem/analytic.py), blending
+    the two smoothly (in log frequency) over cut/HYBRID_BLEND ... cut*HYBRID_BLEND."""
+    from ..fem.analytic import hf_transfer
+    from ..fem.simulation import SweepResult, image_points
+    lo, hi = cut / HYBRID_BLEND, cut * HYBRID_BLEND
+    f_an = freqs[freqs >= lo]
+    wall = mesh.tris_with_tag("wall")
+    P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
+    Za_a, D_a, H_a = hf_transfer(placements, sweep.source_kinds, obs, f_an, P.min(axis=0), P.max(axis=0),
+                                 image_points=image_points)
+    nf = len(freqs)
+    Za = np.zeros((nf,) + sweep.Za.shape[1:], complex)
+    D = np.zeros((nf,) + sweep.D.shape[1:], complex)
+    H = np.zeros((nf,) + sweep.H.shape[1:], complex)
+    G = np.zeros((nf,) + sweep.G.shape[1:], complex) if sweep.G is not None else None
+    ffem = list(np.asarray(sweep.freqs))
+    fan = list(f_an)
+    for i, f in enumerate(freqs):
+        a = ffem.index(f) if f in ffem else None
+        b = fan.index(f) if f in fan else None
+        if a is not None and b is not None:          # blend band
+            t = float(np.clip((np.log(f) - np.log(lo)) / (np.log(hi) - np.log(lo)), 0, 1))
+            Za[i] = (1 - t) * sweep.Za[a] + t * Za_a[b]
+            D[i] = (1 - t) * sweep.D[a] + t * D_a[b]
+            H[i] = (1 - t) * sweep.H[a] + t * H_a[b]
+            if G is not None:
+                G[i] = (1 - t) * sweep.G[a]          # probes fade out: they exist only in the 3D model
+        elif a is not None:
+            Za[i], D[i], H[i] = sweep.Za[a], sweep.D[a], sweep.H[a]
+            if G is not None:
+                G[i] = sweep.G[a]
+        else:
+            Za[i], D[i], H[i] = Za_a[b], D_a[b], H_a[b]
+    timings = {**sweep.timings, "fem_fmax": float(cut), "hybrid": True, "fem_freqs": len(ffem),
+               "analytic_freqs": len(fan)}
+    return SweepResult(np.asarray(freqs), sweep.source_labels, sweep.source_kinds, Za, D, H, sweep.obs,
+                       sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G)
 
 
 def _jsonable(x):

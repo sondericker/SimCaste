@@ -43,10 +43,71 @@ class Choice:
     wall: float = 0.019
     power_w: float = 100.0
     checks: list = field(default_factory=list)
+    # multi-driver / 2-way (sealed and ported boxes)
+    n_woofers: int = 1                 # 1 or 2 identical woofers sharing the box
+    tweeter_id: str | None = None      # a tweeter on the baffle makes it a 2-way
+    woofer_wiring: str = "parallel"    # "parallel" | "series" (two woofers on the low channel)
+    xo_freq: float = 2500.0            # crossover frequency (Hz)
+    xo_type: str = "lr4"               # bw1..bw4 | lr2 | lr4 | lr8
+    tweeter_level_db: float = 0.0      # tweeter channel trim (usually negative: tweeters are more sensitive)
+    tweeter_polarity: int = 1
+    arrangement: str = "tweeter_top"   # "tweeter_top" (T, W, W, port) | "mtm" (W, T, W, port)
+    layout: dict = field(default_factory=dict)   # custom positions {"W1"|"W2"|"T1"|"P": [x, y]} in metres from the
+                                                 # OUTER left and bottom edges of the baffle (or back, for "P" on back)
+    port_face: str = "front"           # "front" | "back" (round ports)
 
 
 def seal_radius(drv: Driver) -> float:
-    return drv.piston_radius + 0.015
+    """Radius of the hole region a driver occupies on the baffle (its cut-out / frame ring)."""
+    if drv.cutout_diameter:
+        return max(drv.cutout_diameter / 2, drv.piston_radius + 0.004)
+    return drv.piston_radius + (0.008 if drv.kind == "tweeter" else 0.015)
+
+
+MULTI_KINDS = ("sealed", "ported")
+XO_TYPES = {"bw1": ("bw", 1), "bw2": ("bw", 2), "bw3": ("bw", 3), "bw4": ("bw", 4), "lr2": ("lr", 2),
+            "lr4": ("lr", 4), "lr8": ("lr", 8)}
+XO_NAMES = {"bw1": "Butterworth 1st (6 dB/oct)", "bw2": "Butterworth 2nd (12 dB/oct)",
+            "bw3": "Butterworth 3rd (18 dB/oct)", "bw4": "Butterworth 4th (24 dB/oct)",
+            "lr2": "Linkwitz-Riley 2nd (12 dB/oct)", "lr4": "Linkwitz-Riley 4th (24 dB/oct)",
+            "lr8": "Linkwitz-Riley 8th (48 dB/oct)"}
+GAP = 0.015       # minimum wood between two holes on the baffle (m)
+EDGE = 0.012      # minimum wood between a hole and the inside of the side walls
+
+
+def supports_multi(kind: str) -> bool:
+    return kind in MULTI_KINDS
+
+
+def is_two_way(c: Choice) -> bool:
+    return supports_multi(c.kind) and bool(c.tweeter_id)
+
+
+def xo_spec(c: Choice, high: bool):
+    t, order = XO_TYPES.get(c.xo_type, ("lr", 4))
+    return [t, order, float(c.xo_freq)]
+
+
+def recommended_xo(woofer: Driver, tweeter: Driver) -> float:
+    """A sensible starting crossover: at least ~2.2x the tweeter's Fs, and below where the woofer starts to beam
+    (wavelength ~ cone diameter), rounded to 100 Hz."""
+    lo = 2.2 * tweeter.Fs
+    hi = 343.0 / (2 * woofer.piston_radius)          # wavelength = cone diameter: the usual upper limit
+    f = float(np.clip(max(lo, 0.75 * hi), lo, max(hi, lo)))
+    return round(f / 100.0) * 100.0
+
+
+def scale_for_woofers(c: Choice, n_new: int) -> None:
+    """Keep the alignment when the woofer count changes: box volume and port area scale with the count."""
+    n_old = max(1, int(c.n_woofers))
+    n_new = max(1, min(2, int(n_new)))
+    if n_new == n_old:
+        return
+    k = n_new / n_old
+    c.volume *= k
+    c.port_diameter *= np.sqrt(k)
+    c.slot_height *= k
+    c.n_woofers = n_new
 
 
 def recommended(kind: str, drv: Driver) -> Choice:
@@ -140,23 +201,103 @@ def min_port_diameter(c: Choice, drv: Driver) -> float:
     return float(np.clip(d, 0.025, 0.3))
 
 
-def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None) -> dict:
+def _baffle_step(f, baffle_w):
+    """Simple baffle-step factor: 1 (4 pi) in the bass rising to 2 (+6 dB, 2 pi) above ~115 / width Hz."""
+    fbs = 115.0 / max(baffle_w, 0.1)
+    return (1 + 1j * f / fbs) / (1 + 1j * f / (2 * fbs))
+
+
+def _complex_p(r):
+    from ..constants import P_REF
+    return 10 ** (r["spl"] / 20) * P_REF * np.exp(1j * np.radians(r["phase"]))
+
+
+def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: Driver | None = None) -> dict:
     """Preview curves at 2.83 V (SPL) and at the chosen power (excursion, port speed).
-    info (para-flex): the built geometry's describe(), so the preview uses the real line lengths."""
+    info (para-flex): the built geometry's describe(), so the preview uses the real line lengths.
+    Multi-driver: n identical woofers = one woofer per 1/n of the box, outputs added; wiring sets the voltage per
+    woofer. 2-way (tw): woofers and tweeter through the crossover filters, with a baffle-step correction."""
+    from ..post.response import _filter
     p = preview_params(c, drv, inner_w)
     if c.kind == "paraflex" and info and "ltr_length" in info:
         p.update(_pf_targets(c, drv, info))
-    r = pv.predict(c.kind, drv, p, V=2.83)
-    Vp = pv.voltage_for_power(drv, c.power_w)
-    rp = pv.predict(c.kind, drv, p, V=Vp)
-    f3, ref = pv.f3(r["f"], r["spl"], drv.Fs)
-    return {"f": r["f"], "spl": r["spl"], "Z": r["Z"], "x_mm": rp["x_peak_mm"], "port_v": rp["port_v_peak"],
-            "spl_power": rp["spl"], "f3": f3, "ref": ref, "voltage": Vp, "params": p}
+    nw = max(1, min(2, int(c.n_woofers))) if supports_multi(c.kind) else 1
+    two = is_two_way(c) and tw is not None
+    f = np.geomspace(10, 20000, 720) if two else pv.FREQS
+    p1 = dict(p)
+    if nw > 1:
+        p1["volume"] = p["volume"] / nw
+        if "port_area" in p1:
+            p1["port_area"] = p["port_area"] / nw
+    series = nw > 1 and c.woofer_wiring == "series"
+    r = pv.predict(c.kind, drv, p1, V=2.83 / (nw if series else 1), f=f)
+    pw = _complex_p(r) * nw
+    Znom_w = drv.nominal_impedance or drv.Re * 1.25
+    Zcomb = Znom_w * nw if series else Znom_w / nw
+    Vp = float(np.sqrt(c.power_w * Zcomb))
+    rp = pv.predict(c.kind, drv, p1, V=Vp / (nw if series else 1), f=f)
+    Zw = r["Z"] * nw if series else r["Z"] / nw
+    out = {"f": f, "Z": Zw, "x_mm": rp["x_peak_mm"], "port_v": rp["port_v_peak"], "voltage": Vp, "params": p,
+           "two_way": two, "n_woofers": nw}
+    if two:
+        bw = (info or {}).get("outer_w") or (inner_w + 2 * c.wall if inner_w else 2 * seal_radius(drv) + 0.08)
+        bs = _baffle_step(f, bw)
+        rt = pv.predict("sealed", tw, {"volume": 1.0}, V=2.83, f=f)   # rear chamber is in the tweeter's own data
+        pt = _complex_p(rt)
+        lp = _filter(tuple(xo_spec(c, False)), f, high=False)
+        hp = _filter(tuple(xo_spec(c, True)), f, high=True)
+        gt = 10 ** (c.tweeter_level_db / 20) * (1 if c.tweeter_polarity >= 0 else -1)
+        tot = pw * bs * lp + pt * bs * hp * gt
+        out.update(spl=20 * np.log10(np.abs(tot) / 2e-5 + 1e-30),
+                   spl_woofer=20 * np.log10(np.abs(pw * bs * lp) / 2e-5 + 1e-30),
+                   spl_tweeter=20 * np.log10(np.abs(pt * bs * hp * gt) / 2e-5 + 1e-30),
+                   Z_tweeter=rt["Z"])
+    else:
+        out["spl"] = r["spl"] + 20 * np.log10(nw)
+    out["spl_power"] = out["spl"] + 20 * np.log10(Vp / 2.83)
+    f3, ref = pv.f3(f, out["spl"], drv.Fs)
+    out["f3"], out["ref"] = f3, ref
+    return out
 
 
-def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None) -> list[tuple[str, str]]:
+def match_tweeter_level(c: Choice, drv: Driver, tw: Driver, inner_w=None, info=None) -> float:
+    """Tweeter trim (dB) that levels the tweeter's passband with the woofers' (rounded to 0.5 dB)."""
+    keep = (c.tweeter_level_db, c.xo_type)
+    c.tweeter_level_db = 0.0
+    pr = predict(c, drv, inner_w, info, tw)
+    c.tweeter_level_db = keep[0]
+    f = pr["f"]
+    fx = c.xo_freq
+    wband = (f > fx / 4) & (f < fx / 1.6)
+    tband = (f > fx * 1.6) & (f < min(fx * 4, 12000))
+    if not wband.any() or not tband.any():
+        return 0.0
+    d = float(np.mean(pr["spl_woofer"][wband]) - np.mean(pr["spl_tweeter"][tband]))
+    return float(np.clip(np.round(d * 2) / 2, -20, 6)) + 0.0   # + 0.0: no "-0.0"
+
+
+def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Driver | None = None) -> list:
     """[(level, message)] with level in ok | warn | error."""
     out = []
+    for msg in (info or {}).get("layout_problems", []):
+        out.append(("error", msg))
+    nw = pred.get("n_woofers", 1)
+    if nw > 1:
+        zn = drv.nominal_impedance or drv.Re * 1.25
+        z = zn * nw if c.woofer_wiring == "series" else zn / nw
+        out.append(("ok" if z >= 3.2 else "warn",
+                    f"{nw} woofers in {c.woofer_wiring}: the amplifier sees about {z:.0f} Ω on the low channel"
+                    + ("" if z >= 3.2 else " (too low for many amplifiers: consider series wiring)") + "."))
+    if pred.get("two_way") and tw is not None:
+        if c.xo_freq < 2.0 * tw.Fs:
+            out.append(("warn", f"Crossover {c.xo_freq:.0f} Hz is close to the tweeter's resonance ({tw.Fs:.0f} Hz): "
+                                f"aim for at least {2 * tw.Fs:.0f} Hz, or use a steeper filter."))
+        beam = 343.0 / (2 * drv.piston_radius)   # wavelength = cone diameter
+        if c.xo_freq > beam:
+            out.append(("warn", f"Crossover {c.xo_freq:.0f} Hz is high for this woofer: above about {beam:.0f} Hz its "
+                                f"sound narrows (beams) before the tweeter takes over."))
+        out.append(("ok", f"2-way: {XO_NAMES.get(c.xo_type, c.xo_type)} at {c.xo_freq:.0f} Hz; tweeter level "
+                          f"{c.tweeter_level_db:+.1f} dB."))
     f = pred["f"]
     if pred["f3"]:
         out.append(("ok", f"Bass extends to about {pred['f3']:.0f} Hz (−3 dB)."))
@@ -214,8 +355,64 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None) -> list
     return out
 
 
-def build(c: Choice, drv: Driver) -> tuple[dict, dict, dict]:
-    """(wizard params, driver instance dict, info) for a choice; dimensions solved exactly."""
+# ------------------------------------------------------------------ baffle layout (multi-driver)
+def layout_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float | None = None):
+    """[(key, hole radius, label)] in the default top-to-bottom order of the chosen arrangement. "P" = round port on
+    the front (absent for slot or rear ports)."""
+    nw = max(1, min(2, int(c.n_woofers))) if supports_multi(c.kind) else 1
+    W = [(f"W{k + 1}", seal_radius(drv), "Woofer" if nw == 1 else f"Woofer {k + 1}") for k in range(nw)]
+    T = [("T1", seal_radius(tw), "Tweeter")] if (tw is not None and is_two_way(c)) else []
+    if c.arrangement == "mtm" and T and nw == 2:
+        items = [W[0], T[0], W[1]]
+    else:
+        items = T + W
+    if port_r and c.kind == "ported" and c.port_shape == "round" and c.port_face == "front":
+        items.append(("P", port_r, "Port"))
+    return items
+
+
+def stack_height(items) -> float:
+    return sum(2 * r for _, r, _ in items) + GAP * max(len(items) - 1, 0)
+
+
+def default_positions(items, W: float, H: float, t: float, bottom_reserved: float = 0.0) -> dict:
+    """Centred column, top to bottom, spread evenly over the free baffle height (outer coordinates)."""
+    free_lo, free_hi = t + bottom_reserved + EDGE, H - t - EDGE
+    n = len(items)
+    diam = sum(2 * r for _, r, _ in items)
+    room = free_hi - free_lo - diam
+    gap = max(GAP, room / (n + 1)) if n > 1 else 0.0          # between holes
+    margin = max(0.0, (room - gap * (n - 1)) / 2)             # equal room above the first and below the last
+    y = free_hi - margin
+    pos = {}
+    for key, r, _ in items:
+        y -= r
+        pos[key] = [W / 2, y]
+        y -= r + gap
+    return pos
+
+
+def layout_problems(items, pos, W, H, t, bottom_reserved=0.0) -> list:
+    """Plain-language problems: holes outside the baffle, too close to the walls, or overlapping each other."""
+    out = []
+    for key, r, label in items:
+        x, y = pos[key]
+        if x - r < t + EDGE - 1e-6 or x + r > W - t - EDGE + 1e-6:
+            out.append(f"{label} is too close to a side: keep at least {EDGE * 1000:.0f} mm of wood inside the walls.")
+        if y - r < t + bottom_reserved + EDGE - 1e-6 or y + r > H - t - EDGE + 1e-6:
+            out.append(f"{label} is too close to the top or bottom (or the slot port).")
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            (ka, ra, la), (kb, rb, lb) = items[i], items[j]
+            d = float(np.hypot(pos[ka][0] - pos[kb][0], pos[ka][1] - pos[kb][1]))
+            if d < ra + rb + GAP - 1e-6:
+                out.append(f"{la} and {lb} overlap or are closer than {GAP * 1000:.0f} mm.")
+    return out
+
+
+def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list, dict]:
+    """(wizard params, [driver instance dicts], info) for a choice; dimensions solved exactly.
+    tw: the tweeter (2-way sealed/ported only)."""
     t = c.wall
     ratios = np.array(PROPORTIONS.get(c.proportions, (0.618, 1.0, 0.618)), float)
     sr = seal_radius(drv)
@@ -274,13 +471,78 @@ def build(c: Choice, drv: Driver) -> tuple[dict, dict, dict]:
             k = (c.volume / net) ** (1 / 3)
             p["inner"] = [p["inner"][0] * k, p["inner"][1] * k, p["inner"][2] * k]
             p["inner"][0] = max(p["inner"][0], 2 * sr + 0.03)
+    if supports_multi(c.kind):
+        return _finish_multi(c, drv, tw, p)
     m = wizard.mounts(p)[0]
     info = dict(wizard.describe(p))
     info["driver_fits"] = bool(m["max_radius"] >= sr - 1e-4)
     inst = {"label": "Woofer" if drv.kind != "compression" else "Driver", "driver_id": drv.id,
             "center": [float(v) for v in m["center"]], "axis": [float(v) for v in m["axis"]]}
     p["inner"] = [float(v) for v in p["inner"]]
-    return p, inst, {k: (float(v) if isinstance(v, (np.floating, float)) else v) for k, v in info.items()}
+    info["layout_problems"] = []
+    return p, [inst], {k: (float(v) if isinstance(v, (np.floating, float)) else v) for k, v in info.items()}
+
+
+def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
+    """Sealed/ported: make the baffle tall enough for the driver column (keeping the net volume), then place every
+    driver and the round port from the custom layout or the arrangement preset."""
+    t = c.wall
+    port = p.get("port")
+    port_r = (port["radius"] + wizard.PORT_TUBE_WALL) if port and port.get("shape", "round") == "round" else None
+    if port and port.get("shape") == "round":
+        port["face"] = c.port_face
+    items = layout_items(c, drv, tw if is_two_way(c) else None, port_r)
+    slot_res = (port["slot_height"] + t) if port and port.get("shape") == "slot" else 0.0
+    need_h = stack_height(items) + 2 * EDGE + slot_res
+    need_w = max(2 * r for _, r, _ in items) + 2 * EDGE
+    for _ in range(40):   # tall/wide enough for the drivers, volume kept in depth, deep enough for the port
+        w, h, d = p["inner"]
+        changed = False
+        if h < need_h:
+            p["inner"][1], changed = need_h, True
+        if w < need_w:
+            p["inner"][0], changed = need_w, True
+        info0 = wizard.describe(p)
+        if port_r and info0.get("port_length", 0) + port_r + 0.03 > d and w > need_w * 1.02:
+            p["inner"][0] = max(need_w, w * 0.94)   # trade width for depth so the port tube fits
+            changed = True
+        net = wizard.describe(p)["net_volume"]
+        if abs(net / c.volume - 1) > 0.002:
+            p["inner"][2] *= c.volume / net
+            changed = True
+        if not changed:
+            break
+    W, H, D = wizard.frame(p)["outer"]
+    pos = default_positions(items, W, H, t, slot_res)
+    for key, xy in (c.layout or {}).items():
+        if key in pos or (key == "P" and port_r):
+            pos[key] = [float(xy[0]), float(xy[1])]
+    fr = wizard.frame(p)
+    insts = []
+    for key, r, label in items:
+        if key == "P":
+            continue
+        did = tw.id if key == "T1" else drv.id
+        insts.append({"label": label, "driver_id": did, "center": [float(pos[key][0]), float(pos[key][1]),
+                                                                   float(fr["baffle_z_mid"])], "axis": [0.0, 0.0, 1.0]})
+    if port_r:
+        if c.port_face == "front":
+            port["x"], port["y"] = float(pos["P"][0]), float(pos["P"][1])
+        else:   # rear port: from the layout (back face, same outer coordinates seen from the FRONT), default centred
+            bx, by = (c.layout or {}).get("P", [W / 2, H - t - EDGE - port_r - 0.02])
+            port["x"], port["y"] = float(bx), float(by)
+    info = dict(wizard.describe(p))
+    info["driver_fits"] = all(2 * r + 2 * EDGE <= p["inner"][0] + 1e-6 for _, r, _ in items)
+    probs = layout_problems(items, pos, W, H, t, slot_res)
+    if port_r and c.port_face == "back":
+        bx, by = port["x"], port["y"]
+        if bx - port_r < t + EDGE or bx + port_r > W - t - EDGE or by - port_r < t + EDGE or by + port_r > H - t - EDGE:
+            probs.append("The rear port is too close to an edge of the back panel.")
+    info["layout_problems"] = probs
+    info["layout"] = {k: [float(v[0]), float(v[1])] for k, v in pos.items()}
+    info["layout_items"] = [(k, float(r), lab) for k, r, lab in items]
+    p["inner"] = [float(v) for v in p["inner"]]
+    return p, insts, {k: (float(v) if isinstance(v, (np.floating, float)) else v) for k, v in info.items()}
 
 
 # ------------------------------------------------------------------ para-flex sizing

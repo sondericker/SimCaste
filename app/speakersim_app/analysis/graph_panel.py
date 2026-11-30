@@ -18,7 +18,7 @@ from speakersim.post.analysis import find_resonances, smooth_oct
 from .. import theme
 from ..theme.icons import icon
 from . import plotkit as pk
-from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Polar, Waterfall, available
+from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Polar, Surface3D, Waterfall, available
 
 log = logging.getLogger("speakersim.app.graph")
 
@@ -38,6 +38,21 @@ def _tool(text, tip, checkable=True, ic=None):
     if ic:
         b.setIcon(icon(ic, theme.current().text))
     return b
+
+
+def _unit_of(label):
+    """'Resistance R (Ω)' -> 'Ω', 'Amplitude (norm.)' -> 'norm.', 'Phase (°)' -> '°', else ''."""
+    if label and "(" in label and label.rstrip().endswith(")"):
+        return label[label.rindex("(") + 1:label.rstrip().rindex(")")].strip()
+    return ""
+
+
+def _with_unit(v, unit, fmt="{:.2f}"):
+    """A value with its unit, always: '87.3 dB', '12.5°', '0.84 norm.'."""
+    txt = fmt.format(v)
+    if not unit:
+        return txt
+    return txt + ("" if unit in ("°", "%") else " ") + unit
 
 
 class GraphPanel(QFrame):
@@ -201,6 +216,11 @@ class GraphPanel(QFrame):
             log.exception("graph %s failed", gd.id)
             self._show_message(f"{gd.title} failed: {e}")
             return
+        cut = dsets[0].A.get("fem_fmax") if hasattr(dsets[0], "A") else None
+        if cut and isinstance(spec, XY) and spec.xlog and spec.xlabel.startswith("Frequency"):
+            fr = dsets[0].A["freqs"]
+            if fr[0] < cut < fr[-1] and not any(lab == "3D | analytic" for _, lab, _ in spec.vlines):
+                spec.vlines = list(spec.vlines) + [(cut, "3D | analytic", None)]
         self._spec = spec
         self.note.setText(getattr(spec, "note", ""))
         if isinstance(spec, XY):
@@ -215,6 +235,8 @@ class GraphPanel(QFrame):
             self._draw_dashboard(spec, dsets)
         elif isinstance(spec, (Field3D, Balloon)):
             self._draw_3d(spec)
+        elif isinstance(spec, Surface3D):
+            self._draw_surface(gd, spec)
 
     def _show_message(self, text):
         w = QLabel(text)
@@ -254,6 +276,9 @@ class GraphPanel(QFrame):
     def _draw_xy(self, gd, spec: XY, dsets, o):
         t = theme.current()
         self._xlog = spec.xlog
+        self._yu = spec.yunit or _unit_of(spec.ylabel)
+        self._yu_r = _unit_of(spec.ylabel_right) if spec.ylabel_right else ""
+        self._xu = "Hz" if spec.xlog else _unit_of(spec.xlabel)
         if spec.xlog:
             pw = pk.freq_plot(None, spec.ylabel, spec.yunit)
         else:
@@ -394,9 +419,10 @@ class GraphPanel(QFrame):
                 yv = float(np.interp(np.log(r["f"]), np.log(c.x), c.y))
                 pi.addItem(pg.ScatterPlotItem([X(r["f"])], [yv], symbol=sym, size=11,
                                               brush=pg.mkBrush(col), pen=pg.mkPen(None)))
-                q = f" Q {r['Q']:.1f}" if r["Q"] else ""
+                q = f" · Q {r['Q']:.1f}" if r["Q"] else ""
                 ti = pg.TextItem(html=f'<span style="color:{col};font-size:8pt">{pk.fmt_hz(r["f"])}<br>'
-                                      f'{yv:.1f}{q}</span>', anchor=(0.5, 1.15 if kind == "max" else -0.15))
+                                      f'{self._fy(yv, c.right, "{:.1f}")}{q}</span>',
+                                 anchor=(0.5, 1.15 if kind == "max" else -0.15))
                 ti.setPos(X(r["f"]), yv)
                 pi.addItem(ti)
 
@@ -413,8 +439,8 @@ class GraphPanel(QFrame):
             sc = pg.ScatterPlotItem([self._X(m["x"])], [m["y"]], symbol="o", size=9,
                                     brush=pg.mkBrush("#ffffff"), pen=pg.mkPen(theme.BRAND_RED, width=2))
             ti = pg.TextItem(html=f'<div style="background:rgba(0,0,0,0.7);color:#fff;font-size:8pt;padding:2px">'
-                                  f'<b>{m["label"]}</b> {pk.fmt_hz(m["x"]) if self._xlog else f"{m["x"]:.3g}"}'
-                                  f' · {m["y"]:.2f}</div>', anchor=(0, 1.1))
+                                  f'<b>{m["label"]}</b> {self._fx(m["x"])}'
+                                  f' · {self._fy(m["y"])}</div>', anchor=(0, 1.1))
             ti.setPos(self._X(m["x"]), m["y"])
             pi.addItem(sc); pi.addItem(ti)
             items += [sc, ti]
@@ -461,7 +487,8 @@ class GraphPanel(QFrame):
             if best is None or d < best[0]:
                 best = (d, c, yv)
         if best:
-            self.session.add_marker(self.graph_id, x, best[2], best[1].name)
+            self.session.add_marker(self.graph_id, x, best[2], best[1].name, getattr(self, "_yu", ""),
+                                    "Hz" if self._xlog else getattr(self, "_xu", ""))
 
     def _interp(self, c, x):
         if self._xlog:
@@ -469,24 +496,33 @@ class GraphPanel(QFrame):
         order = np.argsort(c.x)
         return float(np.interp(x, c.x[order], c.y[order]))
 
+    def _fx(self, x):
+        """x value with its unit (Hz with k for kHz on frequency axes)."""
+        return pk.fmt_hz(x) if self._xlog else _with_unit(x, getattr(self, "_xu", ""), "{:.4g}")
+
+    def _fy(self, v, right=False, fmt="{:.2f}"):
+        return _with_unit(v, getattr(self, "_yu_r" if right else "_yu", ""), fmt)
+
     def _update_readout(self, *_):
         t = theme.current()
         parts = []
         fx = getattr(self, "_hover_x", None)
         if fx and self._curves:
-            vals = " · ".join(f'<span style="color:{c.color}">{self._interp(c, fx):.2f}</span>'
-                              for c, _ in self._curves[:6])
-            parts.append(f'<b>{pk.fmt_hz(fx) if self._xlog else f"{fx:.4g}"}</b>  {vals}')
+            vals = " · ".join(f'<span style="color:{c.color}">{self._fy(self._interp(c, fx), r)}</span>'
+                              for c, r in self._curves[:6])
+            parts.append(f'<b>{self._fx(fx)}</b>  {vals}')
         if "A" in self._items and self._curves:
             fa, fb = self._x_from_view(self._items["A"].value()), self._x_from_view(self._items["B"].value())
             main = [c for c, r in self._curves if c.main and not r][:3] or [self._curves[0][0]]
             seg = []
             for c in main:
                 ya, yb = self._interp(c, fa), self._interp(c, fb)
-                seg.append(f'<span style="color:{c.color}">{ya:.2f}→{yb:.2f} (Δ {yb - ya:+.2f})</span>')
+                seg.append(f'<span style="color:{c.color}">{self._fy(ya)} → {self._fy(yb)} '
+                           f'(Δ {self._fy(yb - ya, fmt="{:+.2f}")})</span>')
             octs = f", {np.log2(fb / fa):+.2f} oct" if self._xlog and fa > 0 else ""
-            parts.append(f'<span style="color:{t.accent}">A</span> {pk.fmt_hz(fa) if self._xlog else f"{fa:.4g}"} '
-                         f'· B {pk.fmt_hz(fb) if self._xlog else f"{fb:.4g}"} (Δ {fb - fa:+.3g}{octs})  ' + "  ".join(seg))
+            dx = _with_unit(fb - fa, getattr(self, "_xu", ""), "{:+.3g}")
+            parts.append(f'<span style="color:{t.accent}">A</span> {self._fx(fa)} '
+                         f'· B {self._fx(fb)} (Δ {dx}{octs})  ' + "  ".join(seg))
         if "band" in self._items and self._prim_main is not None:
             a, b = (self._x_from_view(v) for v in self._items["band"].getRegion())
             c = self._prim_main
@@ -494,17 +530,19 @@ class GraphPanel(QFrame):
             if m.sum() >= 2:
                 y = c.y[m]
                 slope = np.polyfit(np.log2(c.x[m]), y, 1)[0] if self._xlog else np.polyfit(c.x[m], y, 1)[0]
-                su = "/oct" if self._xlog else "/unit"
-                parts.append(f'<b>Band</b> {pk.fmt_hz(min(a, b))}–{pk.fmt_hz(max(a, b))}: mean {y.mean():.2f}, '
-                             f'min {y.min():.2f}, max {y.max():.2f}, ripple ±{np.ptp(y) / 2:.2f}, '
-                             f'slope {slope:+.2f}{su}, σ {y.std():.2f}')
+                yu = getattr(self, "_yu", "")
+                per = "oct" if self._xlog else (getattr(self, "_xu", "") or "unit")
+                slope_u = f"{yu}/{per}" if yu else f"per {per}"
+                parts.append(f'<b>Band</b> {self._fx(min(a, b))}–{self._fx(max(a, b))}: mean {self._fy(y.mean())}, '
+                             f'min {self._fy(y.min())}, max {self._fy(y.max())}, ripple ±{self._fy(np.ptp(y) / 2)}, '
+                             f'slope {slope:+.2f} {slope_u}, σ {self._fy(y.std())}')
         if "target" in self._items and self._prim_main is not None:
             yv = self._items["target"].value()
             c = self._prim_main
             above = c.x[c.y >= yv]
             if len(above):
-                parts.append(f'<b>Ref {yv:.2f}</b>: main curve ≥ ref from {pk.fmt_hz(above.min())} '
-                             f'to {pk.fmt_hz(above.max())}')
+                parts.append(f'<b>Ref {self._fy(yv)}</b>: main curve ≥ ref from {self._fx(above.min())} '
+                             f'to {self._fx(above.max())}')
         self.readout.setText("<br>".join(parts))
 
     # ------------------------------------------------------------------ maps
@@ -554,8 +592,11 @@ class GraphPanel(QFrame):
             i = int(np.clip(np.round((p.x() - X[0]) / dx), 0, len(X) - 1))
             j = int(np.clip(np.round((p.y() - Y[0]) / dy), 0, len(Y) - 1))
             fval = 10 ** X[i] if spec.xlog else X[i]
-            self.readout.setText(f"<b>{pk.fmt_hz(fval)}</b> · {spec.ylabel.split(' (')[0]} {Y[j]:.1f} · "
-                                 f"<span style='color:{t.accent}'>{spec.z[j, i]:.2f} {spec.zlabel}</span>")
+            xs = pk.fmt_hz(fval) if spec.xlog else _with_unit(fval, _unit_of(getattr(spec, "xlabel", "")), "{:.4g}")
+            ys = _with_unit(Y[j], _unit_of(spec.ylabel), "{:.1f}")
+            zu = _unit_of(spec.zlabel) or spec.zlabel
+            self.readout.setText(f"<b>{xs}</b> · {spec.ylabel.split(' (')[0]} {ys} · "
+                                 f"<span style='color:{t.accent}'>{_with_unit(spec.z[j, i], zu)}</span>")
         self._proxy = pg.SignalProxy(pi.scene().sigMouseMoved, rateLimit=60, slot=moved)
         self._items = {}
         self._curves = []
@@ -691,6 +732,17 @@ class GraphPanel(QFrame):
         self.readout.setText("")
         self._items, self._curves = {}, []
         cur.refresh()
+
+    def _draw_surface(self, gd, spec):
+        from .field_view import SurfaceView
+        cur = self.stack.currentWidget()
+        if not isinstance(cur, SurfaceView):
+            cur = SurfaceView(self.session)
+            self._set_body(cur)
+        self.readout.setText("Drag to orbit, scroll to zoom, right-drag to pan. Range and Height adjust the "
+                             "landscape; Reset view returns to the start.")
+        self._items, self._curves = {}, []
+        cur.set_spec(spec, gd.id)
 
     # ------------------------------------------------------------------ export
     def reset_zoom(self):

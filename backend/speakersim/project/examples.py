@@ -41,9 +41,9 @@ def _from_choice(name, kind, driver_id, notes, tweak=None, f=(15.0, 250.0)):
         tweak(c)
     if kind in ("ported", "bandpass4"):
         wd.fit_port(c, d)
-    params, inst, _ = wd.build(c, d)
+    params, insts, _ = wd.build(c, d)
     p = Project(name=name, enclosure=EnclosureSpec(kind="wizard", params=params),
-                drivers=[DriverInstance(**inst)], notes=notes)
+                drivers=[DriverInstance(**i) for i in insts], notes=notes)
     return _sweep(p, *f)
 
 

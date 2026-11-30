@@ -109,12 +109,34 @@ def fit_to_screen(widget, width: int, height: int, frac: float = 0.94, center: b
     return w, h
 
 
+def align_with(widget, other, width_frac: float = 0.6, max_width: int = 1240):
+    """Open `widget` left-justified with `other`: same left edge and top, the same height, about 60 % of its
+    width (so the other window stays visible beside it). Used for the Help Center next to the main window."""
+    try:
+        fg = other.frameGeometry()
+    except RuntimeError:
+        return
+    w = int(min(max_width, max(560, fg.width() * width_frac)))
+    h = max(300, fg.height() - TITLE_BAR)
+    widget.resize(w, h)
+    widget.move(fg.left(), fg.top())
+    _PlaceOnShow(widget, fg.left(), fg.top())
+
+
 class _PlaceOnShow(QObject):
     """One-shot: when the widget is first shown, put its frame's top-left at (x, y)."""
 
     def __init__(self, widget, x, y):
         super().__init__(widget)
         self.x, self.y = x, y
+        old = getattr(widget, "_placer", None)
+        if old is not None:
+            try:
+                widget.removeEventFilter(old)
+                old.deleteLater()
+            except RuntimeError:
+                pass
+        widget._placer = self
         widget.installEventFilter(self)
 
     def eventFilter(self, obj, ev):

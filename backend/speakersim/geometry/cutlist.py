@@ -237,11 +237,13 @@ def build_cutlist(params: dict, drivers: list) -> CutList:
         L = wizard.describe(p)["port_length"]
         r = port["radius"]
         od = 2 * (r + wizard.PORT_TUBE_WALL)
-        front = next(b for b in boards if b.role == "front")
-        u, v = front.to_uv(np.array([port["x"], port["y"], D]))
-        front.holes.append(Hole(u, v, od, "port tube",
-                                f"for a tube of {2 * r * 1e3:.0f} mm inside / {od * 1e3:.0f} mm outside diameter"))
-        tubes.append(PortTube(2 * r, od, L, front.name))
+        rear = port.get("face") == "back"
+        host = next(b for b in boards if b.role == ("back" if rear else "front"))
+        u, v = host.to_uv(np.array([port["x"], port["y"], 0.0 if rear else D]))
+        host.holes.append(Hole(u, v, od, "port tube",
+                               f"for a tube of {2 * r * 1e3:.0f} mm inside / {od * 1e3:.0f} mm outside diameter"
+                               + (" (position seen from the front of the box)" if rear else "")))
+        tubes.append(PortTube(2 * r, od, L, host.name))
 
     for b in boards:
         if b.role == "internal":

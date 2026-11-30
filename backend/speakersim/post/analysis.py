@@ -285,6 +285,14 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     w = 2 * np.pi * f
     on = res["on_axis"]
     A = {"freqs": f}
+    if res.get("fem_fmax"):   # hybrid run: the 3D solver covers up to here, the analytic model above
+        A["fem_fmax"] = float(res["fem_fmax"])
+    A["channels"] = {}
+    for name, ch in (res.get("channels") or {}).items():   # crossover channels (what the amplifier sees)
+        Zc = np.asarray(ch["impedance"])
+        A["channels"][name] = {"Z_mag": np.abs(Zc), "Z_phase_deg": np.degrees(np.angle(Zc)),
+                               "current_A": np.abs(np.asarray(ch["current"])), "wiring": ch.get("wiring", ""),
+                               "drivers": list(ch.get("drivers", []))}
 
     # ---- frequency response ---------------------------------------------------
     spl_on = spl(on)

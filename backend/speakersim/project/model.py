@@ -97,6 +97,9 @@ class SweepSettings:
     placement: dict = field(default_factory=lambda: {"preset": "free", "floor": 0.0, "back": 0.0, "side": 0.0,
                                                      "side_dir": "left"})  # full-sphere far field for sound power / DI / balloon (0 = off)
     probes: list = field(default_factory=list)  # user ProbeSpec dicts (fem/probes.py); wizard adds its own
+    # hybrid solver: the 3D FEM up to fem_fmax; above it each driver is modelled analytically as a piston on its
+    # baffle with edge diffraction (fem/analytic.py). Raise it to run the 3D solver higher (slow).
+    fem_fmax: float = 2000.0
 
 
 @dataclass
@@ -121,6 +124,10 @@ class Project:
     sweep: SweepSettings = field(default_factory=SweepSettings)
     runs: list = field(default_factory=list)  # [RunRecord]
     notes: str = ""
+    # crossover (ideal filters, like an active/DSP crossover). Empty = off: each driver uses its own DriveSpec.
+    # {"enabled": bool, "voltage": V rms, "channels": [{"name", "drivers": [instance ids], "wiring": "parallel"|
+    #   "series", "hp": [type, order, fc] | None, "lp": [...] | None, "gain_db", "delay_s", "polarity"}]}
+    crossover: dict = field(default_factory=dict)
     version: int = FORMAT_VERSION
 
     # ------------------------------------------------------------ JSON
@@ -141,6 +148,7 @@ class Project:
             sweep=_build(SweepSettings, d.get("sweep", {})),
             runs=[_build(RunRecord, x) for x in d.get("runs", [])],
             notes=d.get("notes", ""),
+            crossover=dict(d.get("crossover") or {}),
             version=FORMAT_VERSION,
         )
 

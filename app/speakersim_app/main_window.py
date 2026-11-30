@@ -213,6 +213,10 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_quit)
         m = mb.addMenu("&Edit")
         m.addActions([self.a_undo, self.a_redo])
+        m.addSeparator()
+        self.a_prefs = self._act("Settings…", self.preferences, "Ctrl+,")
+        self.a_prefs.setMenuRole(QAction.PreferencesRole)   # macOS: SimCaste ▸ Settings…
+        m.addAction(self.a_prefs)
         m = mb.addMenu("&Design")
         m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
         m.addSeparator()
@@ -240,6 +244,12 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_tour)
         m.addAction(self.a_about)
+
+    def preferences(self):
+        from .panels.preferences import PreferencesDialog
+        dlg = PreferencesDialog(self, self.doc.project if getattr(self, "doc", None) else None)
+        if dlg.exec() and dlg.applied_to_project:
+            self._inspector_changed("sweep")
 
     def _build_toolbar(self):
         tb = self.addToolBar("Main")
@@ -357,6 +367,9 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         p = example_ported_sub() if example else Project(units=self.settings.value("units", "in"))
+        if not example:
+            from .panels.preferences import fem_fmax_default
+            p.sweep.fem_fmax = fem_fmax_default()
         if example:
             p.units = self.settings.value("units", "in")
         self._set_document(ProjectDocument(p), dirty=example)

@@ -8,6 +8,7 @@ sys.path.insert(0, str(APP))
 
 
 def _kb():
+    import speakersim_app.eli5  # noqa: F401  (registers the remaining topics)
     from speakersim_app.explain_kb import T, topic_for_label
     return T, topic_for_label
 

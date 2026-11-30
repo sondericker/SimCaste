@@ -646,8 +646,9 @@ A 3D picture of where the sound goes. Imagine the speaker in the middle of a rub
 ## What it is
 The far-field level in every direction at one frequency:
 - **Shape (radius)** and **colour** both show the level, relative to the loudest direction.
+- **The cabinet** sits in the middle, turned the way it stands in the room (shrunk to fit: the balloon shows directions, not distances). Untick **Cabinet** to see the balloon alone.
 - **Frequency slider**: choose the frequency.
-- **Range** (20, 30 or 40 dB): how much quieter than the maximum the smallest radius stands for.
+- **Range** slider (3 to 40 dB): how far below the maximum the smallest radius goes. Small ranges exaggerate small differences.
 - The white arrow is the listening axis.
 
 ## How to read it
@@ -665,3 +666,87 @@ It shows directivity in all directions at once, which neither horizontal nor ver
 Needs the full far-field sphere turned on before the run ([[sweep:sphere]]).
 """)
 related("graph:balloon", "graph:polar_h", "graph:hmap", "graph:power", "sweep:sphere")
+
+# ====================================================================== 3D landscapes
+from ..explain_kb import T as _T, _t as _tt  # noqa: E402
+from . import add  # noqa: E402
+
+for key, title, plain in (
+    ("graph:csd3d", "Waterfall (3D)", "The waterfall as a real 3D landscape you can orbit: how each frequency dies "
+                                      "away after the sound stops."),
+    ("graph:hmap3d", "Horizontal directivity (3D)", "How loud the speaker is at every horizontal angle and frequency, "
+                                                    "shown as a landscape: the ridge is straight ahead."),
+    ("graph:vmap3d", "Vertical directivity (3D)", "The same landscape for the vertical plane: over and under the "
+                                                  "speaker."),
+    ("graph:line3d", "Line pressure (3D)", "The pressure all along a traced line or channel at every frequency, as a "
+                                           "landscape: each peak is a standing wave."),
+):
+    if key not in _T:
+        _tt(key, title, plain, "", "")
+
+COMMON = """
+## Moving around
+- **Drag** to orbit, **scroll** to zoom, **right-drag** to pan. **Reset view** returns to the starting angle.
+- **Range** sets how many dB below the highest point are shown (anything lower sits on the floor).
+- **Height** stretches or flattens the landscape, to make small differences easier to see.
+- The axes are labelled with their real values and units: frequency along the front, the second axis along the left, level up the back-right post and on the colour bar.
+"""
+
+add("graph:csd3d", "Spectral decay in 3D: frequency across, time stepping toward you, level as height.", """
+## In plain words
+Imagine the frequency response printed on a card. Now print it again a few milliseconds after the music stops, and again a little later, and stand the cards one behind the other. That is a **waterfall**. Frequencies that die away at once disappear after the first card; frequencies that **ring** stick up card after card.
+
+## How to read it
+- **Frequency** runs left to right along the front (log scale).
+- **Time** steps toward you: the back ridge is the full response (time 0), each ridge in front of it is a little later.
+- **Height and colour** are the level, in dB below the peak.
+- A thin white line traces each time slice, like a printed waterfall.
+- The time axis stops where everything has decayed below the floor, so you see only the part that matters.
+
+## What to look for
+- **Clean**: the ridges drop away quickly and evenly at every frequency.
+- **A ridge that stays high toward the front** is a resonance that keeps ringing: a port, a line resonance or a box mode.
+- In the bass everything decays slower, simply because a bass cycle is long (a 40 Hz cycle lasts 25 ms). Compare designs with each other rather than with a perfect ideal.
+""" + COMMON + """
+> **Try this:** compare a sealed and a ported version of the same driver. The ported box's waterfall keeps a ridge going near its tuning frequency.
+""")
+related("graph:csd3d", "graph:csd", "graph:csd_map", "graph:impulse", "graph:etc")
+
+for key, plane in (("graph:hmap3d", "horizontal"), ("graph:vmap3d", "vertical")):
+    add(key, f"{plane.capitalize()} directivity as a landscape: angle across, frequency across, level as height.", f"""
+## In plain words
+The {plane} polar map, lifted into 3D. Walk round the speaker ({'left and right' if plane == 'horizontal' else 'over and under'}) and up the frequency range: the height of the landscape is how loud it is, compared with straight ahead.
+
+## How to read it
+- **Frequency** runs left to right along the front.
+- **Angle** runs front to back along the left edge (0° is on-axis; ±180° is behind).
+- **Height and colour**: dB relative to on-axis. The flat plateau is "as loud as on-axis"; valleys are quieter directions.
+- **White contour lines** mark −3, −6 and −10 dB: the −6 dB line is the edge of the beamwidth.
+
+## What to look for
+- **A wide, flat plateau in the bass**: the speaker sends the same sound everywhere (normal).
+- **The plateau narrowing into a ridge toward high frequencies**: the speaker starts to beam.
+- **Holes or sudden valleys**: cancellations between sources (two drivers, or a driver and its port).
+- Smooth, gradually narrowing contours mean even off-axis sound.
+""" + COMMON + """
+> **Try this:** turn the view so you look straight down: you get the flat polar map back, with the contour lines showing the beamwidth.
+""")
+    related(key, "graph:hmap" if plane == "horizontal" else "graph:vmap", "graph:beam", "graph:balloon",
+            "graph:polar_h" if plane == "horizontal" else "graph:polar_v", "sweep:sphere")
+
+add("graph:line3d", "Pressure along a traced line at every frequency, as a landscape of standing waves.", """
+## In plain words
+The line pressure map in 3D. Along the left edge is the position inside the line, from its start to the mouth; along the front is frequency; the height is how loud the pressure is at that point. Every resonance of the line shows up as a ridge, and the peaks along a ridge are where the air is squeezed hardest.
+
+## How to read it
+- **Frequency** runs left to right along the front.
+- **Position along line** runs from the start of the traced line (front) to its end (back).
+- **Height and colour**: SPL inside the line, in dB.
+
+## What to look for
+- **Ridges** at the line's resonances: the first (quarter-wave) has one peak at the closed end; higher ones have more peaks and valleys along the line.
+- **Valleys (nodes)** are where the pressure stays still and the air moves fastest. Damping material works best near the velocity maxima, between the pressure peaks.
+""" + COMMON + """
+> **Try this:** open the Line velocity map next to it: velocity peaks sit exactly where these pressure valleys are.
+""")
+related("graph:line3d", "graph:line_p", "graph:line_u", "act:line_probe", "type:tl")

@@ -192,6 +192,15 @@ class HelpCenter(QDialog):
         if not alive:
             inst = cls(owner)
             cls._instance = inst
+            anchor = owner.window() if owner is not None else None
+            if anchor is not None and QApplication.activeModalWidget() is None:
+                # a tool window floats above the main window and keeps the size/place we give it (an ordinary
+                # window would be forced full-screen when the app is in macOS full screen)
+                inst.setWindowFlags(Qt.Tool | Qt.WindowTitleHint | Qt.WindowCloseButtonHint |
+                                    Qt.WindowMinMaxButtonsHint)
+                inst.setAttribute(Qt.WA_MacAlwaysShowToolWindow, True)
+            if anchor is not None and not state:
+                theme.align_with(inst, anchor)   # left-justified with the app, same top and height
             if state:
                 inst._current, inst._back, inst._fwd, geo = state
                 inst.setGeometry(geo)

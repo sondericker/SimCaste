@@ -88,6 +88,21 @@ class Dashboard:
 
 
 @dataclass
+class Surface3D:
+    """A level landscape in 3D: x = frequency (log), y = a second axis (time, angle, position), height and colour =
+    level. style "waterfall" draws each y slice as a ridge line (cumulative spectral decay)."""
+    x: np.ndarray            # frequencies (Hz)
+    y: np.ndarray
+    z: np.ndarray            # (ny, nx), in zlabel units (dB)
+    ylabel: str
+    zlabel: str
+    span: float = 40.0       # default dB range shown below the maximum
+    style: str = "surface"   # "surface" | "waterfall"
+    contours: tuple = ()     # iso-level lines (absolute, in z units)
+    note: str = ""
+
+
+@dataclass
 class Field3D:
     note: str = "Sound pressure on a section plane through the air (drag to orbit, scroll to zoom)"
 
@@ -247,7 +262,12 @@ def g_z(ds, o):
     hl = []
     for lab, d in _drv(ds).items():
         hl.append((d["Re"], f"Re {lab}", None))
-    return XY(cs, "|Z|", "Ω", ylabel_right="Phase (°)", yrange_right=(-90, 90), hlines=hl)
+    chans = ds.A.get("channels") or {}
+    n = 2 * len(_drv(ds))
+    for k, (name, ch) in enumerate(chans.items()):   # what the amplifier channel sees (drivers as wired)
+        cs.append(Curve(f"|Z| {name} channel ({ch['wiring']})", _f(ds), ch["Z_mag"], n + k, 3.0))
+    note = "Amplifier channels are drawn thicker" if chans else ""
+    return XY(cs, "|Z|", "Ω", ylabel_right="Phase (°)", yrange_right=(-90, 90), hlines=hl, note=note)
 
 
 def g_nyquist(ds, o):
@@ -401,6 +421,31 @@ def g_csd_map(ds, o):
 
 
 # ============================================================ summary
+def g_csd3d(ds, o):
+    T = ds.A["time"]
+    return Surface3D(T["csd_f"], T["csd_t_ms"], T["csd"], "Time (ms)", "dB re peak", span=40.0, style="waterfall",
+                     note="Cumulative spectral decay in 3D: front ridge = full response, ridges behind = what is "
+                          "still ringing later")
+
+
+def g_hmap3d(ds, o):
+    m = g_hmap(ds, o)
+    return Surface3D(m.x, m.y, m.z, m.ylabel, m.zlabel, span=30.0, contours=(-3.0, -6.0, -10.0),
+                     note="Horizontal directivity as a landscape: the ridge is on-axis; lines at -3, -6, -10 dB")
+
+
+def g_vmap3d(ds, o):
+    m = g_vmap(ds, o)
+    return Surface3D(m.x, m.y, m.z, m.ylabel, m.zlabel, span=30.0, contours=(-3.0, -6.0, -10.0),
+                     note="Vertical directivity as a landscape: the ridge is on-axis; lines at -3, -6, -10 dB")
+
+
+def g_line3d(ds, o):
+    m = g_line_p(ds, o)
+    return Surface3D(m.x, m.y, m.z, m.ylabel, m.zlabel, span=40.0,
+                     note=m.note + " (3D): peaks along the line are pressure maxima of each standing wave")
+
+
 def g_dashboard(ds, o):
     m, A = ds.A["metrics"], ds.A
     def fmt(v, u="", p=1):
@@ -473,6 +518,10 @@ CATALOG: list[GraphDef] = [
     GraphDef("etc", "Energy-time curve", "Time domain", g_etc),
     GraphDef("csd", "Waterfall (CSD)", "Time domain", g_csd, "waterfall"),
     GraphDef("csd_map", "Spectral decay map", "Time domain", g_csd_map, "map"),
+    GraphDef("csd3d", "Waterfall (3D)", "3D field", g_csd3d, "surface3d", "Spectral decay as a 3D landscape"),
+    GraphDef("hmap3d", "Horizontal directivity (3D)", "3D field", g_hmap3d, "surface3d"),
+    GraphDef("vmap3d", "Vertical directivity (3D)", "3D field", g_vmap3d, "surface3d"),
+    GraphDef("line3d", "Line pressure (3D)", "3D field", g_line3d, "surface3d", needs="line"),
     GraphDef("field", "Pressure field (3D)", "3D field", g_field, "field3d", "Animated pressure on a section plane"),
     GraphDef("balloon", "Directivity balloon (3D)", "3D field", g_balloon, "balloon", needs="sphere"),
 ]

@@ -22,8 +22,8 @@ def _design(kind, change):
         setattr(c, k, v)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        p, inst, _ = wd.build(c, drv)
-    return p, inst, drv
+        p, insts, _ = wd.build(c, drv)
+    return p, insts[0], drv
 
 
 @pytest.mark.parametrize("kind,change", VARIANTS)

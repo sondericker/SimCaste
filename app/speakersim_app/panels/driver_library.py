@@ -57,7 +57,7 @@ class DriverLibraryDialog(QDialog):
         frow = QHBoxLayout()
         self.search = QLineEdit(); self.search.setPlaceholderText("Search model or maker…")
         self.cat = QComboBox(); self.cat.addItems(["All types", "Subwoofers (12\" and up)", "Woofers (8-10\")",
-                                                    "Mid/bass (7\" and under)", "Compression drivers"])
+                                                    "Mid/bass (7\" and under)", "Compression drivers", "Tweeters"])
         self.maker = QComboBox()
         self.quality = QComboBox(); self.quality.addItems(["Any data", "Datasheet (verified)", "Unverified", "Placeholder"])
         for w in (self.search,):
@@ -168,6 +168,8 @@ class DriverLibraryDialog(QDialog):
     def _category(rec):
         if rec.get("kind") == "compression":
             return 4
+        if rec.get("kind") == "tweeter":
+            return 5
         d = rec.get("nominal_diameter_mm") or (2 * (rec.get("Sd_cm2", 0) / 3.1416) ** 0.5 * 10 * 1.25)
         return 1 if d >= 290 else (2 if d >= 195 else 3)
 

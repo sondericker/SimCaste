@@ -119,7 +119,8 @@ class Driver:
                 self.warnings.append(f"{name}: datasheet {given:.4g} vs derived {calc:.4g} (>8% mismatch)")
         self.Qms, self.Qes, self.Qts, self.Vas = self.Qms or qms, self.Qes or qes, self.Qts or qts, self.Vas or vas
         if self.Mmd is None:
-            self.Mmd = self.Mms - 2.0 * self.air_load_mass()
+            sides = 1.0 if self.kind == "tweeter" else 2.0   # a dome tweeter's back is sealed: air on one side
+            self.Mmd = self.Mms - sides * self.air_load_mass()
             if self.Mmd <= 0:
                 raise ValueError(f"{self.id}: Mmd <= 0 after removing air load; check Mms/Sd")
         return self

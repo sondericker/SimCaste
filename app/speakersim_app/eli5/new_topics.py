@@ -254,9 +254,14 @@ Slide to change the frequency the balloon shows. At low frequencies the balloon 
 """)
 related("balloon:freq", "graph:balloon", "balloon:range")
 
-add("balloon:range", "20, 30 or 40 dB: how much quieter than the loudest direction the smallest radius means.", """
+add("balloon:range", "Slider, 3 to 40 dB: how far below the loudest direction the balloon's smallest size goes.", """
 ## In plain words
-The balloon's size shows level. Range sets what counts as "smallest": 20 dB exaggerates small differences between directions; 40 dB shows the full picture, including deep nulls.
+The balloon's size and colour show level, compared with the loudest direction. **Range** sets how many dB the shape covers, from 3 dB to 40 dB:
+- **Small range (3-10 dB)**: exaggerates small differences, so even a speaker that is almost omnidirectional shows its shape.
+- **Large range (30-40 dB)**: the full picture, including deep nulls behind or between drivers.
+
+## Tip
+Use a small range in the bass (where everything is nearly round) and a larger one higher up where the speaker beams. The colour bar follows the range.
 """)
 related("balloon:range", "graph:balloon", "balloon:freq")
 

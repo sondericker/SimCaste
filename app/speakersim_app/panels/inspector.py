@@ -329,6 +329,14 @@ class Inspector(QScrollArea):
         ppo = QSpinBox(); ppo.setRange(2, 96); ppo.setValue(s.points_per_octave); ppo.setSuffix(" per octave")
         ppo.valueChanged.connect(lambda v: self._set(s, "sweep", points_per_octave=int(v)))
         form.addRow("Density", ppo)
+        cut = QDoubleSpinBox(); cut.setRange(0, 20000); cut.setDecimals(0); cut.setSingleStep(250)
+        cut.setSuffix(" Hz"); cut.setSpecialValueText("everything (slow)"); cut.setValue(s.fem_fmax or 0)
+        cut.setKeyboardTracking(False)
+        cut.setToolTip("Above this the fast analytic model takes over")
+        cut.valueChanged.connect(lambda v: self._set(s, "sweep", fem_fmax=float(v)))
+        from ..explain import tag as _tg
+        _tg(cut, "sweep:fem_fmax")
+        form.addRow("3D solver up to", cut)
         n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1
         self._ro(form, "Frequencies", f"{n}")
         sph = QSpinBox(); sph.setRange(0, 2000); sph.setSingleStep(64); sph.setValue(s.sphere_points)
@@ -352,7 +360,14 @@ class Inspector(QScrollArea):
             self._set(s, "sweep", snap_freqs=vals)
         snaps.editingFinished.connect(set_snaps)
         form.addRow("3D field at", snaps)
-        if p.mesh.f_max < s.f_max:
+        from speakersim.project.pipeline import fem_top
+        top = fem_top(p)
+        if top < s.f_max:
+            w = QLabel(f"Hybrid: the 3D solver covers up to {s.fem_fmax:.0f} Hz; above that a fast analytic piston + "
+                       "baffle-diffraction model is used.")
+            w.setWordWrap(True); w.setStyleSheet(f"color:{theme.current().text_dim}")
+            lay.addWidget(w)
+        if p.mesh.f_max < top:
             w = QLabel(f"The mesh only resolves up to {p.mesh.f_max:.0f} Hz; raise it in Mesh settings.")
             w.setStyleSheet(f"color:{theme.current().warn}"); w.setWordWrap(True)
             lay.addWidget(w)

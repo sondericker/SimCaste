@@ -362,6 +362,9 @@ def build_solid(p: dict):
         info = describe(p)
         if not info["port_fits"]:
             raise ValueError(f"port length {info['port_length'] * 1e3:.0f} mm does not fit in the box depth")
+        if p["port"].get("face") == "back" and p["port"].get("shape", "round") == "round":
+            return ob.add_port(solid, (p["port"]["x"], p["port"]["y"], 0.0), (0, 0, -1), p["port"]["radius"],
+                               info["port_length"])
         return _add_port(solid, p["port"], info["port_length"], fr, w, t, z_face=fr["baffle_z_outer"])
     if kind == "tl":
         lay = _tl_layout(p)
@@ -455,14 +458,15 @@ def default_probes(p: dict) -> list:
         # at the mouth plane it spreads and a central-difference gradient under-reads (~18 %)
         port = p["port"] if kind == "ported" else p["bandpass"]["port"]
         L = describe(p)["port_length"]
-        zc = fr["baffle_z_outer"] - L / 2
+        rear = port.get("face") == "back" and port.get("shape", "round") == "round"
+        zc = L / 2 if rear else fr["baffle_z_outer"] - L / 2
         if port.get("shape", "round") == "slot":
             hs = port["slot_height"]
             out.append({"name": "Port", "kind": "disc", "role": "port", "center": [t + w / 2, t + hs / 2, zc],
                         "normal": [0.0, 0.0, 1.0], "radius": 0.45 * hs, "area_eff": w * hs})
         else:
             out.append({"name": "Port", "kind": "disc", "role": "port", "center": [port["x"], port["y"], zc],
-                        "normal": [0.0, 0.0, 1.0], "radius": port["radius"]})
+                        "normal": [0.0, 0.0, -1.0 if rear else 1.0], "radius": port["radius"]})
     if kind == "tl":
         lay = _tl_layout(p)
         out.append({"name": "Line", "kind": "line", "role": "line", "path": _tl_path(p)[:-1].tolist(), "n": 120})

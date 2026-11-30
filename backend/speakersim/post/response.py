@@ -53,8 +53,12 @@ def _filter(spec, f, high):
     return _butter(order, f, fc, high)
 
 
-def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive]) -> dict:
-    """drivers/drives are in source order (same as sweep.source_labels)."""
+def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], channels=None) -> dict:
+    """drivers/drives are in source order (same as sweep.source_labels).
+
+    channels: optional crossover channels [{"name", "members": [source indices], "wiring": "parallel"|"series"}].
+    Parallel drivers each get the channel voltage. Series drivers share ONE current, and the channel voltage splits
+    between them according to their (coupled) impedances. Members of a series group must have identical drives."""
     f = sweep.freqs
     w = 2 * np.pi * f
     kinds = sweep.source_kinds
@@ -74,14 +78,43 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive]) -> 
     Zm = np.array([drivers[j].Zm(w) for j in widx])
     Ze = np.array([drivers[j].Ze(w) for j in widx])
     Bl = np.array([drivers[j].Bl for j in widx])
+    pos = {j: k for k, j in enumerate(widx)}
+    series = [[pos[j] for j in ch["members"] if j in pos] for ch in (channels or [])
+              if ch.get("wiring") == "series" and len([j for j in ch["members"] if j in pos]) > 1]
+    in_series = {k: g for g, grp in enumerate(series) for k in grp}
+    ns = len(series)
+    Iser = np.zeros((ns, nf), complex)
     for i in range(nf):
         if nw == 0:
             break
-        A = np.diag(Zm[:, i] + Bl**2 / Ze[:, i]) + sweep.Za[i]
-        rhs = Bl * V[widx, i] / Ze[:, i]
+        if not ns:
+            A = np.diag(Zm[:, i] + Bl**2 / Ze[:, i]) + sweep.Za[i]
+            rhs = Bl * V[widx, i] / Ze[:, i]
+            if nc:
+                rhs = rhs - sweep.D[i] @ s[:, i]
+            u[:, i] = np.linalg.solve(A, rhs)
+            continue
+        # unknowns: cone velocities u (nw) and one current per series group (ns)
+        A = np.zeros((nw + ns, nw + ns), complex)
+        rhs = np.zeros(nw + ns, complex)
+        A[:nw, :nw] = sweep.Za[i]
+        for k in range(nw):
+            if k in in_series:              # Zm u + Za u - Bl I_g = 0 (force balance with the shared current)
+                A[k, k] += Zm[k, i]
+                A[k, nw + in_series[k]] = -Bl[k]
+            else:                           # current eliminated: I = (V - Bl u) / Ze
+                A[k, k] += Zm[k, i] + Bl[k] ** 2 / Ze[k, i]
+                rhs[k] = Bl[k] * V[widx[k], i] / Ze[k, i]
         if nc:
-            rhs = rhs - sweep.D[i] @ s[:, i]
-        u[:, i] = np.linalg.solve(A, rhs)
+            rhs[:nw] -= sweep.D[i] @ s[:, i]
+        for g, grp in enumerate(series):    # sum over the group of (Bl u + Ze I) = channel voltage
+            for k in grp:
+                A[nw + g, k] = Bl[k]
+                A[nw + g, nw + g] += Ze[k, i]
+            rhs[nw + g] = V[widx[grp[0]], i]
+        x = np.linalg.solve(A, rhs)
+        u[:, i] = x[:nw]
+        Iser[:, i] = x[nw:]
 
     excit = np.zeros((len(kinds), nf), complex)
     excit[widx] = u
@@ -105,13 +138,35 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive]) -> 
         "drivers": {},
     }
     for k, j in enumerate(widx):
-        I = (V[j] - Bl[k] * u[k]) / Ze[k]
+        if k in in_series:   # the group's current; this coil's share of the channel voltage
+            I = Iser[in_series[k]]
+            Vk = Ze[k] * I + Bl[k] * u[k]
+        else:
+            I = (V[j] - Bl[k] * u[k]) / Ze[k]
+            Vk = V[j]
         with np.errstate(divide="ignore", invalid="ignore"):
-            Z = np.where(np.abs(I) > 0, V[j] / I, np.nan)
+            Z = np.where(np.abs(I) > 0, Vk / I, np.nan)
         out["drivers"][sweep.source_labels[j]] = {
             "velocity": u[k], "excursion": u[k] / (1j * w), "current": I, "impedance": Z,
-            "power_in": np.real(V[j] * np.conj(I)), "voltage": V[j],
+            "power_in": np.real(Vk * np.conj(I)), "voltage": Vk,
         }
+    # what the amplifier channel sees: total current and impedance per crossover channel
+    out["channels"] = {}
+    for ch in channels or []:
+        mem = [j for j in ch["members"] if j in pos]
+        if not mem:
+            continue
+        labs = [sweep.source_labels[j] for j in mem]
+        Vch = V[mem[0]]
+        if ch.get("wiring") == "series" and len(mem) > 1:
+            Ich = out["drivers"][labs[0]]["current"]
+        else:
+            Ich = sum(out["drivers"][lb]["current"] for lb in labs)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            Zch = np.where(np.abs(Ich) > 0, Vch / Ich, np.nan)
+        out["channels"][ch["name"]] = {"voltage": Vch, "current": Ich, "impedance": Zch,
+                                       "wiring": ch.get("wiring", "parallel"), "drivers": labs}
+    out["fem_fmax"] = sweep.timings.get("fem_fmax") if sweep.timings.get("hybrid") else None
     out["sphere"] = sweep.obs.sphere(total)  # (n_sphere, nf), normalised to 1 m
     out["solid_angle"] = sweep.obs.solid_angle
     out["planes"] = list(sweep.obs.planes)

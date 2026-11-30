@@ -17,8 +17,8 @@ def test_recommended_design_builds(kind, did):
     c = wd.recommended(kind, d)
     if kind in ("ported", "bandpass4"):
         wd.fit_port(c, d)
-    p, inst, info = wd.build(c, d)
-    assert info["driver_fits"]
+    p, insts, info = wd.build(c, d)
+    assert info["driver_fits"] and len(insts) == 1
     if kind in ("sealed", "ported"):
         assert info["net_volume"] == pytest.approx(c.volume, rel=0.02)
     if kind == "ported":
@@ -70,7 +70,8 @@ def test_paraflex_wizard_sizes_both_tunings(fold, orient):
     drv = DriverLibrary().get("hovorka-thesis-15")
     c = wd.recommended("paraflex", drv)
     c.pf_fold, c.pf_orientation = fold, orient
-    p, inst, info = wd.build(c, drv)
+    p, insts, info = wd.build(c, drv)
+    inst = insts[0]
     assert abs(info["fb"] / c.fb - 1) < 0.03 and abs(info["f_quarter"] / c.f_htr - 1) < 0.05
     assert info["ltr_length"] > info["htr_length"] > info["shared_length"]
     assert info["driver_fits"] and wizard._pf_geom(p)["ok"]
