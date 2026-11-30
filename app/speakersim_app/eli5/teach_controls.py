@@ -317,7 +317,7 @@ Turns the 3D view into a slow-motion movie of the air: the box is cut open and t
 1. Run a simulation first: the button appears when the project has results with stored fields.
 2. Press **Show pressure** under the 3D view.
 3. Choose the run, the display ([[field:mode]]), where to cut ([[field:cut]]), and the frequency ([[field:freq]]).
-4. **Pause / Play** freezes or restarts the animation.
+4. Drag the **Cone cycle** slider ([[field:phase]]) to step through one in-out cycle by hand; **Pause / Play** freezes or restarts the animation.
 
 ## How to read it
 - **The whole box one colour, swinging pink-blue**: the air is a single spring (low frequencies, below any internal resonance).
@@ -329,22 +329,24 @@ Turns the 3D view into a slow-motion movie of the air: the box is cut open and t
 ## Why you should care
 It makes the physics visible: you can see why a dip happens, where a fold resonates, and where damping material would help.
 """)
-related("field:show", "field:freq", "field:mode", "field:cut", "field:scale", "field:sweep", "graph:field")
+related("field:show", "field:freq", "field:phase", "field:mode", "field:cut", "field:scale", "field:sweep", "graph:field")
 
 deep("field:freq", """
 ## In plain words
-Which frequency's air movement you are watching. Slide it to step through all the frequencies that were simulated.
+Which frequency's air movement you are watching. The slider is fine-grained: about a thousand positions from the lowest to the highest simulated frequency, so you can creep up on a resonance a fraction of a hertz at a time.
+
+## Simulated or blended?
+The label tells you:
+- **simulated**: this exact frequency was solved by the FEM. The picture is exact.
+- **blended 72-79**: between two simulated frequencies. The pressure field is blended smoothly from its two neighbours, and the drivers' motion is taken at the exact frequency. It's a good visual guide, but a very narrow resonance that falls between two simulated frequencies won't show its full strength. For that, raise the [[sweep:density|sweep density]] and run again.
 
 ## How to use it
-- Drag the slider; the frequency is shown in bold beside it.
-- Jump to frequencies you found interesting in the graphs: an SPL dip, an impedance peak, a line resonance.
-- Or tick [[field:sweep|Sweep]] to step through automatically.
+- Drag the slider, or click it and use the arrow keys for the finest steps (Page Up/Down for bigger ones).
+- Jump to frequencies you found in the graphs: an SPL dip, an impedance peak, a line resonance.
+- Tick [[field:sweep|Sweep]] to glide through the range automatically.
 
 ## Example
-On a transmission line, go to the first impedance peak above the tuning: you'll see the 3/4-wave standing wave, with two nodes along the line. That explains the ripple in the response at that frequency.
-
-## Watch out for
-Only frequencies with stored fields are available. Normally that is every frequency in the sweep (see [[sweep:snap]]).
+On a transmission line, move to the first impedance peak above the tuning: you'll see the 3/4-wave standing wave, with two nodes along the line. That explains the ripple in the response at that frequency.
 """)
 related("field:freq", "field:sweep", "field:show", "sweep:snap", "tool:peaks")
 
@@ -380,18 +382,15 @@ related("field:scale", "field:show", "field:mode")
 
 deep("field:sweep", """
 ## In plain words
-Plays all the frequencies one after another, automatically, one animation cycle each: a slow movie of the box from the deepest bass upward.
+Glides the frequency slider slowly upward while the animation plays: a slow movie of the box from the deepest bass to the top of the range (about 50 seconds for the whole range), then it starts again at the bottom.
 
 ## How to use it
-Tick **Sweep** under the 3D view. The frequency slider moves by itself; untick it to stop on the current frequency.
+Tick **Sweep** under the 3D view. Untick it to stop on the current frequency. It only moves while the animation plays (not while paused).
 
 ## What to look for
 - At the bottom of the range the whole box breathes as one.
 - As frequency rises, standing waves appear inside lines and chambers, one more node at each resonance.
 - Outside, the sound changes from spreading evenly in all directions to beaming forward.
-
-## Why you should care
-It is the fastest way to find frequencies worth a closer look, and it builds a real feel for how sound behaves in your design.
 """)
 related("field:sweep", "field:freq", "field:show")
 

@@ -403,3 +403,36 @@ You can see straight away whether a port is getting too long for the box, whethe
 """)
 related("wiz:preview", "panel:wizard", "wiz:volume", "wiz:fb", "wiz:line_length", "guide:enclosures")
 img("wiz:preview", ("concept_enclosures", "The five box families as SimCaste builds them."))
+
+# ------------------------------------------------------------------ pressure view: cone cycle slider
+_t("field:phase", "Cone cycle", "Step the driver cone through one full in-and-out cycle (360°) by hand and see the "
+   "pressure at every moment of it.", "", "")
+add("field:phase", "Hold the animation at any moment of the cone's 360° in-out cycle; the cone moves with it.", """
+## In plain words
+Sound is the cone pushing and pulling the air, over and over. One complete push and pull is a **cycle**, 360°. This slider lets you stop time at any point of that cycle and step through it slowly, one degree at a time.
+
+## How to use it
+- **Drag the slider** (or click it and use the arrow keys for 1° steps): the animation pauses, and the view shows the pressure at exactly that moment.
+- **The cone moves too**: the pink cone slides in and out along its axis as you drag (its travel is exaggerated so you can see it), and the label says what it is doing: *pushed out*, *moving in*, *pulled in*, *moving out*.
+- **Play** starts the animation again; the slider follows it round.
+
+@img concept_phase | Phase is the position within one cycle: 0° to 360°.
+
+## What to look for
+- **Sealed box**: when the cone is pushed **out**, the box air is stretched (blue, suction); pulled **in**, it is squeezed (pink, compression). The box is a spring.
+- **Ported box, above the tuning**: the same as a sealed box.
+- **Ported box, just below the tuning**: surprise. The box is **compressed while the cone moves out**, because the air in the port is swinging the other way. That is why the port and cone cancel below the tuning and the bass falls off steeply.
+- **Lines and para-flex designs**: at a line resonance you can watch the pressure maximum stay at the closed end while the mouth "breathes" a quarter cycle later.
+
+> **Try this:** go to the frequency of a dip in the SPL graph, then drag the cycle slider slowly from 0° to 180°. Watch where pink and blue sit at the same moment: two regions moving in opposite directions are what cancel.
+""")
+related("field:phase", "field:show", "field:freq", "field:play", "graph:field", "graph:phase")
+
+add("field:play", "Pause or play the pressure animation (dragging the cone-cycle slider pauses it).", """
+## In plain words
+**Pause** freezes the animation at the current moment of the cycle; **Play** lets it run again. While paused, the **Cone cycle** slider is in charge: drag it to any moment of the cycle.
+
+## Good to know
+The animation steps 2° at a time, about 6 seconds per cycle, so you can follow the waves move. Dragging the cycle slider pauses it automatically.
+""")
+related("field:play", "field:phase", "field:show", "field:sweep")

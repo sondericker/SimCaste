@@ -690,6 +690,8 @@ class DesignWizard(QDialog):
         b3.addWidget(_dim("3D PREVIEW (drag to orbit)"))
         self.view3d = QtInteractor(box3d, auto_update=False)
         self.view3d.set_background(theme.current().view_bottom, top=theme.current().view_top)
+        from ..viewport.lighting import studio_lighting
+        studio_lighting(self.view3d)
         b3.addWidget(self.view3d.interactor, 1)
         views.addWidget(box3d)
         views.setSizes([380, 420])
@@ -781,7 +783,8 @@ class DesignWizard(QDialog):
             return
         faces = np.hstack([np.full((len(s.tris), 1), 3), s.tris]).ravel()
         pd = pv.PolyData(s.points, faces).compute_normals(split_vertices=True, feature_angle=30)
-        v.add_mesh(pd, color=t.enclosure, opacity=0.55, smooth_shading=True, specular=0.3)
+        from ..viewport.lighting import CABINET
+        v.add_mesh(pd, color=t.enclosure, opacity=0.72, smooth_shading=True, **CABINET)
         v.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False),
                    color=t.edge, line_width=1.2)
         a = self.drv.piston_radius

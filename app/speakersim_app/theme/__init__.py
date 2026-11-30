@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
@@ -62,7 +63,7 @@ DARK = Theme(
     text="#f4f4f5", text_dim="#8f8f96", accent=BRAND_RED, accent_hover=BRAND_HOVER, accent_text="#ffffff",
     warn="#e0a43a", error="#ff5a52", ok="#4cc38a",
     brand_bar="#000000", view_top="#26262a", view_bottom="#050506",
-    enclosure="#3b3b40", edge="#6c6c73", cone="#151517",
+    enclosure="#7c7c85", edge="#b9b9c1", cone="#151517",
     plot_bg="#0f0f11", plot_grid="#2a2a2e",
     series=(BRAND_RED, "#f4f4f5", "#9a9aa2", "#ff8fa8", "#6fa3e0", "#e0b44a", "#5fc7a5", "#c58af0"),
 )
@@ -72,7 +73,7 @@ LIGHT = Theme(
     text="#111113", text_dim="#62626a", accent="#d81f50", accent_hover=BRAND_RED, accent_text="#ffffff",
     warn="#b7791f", error="#c53030", ok="#2f855a",
     brand_bar="#000000", view_top="#fbfbfc", view_bottom="#d9d9de",
-    enclosure="#4a4a50", edge="#2a2a2e", cone="#1a1a1c",
+    enclosure="#8a8a93", edge="#3a3a40", cone="#1a1a1c",
     plot_bg="#ffffff", plot_grid="#e1e1e5",
     series=("#d81f50", "#111113", "#7a7a82", "#e8664f", "#2f6fbf", "#b7791f", "#2f9e7a", "#8a4fc9"),
 )
@@ -81,20 +82,57 @@ THEMES = {"dark": DARK, "light": LIGHT}
 _current = DARK
 
 
+TITLE_BAR = 34   # window title bar height (macOS ~28-32 px, Windows ~31 px): resize() sizes only the inside
+BOTTOM_ROOM = 56  # keep clear of an auto-hidden Dock / taskbar, which availableGeometry() does not exclude
+
+
 def fit_to_screen(widget, width: int, height: int, frac: float = 0.94, center: bool = True):
-    """Size a window to (width, height) but never larger than `frac` of the screen it is on, and
-    centre it there. High-DPI laptops (e.g. 4K at 225 % = 1820 x 912 logical pixels) are much
-    smaller than the fixed sizes a desktop monitor would allow."""
+    """Size a window to (width, height) but never larger than its screen allows, and place it there.
+    High-DPI laptops (e.g. 4K at 225 % = 1820 x 912 logical pixels) are much smaller than the fixed sizes a
+    desktop monitor would allow. The title bar and room for an auto-hidden Dock/taskbar are accounted for, and
+    tall windows open near the top of the screen so their bottom buttons (Next, Close) are always reachable."""
     from PySide6.QtGui import QGuiApplication
     par = widget.parentWidget()
     scr = (par.screen() if par is not None else None) or widget.screen() or QGuiApplication.primaryScreen()
     g = scr.availableGeometry()
     w = int(min(width, g.width() * frac))
-    h = int(min(height, g.height() * frac))
+    h = int(min(height, g.height() * frac - TITLE_BAR, g.height() - TITLE_BAR - BOTTOM_ROOM))
     widget.resize(w, h)
     if center:
-        widget.move(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2)
+        spare = g.height() - (h + TITLE_BAR)
+        top = g.y() + max(6, min(spare // 3, 60))   # biased upward: a third of the spare room, at most 60 px
+        left = g.x() + (g.width() - w) // 2
+        widget.move(left, top)
+        # Qt re-centres a dialog over its parent when it is first shown, overriding the move above: place the
+        # window frame again once it is on screen
+        _PlaceOnShow(widget, left, top)
     return w, h
+
+
+class _PlaceOnShow(QObject):
+    """One-shot: when the widget is first shown, put its frame's top-left at (x, y)."""
+
+    def __init__(self, widget, x, y):
+        super().__init__(widget)
+        self.x, self.y = x, y
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Show:
+            obj.removeEventFilter(self)
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self._place(obj))
+        return False
+
+    def _place(self, obj):
+        try:
+            fg, geo = obj.frameGeometry(), obj.geometry()
+            # move() positions the frame on some platforms and the inside on others: correct by what we see
+            dx, dy = self.x - fg.x(), self.y - fg.y()
+            obj.move(geo.x() + dx - (geo.x() - obj.pos().x()), geo.y() + dy - (geo.y() - obj.pos().y()))
+        except RuntimeError:  # closed before the timer fired
+            pass
+        self.deleteLater()
 
 
 def keep_on_screen(widget):
@@ -103,8 +141,14 @@ def keep_on_screen(widget):
     scr = widget.screen() or QGuiApplication.primaryScreen()
     g = scr.availableGeometry()
     fg = widget.frameGeometry()
-    if fg.width() > g.width() or fg.height() > g.height() or not g.intersects(fg):
+    if fg.width() > g.width() or fg.height() > g.height() - BOTTOM_ROOM or not g.intersects(fg):
         fit_to_screen(widget, widget.width(), widget.height())
+        return
+    # the right size but partly off screen (e.g. saved lower down, or the Dock is now auto-hidden): slide it back
+    dx = min(0, g.right() - fg.right()) + max(0, g.left() - fg.left())
+    dy = min(0, g.bottom() - BOTTOM_ROOM - fg.bottom()) + max(0, g.top() - fg.top())
+    if dx or dy:
+        widget.move(widget.x() + dx, widget.y() + dy)
 
 
 def current() -> Theme:

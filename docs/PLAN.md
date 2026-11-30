@@ -396,3 +396,24 @@ operation for the whole simulation, and how FEM works.
     page count for five examples, imported CAD refused.
 - Overlaps fixed: wizard TypeCard (QPushButton) now reports its layout's height-for-width (text no longer squeezed
   over the drawing); legends/labels moved off curves in the help diagrams; boundaries diagram re-spaced.
+- 3D lighting: `viewport/lighting.py` (`studio_lighting`: camera-relative key/fill/rim + weak headlight; `CABINET`
+  material). Used by the Design view, wizard 3D preview, import dialog, Analysis 3D field/balloon and the example
+  thumbnails. Theme cabinet colour lightened (dark #7c7c85, light #8a8a93) with lighter edges. Example thumbnails,
+  tour screenshots and the 3D help screenshots regenerated (`build_examples.py --thumbs-only`; the STEP/STL files it
+  re-exports were restored from git, only thumbs changed).
+- Window placement: `theme.fit_to_screen` now subtracts the title bar (TITLE_BAR) and keeps BOTTOM_ROOM clear for an
+  auto-hidden Dock/taskbar (not excluded by availableGeometry), opens tall windows near the top, and re-applies the
+  position after the first show (`_PlaceOnShow`: Qt re-centres dialogs over their parent on show). `keep_on_screen`
+  also slides a restored main window back on screen. The wizard's Next button was at the very screen bottom before.
+- Button layout: Setup cards reflow their buttons (2 per row when the widest text fits, else 1; `_Card._relayout`),
+  no horizontal scrolling in the Setup panel; "Show pressure" no longer stretches; the pressure bar wraps the
+  frequency/playback group onto a second row when narrow; Analysis display/drive fields shrink with the panel and
+  two checkbox labels were shortened. `backend/tests/test_layout.py` fails on squeezed, cut-off or stretched buttons
+  at 1180×760 and 1470×864.
+- Pressure view (Design): fine frequency slider (1000 log-spaced steps; `post.field.FieldInterpolator` blends the
+  stored unit fields linearly in log f between snapshots and takes driver velocities at the exact f; the label says
+  "simulated" or "blended a-b"). New "Cone cycle" slider (0-359°, 1° steps, pauses the animation) moves the cone meshes
+  along their axes by the real (normalised, exaggerated) excursion phase and labels the motion. Animation now 2°/frame at
+  33 ms (~6 s per cycle); Sweep glides the fine slider. Bar is three fixed rows. Help: `field:phase`, updated
+  field:freq/sweep/play. Tests: `test_field_interp.py`. Physics check: sealed box = suction when the cone is out;
+  ported just below Fb = compression when the cone is out (port in antiphase), as expected.

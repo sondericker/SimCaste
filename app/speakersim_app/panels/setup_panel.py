@@ -32,6 +32,8 @@ class _Card(QFrame):
         v.addWidget(self.body)
         self.buttons = QGridLayout(); self.buttons.setSpacing(6)
         v.addLayout(self.buttons)
+        self._btns = []      # (button, full_width) in order; laid out 2 per row when they fit, else 1
+        self._cols = 2
 
     def set_state(self, state, text):
         t = theme.current()
@@ -49,9 +51,46 @@ class _Card(QFrame):
         if tip:
             b.setToolTip(tip)
         b.clicked.connect(cb)
-        n = self.buttons.count()
-        self.buttons.addWidget(b, n // 2 if row is None else row, n % 2 if col is None else col)
+        self.add_widget_button(b, full=primary)
         return b
+
+    def add_widget_button(self, b, full=False):
+        """Add a ready-made button; the card reflows its buttons to its width (never cut off)."""
+        from PySide6.QtWidgets import QSizePolicy
+        b.setMinimumWidth(1)   # the card decides the columns from the text widths, so the grid may shrink freely
+        b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._btns.append((b, full))
+        self._relayout()
+
+    def _fits_two(self, width):
+        m = self.contentsMargins()
+        lay = self.layout().contentsMargins()
+        avail = width - m.left() - m.right() - lay.left() - lay.right()
+        widest = max((b.sizeHint().width() for b, full in self._btns if not full), default=0)
+        return 2 * widest + self.buttons.horizontalSpacing() <= avail
+
+    def _relayout(self):
+        while self.buttons.count():
+            self.buttons.takeAt(0)
+        r = c = 0
+        for b, full in self._btns:
+            if full or self._cols == 1:
+                if c:
+                    r, c = r + 1, 0
+                self.buttons.addWidget(b, r, 0, 1, self._cols)
+                r += 1
+            else:
+                self.buttons.addWidget(b, r, c)
+                c += 1
+                if c == self._cols:
+                    r, c = r + 1, 0
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        cols = 2 if self._fits_two(e.size().width()) else 1
+        if cols != self._cols:
+            self._cols = cols
+            self._relayout()
 
 
 PRESETS = [("free", "Free space", "No boundaries (anechoic, 4π)"),
@@ -68,6 +107,7 @@ class SetupPanel(QScrollArea):
         super().__init__(parent)
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)   # cards reflow to the width instead
         t = theme.current()
         host = QWidget()
         host.setStyleSheet(f"QFrame#setupcard {{ background: {t.raised}; border: 1px solid {t.border}; "
@@ -98,7 +138,7 @@ class SetupPanel(QScrollArea):
             b = QPushButton(txt); b.setCheckable(True); b.setAutoDefault(False); b.setToolTip(tip)
             b.clicked.connect(lambda _=False, k=key: self._place(preset=k))
             self.place_group.addButton(b)
-            self.c_place.buttons.addWidget(b, i // 2, i % 2)
+            self.c_place.add_widget_button(b)
             setattr(self, f"b_place_{key}", b)
         pf = QFormLayout(); pf.setHorizontalSpacing(10)
         self.sp_floor, self.sp_back, self.sp_side = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
@@ -119,7 +159,7 @@ class SetupPanel(QScrollArea):
         self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Show the mesh and its size")
         self.c_sim.add_button("Parameter sweep…", A("param_sweep"), tip="Step one value over several runs")
         self.c_pre = _Card(7, "Preflight")
-        self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True, row=0, col=0)
+        self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True)
         from ..explain import tag
         for c, k in ((self.c_enc, "setup:enclosure"), (self.c_drv, "setup:drivers"), (self.c_axis, "setup:axis"),
                      (self.c_probe, "setup:probes"), (self.c_place, "setup:placement"),

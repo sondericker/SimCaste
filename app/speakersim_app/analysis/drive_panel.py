@@ -46,6 +46,9 @@ class _DriverDrive(QFrame):
         v.addLayout(form)
         for w in (self.volt, self.gain, self.delay, self.hp_f, self.lp_f):
             w.valueChanged.connect(self._emit)
+        from PySide6.QtWidgets import QSizePolicy
+        for w in (self.volt, self.gain, self.delay, self.hp_type, self.hp_f, self.lp_type, self.lp_f):
+            w.setMinimumWidth(44); w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         from ..explain import tag
         for w, k in ((self.enabled, "drive:enabled"), (self.volt, "drive:voltage"), (self.gain, "drive:gain"), (self.delay, "drive:delay"),
                      (self.pol, "drive:polarity"), (self.hp_type, "drive:hp"), (self.hp_f, "drive:hp"),

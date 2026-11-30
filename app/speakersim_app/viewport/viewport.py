@@ -57,6 +57,8 @@ class Viewport(QWidget):
         self._actors = {}
         self._bounds = None
         self.apply_theme()
+        from .lighting import studio_lighting
+        studio_lighting(self.plotter)
         self.plotter.enable_anti_aliasing("ssaa")
         self.plotter.add_axes(interactive=False, line_width=2, color=theme.current().text_dim)
 
@@ -108,7 +110,8 @@ class Viewport(QWidget):
             pd = pd.clip(normal="x", origin=origin)
         # smooth shading on curved surfaces (port bores), crisp edges between flat panels
         pd = pd.compute_normals(split_vertices=True, feature_angle=30, auto_orient_normals=False)
-        kw = dict(color=t.enclosure, smooth_shading=True, specular=0.35, specular_power=18, ambient=0.28, diffuse=0.75)
+        from .lighting import CABINET
+        kw = dict(color=t.enclosure, smooth_shading=True, **CABINET)
         if self.xray:
             kw.update(opacity=0.22)
         if self.ghost:

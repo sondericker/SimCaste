@@ -40,6 +40,8 @@ class _Base(QWidget):
         self.bar.setSpacing(6)
         lay.addLayout(self.bar)
         self.plotter = QtInteractor(self, auto_update=False)
+        from ..viewport.lighting import studio_lighting
+        studio_lighting(self.plotter)
         lay.addWidget(self.plotter.interactor, 1)
         t = theme.current()
         self.plotter.set_background(t.view_bottom, top=t.view_top)
@@ -164,8 +166,9 @@ class FieldView(_Base):
                 tris = self.mesh.tris_with_tag(tag)
                 if len(tris):
                     faces = np.hstack([np.full((len(tris), 1), 3), tris]).ravel()
+                    from ..viewport.lighting import CABINET
                     self.plotter.add_mesh(pv.PolyData(self.mesh.points, faces), color=col, opacity=op,
-                                          name=tag, smooth_shading=False)
+                                          name=tag, smooth_shading=False, **CABINET)
             for name in self.mesh.tag_names:
                 if name.startswith("cone_front"):
                     tris = self.mesh.tris_with_tag(name)

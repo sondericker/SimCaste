@@ -43,9 +43,13 @@ def thumbnail(solid, project, path: Path):
     pd = pv.PolyData(s.points, faces).compute_normals(split_vertices=True, feature_angle=30)
     pl = pv.Plotter(off_screen=True, window_size=(720, 540))
     pl.set_background("#050506", top="#26262a")
-    pl.add_mesh(pd, color="#3b3b40", opacity=0.42, smooth_shading=True, specular=0.3)
+    from speakersim_app import theme
+    from speakersim_app.viewport.lighting import CABINET, studio_lighting
+    studio_lighting(pl)
+    pl.add_mesh(pd, color=theme.DARK.enclosure, opacity=0.62,
+                smooth_shading=True, **CABINET)
     pl.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False),
-                color="#9a9aa2", line_width=1.4)
+                color="#c4c4cc", line_width=1.4)
     lib = DriverLibrary()
     for inst in project.drivers:
         a = lib.get(inst.driver_id).piston_radius

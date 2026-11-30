@@ -38,3 +38,66 @@ def balloon_triangles(dirs: np.ndarray) -> np.ndarray:
     """Triangulate quasi-uniform unit directions (convex hull)."""
     from scipy.spatial import ConvexHull
     return ConvexHull(dirs).simplices
+
+
+class FieldInterpolator:
+    """Pressure at the mesh vertices for ANY frequency inside the stored range (fine frequency slider).
+
+    The FEM stores unit-excitation fields at the snapshot frequencies (normally every simulated frequency).
+    Between two snapshots the unit fields are blended linearly in log-frequency; the drivers' velocities come from
+    the evaluated response at the exact frequency. At a stored frequency the result is exact; in between it is a
+    smooth visual approximation (narrow resonances between two snapshots are not resolved by blending)."""
+
+    def __init__(self, sweep, res):
+        self.kinds = list(sweep.source_kinds)
+        self.labels = list(sweep.source_labels)
+        self.f_snap = np.asarray(sweep.snap_freqs, float)
+        self.fields = sweep.snap_fields            # (nsnap, nverts, nsrc), complex64
+        self.widx = [j for j, k in enumerate(self.kinds) if k != "compression"]
+        self._lf = np.log(np.asarray(res["freqs"], float))
+        self._u = {j: np.asarray(res["drivers"][self.labels[j]]["velocity"]) for j in self.widx}
+
+    @property
+    def fmin(self):
+        return float(self.f_snap[0])
+
+    @property
+    def fmax(self):
+        return float(self.f_snap[-1])
+
+    def __len__(self):
+        return len(self.f_snap)
+
+    def velocity(self, f):
+        """Complex cone velocity of every woofer source at f (m/s per the current drive), {source index: u}."""
+        lf = np.log(f)
+        return {j: complex(np.interp(lf, self._lf, u.real) + 1j * np.interp(lf, self._lf, u.imag))
+                for j, u in self._u.items()}
+
+    def excursion(self, f):
+        """Complex cone excursion (m) of every woofer source at f: u / (j w)."""
+        w = 2 * np.pi * f
+        return {j: u / (1j * w) for j, u in self.velocity(f).items()}
+
+    def nearest_snapshot(self, f):
+        k = int(np.argmin(np.abs(np.log(self.f_snap) - np.log(f))))
+        return k, float(self.f_snap[k])
+
+    def is_simulated(self, f, rel=2e-3):
+        return abs(self.nearest_snapshot(f)[1] / f - 1) < rel
+
+    def pressure(self, f):
+        """Complex pressure at every mesh vertex at frequency f (clamped to the stored range)."""
+        f = float(np.clip(f, self.fmin, self.fmax))
+        lf, ls = np.log(f), np.log(self.f_snap)
+        i = int(np.clip(np.searchsorted(ls, lf) - 1, 0, max(len(ls) - 2, 0)))
+        if len(ls) == 1:
+            U = self.fields[0]
+        else:
+            t = float(np.clip((lf - ls[i]) / (ls[i + 1] - ls[i]), 0.0, 1.0))
+            U = self.fields[i] if t < 1e-6 else (self.fields[i + 1] if t > 1 - 1e-6 else
+                                                (1 - t) * self.fields[i] + t * self.fields[i + 1])
+        excit = np.zeros(len(self.kinds), complex)
+        for j, u in self.velocity(f).items():
+            excit[j] = u
+        return np.asarray(U @ excit)

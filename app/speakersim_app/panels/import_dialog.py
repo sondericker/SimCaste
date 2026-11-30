@@ -99,6 +99,8 @@ class ImportDialog(QDialog):
         self.view = QtInteractor(self, auto_update=False)
         t = theme.current()
         self.view.set_background(t.view_bottom, top=t.view_top)
+        from ..viewport.lighting import studio_lighting
+        studio_lighting(self.view)
         root.addWidget(self.view.interactor, 1)
         self._pts = self._faces = None
         self._analyse()
@@ -180,7 +182,8 @@ class ImportDialog(QDialog):
         size = float(np.ptp(P, axis=0).max())
         faces = np.hstack([np.full((len(self._faces), 1), 3), self._faces]).ravel()
         pd = pv.PolyData(P, faces)
-        v.add_mesh(pd, color=t.enclosure, opacity=0.5, smooth_shading=False)
+        from ..viewport.lighting import CABINET
+        v.add_mesh(pd, color=t.enclosure, opacity=0.75, smooth_shading=False, **CABINET)
         v.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False),
                    color=t.edge, line_width=1)
         c = P.mean(axis=0)
