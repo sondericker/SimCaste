@@ -32,6 +32,70 @@ class DisplaySurface:
         return cen, nn / (np.linalg.norm(nn) + 1e-30)
 
 
+def face_openings(s: DisplaySurface, fid: int) -> list[dict]:
+    """Holes in a picked planar face: boundary loops of the face's triangles that are not
+    its outer boundary. Each: {center, normal, radius (equivalent), area, circular, points}.
+    Used to snap drivers to existing cut-outs and port probes to port openings."""
+    tris = s.tris[s.face_id == fid]
+    if len(tris) == 0:
+        return []
+    e = np.sort(np.vstack([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+    uniq, cnt = np.unique(e, axis=0, return_counts=True)
+    bnd = uniq[cnt == 1]
+    adj = {}
+    for a, b in bnd:
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    seen, loops = set(), []
+    for start in adj:
+        if start in seen:
+            continue
+        loop, prev, cur = [start], None, start
+        seen.add(start)
+        while True:
+            nxt = [v for v in adj[cur] if v != prev]
+            if not nxt or nxt[0] == start or nxt[0] in seen:
+                break
+            prev, cur = cur, nxt[0]
+            loop.append(cur)
+            seen.add(cur)
+        if len(loop) >= 4:
+            loops.append(np.array(loop))
+    _, n = s.face_plane(fid)
+    out = []
+    for lp in loops:
+        P = s.points[lp]
+        c = P.mean(axis=0)
+        # polygon area projected on the face plane
+        a = np.cross(n, [1, 0, 0] if abs(n[0]) < 0.9 else [0, 1, 0]); a /= np.linalg.norm(a)
+        b = np.cross(n, a)
+        u, v = (P - c) @ a, (P - c) @ b
+        area = 0.5 * abs(np.dot(u, np.roll(v, 1)) - np.dot(v, np.roll(u, 1)))
+        r = np.linalg.norm(P - c, axis=1)
+        out.append({"center": c, "normal": n, "radius": float(np.sqrt(area / np.pi)), "area": float(area),
+                    "circular": bool(r.std() / (r.mean() + 1e-12) < 0.05), "points": P})
+    if len(out) > 1:  # the largest loop is the face's outer boundary
+        out.sort(key=lambda d: -d["area"])
+        out = out[1:]
+    else:
+        out = []
+    return out
+
+
+def nearest_opening(s: DisplaySurface, point, max_dist: float = 0.05):
+    """The opening (on any face adjacent to the pick) whose rim is closest to `point`."""
+    point = np.asarray(point, float)
+    d2 = np.linalg.norm(s.points - point, axis=1)
+    near_faces = np.unique(s.face_id[np.isin(s.tris, np.where(d2 < max_dist * 4)[0]).any(axis=1)])
+    best = None
+    for fid in near_faces:
+        for op in face_openings(s, int(fid)):
+            dc = np.linalg.norm(op["center"] - point)
+            if dc <= op["radius"] * 1.15 + max_dist * 0.2 and (best is None or dc < best[0]):
+                best = (dc, op)
+    return best[1] if best else None
+
+
 def tessellate_occ(shape, maxh: float | None = None) -> DisplaySurface:
     import netgen.occ as occ
     from netgen.meshing import MeshingStep

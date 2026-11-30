@@ -34,6 +34,10 @@ class EnclosureSpec:
     # STL voxel route options
     voxel_pitch: Optional[float] = None
     max_wall_thickness: float = 0.03
+    # orientation of imported CAD (geometry/orient.py): [[axis, degrees], ...] then optional
+    # move of the bounding-box corner to the origin
+    rotations: list = field(default_factory=list)
+    recenter: bool = True
 
 
 @dataclass

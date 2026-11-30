@@ -11,7 +11,8 @@ ROLE = Qt.UserRole
 
 
 class ProjectTree(QTreeWidget):
-    selected = Signal(str, object)  # kind, key  (kind in enclosure|driver|mesh|sweep|run|None)
+    selected = Signal(str, object)  # kind, key  (kind in enclosure|driver|axis|probes|probe|mesh|sweep|run|None)
+    runAction = Signal(str, str)  # action (rename|delete|analyse|compare), run id
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -37,6 +38,12 @@ class ProjectTree(QTreeWidget):
         drv.setData(0, ROLE, ("drivers", None))
         for d in p.drivers:
             it = QTreeWidgetItem(drv, [f"{d.label}  ·  {d.driver_id}"]); it.setData(0, ROLE, ("driver", d.id))
+        ax = QTreeWidgetItem(root, ["Listening axis"]); ax.setData(0, ROLE, ("axis", None))
+        pr = QTreeWidgetItem(root, [f"Probes ({len(p.sweep.probes)} + automatic)" if p.enclosure.kind == "wizard"
+                                    else f"Probes ({len(p.sweep.probes)})"])
+        pr.setData(0, ROLE, ("probes", None))
+        for k, x in enumerate(p.sweep.probes):
+            it = QTreeWidgetItem(pr, [f"{x.get('name', 'Probe')}  ·  {x.get('kind')}"]); it.setData(0, ROLE, ("probe", k))
         m = QTreeWidgetItem(root, [f"Mesh · up to {p.mesh.f_max:.0f} Hz"]); m.setData(0, ROLE, ("mesh", None))
         s = QTreeWidgetItem(root, [f"Sweep · {p.sweep.f_min:g}–{p.sweep.f_max:g} Hz"]); s.setData(0, ROLE, ("sweep", None))
         runs = QTreeWidgetItem(root, [f"Results ({len(p.runs)})"]); runs.setIcon(0, icon("chart", t.text_dim))
@@ -68,3 +75,17 @@ class ProjectTree(QTreeWidget):
     def _sel(self):
         k = self._current_key()
         self.selected.emit(*(k if k else (None, None)))
+
+    def contextMenuEvent(self, e):
+        from PySide6.QtWidgets import QMenu
+        it = self.itemAt(e.pos())
+        if it is None:
+            return
+        kind, key = it.data(0, ROLE) or (None, None)
+        if kind != "run":
+            return
+        m = QMenu(self)
+        for act, txt in (("analyse", "Open in Analysis"), ("compare", "Compare with all other runs"),
+                         ("rename", "Rename…"), ("delete", "Delete…")):
+            m.addAction(txt, lambda a=act: self.runAction.emit(a, key))
+        m.exec(e.globalPos())

@@ -1,0 +1,89 @@
+"""Preflight: everything that should be true before a (minutes-long) simulation starts.
+
+Each check returns (level, message, fix) with level in ok | warn | error and fix a
+short action id the UI can offer as a button ("add_driver", "set_axis", ...).
+Errors block the run; warnings are shown but allowed.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..drivers import DriverLibrary
+from .model import Project
+
+
+def listening_axis(p: Project):
+    """(ref, forward, up, source) as the simulation will use them."""
+    s = p.sweep
+    if s.forward:
+        return s.ref, s.forward, s.up or [0.0, 1.0, 0.0], "custom"
+    if p.drivers:
+        d = p.drivers[0]
+        return None, list(d.axis), [0.0, 1.0, 0.0], f"from {d.label}"
+    return None, None, None, "undefined"
+
+
+def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str, str]]:
+    lib = lib or DriverLibrary()
+    out = []
+    enc = p.enclosure
+    if enc.kind == "wizard" and not enc.params:
+        out.append(("error", "No enclosure yet.", "new_enclosure"))
+    elif enc.kind in ("step", "stl"):
+        out.append(("ok", f"Enclosure: {enc.asset} ({enc.units}).", "orient"))
+    else:
+        out.append(("ok", "Enclosure from the design wizard.", ""))
+    if not p.drivers:
+        out.append(("error", "No drivers placed: click a panel to mount one.", "add_driver"))
+    else:
+        bad = []
+        for d in p.drivers:
+            try:
+                lib.get(d.driver_id)
+            except KeyError:
+                bad.append(d.label)
+        if bad:
+            out.append(("error", f"Unknown driver model for {', '.join(bad)}.", "edit_driver"))
+        else:
+            out.append(("ok", f"{len(p.drivers)} driver(s) placed.", "add_driver"))
+        # overlapping drivers
+        for i, a in enumerate(p.drivers):
+            for b in p.drivers[i + 1:]:
+                try:
+                    ra, rb = lib.get(a.driver_id).piston_radius, lib.get(b.driver_id).piston_radius
+                except KeyError:
+                    continue
+                if np.linalg.norm(np.subtract(a.center, b.center)) < 0.9 * (ra + rb):
+                    out.append(("error", f"{a.label} and {b.label} overlap.", "edit_driver"))
+        if len({d.label for d in p.drivers}) != len(p.drivers):
+            out.append(("error", "Two drivers share a label; rename one.", "edit_driver"))
+    ref, fwd, up, src = listening_axis(p)
+    if fwd is None:
+        out.append(("warn", "Listening axis not defined yet (uses the first driver's axis once placed).", "set_axis"))
+    else:
+        out.append(("ok", f"Listening axis: {src}.", "set_axis"))
+    probes = list(p.sweep.probes)
+    if enc.kind in ("step", "stl") and not any(pr.get("role") == "port" for pr in probes):
+        out.append(("warn", "No port / line-mouth probe: port air speed and port output won't be available "
+                            "(optional for sealed boxes).", "add_port_probe"))
+    s = p.sweep
+    if s.f_min >= s.f_max:
+        out.append(("error", "Sweep start must be below its end.", "edit_sweep"))
+    if p.mesh.f_max < s.f_max * 0.999:
+        out.append(("warn", f"The mesh resolves up to {p.mesh.f_max:.0f} Hz but the sweep goes to {s.f_max:.0f} Hz.",
+                    "edit_mesh"))
+    if p.drivers:
+        try:
+            fs = min(lib.get(d.driver_id).Fs for d in p.drivers)
+            if s.f_min > 0.6 * fs:
+                out.append(("warn", f"The sweep starts at {s.f_min:.0f} Hz, above the bass region of the drivers "
+                                    f"(lowest Fs {fs:.0f} Hz).", "edit_sweep"))
+        except KeyError:
+            pass
+    n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1 if s.f_min < s.f_max else 0
+    out.append(("ok", f"{n} frequencies, {s.f_min:g}–{s.f_max:g} Hz.", "edit_sweep"))
+    return out
+
+
+def blocking(items) -> bool:
+    return any(l == "error" for l, _, _ in items)

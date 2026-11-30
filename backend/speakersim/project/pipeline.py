@@ -58,13 +58,16 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
     p = doc.project
     enc = p.enclosure
     if enc.kind == "stl":
-        return "stl", sb.load_stl(str(doc.asset_path(enc.asset)), enc.units)
+        from ..geometry.orient import orient_trimesh
+        m = sb.load_stl(str(doc.asset_path(enc.asset)), enc.units)
+        return "stl", orient_trimesh(m, enc.rotations, enc.recenter)
     if enc.kind == "wizard":
         if not enc.params:
             return "none", None
         solid = wizard.build_solid(enc.params)
     elif enc.kind == "step":
-        solid = ob.load_step(str(doc.asset_path(enc.asset)), enc.units)
+        from ..geometry.orient import orient_occ
+        solid = orient_occ(ob.load_step(str(doc.asset_path(enc.asset)), enc.units), enc.rotations, enc.recenter)
     else:
         raise ValueError(f"unknown enclosure kind '{enc.kind}'")
     if cut_holes and placements:

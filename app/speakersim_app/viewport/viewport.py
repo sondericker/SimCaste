@@ -87,6 +87,7 @@ class Viewport(QWidget):
             self._bounds = pd.bounds
         for pl, drv in zip(placements, drivers):
             self._add_driver(pl, drv)
+        self._add_overlays(doc, placements)
         if reset_camera:
             self.view_iso()
         self.plotter.render()
@@ -109,6 +110,63 @@ class Viewport(QWidget):
         self._actors["edges"] = self.plotter.add_mesh(edges, name="edges", color=t.edge,
                                                       line_width=1.2, opacity=0.9 if not self.xray else 0.5,
                                                       pickable=False)
+
+    def _add_overlays(self, doc, placements):
+        """Listening-axis arrow and probe markers."""
+        from speakersim.project import preflight
+        from speakersim.project.pipeline import probes_for
+        t = theme.current()
+        p = doc.project
+        b = self._bounds
+        size = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) if b else 0.5
+        ref, fwd, up, _src = preflight.listening_axis(p)
+        if fwd is not None:
+            if ref is None and placements:
+                ref = placements[0].front_center
+            if ref is not None:
+                ref = np.asarray(ref, float)
+                fwd = np.asarray(fwd, float) / np.linalg.norm(fwd)
+                L = size * 0.9
+                arrow = pv.Arrow(start=ref, direction=fwd, scale=L, tip_length=0.12, shaft_radius=0.012,
+                                 tip_radius=0.035)
+                self.plotter.add_mesh(arrow, color=theme.BRAND_RED, opacity=0.9, name="axis", pickable=False)
+                self.plotter.add_point_labels([ref + fwd * L * 1.04], ["on-axis"], font_size=10, text_color="#ffffff",
+                                              shape_color="#000000", shape_opacity=0.6, show_points=False,
+                                              name="axis_label", always_visible=True)
+        try:
+            probes = probes_for(p)
+        except Exception:
+            probes = []
+        for k, pr in enumerate(probes):
+            name = f"probe_{k}"
+            if pr.kind == "disc":
+                n = np.asarray(pr.normal, float)
+                self.plotter.add_mesh(pv.Disc(center=pr.center, inner=0, outer=pr.radius, normal=n, c_res=48),
+                                      color="#f4f4f5", opacity=0.55, name=name, pickable=False)
+                self.plotter.add_mesh(pv.Arrow(start=pr.center, direction=n, scale=max(pr.radius * 2.2, 0.04)),
+                                      color="#f4f4f5", opacity=0.7, name=name + "_dir", pickable=False)
+            elif pr.kind == "point":
+                self.plotter.add_mesh(pv.Sphere(radius=size * 0.012, center=pr.center), color="#f4f4f5",
+                                      name=name, pickable=False)
+            elif pr.kind == "line" and len(pr.path) > 1:
+                self.plotter.add_mesh(pv.lines_from_points(np.asarray(pr.path, float)), color="#f4f4f5",
+                                      line_width=2, opacity=0.6, name=name, pickable=False)
+
+    def show_mesh(self, mesh):
+        """Mesh preview: the air-domain tetrahedra cut in half, edges shown."""
+        t = theme.current()
+        cells = np.hstack([np.full((len(mesh.tets), 1), 4), mesh.tets]).ravel()
+        grid = pv.UnstructuredGrid(cells, np.full(len(mesh.tets), pv.CellType.TETRA), mesh.points)
+        c = np.asarray(self._bounds and [(self._bounds[0] + self._bounds[1]) / 2, 0, 0] or [0, 0, 0])
+        cut = grid.clip(normal="x", origin=(c[0], 0, 0), crinkle=True)
+        self.plotter.remove_actor("mesh_preview")
+        self.plotter.add_mesh(cut, name="mesh_preview", show_edges=True, color=t.raised, edge_color=t.text_dim,
+                              opacity=0.35, pickable=False)
+        self.plotter.render()
+
+    def clear_mesh(self):
+        self.plotter.remove_actor("mesh_preview")
+        self.plotter.render()
 
     def _add_driver(self, pl, drv):
         t = theme.current()

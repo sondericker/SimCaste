@@ -25,6 +25,7 @@ QUALITY = {"Quick preview": 4.0, "Standard": 5.0, "Fine": 6.0, "Very fine": 8.0}
 class Inspector(QScrollArea):
     changed = Signal(str)
     deleteDriver = Signal(str)
+    requestAction = Signal(str)  # setup-panel action ids (axis_pick, axis_driver, port_probe, ...)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -79,6 +80,12 @@ class Inspector(QScrollArea):
             for d in p.drivers:
                 self._ro(form, d.label, d.driver_id)
             lay.addStretch(1)
+        elif kind == "axis":
+            self._axis(p)
+        elif kind == "probes":
+            self._probes(p)
+        elif kind == "probe":
+            self._probe(p, key)
         elif kind == "mesh":
             self._mesh(p)
         elif kind == "sweep":
@@ -153,6 +160,9 @@ class Inspector(QScrollArea):
             ax.setCurrentText(cur)
         ax.currentTextChanged.connect(lambda n: n in AXES and self._set_driver(d, axis=list(map(float, AXES[n]))))
         form.addRow("Fires toward", ax)
+        flip = QPushButton("Flip direction (mount on the other side)")
+        flip.clicked.connect(lambda: self._set_driver(d, axis=[-float(x) for x in d.axis]))
+        form.addRow(flip)
         hole = QCheckBox("Cut a mounting hole through the panel")
         hole.setChecked(d.cut_hole)
         hole.toggled.connect(lambda v: self._set_driver(d, cut_hole=v))
@@ -183,6 +193,92 @@ class Inspector(QScrollArea):
         for k, v in kw.items():
             setattr(d, k, v)
         self.changed.emit("driver")
+
+    # ------------------------------------------------------------------ listening axis
+    def _axis(self, p):
+        from speakersim.project import preflight
+        s = p.sweep
+        ref, fwd, up, src = preflight.listening_axis(p)
+        lay, form = self._page("Listening axis", "On-axis direction and reference point for SPL, polars, spinorama "
+                                                 "and directivity. Shown as the pink arrow in the 3D view.")
+        self._ro(form, "Source", src.capitalize())
+        row = QHBoxLayout()
+        for txt, act in (("From a driver…", "axis_driver"), ("Pick a panel", "axis_pick")):
+            b = QPushButton(txt); b.clicked.connect(lambda _=False, a=act: self.requestAction.emit(a)); row.addWidget(b)
+        lay.addLayout(row)
+        if s.forward:
+            f2 = QFormLayout(); lay.addLayout(f2)
+            for k, nm in enumerate("XYZ"):
+                sp, sc = self._len_spin((s.ref or [0, 0, 0])[k])
+                sp.valueChanged.connect(lambda v, k=k, sc=sc: self._set_vec(s, "ref", k, v * sc))
+                f2.addRow(f"Reference {nm}", sp)
+            d = QComboBox(); d.addItems(list(AXES))
+            cur = next((n for n, v in AXES.items() if np.allclose(v, s.forward, atol=1e-3)), None)
+            if cur is None:
+                d.addItem("Custom"); d.setCurrentIndex(d.count() - 1)
+            else:
+                d.setCurrentText(cur)
+            d.currentTextChanged.connect(lambda n: n in AXES and self._set(s, "sweep", forward=list(map(float, AXES[n]))))
+            f2.addRow("Direction", d)
+            u = QComboBox(); u.addItems(["+Y (top)", "+Z (front)", "+X (right side)"])
+            u.setCurrentIndex({(0, 1, 0): 0, (0, 0, 1): 1, (1, 0, 0): 2}.get(tuple(int(round(x)) for x in (s.up or [0, 1, 0])), 0))
+            u.currentIndexChanged.connect(lambda i: self._set(s, "sweep", up=[[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]][i]))
+            f2.addRow("Vertical plane up", u)
+            reset = QPushButton("Follow the first driver instead")
+            reset.clicked.connect(lambda: self._set(s, "sweep", ref=None, forward=None, up=None))
+            lay.addWidget(reset)
+        lay.addStretch(1)
+
+    def _set_vec(self, obj, name, k, v):
+        vec = list(getattr(obj, name) or [0.0, 0.0, 0.0])
+        vec[k] = float(v)
+        setattr(obj, name, vec)
+        self.changed.emit("sweep")
+
+    # ------------------------------------------------------------------ probes
+    def _probes(self, p):
+        lay, form = self._page("Probes", "Field probes are recorded at every frequency: port air speed and port output "
+                                         "(disc probes), interior pressure (point probes) and line patterns.")
+        row = QHBoxLayout()
+        for txt, act in (("Mark a port opening", "port_probe"), ("Interior probe", "point_probe")):
+            b = QPushButton(txt); b.clicked.connect(lambda _=False, a=act: self.requestAction.emit(a)); row.addWidget(b)
+        lay.addLayout(row)
+        for x in p.sweep.probes:
+            self._ro(form, x.get("name", "Probe"), x.get("kind"))
+        if p.enclosure.kind == "wizard" and p.enclosure.params:
+            from speakersim.geometry import wizard
+            for x in wizard.default_probes(p.enclosure.params):
+                self._ro(form, x["name"], f"{x['kind']} (automatic)")
+        lay.addStretch(1)
+
+    def _probe(self, p, k):
+        x = p.sweep.probes[k]
+        u = p.units
+        lay, form = self._page(x.get("name", "Probe"), {"disc": "Measures volume velocity (air speed) through a disc.",
+                                                        "point": "Records the pressure at a point.",
+                                                        "line": "Records pressure and velocity along a path."}
+                               .get(x.get("kind"), ""))
+        name = QLineEdit(x.get("name", ""))
+        name.editingFinished.connect(lambda: self._set_probe(p, k, name=name.text().strip() or x.get("name")))
+        form.addRow("Name", name)
+        self._ro(form, "Position", fmt_vec(x.get("center", [0, 0, 0]), u))
+        if x.get("kind") == "disc":
+            self._ro(form, "Disc diameter", fmt_len(2 * x.get("radius", 0), u))
+            if x.get("area_eff"):
+                self._ro(form, "Opening area", f"{x['area_eff'] * 1e4:.1f} cm²")
+        delete = QPushButton("Remove this probe")
+        delete.clicked.connect(lambda: self._del_probe(p, k))
+        lay.addSpacing(8); lay.addWidget(delete)
+        lay.addStretch(1)
+
+    def _set_probe(self, p, k, **kw):
+        p.sweep.probes[k].update(kw)
+        self.changed.emit("probe")
+
+    def _del_probe(self, p, k):
+        del p.sweep.probes[k]
+        self.changed.emit("probe")
+        self.show_item(self.doc, "probes", None)
 
     # ------------------------------------------------------------------ mesh
     def _mesh(self, p):

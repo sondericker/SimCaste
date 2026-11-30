@@ -27,6 +27,7 @@ from .viewport import Viewport
 
 log = logging.getLogger("speakersim.app")
 MAX_RECENT = 8
+LAYOUT_VERSION = 3  # bump when docks change so stale saved layouts are ignored
 
 
 class MainWindow(QMainWindow):
@@ -66,12 +67,22 @@ class MainWindow(QMainWindow):
         self.inspector = Inspector()
         self.inspector.changed.connect(self._inspector_changed)
         self.inspector.deleteDriver.connect(self._delete_driver)
+        self.inspector.requestAction.connect(lambda a: self._setup_action(a))
         self.viewport.facePicked.connect(self._face_picked)
         self.log_panel = LogPanel()
         self.d_tree = self._dock("Project", self.tree, Qt.LeftDockWidgetArea)
         self.d_insp = self._dock("Properties", self.inspector, Qt.RightDockWidgetArea)
         self.d_log = self._dock("Log", self.log_panel, Qt.BottomDockWidgetArea)
-        self.resizeDocks([self.d_tree, self.d_insp], [270, 320], Qt.Horizontal)
+        from .panels.setup_panel import SetupPanel
+        self.setup = SetupPanel()
+        self.setup.action.connect(self._setup_action)
+        self.d_setup = self._dock("Setup", self.setup, Qt.LeftDockWidgetArea)
+        self.tabifyDockWidget(self.d_tree, self.d_setup)
+        self.tree.setMinimumWidth(300)
+        self.setup.setMinimumWidth(330)
+        self.inspector.setMinimumWidth(340)
+        self.tree.runAction.connect(self._run_action)
+        self.resizeDocks([self.d_tree, self.d_insp], [350, 360], Qt.Horizontal)
         self.resizeDocks([self.d_log], [190], Qt.Vertical)
         self._default_state = self.saveState()
 
@@ -133,6 +144,13 @@ class MainWindow(QMainWindow):
                           tip="Use your own CAD model of the enclosure")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
                               tip="Add a driver, then click the panel in the 3D view where it mounts")
+        self.a_undo = A("&Undo", self.undo, "Ctrl+Z")
+        self.a_redo = A("&Redo", self.redo, "Ctrl+Y")
+        self.a_axis_pick = A("Set on-axis from a panel", lambda: self._start_pick("axis"))
+        self.a_axis_drv = A("Set on-axis from a driver…", self.axis_from_driver)
+        self.a_port = A("Mark a port opening", lambda: self._start_pick("port"))
+        self.a_point = A("Add interior probe", lambda: self._start_pick("point"))
+        self.a_mesh = A("Preview mesh", self.preview_mesh, "M")
         self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
                            tip="Browse, add and edit drivers (Thiele-Small parameters)")
 
@@ -147,6 +165,12 @@ class MainWindow(QMainWindow):
         m.addActions([self.a_save, self.a_save_as])
         m.addSeparator()
         m.addAction(self.a_quit)
+        m = mb.addMenu("&Edit")
+        m.addActions([self.a_undo, self.a_redo])
+        m = mb.addMenu("&Design")
+        m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
+        m.addSeparator()
+        m.addAction(self.a_mesh)
         m = mb.addMenu("&Drivers")
         m.addAction(self.a_add_driver)
         m.addAction(self.a_drivers)
@@ -157,7 +181,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_xray, self.a_clip])
         m.addSeparator()
-        for d in (self.d_tree, self.d_insp, self.d_log):
+        for d in (self.d_tree, self.d_setup, self.d_insp, self.d_log):
             m.addAction(d.toggleViewAction())
         m.addAction(self.a_reset_layout)
         m.addSeparator()
@@ -223,7 +247,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(g)
         s = self.settings.value("windowState")
         if isinstance(s, QByteArray):
-            self.restoreState(s)
+            self.restoreState(s, LAYOUT_VERSION)
         th = self.settings.value("theme", "dark")
         self.a_dark.setChecked(th == "dark"); self.a_light.setChecked(th == "light")
 
@@ -264,6 +288,10 @@ class MainWindow(QMainWindow):
         self.units_combo.setCurrentText(doc.project.units)
         self.units_combo.blockSignals(False)
         self._refresh_all(reset_camera=True)
+        self._reset_history()
+        from speakersim.project import preflight
+        (self.d_setup if preflight.blocking(preflight.checks(doc.project)) or not doc.project.runs
+         else self.d_tree).raise_()
         self._update_title()
 
     def new_document(self, example=False):
@@ -288,9 +316,11 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ design editing
     def _inspector_changed(self, kind):
+        self._record_undo()
         self._mark_dirty()
+        self.setup.refresh(self.doc, self.runner.running)
         cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
-        if kind == "driver":
+        if kind in ("driver", "sweep", "probe"):
             self.viewport.show_document(self.doc)
         self.tree.blockSignals(True)
         self.tree.populate(self.doc)
@@ -302,9 +332,27 @@ class MainWindow(QMainWindow):
 
     def _delete_driver(self, inst_id):
         self.doc.project.drivers = [d for d in self.doc.project.drivers if d.id != inst_id]
-        self._mark_dirty()
-        self._refresh_all()
+        self._changed("driver removed")
         self.tree.select("drivers")
+
+    # ------------------------------------------------------------------ picking (drivers, axis, probes)
+    PICK_HINTS = {
+        "driver": "Click the panel where the driver mounts. Clicking inside an existing cut-out centres it there.",
+        "axis": "Click a panel: on-axis becomes perpendicular to it, starting at the click point.",
+        "port": "Click the rim (or face) of a port or line-mouth opening.",
+        "point": "Click an inside wall: the probe goes 5 cm into the air from there.",
+    }
+
+    def _start_pick(self, mode, payload=None):
+        self.set_mode("design")
+        self._pick = (mode, payload)
+        if not self.viewport.start_pick():
+            self._pick = None
+            QMessageBox.information(self, "Nothing to pick", "Create or import an enclosure first.")
+            return
+        hint = self.PICK_HINTS[mode]
+        self.log_panel.set_progress(None, hint + "  (Esc cancels)")
+        self.statusBar().showMessage(hint, 10000)
 
     def add_driver(self):
         from PySide6.QtWidgets import QInputDialog
@@ -312,73 +360,288 @@ class MainWindow(QMainWindow):
         recs = DriverLibrary().records()
         names = [f"{r.get('manufacturer', '')} {r.get('model', '')}".strip()
                  + ("  (placeholder)" if r.get("generic") else "") for r in recs]
-        name, ok = QInputDialog.getItem(self, "Add driver", "Driver model:", names, 0, False)
-        if not ok:
-            return
-        self._pending_driver = recs[names.index(name)]["id"]
-        self.set_mode("design")
-        if not self.viewport.start_pick():
-            self._pending_driver = None
-            QMessageBox.information(self, "Add driver", "Create or import an enclosure first.")
-            return
-        self.log_panel.set_progress(None, "Click the panel in the 3D view where the driver mounts (Esc cancels)")
-        self.statusBar().showMessage("Click a panel face to mount the driver", 8000)
+        last = self.settings.value("lastDriver", "")
+        start = next((i for i, r in enumerate(recs) if r["id"] == last), 0)
+        name, ok = QInputDialog.getItem(self, "Add driver", "Driver model:", names, start, False)
+        if ok:
+            did = recs[names.index(name)]["id"]
+            self.settings.setValue("lastDriver", did)
+            self._start_pick("driver", did)
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Escape and getattr(self, "_pending_driver", None):
+        if e.key() == Qt.Key_Escape and getattr(self, "_pick", None):
             self.viewport.stop_pick()
-            self._pending_driver = None
-            self.log_panel.set_progress(None, "Driver placement cancelled")
+            self._pick = None
+            self.log_panel.set_progress(None, "Picking cancelled")
             return
         super().keyPressEvent(e)
 
     def _face_picked(self, fid, pos, normal):
-        did = getattr(self, "_pending_driver", None)
-        if not did:
+        pick = getattr(self, "_pick", None)
+        if not pick:
             return
+        self._pick = None
+        mode, payload = pick
+        from speakersim.geometry.tessellate import nearest_opening
         from speakersim.project import DriverInstance
         p = self.doc.project
+        pos, normal = np.asarray(pos, float), np.asarray(normal, float)
         wall = p.enclosure.params.get("wall", 0.019) if p.enclosure.kind == "wizard" else 0.019
-        center = (np.asarray(pos) - np.asarray(normal) * wall / 2).tolist()
-        labels = {d.label for d in p.drivers}
-        label = next(f"Driver {k}" for k in range(1, 200) if f"Driver {k}" not in labels)
-        inst = DriverInstance(label=label, driver_id=did, center=center, axis=[float(x) for x in normal],
-                              cut_hole=p.enclosure.kind != "stl")
-        p.drivers.append(inst)
-        self._pending_driver = None
-        self._mark_dirty()
-        self._refresh_all()
-        self.tree.select("driver", inst.id)
-        self.log_panel.append("INFO", f"mounted {label} ({did}) on face {fid}")
+        if mode == "driver":
+            op = nearest_opening(self.viewport.surface, pos) if self.viewport.surface is not None else None
+            snapped = op is not None
+            c = op["center"] if snapped else pos
+            n = op["normal"] if snapped else normal
+            center = (c - n * wall / 2).tolist()
+            labels = {d.label for d in p.drivers}
+            label = next(f"Driver {k}" for k in range(1, 200) if f"Driver {k}" not in labels)
+            inst = DriverInstance(label=label, driver_id=payload, center=center, axis=[float(x) for x in n],
+                                  cut_hole=not snapped and p.enclosure.kind != "stl")
+            p.drivers.append(inst)
+            self._changed(f"mounted {label}" + (f" centred on an existing cut-out (Ø {2 * op['radius'] * 1000:.0f} mm)"
+                                                if snapped else ""))
+            self.tree.select("driver", inst.id)
+        elif mode == "axis":
+            p.sweep.ref = pos.tolist()
+            p.sweep.forward = normal.tolist()
+            p.sweep.up = [0.0, 1.0, 0.0] if abs(normal[1]) < 0.9 else [0.0, 0.0, 1.0]
+            self._changed("listening axis set perpendicular to the picked panel")
+            self.tree.select("axis")
+        elif mode == "port":
+            op = nearest_opening(self.viewport.surface, pos) if self.viewport.surface is not None else None
+            if op is None:
+                QMessageBox.information(self, "No opening found", "Click on or just inside the rim of the port opening.")
+                return
+            r = op["radius"]
+            n = op["normal"]  # outward from the panel
+            k = sum(1 for x in p.sweep.probes if x.get("role") == "port") + 1
+            # measure inside the duct (plane flow), ~1 equivalent radius in from the mouth
+            center = (op["center"] - n * max(r, wall * 1.5)).tolist()
+            p.sweep.probes.append({"name": f"Port {k}", "kind": "disc", "role": "port", "center": center,
+                                   "normal": [float(x) for x in n], "radius": float(r * 0.95 if op["circular"] else r * 0.8),
+                                   "area_eff": float(op["area"])})
+            self._changed(f"port probe added (opening ≈ {op['area'] * 1e4:.0f} cm²)")
+            self.tree.select("probes")
+        elif mode == "point":
+            k = sum(1 for x in p.sweep.probes if x.get("kind") == "point") + 1
+            center = (pos - normal * 0.05).tolist()  # 5 cm into the air (normal points out of the solid)
+            p.sweep.probes.append({"name": f"Interior {k}", "kind": "point", "role": "box", "center": center})
+            self._changed("interior probe added")
+            self.tree.select("probes")
+
+    def axis_from_driver(self):
+        from PySide6.QtWidgets import QInputDialog
+        p = self.doc.project
+        if not p.drivers:
+            QMessageBox.information(self, "No drivers", "Place a driver first.")
+            return
+        names = [d.label for d in p.drivers]
+        name, ok = QInputDialog.getItem(self, "Listening axis", "On-axis follows the axis of:", names, 0, False)
+        if not ok:
+            return
+        d = p.drivers[names.index(name)]
+        ax = np.asarray(d.axis, float)
+        p.sweep.ref = (np.asarray(d.center) + ax * d.thickness / 2).tolist()
+        p.sweep.forward = ax.tolist()
+        p.sweep.up = [0.0, 1.0, 0.0] if abs(ax[1]) < 0.9 else [0.0, 0.0, 1.0]
+        self._changed(f"listening axis follows {d.label}")
+        self.tree.select("axis")
 
     def import_cad(self):
         start = self.settings.value("lastDir", str(Path.home()))
         path, _ = QFileDialog.getOpenFileName(self, "Import enclosure", start, "CAD (*.step *.stp *.stl)")
-        if not path:
-            return
+        if path:
+            self._import_path(path)
+
+    def _import_path(self, path, reopen=False):
         from .panels.import_dialog import ImportDialog
         dlg = ImportDialog(path, self)
+        if reopen:
+            enc = self.doc.project.enclosure
+            dlg.units.setCurrentText(enc.units)
+            dlg.rotations = [list(r) for r in enc.rotations]
+            dlg._draw(); dlg._show_size()
         if not dlg.exec():
             return
         spec = dlg.result_spec()
-        if self.doc is None or self._is_empty():
-            self._set_document(ProjectDocument(Project(name=Path(path).stem,
-                                                       units=self.settings.value("units", "in"))))
-        p = self.doc.project
-        if p.drivers and QMessageBox.question(self, "Replace enclosure",
-                                              "Remove the drivers placed on the previous enclosure?") == QMessageBox.Yes:
-            p.drivers = []
         from speakersim.project import EnclosureSpec
-        asset = self.doc.add_asset(path)
+        if not reopen:
+            if self.doc is None or self._is_empty():
+                self._set_document(ProjectDocument(Project(name=Path(path).stem,
+                                                           units=self.settings.value("units", "in"))))
+            p = self.doc.project
+            if p.drivers and QMessageBox.question(self, "Replace enclosure",
+                                                  "Remove the drivers placed on the previous enclosure?") \
+                    == QMessageBox.Yes:
+                p.drivers = []
+            asset = self.doc.add_asset(path)
+            self.settings.setValue("lastDir", str(Path(path).parent))
+        else:
+            p = self.doc.project
+            asset = p.enclosure.asset
         p.enclosure = EnclosureSpec(kind=spec["kind"], asset=asset, units=spec["units"],
-                                    voxel_pitch=spec["voxel_pitch"], max_wall_thickness=spec["max_wall_thickness"])
-        for d in p.drivers:
-            d.cut_hole = spec["kind"] == "step"
-        self.settings.setValue("lastDir", str(Path(path).parent))
-        self._mark_dirty()
-        self._refresh_all(reset_camera=True)
+                                    voxel_pitch=spec["voxel_pitch"], max_wall_thickness=spec["max_wall_thickness"],
+                                    rotations=spec["rotations"])
+        if not reopen:
+            p.sweep.ref = p.sweep.forward = p.sweep.up = None
+            p.sweep.probes = []
+        self._changed(f"enclosure {asset}: units {spec['units']}, orientation {spec['rotations'] or 'as exported'}",
+                      reset_camera=True)
         self.set_mode("design")
-        self.log_panel.append("INFO", f"imported {asset} ({spec['units']}); add drivers with Drivers ▸ Add driver")
+        self.d_setup.raise_()
+
+    def reorient(self):
+        enc = self.doc.project.enclosure
+        if enc.kind in ("step", "stl"):
+            self._import_path(str(self.doc.asset_path(enc.asset)), reopen=True)
+
+    # ------------------------------------------------------------------ setup actions
+    def _setup_action(self, key):
+        acts = {"orient": self.reorient, "wizard": self.design_wizard, "import": self.import_cad,
+                "add_driver": self.add_driver, "library": self.driver_library,
+                "axis_driver": self.axis_from_driver, "axis_pick": lambda: self._start_pick("axis"),
+                "axis_edit": lambda: self.tree.select("axis"),
+                "port_probe": lambda: self._start_pick("port"), "point_probe": lambda: self._start_pick("point"),
+                "edit_sweep": lambda: self.tree.select("sweep"), "edit_mesh": lambda: self.tree.select("mesh"),
+                "preview_mesh": self.preview_mesh, "run": self.run_simulation}
+        fn = acts.get(key)
+        if fn:
+            fn()
+
+    def preview_mesh(self):
+        from PySide6.QtCore import QThread, Signal as _Sig
+        from speakersim.project.pipeline import build_mesh, resolve_drivers
+
+        doc = self.doc
+
+        class _W(QThread):
+            done = _Sig(object, str)
+
+            def run(self_):
+                try:
+                    pl, _ = resolve_drivers(doc.project)
+                    m = build_mesh(doc, pl)
+                    self_.done.emit(m, "")
+                except Exception as e:  # noqa: BLE001
+                    self_.done.emit(None, str(e))
+
+        self.log_panel.set_progress(0.0, "building mesh preview…")
+        self._mesh_worker = _W(self)
+        self._mesh_worker.done.connect(self._mesh_ready)
+        self._mesh_worker.start()
+
+    def _mesh_ready(self, mesh, err):
+        self.log_panel.set_progress(None, "")
+        if mesh is None:
+            self.log_panel.append("ERROR", f"mesh preview failed: {err}")
+            QMessageBox.warning(self, "Mesh preview failed", err)
+            return
+        e = np.sort(np.vstack([mesh.tets[:, [0, 1]], mesh.tets[:, [0, 2]], mesh.tets[:, [0, 3]],
+                               mesh.tets[:, [1, 2]], mesh.tets[:, [1, 3]], mesh.tets[:, [2, 3]]]), axis=1)
+        n_edges = len(np.unique(e, axis=0))
+        dofs = len(mesh.points) + n_edges  # P2: vertices + edge midpoints
+        nf = int(np.ceil(np.log2(self.doc.project.sweep.f_max / self.doc.project.sweep.f_min)
+                         * self.doc.project.sweep.points_per_octave)) + 1
+        est = (dofs / 12131) ** 1.6 * 17.0 * nf / 53  # scaled from the validated example
+        self.viewport.show_mesh(mesh)
+        msg = (f"Mesh preview: {len(mesh.points):,} nodes · {len(mesh.tets):,} tetrahedra · ≈{dofs:,} unknowns · "
+               f"estimated solve ≈ {max(est, 5):.0f} s for {nf} frequencies")
+        self.log_panel.append("OK", msg)
+        self.log_panel.set_progress(None, msg)
+
+    # ------------------------------------------------------------------ change tracking + undo
+    def _changed(self, message="", reset_camera=False):
+        """A committed design edit: refresh views, record undo, mark dirty."""
+        self._record_undo()
+        self._mark_dirty()
+        cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
+        self._refresh_all(reset_camera=reset_camera)
+        if cur:
+            self.tree.select(*cur)
+        if message:
+            self.log_panel.append("INFO", message)
+
+    def _state(self):
+        d = self.doc.project.to_dict()
+        d.pop("runs", None)
+        return d
+
+    def _reset_history(self):
+        self._history = [self._state()] if self.doc else []
+        self._hist_i = len(self._history) - 1
+        self._update_undo_actions()
+
+    def _record_undo(self, coalesce_ms=700):
+        import time
+        st = self._state()
+        if not hasattr(self, "_history"):
+            self._reset_history()
+        if self._history and st == self._history[self._hist_i]:
+            return
+        now = time.time()
+        self._history = self._history[:self._hist_i + 1]
+        if getattr(self, "_last_rec", 0) and now - self._last_rec < coalesce_ms / 1000 and len(self._history) > 1:
+            self._history[-1] = st  # coalesce rapid spin-box edits into one step
+        else:
+            self._history.append(st)
+        self._history = self._history[-100:]
+        self._hist_i = len(self._history) - 1
+        self._last_rec = now
+        self._update_undo_actions()
+
+    def _restore(self, i):
+        st = dict(self._history[i])
+        runs = self.doc.project.runs
+        self.doc.project = Project.from_dict({**st, "runs": []})
+        self.doc.project.runs = runs
+        self._hist_i = i
+        self._last_rec = 0
+        self._mark_dirty()
+        self._refresh_all()
+        self._update_undo_actions()
+
+    def undo(self):
+        if getattr(self, "_hist_i", 0) > 0:
+            self._restore(self._hist_i - 1)
+            self.log_panel.append("INFO", "undo")
+
+    def redo(self):
+        if hasattr(self, "_history") and self._hist_i < len(self._history) - 1:
+            self._restore(self._hist_i + 1)
+            self.log_panel.append("INFO", "redo")
+
+    def _update_undo_actions(self):
+        if hasattr(self, "a_undo"):
+            self.a_undo.setEnabled(getattr(self, "_hist_i", 0) > 0)
+            self.a_redo.setEnabled(hasattr(self, "_history") and self._hist_i < len(self._history) - 1)
+
+    # ------------------------------------------------------------------ runs
+    def _run_action(self, action, run_id):
+        from PySide6.QtWidgets import QInputDialog
+        p = self.doc.project
+        rec = next((r for r in p.runs if r.id == run_id), None)
+        if rec is None:
+            return
+        if action == "rename":
+            name, ok = QInputDialog.getText(self, "Rename run", "Name:", text=rec.name)
+            if ok and name.strip():
+                rec.name = name.strip()
+                self._mark_dirty()
+                self._refresh_all()
+        elif action == "delete":
+            if QMessageBox.question(self, "Delete run", f"Delete '{rec.name}' and its results?") == QMessageBox.Yes:
+                self.doc.delete_run(run_id)
+                self._mark_dirty()
+                self._refresh_all()
+        elif action == "analyse":
+            self.analysis.set_document(self.doc, run_id)
+            self.set_mode("analysis")
+        elif action == "compare":
+            others = [r.id for r in p.runs if r.id != run_id]
+            self.analysis.set_document(self.doc, run_id)
+            self.analysis.session.set_overlays(others)
+            self.analysis._fill_overlays()
+            self.set_mode("analysis")
 
     def driver_library(self):
         from .panels.driver_library import DriverLibraryDialog
@@ -469,6 +732,7 @@ class MainWindow(QMainWindow):
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
         self.log_panel.set_progress(None, "Ready" if p.drivers else "")
+        self.setup.refresh(self.doc, self.runner.running)
         if self.tree.currentItem() is None:
             self.tree.select("enclosure")
 
@@ -481,6 +745,7 @@ class MainWindow(QMainWindow):
         w = {"welcome": self.welcome, "design": self.viewport, "analysis": self.analysis}[mode]
         self.stack.setCurrentWidget(w)
         self.d_tree.setVisible(mode == "design")
+        self.d_setup.setVisible(mode == "design")
         self.d_insp.setVisible(mode == "design")
         self.d_log.setVisible(mode == "design")
         for k, b in self.mode_btns.items():
@@ -505,8 +770,13 @@ class MainWindow(QMainWindow):
         if self.runner.running:
             return
         p = self.doc.project
-        if not p.drivers:
-            QMessageBox.information(self, "Nothing to simulate", "Add an enclosure and at least one driver first.")
+        from speakersim.project import preflight
+        items = preflight.checks(p)
+        if preflight.blocking(items):
+            QMessageBox.warning(self, "Not ready to simulate",
+                                "Fix these first:\n\n" + "\n".join(f"• {m}" for l, m, _ in items if l == "error"))
+            self.set_mode("design")
+            self.d_setup.raise_()
             return
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
         self.d_log.raise_()
@@ -554,7 +824,7 @@ class MainWindow(QMainWindow):
             e.ignore(); return
         self.settings.setValue("geometry", self.saveGeometry())
         if self.doc is not None and self.mode == "design" and not self._is_empty():  # only persist the design layout
-            self.settings.setValue("windowState", self.saveState())
+            self.settings.setValue("windowState", self.saveState(LAYOUT_VERSION))
         if self.doc:
             self.doc.close()
         self.viewport.close()
