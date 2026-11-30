@@ -5,7 +5,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from speakersim.project.jobs import SimulationJob
+from speakersim.project.jobs import ParamSweepJob, SimulationJob
 
 STAGE_WEIGHT = {"geometry": (0.00, 0.03), "mesh": (0.03, 0.12), "assemble": (0.12, 0.15),
                 "solve": (0.15, 0.98), "save": (0.98, 1.00)}
@@ -16,6 +16,7 @@ class JobRunner(QObject):
     log = Signal(str, str)  # level, text
     finished = Signal(object)  # RunRecord
     failed = Signal(str, str)  # message, traceback
+    sweepFinished = Signal(list)  # [RunRecord] of a parameter sweep
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -37,6 +38,14 @@ class JobRunner(QObject):
         self._solve_t0 = None
         self.timer.start()
         self.progress.emit(0.0, "starting simulation process")
+
+    def start_sweep(self, doc, path, vals, names, workers=None):
+        self.job = ParamSweepJob(doc, path, vals, names, workers=workers)
+        self.job.start()
+        self._t0 = time.time()
+        self._solve_t0 = None
+        self.timer.start()
+        self.progress.emit(0.0, f"starting a sweep of {len(vals)} runs")
 
     def cancel(self):
         if self.job:
@@ -63,11 +72,19 @@ class JobRunner(QObject):
                 self.progress.emit(total, text)
             elif kind == "log":
                 self.log.emit(m[1], m[2])
+            elif kind == "step":
+                self._solve_t0 = None
+                self.log.emit("INFO", f"sweep step {m[1] + 1}/{m[2]}: {m[3]}")
+            elif kind == "run_done":
+                self.log.emit("OK", f"{m[1]['name']} finished")
             elif kind == "done":
                 self.timer.stop()
                 self.progress.emit(1.0, f"finished in {time.time() - self._t0:.0f} s")
-                rec, self.job = self.job.result, None
-                self.finished.emit(rec)
+                job, self.job = self.job, None
+                if isinstance(job, ParamSweepJob):
+                    self.sweepFinished.emit(list(job.results))
+                else:
+                    self.finished.emit(job.result)
                 return
             elif kind == "error":
                 self.timer.stop()

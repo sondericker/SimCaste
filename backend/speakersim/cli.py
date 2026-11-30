@@ -4,6 +4,11 @@
     run <project.ssim> [--name N]      simulate (in a worker process) and save the run into the file
     info <project.ssim>                show project contents and stored runs
     export <project.ssim> <out_dir>    write on-axis SPL / impedance / excursion CSVs for the latest run
+    report <project.ssim> <out.pdf>    PDF design report of the latest run
+    sweep <project.ssim> [PARAM FROM TO STEPS]
+                                       parameter sweep (SI units: m, Hz); without PARAM it lists the
+                                       sweepable parameters, e.g.
+                                       sweep x.ssim enclosure.params.paraflex.htr_length 0.2 0.3 3
 """
 from __future__ import annotations
 
@@ -85,6 +90,37 @@ def _cmd_report(a):
     print("wrote", write_report(doc, doc.project.runs[-1].id, a.out))
 
 
+def _cmd_sweep(a):
+    from .project import ProjectDocument
+    from .project import param_sweep as ps
+    from .project.jobs import ParamSweepJob
+    doc = ProjectDocument.open(a.project)
+    params = {x["path"]: x for x in ps.sweepable(doc.project)}
+    if not a.param:
+        for x in params.values():
+            print(f"{x['path']:45s} {x['label']:34s} now {ps.format_value(x['value'], x['kind'], 'm')}")
+        return
+    if a.param not in params:
+        sys.exit(f"unknown parameter {a.param}; run without PARAM to list them")
+    x = params[a.param]
+    vals = ps.values(a.lo, a.hi, a.steps, x["kind"])
+    names = [f"{x['label']} = {ps.format_value(v, x['kind'], doc.project.units)}" for v in vals]
+
+    def show(m):
+        if m[0] == "progress":
+            print(f"\r[{m[1]:>8}] {m[2] * 100:5.1f}%  {m[3]:<60}", end="", flush=True)
+        elif m[0] in ("log", "step"):
+            print(f"\n{m[1:]}")
+        elif m[0] == "error":
+            print(f"\nERROR {m[1]}\n{m[2]}")
+
+    job = ParamSweepJob(doc, a.param, vals, names, workers=a.workers)
+    job.start()
+    job.wait(on_message=show)
+    doc.save()
+    print(f"\nsaved {len(job.results)} runs to {doc.path}: " + ", ".join(r.name for r in job.results))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="simcaste", description="SimCaste (Subcaste Sound) command line")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -94,6 +130,10 @@ def main(argv=None):
     s = sub.add_parser("info"); s.add_argument("project"); s.set_defaults(fn=_cmd_info)
     s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir"); s.set_defaults(fn=_cmd_export)
     s = sub.add_parser("report"); s.add_argument("project"); s.add_argument("out"); s.set_defaults(fn=_cmd_report)
+    s = sub.add_parser("sweep"); s.add_argument("project"); s.add_argument("param", nargs="?")
+    s.add_argument("lo", nargs="?", type=float); s.add_argument("hi", nargs="?", type=float)
+    s.add_argument("steps", nargs="?", type=int, default=3); s.add_argument("--workers", type=int)
+    s.set_defaults(fn=_cmd_sweep)
     a = ap.parse_args(argv)
     a.fn(a)
 

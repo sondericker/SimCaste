@@ -41,6 +41,7 @@ class MainWindow(QMainWindow):
         self.runner.log.connect(lambda lvl, m: self.log_panel.append(lvl, m))
         self.runner.finished.connect(self._on_run_finished)
         self.runner.failed.connect(self._on_run_failed)
+        self.runner.sweepFinished.connect(self._on_sweep_finished)
 
         self.setWindowTitle(f"{PRODUCT} — {COMPANY}")
         self.resize(1500, 920)
@@ -172,6 +173,7 @@ class MainWindow(QMainWindow):
         self.a_port = A("Mark a port opening", lambda: self._start_pick("port"))
         self.a_point = A("Add interior probe", lambda: self._start_pick("point"))
         self.a_mesh = A("Preview mesh", self.preview_mesh, "M")
+        self.a_sweep = A("Parameter sweep…", self.parameter_sweep, "Ctrl+Shift+P")
         self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
                            tip="Driver library")
 
@@ -194,6 +196,7 @@ class MainWindow(QMainWindow):
         m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
         m.addSeparator()
         m.addAction(self.a_mesh)
+        m.addAction(self.a_sweep)
         m = mb.addMenu("&Drivers")
         m.addAction(self.a_add_driver)
         m.addAction(self.a_drivers)
@@ -594,6 +597,7 @@ class MainWindow(QMainWindow):
                 "axis_edit": lambda: self.tree.select("axis"),
                 "port_probe": lambda: self._start_pick("port"), "point_probe": lambda: self._start_pick("point"),
                 "line_probe": lambda: self._start_pick("line"),
+                "param_sweep": self.parameter_sweep,
                 "edit_sweep": lambda: self.tree.select("sweep"), "edit_mesh": lambda: self.tree.select("mesh"),
                 "preview_mesh": self.preview_mesh, "run": self.run_simulation}
         fn = acts.get(key)
@@ -879,6 +883,41 @@ class MainWindow(QMainWindow):
         self.d_log.raise_()
         self.log_panel.append("INFO", f"starting simulation of '{p.name}'")
         self.runner.start(self.doc)
+
+    def parameter_sweep(self):
+        if self.runner.running:
+            return
+        p = self.doc.project
+        from speakersim.project import preflight
+        if preflight.blocking(preflight.checks(p)):
+            QMessageBox.warning(self, "Not ready to simulate", "Fix the setup checklist first.")
+            return
+        from .panels.sweep_dialog import SweepDialog
+        last = p.runs[-1].timings.get("wall_s") if p.runs else None
+        dlg = SweepDialog(p, last, self)
+        if not dlg.exec():
+            return
+        path, label, vals, names = dlg.selection()
+        self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
+        self.d_log.raise_()
+        self.log_panel.append("INFO", f"parameter sweep: {label}, {len(vals)} runs")
+        self.runner.start_sweep(self.doc, path, vals, names)
+
+    def _on_sweep_finished(self, recs):
+        self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)
+        self._mark_dirty()
+        self.tree.populate(self.doc)
+        if not recs:
+            self.log_panel.set_progress(None, "the sweep produced no runs")
+            return
+        self.log_panel.set_progress(None, f"sweep finished · {len(recs)} runs")
+        self.analysis.set_document(self.doc, recs[0].id)
+        self.analysis.session.set_overlays([r.id for r in recs[1:]])
+        try:
+            self.analysis.set_document(self.doc, recs[0].id)
+        except Exception:  # noqa: BLE001
+            pass
+        self.set_mode("analysis")
 
     def cancel_simulation(self):
         self.runner.cancel()

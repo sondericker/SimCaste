@@ -117,6 +117,7 @@ class SetupPanel(QScrollArea):
         self.c_sim.add_button("Frequency range…", A("edit_sweep"))
         self.c_sim.add_button("Mesh quality…", A("edit_mesh"))
         self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Show the mesh and its size")
+        self.c_sim.add_button("Parameter sweep…", A("param_sweep"), tip="Step one value over several runs")
         self.c_pre = _Card(7, "Preflight")
         self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True, row=0, col=0)
         from ..explain import tag

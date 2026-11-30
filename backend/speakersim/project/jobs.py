@@ -57,6 +57,36 @@ def _child(workdir: str, name: str | None, workers: int | None, q):
         q.put(("error", f"{type(e).__name__}: {e}", traceback.format_exc()))
 
 
+def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int | None, q):
+    """One worker process runs every step of a parameter sweep in turn."""
+    h = _QueueLog(q)
+    h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.addHandler(h)
+    root.setLevel(logging.INFO)
+    try:
+        from . import param_sweep, pipeline
+        wd = Path(workdir)
+        doc = ProjectDocument.__new__(ProjectDocument)
+        doc.workdir, doc.path = wd, None
+        base = Project.from_dict(json.loads((wd / PROJECT_JSON).read_text(encoding="utf-8")))
+        doc.close = lambda: None
+        n = len(vals)
+        for i, (v, name) in enumerate(zip(vals, names)):
+            doc.project = param_sweep.variant(base, path, v)
+            q.put(("step", i, n, name))
+            try:
+                rec = pipeline.run(doc, name=name, workers=workers,
+                                   progress=lambda s, f, t, i=i: q.put(("progress", s, float(f), f"[{i + 1}/{n}] {t}")))
+            except Exception as e:  # noqa: BLE001 - an impossible step (e.g. port too long) is skipped
+                q.put(("log", "WARNING", f"{name}: skipped ({e})"))
+                continue
+            q.put(("run_done", rec.__dict__))
+        q.put(("done", None))
+    except BaseException as e:  # noqa: BLE001
+        q.put(("error", f"{type(e).__name__}: {e}", traceback.format_exc()))
+
+
 class SimulationJob:
     """Start with .start(); poll() returns new messages (non-blocking)."""
 
@@ -70,6 +100,7 @@ class SimulationJob:
         self.result: RunRecord | None = None
         self.error: str | None = None
         self._known_runs = {p.name for p in (doc.workdir / "results").iterdir()}
+        self.results: list[RunRecord] = []
 
     def start(self):
         (self.doc.workdir / PROJECT_JSON).write_text(json.dumps(self.doc.project.to_dict(), indent=2),
@@ -89,7 +120,16 @@ class SimulationJob:
                 m = self.q.get_nowait()
             except _queue.Empty:
                 break
-            if m[0] == "done":
+            if m[0] == "run_done":  # one step of a parameter sweep
+                rec = _build(RunRecord, m[1])
+                self.doc.project.runs.append(rec)
+                self.results.append(rec)
+            elif m[0] == "done" and m[1] is None:  # end of a parameter sweep
+                if self.results:
+                    self.result = self.results[-1]
+                else:
+                    self.error = "the sweep produced no runs"
+            elif m[0] == "done":
                 self.result = _build(RunRecord, m[1])
                 self.doc.project.runs.append(self.result)
             elif m[0] == "error":
@@ -128,3 +168,19 @@ class SimulationJob:
         if self.error:
             raise RuntimeError(self.error)
         return self.result
+
+
+class ParamSweepJob(SimulationJob):
+    """Runs the project once per value of one parameter (see project.param_sweep)."""
+
+    def __init__(self, doc: ProjectDocument, path: str, vals: list, names: list, workers: int | None = None):
+        super().__init__(doc, None, workers)
+        self.path, self.vals, self.names = path, list(vals), list(names)
+
+    def start(self):
+        (self.doc.workdir / PROJECT_JSON).write_text(json.dumps(self.doc.project.to_dict(), indent=2),
+                                                     encoding="utf-8")
+        self.proc = self._ctx.Process(target=_child_sweep,
+                                      args=(str(self.doc.workdir), self.path, self.vals, self.names, self.workers,
+                                            self.q), daemon=True)
+        self.proc.start()
