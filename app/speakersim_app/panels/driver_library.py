@@ -87,7 +87,7 @@ class DriverLibraryDialog(QDialog):
         lv.addLayout(row)
         row2 = QHBoxLayout()
         b = QPushButton("Import datasheet PDF…"); b.setObjectName("primary"); b.setAutoDefault(False)
-        b.setToolTip("Read the Thiele-Small parameters from a manufacturer's PDF datasheet, then review and save")
+        b.setToolTip("Read values from a PDF datasheet")
         b.clicked.connect(self._import_pdf); row2.addWidget(b)
         for txt, fn in (("Import JSON…", self._import), ("Export…", self._export)):
             b = QPushButton(txt); b.clicked.connect(fn); b.setAutoDefault(False); row2.addWidget(b)
@@ -116,7 +116,9 @@ class DriverLibraryDialog(QDialog):
                 self.fields[key] = w
                 from ..explain import tag
                 tag(w, f"param:{key}")
+
                 form.addRow(f"{label}" + (f" ({unit})" if unit else ""), w)
+                tag(form.labelForField(w), f"param:{key}")
             grid.addWidget(box, gi // 2, gi % 2)
         notes = QGroupBox("Source & notes"); nf = QFormLayout(notes)
         self.source = QLineEdit(); self.source.setPlaceholderText("Datasheet URL or reference")

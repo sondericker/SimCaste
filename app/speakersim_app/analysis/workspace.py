@@ -286,7 +286,8 @@ class AnalysisWorkspace(QWidget):
                 self.catalog.addTopLevelItem(cat)
             it = QTreeWidgetItem(cat, [g.title])
             it.setData(0, Qt.UserRole, g.id)
-            it.setToolTip(0, g.blurb or g.title)
+            from ..explain_kb import brief
+            it.setToolTip(0, brief(f"graph:{g.id}"))
             if not available(g, ds):
                 it.setForeground(0, Qt.gray)
         self.catalog.expandAll()

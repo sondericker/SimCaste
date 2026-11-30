@@ -447,38 +447,37 @@ class DesignWizard(QDialog):
 
         if c.kind in ("sealed", "ported"):
             add("volume", "Box size", ValueSlider(c.volume / 4, c.volume * 4, c.volume, " L", 1e-3),
-                "Internal air volume. Bigger boxes go deeper but are larger.")
+                "Internal air volume")
         if c.kind == "ported":
             add("fb", "Tuning", ValueSlider(15, 120, c.fb, " Hz", 1, decimals=1),
-                "The frequency the port resonates at. Lower tuning means deeper bass but a longer port.")
+                "Port tuning frequency")
             shp = QComboBox(); shp.addItems(["Round tube", "Slot along the bottom"])
             shp.setCurrentIndex(0 if c.port_shape == "round" else 1)
             shp.currentIndexChanged.connect(lambda i: self._ctl_changed("port_shape", "round" if i == 0 else "slot"))
             f.addRow(QLabel("Port style"), shp)
             add("port_diameter", "Port diameter", ValueSlider(0.02, 0.25, c.port_diameter, f" {lu}", ls, decimals=2),
-                f"Bigger ports are quieter but longer. Minimum for quiet operation at {c.power_w:.0f} W: "
-                f"{fmt_len(wd.min_port_diameter(c, self.drv), u)}.")
+                f"Quiet minimum: {fmt_len(wd.min_port_diameter(c, self.drv), u)}")
             add("slot_height", "Slot height", ValueSlider(0.01, 0.15, c.slot_height, f" {lu}", ls, decimals=2),
-                "Height of the slot port opening (it spans the full inside width).")
+                "Slot opening height")
         if c.kind == "tl":
             add("line_length", "Line length", ValueSlider(0.4, 5.0, c.line_length, f" {lu}", ls, decimals=1),
-                "Acoustic length of the folded line. Longer lines reinforce deeper bass.")
+                "Length along the folds")
             add("line_area_ratio", "Line area", ValueSlider(0.5, 3.0, c.line_area_ratio, " × cone", 1, log=False, decimals=2),
-                "Cross-section of the line relative to the cone area.")
+                "Line width vs cone area")
             stuff = QComboBox(); stuff.addItems(["Light damping", "Medium damping", "Heavy damping"])
             stuff.setCurrentIndex({0.015: 0, 0.03: 1, 0.06: 2}.get(c.line_loss, 1))
             stuff.currentIndexChanged.connect(lambda i: self._ctl_changed("line_loss", (0.015, 0.03, 0.06)[i]))
             f.addRow(QLabel("Stuffing"), stuff)
         if c.kind == "bandpass4":
             add("rear_volume", "Rear chamber", ValueSlider(c.rear_volume / 4, c.rear_volume * 4, c.rear_volume, " L", 1e-3),
-                "Sealed chamber behind the driver: controls the low end.")
+                "Sealed chamber volume")
             add("front_volume", "Front chamber", ValueSlider(c.front_volume / 4, c.front_volume * 4, c.front_volume, " L", 1e-3),
-                "Ported chamber in front of the driver: sets the bandwidth.")
-            add("fb", "Tuning", ValueSlider(20, 200, c.fb, " Hz", 1), "Front-chamber port tuning (centre of the band).")
+                "Ported chamber volume")
+            add("fb", "Tuning", ValueSlider(20, 200, c.fb, " Hz", 1), "Port tuning frequency")
             add("port_diameter", "Port diameter", ValueSlider(0.02, 0.25, c.port_diameter, f" {lu}", ls, decimals=2),
-                "Bigger ports are quieter but longer.")
+                "Port tube diameter")
         add("power_w", "Power", ValueSlider(1, 2000, c.power_w, " W", 1, decimals=0),
-            "Amplifier power used to check cone travel and port noise.")
+            "Amplifier power for the checks")
         self._sync_port_rows()
 
     def _sync_port_rows(self):

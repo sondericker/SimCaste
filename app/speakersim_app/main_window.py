@@ -131,13 +131,13 @@ class MainWindow(QMainWindow):
         self.a_example = A("Example projects…", self.examples_gallery, "Ctrl+E", "box",
                            tip="Ready-to-explore designs with results and 3D models")
         self.a_wizard = A("New design &wizard…", self.design_wizard, "Ctrl+Shift+N", "wizard",
-                          tip="Step-by-step: choose a box type and driver, tune it with live predictions")
+                          tip="New design, step by step")
         self.a_open = A("&Open…", self.open_dialog, "Ctrl+O", "open")
         self.a_save = A("&Save", self.save, "Ctrl+S", "save")
         self.a_save_as = A("Save &as…", self.save_as, "Ctrl+Shift+S")
         self.a_quit = A("E&xit", self.close, "Ctrl+Q")
-        self.a_run = A("Run simulation", self.run_simulation, "F5", "run", tip="Mesh and solve the current design (F5)")
-        self.a_cancel = A("Cancel", self.cancel_simulation, "Shift+F5", "stop", tip="Stop the running simulation")
+        self.a_run = A("Run simulation", self.run_simulation, "F5", "run", tip="Run the simulation (F5)")
+        self.a_cancel = A("Cancel", self.cancel_simulation, "Shift+F5", "stop", tip="Stop")
         self.a_cancel.setEnabled(False)
         self.a_iso = A("Isometric", lambda: self.viewport.view_iso(), "0", "iso", tip="Isometric view")
         self.a_front = A("Front", lambda: self.viewport.view_front(), "1", "front", tip="Front view")
@@ -145,20 +145,20 @@ class MainWindow(QMainWindow):
         self.a_side = A("Side", lambda: self.viewport.view_side(), "3", "side", tip="Side view")
         self.a_fit = A("Fit to window", lambda: self.viewport.fit(), "F", "fit", tip="Fit to window")
         self.a_xray = A("X-ray", lambda on: self.viewport.set_xray(on, self.doc), "X", "xray", checkable=True,
-                        tip="See-through enclosure (shows internal panels, lines and drivers)")
+                        tip="See-through box")
         self.a_clip = A("Section", lambda on: self.viewport.set_clip(on, self.doc), "C", "clip", checkable=True,
-                        tip="Cut the enclosure in half to see inside")
+                        tip="Cut-away view")
         self.a_reset_layout = A("Reset window layout", self._reset_layout)
         self.a_dark = A("Dark theme", lambda: self._set_theme("dark"), checkable=True)
         self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
         self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
         self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
-                          tip="A multi-page PDF of the selected run: metrics and the key graphs")
+                          tip="PDF report of the selected run")
         self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
-                          tip="Use your own CAD model of the enclosure")
+                          tip="Import a STEP/STL enclosure")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
-                              tip="Add a driver, then click the panel in the 3D view where it mounts")
+                              tip="Add a driver")
         self.a_undo = A("&Undo", self.undo, "Ctrl+Z")
         self.a_redo = A("&Redo", self.redo, "Ctrl+Y")
         self.a_axis_pick = A("Set on-axis from a panel", lambda: self._start_pick("axis"))
@@ -167,7 +167,7 @@ class MainWindow(QMainWindow):
         self.a_point = A("Add interior probe", lambda: self._start_pick("point"))
         self.a_mesh = A("Preview mesh", self.preview_mesh, "M")
         self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
-                           tip="Browse, add and edit drivers (Thiele-Small parameters)")
+                           tip="Driver library")
 
     def _build_menus(self):
         mb = self.menuBar()

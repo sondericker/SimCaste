@@ -358,3 +358,61 @@ _t("param:f_low_Hz", "Low corner (compression driver)",
    "The lowest pitch a compression driver plays comfortably. Below it, it gets quiet and can be damaged.",
    "Keep the crossover well above it.", "")
 _t("param:f_high_Hz", "High corner (compression driver)", "The highest pitch the compression driver reaches.", "", "")
+
+
+# ============================================================ brief tooltips (acronyms decoded)
+SHORT = {
+    "param:Fs_Hz": "Fs = free-air resonance frequency",
+    "param:Re_ohm": "Re = voice-coil DC resistance",
+    "param:Le_mH": "Le = voice-coil inductance",
+    "param:Qms": "Qms = mechanical Q (suspension damping)",
+    "param:Qes": "Qes = electrical Q (motor damping)",
+    "param:Qts": "Qts = total Q (overall resonance control)",
+    "param:Vas_L": "Vas = air volume as springy as the suspension",
+    "param:Sd_cm2": "Sd = effective cone (piston) area",
+    "param:Mms_g": "Mms = moving mass, including air load",
+    "param:Mmd_g": "Mmd = moving mass of the diaphragm only",
+    "param:Cms_mm_per_N": "Cms = suspension compliance (softness)",
+    "param:Bl_Tm": "BL = force factor (motor strength)",
+    "param:Rms_kg_s": "Rms = mechanical resistance (losses)",
+    "param:Xmax_mm": "Xmax = maximum linear cone travel (one way)",
+    "param:Xmech_mm": "Xmech = mechanical travel limit",
+    "param:power_aes_W": "AES = Audio Engineering Society power test",
+    "param:sensitivity_dB": "SPL at 1 W (or 2.83 V), 1 m",
+    "param:nominal_impedance_ohm": "Rated impedance (4, 8 or 16 Ω)",
+    "param:EBP": "EBP = efficiency-bandwidth product (Fs / Qes)",
+    "param:pwt_sensitivity_dB": "PWT = plane-wave tube",
+    "graph:spl": "SPL = sound pressure level (loudness)",
+    "graph:gd": "Delay of each frequency, in ms",
+    "graph:spin": "CTA-2034 'spinorama' directivity curves",
+    "graph:er": "Reflections off floor, ceiling and walls",
+    "graph:di": "DI = directivity index",
+    "graph:beam": "Coverage angle at −6 dB",
+    "graph:nyquist": "Impedance as R + jX (resistance + reactance)",
+    "graph:x": "Peak cone travel vs Xmax",
+    "graph:port_mach": "Port speed as % of the speed of sound",
+    "graph:etc": "ETC = energy-time curve",
+    "graph:csd": "CSD = cumulative spectral decay",
+    "graph:csd_map": "CSD = cumulative spectral decay (image)",
+    "graph:maxspl": "Max SPL before a limit is reached",
+    "graph:field": "3D sound-pressure field slice",
+    "metric:f3": "F3 = −3 dB bass extension",
+    "metric:f6": "F6 = −6 dB bass extension",
+    "metric:f10": "F10 = −10 dB bass extension",
+    "metric:tuning fb": "fb = port / line tuning frequency",
+    "metric:zmin": "Zmin = lowest impedance",
+    "metric:z peak": "Impedance peak = a resonance",
+    "type:tl": "TL = transmission line",
+    "type:paraflex": "Two quarter-wave lines sharing a mouth",
+    "drive:hp": "HP = high-pass filter",
+    "drive:lp": "LP = low-pass filter",
+    "tool:ab": "Two cursors with differences",
+}
+
+
+def brief(key: str) -> str:
+    """One-line tooltip: the acronym decoded, or the topic's title."""
+    if key in SHORT:
+        return SHORT[key]
+    title = T.get(key, ("",))[0]
+    return title

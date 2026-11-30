@@ -33,3 +33,19 @@ def test_entries_are_well_formed_and_metric_labels_map():
         assert title and plain and len(plain) > 20, key
     for label in ("Sensitivity", "F3", "F6", "F10", "Max SPL", "Zmin Woofer", "Tuning fb", "Z peak 1"):
         assert topic_for_label(label) in T, label
+
+
+def test_tooltips_stay_brief():
+    """Tooltips are short labels (the ELI5 card holds the explanations)."""
+    import ast
+    long = []
+    for f in (APP / "speakersim_app").rglob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(n, ast.Call):
+                continue
+            args = [n.args[0]] if isinstance(n.func, ast.Attribute) and n.func.attr == "setToolTip" and n.args else []
+            args += [k.value for k in n.keywords if k.arg == "tip"]
+            for a in args:
+                if isinstance(a, ast.Constant) and isinstance(a.value, str) and len(a.value) > 60:
+                    long.append(f"{f.name}:{n.lineno}")
+    assert not long, f"tooltips over 60 characters: {long}"

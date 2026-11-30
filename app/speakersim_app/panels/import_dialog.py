@@ -56,11 +56,9 @@ class ImportDialog(QDialog):
             eb = QLabel("2 · REPAIR"); eb.setObjectName("eyebrow"); left.addWidget(eb)
             f2 = QFormLayout()
             self.pitch = QDoubleSpinBox(); self.pitch.setRange(1, 20); self.pitch.setValue(4); self.pitch.setSuffix(" mm")
-            self.pitch.setToolTip("Repair resolution: smaller is more detailed but slower. Keep it under half the "
-                                  "thinnest wall.")
+            self.pitch.setToolTip("Smaller = more detail, slower")
             self.wall = QDoubleSpinBox(); self.wall.setRange(3, 100); self.wall.setValue(30); self.wall.setSuffix(" mm")
-            self.wall.setToolTip("Enclosed pockets thinner than this are panel material; thicker ones are sealed air "
-                                 "chambers.")
+            self.wall.setToolTip("Thinner pockets count as solid panel")
             f2.addRow("Resolution", self.pitch)
             f2.addRow("Max wall thickness", self.wall)
             left.addLayout(f2)

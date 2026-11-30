@@ -328,18 +328,17 @@ class Inspector(QScrollArea):
         n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1
         self._ro(form, "Frequencies", f"{n}")
         sph = QSpinBox(); sph.setRange(0, 2000); sph.setSingleStep(64); sph.setValue(s.sphere_points)
-        sph.setToolTip("Far-field points on a full sphere: sound power, directivity index and the 3D balloon. 0 = off.")
+        sph.setToolTip("For sound power and the balloon (0 = off)")
         sph.valueChanged.connect(lambda v: self._set(s, "sweep", sphere_points=int(v)))
         form.addRow("Sphere points", sph)
         bl = QCheckBox("Air viscosity & heat-conduction losses at walls")
-        bl.setToolTip("Boundary-layer losses: damp port and line resonances realistically (validated against "
-                      "Kirchhoff's duct theory). Leave on unless comparing with a lossless model.")
+        bl.setToolTip("Air friction at walls (leave on)")
         bl.setChecked(s.boundary_losses)
         bl.toggled.connect(lambda v: self._set(s, "sweep", boundary_losses=bool(v)))
         form.addRow(bl)
         snaps = QLineEdit(", ".join(f"{f:g}" for f in s.snap_freqs))
         snaps.setPlaceholderText("automatic (8 across the range)")
-        snaps.setToolTip("Frequencies (Hz, comma separated) for the 3D pressure-field view")
+        snaps.setToolTip("Hz, comma separated")
 
         def set_snaps():
             try:

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QFont, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
 COMPANY = "Subcaste Sound"
 PRODUCT = "SimCaste"
@@ -91,11 +91,23 @@ def display_font(size_pt: float, bold: bool = False) -> QFont:
     return f
 
 
+class _CalmStyle(QProxyStyle):
+    """Fusion with unobtrusive tooltips: they wait until the pointer rests (~1.1 s) and do not linger.
+    Tooltips stay brief labels; full explanations live in the ELI5 card (F1)."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.SH_ToolTip_WakeUpDelay:
+            return 1100
+        if hint == QStyle.SH_ToolTip_FallAsleepDelay:
+            return 400
+        return super().styleHint(hint, option, widget, returnData)
+
+
 def apply(app: QApplication, name: str = "dark") -> Theme:
     global _current
     t = THEMES.get(name, DARK)
     _current = t
-    app.setStyle("Fusion")
+    app.setStyle(_CalmStyle("Fusion"))
     f = QFont(SANS)
     f.setPointSizeF(9.5)
     app.setFont(f)
@@ -118,7 +130,8 @@ def apply(app: QApplication, name: str = "dark") -> Theme:
 def _qss(t: Theme) -> str:
     return f"""
     QMainWindow, QDialog {{ background: {t.bg}; }}
-    QToolTip {{ background: {t.raised}; color: {t.text}; border: 1px solid {t.border}; padding: 4px 6px; }}
+    QToolTip {{ background: {t.raised}; color: {t.text_dim}; border: 1px solid {t.border}; padding: 3px 6px;
+                font-size: 8.5pt; }}
 
     /* ---- docks: small-caps section labels with a red tick ---- */
     QDockWidget {{ color: {t.text_dim}; }}

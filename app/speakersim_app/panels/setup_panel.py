@@ -81,20 +81,15 @@ class SetupPanel(QScrollArea):
         self.b_newenc = self.c_enc.add_button("Design wizard…", A("wizard"))
         self.b_import = self.c_enc.add_button("Import CAD…", A("import"))
         self.c_drv = _Card(2, "Drivers")
-        self.c_drv.add_button("Add driver", A("add_driver"), tip="Pick a model, then click the panel it mounts on. "
-                              "Clicking inside an existing cut-out centres the driver on it.")
+        self.c_drv.add_button("Add driver", A("add_driver"), tip="Pick a model, then click a panel")
         self.c_drv.add_button("Driver library…", A("library"))
         self.c_axis = _Card(3, "Listening axis (on-axis)")
-        self.c_axis.add_button("From a driver", A("axis_driver"), tip="On-axis = the chosen driver's axis, "
-                               "referenced to its centre")
-        self.c_axis.add_button("Pick a panel", A("axis_pick"), tip="On-axis = perpendicular to the clicked panel, "
-                               "referenced to the click point")
+        self.c_axis.add_button("From a driver", A("axis_driver"), tip="Use a driver's axis")
+        self.c_axis.add_button("Pick a panel", A("axis_pick"), tip="Click a panel to face")
         self.c_axis.add_button("Edit…", A("axis_edit"))
         self.c_probe = _Card(4, "Ports & probes")
-        self.c_probe.add_button("Mark a port opening", A("port_probe"), tip="Click the rim of a port or line mouth: "
-                                "SimCaste measures air speed and port output inside the duct")
-        self.c_probe.add_button("Interior probe", A("point_probe"), tip="Click an inside wall: records the pressure "
-                                "5 cm into the air")
+        self.c_probe.add_button("Mark a port opening", A("port_probe"), tip="Click a port opening")
+        self.c_probe.add_button("Interior probe", A("point_probe"), tip="Click an inside wall")
         self.c_place = _Card(5, "Placement (room boundaries)")
         from PySide6.QtWidgets import QButtonGroup, QComboBox, QDoubleSpinBox, QFormLayout
         self.place_group = QButtonGroup(self)
@@ -120,7 +115,7 @@ class SetupPanel(QScrollArea):
         self.c_sim = _Card(6, "Simulation settings")
         self.c_sim.add_button("Frequency range…", A("edit_sweep"))
         self.c_sim.add_button("Mesh quality…", A("edit_mesh"))
-        self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Build the mesh and show it, with its size")
+        self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Show the mesh and its size")
         self.c_pre = _Card(7, "Preflight")
         self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True, row=0, col=0)
         from ..explain import tag

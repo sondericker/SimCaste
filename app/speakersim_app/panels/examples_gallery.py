@@ -56,7 +56,7 @@ class _Card(QFrame):
         b_open.setEnabled(ok)
         b_open.clicked.connect(lambda: on_open(ex.id))
         b_cad = QPushButton("CAD files (STEP / STL)")
-        b_cad.setToolTip("Open the folder with this example's 3D models")
+        b_cad.setToolTip("STEP and STL files")
         b_cad.setEnabled((EXAMPLES_DIR / ex.id).exists())
         b_cad.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(EXAMPLES_DIR / ex.id))))
         for b in (b_open, b_cad):

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QFormLayout, QFrame, QLabel, QPushB
                                QWidget)
 
 from . import theme
-from .explain_kb import T, topic_for_label
+from .explain_kb import T, brief, topic_for_label
 
 PROP = "eli5"
 
@@ -21,7 +21,13 @@ def tag(widget, key):
     """Attach a topic to a widget (and, implicitly, everything inside it)."""
     if widget is not None and key:
         widget.setProperty(PROP, key)
+        # brief, non-intrusive tooltip on controls and labels only (never on whole panels/cards)
+        if key.split(":")[0] in LEAF and not widget.toolTip() and key in T:
+            widget.setToolTip(brief(key) + "  ·  F1 explains")
     return widget
+
+
+LEAF = {"param", "wiz", "metric", "view", "drive", "tool", "sweep", "mesh", "place", "type", "act"}
 
 
 def tag_form(form: QFormLayout, prefix_map=None):
