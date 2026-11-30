@@ -90,6 +90,7 @@ class SetupPanel(QScrollArea):
         self.c_probe = _Card(4, "Ports & probes")
         self.c_probe.add_button("Mark a port opening", A("port_probe"), tip="Click a port opening")
         self.c_probe.add_button("Interior probe", A("point_probe"), tip="Click an inside wall")
+        self.b_line = self.c_probe.add_button("Trace a line…", A("line_probe"), tip="Pressure along a channel")
         self.c_place = _Card(5, "Placement (room boundaries)")
         from PySide6.QtWidgets import QButtonGroup, QComboBox, QDoubleSpinBox, QFormLayout
         self.place_group = QButtonGroup(self)
@@ -130,6 +131,14 @@ class SetupPanel(QScrollArea):
         v.addStretch(1)
         self.setWidget(host)
         self._lib = DriverLibrary()
+
+    def set_line_state(self, n):
+        """n points traced so far (None = not tracing): the button becomes 'Finish line'."""
+        if n is None:
+            self.b_line.setText("Trace a line…"); self.b_line.setObjectName("")
+        else:
+            self.b_line.setText(f"Finish line ({n} point{'s' if n != 1 else ''})"); self.b_line.setObjectName("primary")
+        self.b_line.style().unpolish(self.b_line); self.b_line.style().polish(self.b_line)
 
     def _place(self, **kw):
         if getattr(self, "_loading", False) or getattr(self, "_doc", None) is None:

@@ -120,7 +120,11 @@ class Inspector(QScrollArea):
             if "port_length" in info:
                 self._ro(form, "Port length", fmt_len(info["port_length"], u))
                 self._ro(form, "Tuning (fb)", f"{info['fb']:.1f} Hz")
-            if "line_length" in info:
+            if "ltr_length" in info:  # para-flex: two lines
+                self._ro(form, "Long line (LTR)", f"{fmt_len(info['ltr_length'], u)} · {info['fb']:.0f} Hz")
+                self._ro(form, "Short line (HTR)", f"{fmt_len(info['htr_length'], u)} · {info['f_quarter']:.0f} Hz")
+                self._ro(form, "Layout", f"{info['fold']} folds ×{info['folds']}, fires {info['orientation']}")
+            elif "line_length" in info:
                 self._ro(form, "Line length", fmt_len(info["line_length"], u))
                 self._ro(form, "Quarter-wave", f"{info['f_quarter']:.0f} Hz")
             lay.addStretch(1)

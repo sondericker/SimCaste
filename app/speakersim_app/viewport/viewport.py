@@ -232,6 +232,35 @@ class Viewport(QWidget):
         self.plotter.interactor.setCursor(Qt.CrossCursor)
         return True
 
+    def channel_middle(self, pos, normal):
+        """Point in the middle of the air channel in front of a picked inside wall: cast a ray into
+        the air (-normal first; +normal for STLs with flipped faces) to the opposite wall."""
+        pd = getattr(self, "_enclosure_pd", None)
+        pos, normal = np.asarray(pos, float), np.asarray(normal, float)
+        if pd is not None:
+            for sgn in (-1.0, 1.0):
+                d = sgn * normal
+                pts, _ = pd.ray_trace(pos + d * 1e-4, pos + d * 5.0)  # all hits: first_point is unreliable
+                pts = np.asarray(pts, float).reshape(-1, 3)
+                dist = np.linalg.norm(pts - pos, axis=1) if len(pts) else np.zeros(0)
+                ok = dist > 0.005
+                if ok.any():
+                    return (pos + pts[ok][np.argmin(dist[ok])]) / 2
+        return pos - normal * 0.05
+
+    def show_temp_path(self, pts):
+        """Live preview of a line probe being traced."""
+        self.plotter.remove_actor("temp_path", render=False)
+        self.plotter.remove_actor("temp_pts", render=False)
+        if len(pts):
+            P = np.asarray(pts, float)
+            self.plotter.add_mesh(pv.PolyData(P), color=theme.BRAND_RED, point_size=12,
+                                  render_points_as_spheres=True, name="temp_pts", pickable=False)
+            if len(P) > 1:
+                self.plotter.add_mesh(pv.lines_from_points(P), color=theme.BRAND_RED, line_width=4,
+                                      name="temp_path", pickable=False)
+        self.plotter.render()
+
     def stop_pick(self):
         obs = getattr(self, "_pick_obs", None)
         if obs is not None:

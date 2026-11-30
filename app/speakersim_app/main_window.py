@@ -386,10 +386,19 @@ class MainWindow(QMainWindow):
         "axis": "Click a panel: on-axis becomes perpendicular to it, starting at the click point.",
         "port": "Click the rim (or face) of a port or line-mouth opening.",
         "point": "Click an inside wall: the probe goes 5 cm into the air from there.",
+        "line": "Trace the line: click inside walls from the closed end towards the mouth (each point goes "
+                "to the middle of the channel). Enter or 'Finish line' ends it.",
     }
 
     def _start_pick(self, mode, payload=None):
         self.set_mode("design")
+        if mode == "line":
+            if getattr(self, "_pick", None) and self._pick[0] == "line":  # second press = finish
+                self._finish_line()
+                return
+            self._line_pts = []
+            if not self.a_clip.isChecked():  # cut the box open: inside walls must be clickable
+                self.a_clip.trigger()
         self._pick = (mode, payload)
         if not self.viewport.start_pick():
             self._pick = None
@@ -414,19 +423,56 @@ class MainWindow(QMainWindow):
             self._start_pick("driver", did)
 
     def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and getattr(self, "_pick", None) and self._pick[0] == "line":
+            self._finish_line()
+            return
         if e.key() == Qt.Key_Escape and getattr(self, "_pick", None):
-            self.viewport.stop_pick()
-            self._pick = None
-            self.log_panel.set_progress(None, "Picking cancelled")
+            self._cancel_pick()
             return
         super().keyPressEvent(e)
+
+    def _cancel_pick(self):
+        self.viewport.stop_pick()
+        if self._pick and self._pick[0] == "line":
+            self._line_pts = []
+            self.viewport.show_temp_path([])
+            self.setup.set_line_state(None)
+        self._pick = None
+        self.log_panel.set_progress(None, "Picking cancelled")
+
+    def _finish_line(self):
+        pts = list(getattr(self, "_line_pts", []))
+        self.viewport.stop_pick()
+        self._pick = None
+        self._line_pts = []
+        self.viewport.show_temp_path([])
+        self.setup.set_line_state(None)
+        if len(pts) < 2:
+            self.log_panel.set_progress(None, "A line needs at least two points: nothing added")
+            return
+        p = self.doc.project
+        P = np.asarray(pts, float)
+        length = float(np.sum(np.linalg.norm(np.diff(P, axis=0), axis=1)))
+        k = sum(1 for x in p.sweep.probes if x.get("kind") == "line") + 1
+        p.sweep.probes.append({"name": f"Line {k}", "kind": "line", "role": "line",
+                               "path": [[float(v) for v in q] for q in pts], "n": int(np.clip(length / 0.01, 40, 400))})
+        self._changed(f"line probe added ({len(pts)} points, {length * 100:.0f} cm)")
+        self.tree.select("probes")
 
     def _face_picked(self, fid, pos, normal):
         pick = getattr(self, "_pick", None)
         if not pick:
             return
-        self._pick = None
         mode, payload = pick
+        if mode == "line":  # stays armed: every click adds a point until Finish / Enter
+            self._line_pts.append(self.viewport.channel_middle(pos, normal).tolist())
+            self.viewport.show_temp_path(self._line_pts)
+            self.setup.set_line_state(len(self._line_pts))
+            self.viewport.start_pick()
+            self.log_panel.set_progress(None, f"{len(self._line_pts)} point(s). Keep clicking along the line; "
+                                              "Enter or 'Finish line' ends it, Esc cancels")
+            return
+        self._pick = None
         from speakersim.geometry.tessellate import nearest_opening
         from speakersim.project import DriverInstance
         p = self.doc.project
@@ -547,6 +593,7 @@ class MainWindow(QMainWindow):
                 "axis_driver": self.axis_from_driver, "axis_pick": lambda: self._start_pick("axis"),
                 "axis_edit": lambda: self.tree.select("axis"),
                 "port_probe": lambda: self._start_pick("port"), "point_probe": lambda: self._start_pick("point"),
+                "line_probe": lambda: self._start_pick("line"),
                 "edit_sweep": lambda: self.tree.select("sweep"), "edit_mesh": lambda: self.tree.select("mesh"),
                 "preview_mesh": self.preview_mesh, "run": self.run_simulation}
         fn = acts.get(key)
