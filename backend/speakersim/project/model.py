@@ -99,7 +99,7 @@ class SweepSettings:
     probes: list = field(default_factory=list)  # user ProbeSpec dicts (fem/probes.py); wizard adds its own
     # hybrid solver: the 3D FEM up to fem_fmax; above it each driver is modelled analytically as a piston on its
     # baffle with edge diffraction (fem/analytic.py). Raise it to run the 3D solver higher (slow).
-    fem_fmax: float = 2000.0
+    fem_fmax: float = 1000.0
 
 
 @dataclass

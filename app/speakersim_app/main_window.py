@@ -164,7 +164,7 @@ class MainWindow(QMainWindow):
         self.a_side = A("Side", lambda: self.viewport.view_side(), "3", "side", tip="Side view")
         self.a_fit = A("Fit to window", lambda: self.viewport.fit(), "F", "fit", tip="Fit to window")
         self.a_xray = A("X-ray", lambda on: self.viewport.set_xray(on, self.doc), "X", "xray", checkable=True,
-                        tip="See-through box")
+                        tip="See-through enclosure")
         self.a_clip = A("Section", lambda on: self.viewport.set_clip(on, self.doc), "C", "clip", checkable=True,
                         tip="Cut-away view")
         self.a_reset_layout = A("Reset window layout", self._reset_layout)

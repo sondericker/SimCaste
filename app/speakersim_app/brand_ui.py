@@ -84,7 +84,7 @@ class WelcomePage(QWidget):
         eb = QLabel("START"); eb.setObjectName("eyebrow"); col.addWidget(eb)
         col.addSpacing(6)
         self.b_wizard = self._action("Design a new speaker…",
-                                     "Step-by-step wizard: pick a box type and driver, tune it with live predictions")
+                                     "Step-by-step wizard: pick an enclosure type and driver, tune it with live predictions")
         self.b_wizard.clicked.connect(self.wizardRequested)
         col.addWidget(self.b_wizard)
         self.b_example = self._action("Explore example projects",

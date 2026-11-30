@@ -83,7 +83,7 @@ img("graph:er", ("concept_boundaries", "Reflections off hard surfaces behave lik
 related("graph:er", "graph:spin", "graph:di", "graph:power", "sweep:sphere")
 
 more("graph:di", """
-> **Try this:** pick a driver larger than the wavelength at the top of your range (for example a 12-inch woofer at 800 Hz). The DI rises steadily as the cone starts to beam: around 3 dB (half-space) in the bass, then higher.
+> **Try this:** pick a driver that is large compared with the wavelength at the top of your range (for example a 12-inch woofer at 800 Hz, where the wavelength is about 43 cm). The DI rises steadily as the cone starts to beam: about 0 dB in the deep bass (sound goes everywhere equally), then higher.
 """)
 img("graph:di", ("concept_polar", "Directivity grows with frequency as the source gets large compared with the wavelength."))
 related("graph:di", "graph:spin", "graph:power", "graph:beam", "graph:polar_h")
@@ -516,7 +516,7 @@ related("graph:vmax", "graph:maxspl", "graph:x", "graph:port_v", "drive:hp")
 more("graph:impulse", """
 @img concept_time_domain | Time-domain behaviour of sealed and ported boxes.
 
-> **Try this:** compare the impulse of a sealed and a ported run of the same driver. The ported one has a longer tail, from the port resonance ringing on after the click.
+> **Try this:** run the same driver in a sealed enclosure and in a ported enclosure, and compare their impulses. The ported enclosure's has a longer tail: the port resonance rings on after the click.
 """)
 related("graph:impulse", "graph:step", "graph:etc", "graph:csd", "graph:gd")
 
@@ -708,7 +708,7 @@ Imagine the frequency response printed on a card. Now print it again a few milli
 - **A ridge that stays high toward the front** is a resonance that keeps ringing: a port, a line resonance or a box mode.
 - In the bass everything decays slower, simply because a bass cycle is long (a 40 Hz cycle lasts 25 ms). Compare designs with each other rather than with a perfect ideal.
 """ + COMMON + """
-> **Try this:** compare a sealed and a ported version of the same driver. The ported box's waterfall keeps a ridge going near its tuning frequency.
+> **Try this:** run the same driver in a sealed enclosure and in a ported enclosure, and compare their waterfalls. The ported enclosure's keeps a ridge going near its tuning frequency.
 """)
 related("graph:csd3d", "graph:csd", "graph:csd_map", "graph:impulse", "graph:etc")
 

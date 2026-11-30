@@ -189,7 +189,7 @@ The muted driver's cone still sits in the box and is moved by the air. The simul
 related("drive:enabled", "drive:gain", "view:contrib")
 
 # ------------------------------------------------------------------ field bar extras (Design view)
-add("field:cut", "Moves the section plane through the box (front-back, top-bottom or side-side).", """
+add("field:cut", "Moves the section plane through the enclosure (front-back, top-bottom or side-side).", """
 ## In plain words
 Slides the slice through the box, like moving a knife through a loaf of bread.
 
@@ -331,7 +331,7 @@ for key, tip, body, rel in (
     related(key, *rel)
 
 # ------------------------------------------------------------------ wizard extras
-add("panel:wizard", "Five guided steps: box type → driver → tune → shape → review.", """
+add("panel:wizard", "Five guided steps: enclosure type → driver → tune → shape → review.", """
 ## The steps
 1. **Box type**: sealed, ported, transmission line, bandpass or para-flex. Each card shows what it is good at, and how well it suits the driver.
 2. **Driver**: pick from the library (search box above the list).
@@ -363,7 +363,7 @@ Use whichever fits your box. The wizard warns if a tube is longer than the box i
 img("wiz:port_shape", ("concept_helmholtz", "Either way, the port's air is the moving mass of the resonator."))
 related("wiz:port_shape", "wiz:port_diameter", "wiz:slot_height", "graph:port_v")
 
-add("wiz:reset", "Back to the wizard's recommended design for this driver and box type.", """
+add("wiz:reset", "Back to the wizard's recommended design for this driver and enclosure type.", """
 ## In plain words
 Undoes all your slider changes on the Tune step and restores the design the wizard recommended for this driver and box type. It's a safe starting point if you've wandered off.
 """)

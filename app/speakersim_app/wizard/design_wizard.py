@@ -29,20 +29,24 @@ from .sketch import EXAMPLES, SectionView
 
 log = logging.getLogger("speakersim.app.wizard")
 
+DEFAULT_TOP = 20000   # default top of the simulated range (the 3D solver stops at the Settings cut-over)
+KIND_NAMES = {"subwoofer": "Subwoofer", "woofer": "Woofer", "midbass": "Mid/bass", "midrange": "Midrange",
+              "tweeter": "Tweeter", "fullrange": "Full range"}
+
 TYPE_TEXT = {
-    "sealed": ("Sealed box",
+    "sealed": ("Sealed enclosure",
                "An air-tight box. The trapped air acts like a spring that controls the cone.",
-               "Tight, accurate bass · small boxes · easiest to build",
+               "Tight, accurate bass · small enclosures · easiest to build",
                "Less deep bass per litre; needs more power down low"),
-    "ported": ("Ported (bass reflex)",
+    "ported": ("Ported enclosure (bass reflex)",
                "A tuned port reuses the sound from the back of the cone to boost the deep bass.",
-               "More output and deeper bass from a moderate box",
-               "Bigger box; needs a high-pass filter below tuning; port noise if the port is too small"),
+               "More output and deeper bass from a moderate-size enclosure",
+               "Bigger enclosure; needs a high-pass filter below tuning; port noise if the port is too small"),
     "tl": ("Quarter-wave / transmission line",
            "A long folded channel behind the driver. Its quarter-wave resonance reinforces the bass.",
            "Deep, well-damped bass with low port noise · tower designs",
            "Large and complex to build; needs careful damping"),
-    "bandpass4": ("4th-order bandpass",
+    "bandpass4": ("4th-order bandpass enclosure",
                   "The driver sits between a sealed and a ported chamber; only the port radiates.",
                   "Very high output in a narrow bass band (subwoofers)",
                   "Everything above the band is filtered out; harder to get flat"),
@@ -220,6 +224,8 @@ class DesignWizard(QDialog):
         for b in (self.b_back, self.b_cancel):
             b.setAutoDefault(False)
         self.b_next.setDefault(True)
+        # wide enough for its longest label ("Create design") so the text never clips when it changes
+        self.b_next.setMinimumWidth(self.b_next.fontMetrics().horizontalAdvance("Create design") + 48)
         nav.addWidget(self.b_cancel); nav.addStretch(1); nav.addWidget(self.b_back); nav.addWidget(self.b_next)
         from ..explain import tag as _tag
         self.setProperty("eli5", "panel:wizard")   # anything untagged in the wizard explains the wizard itself
@@ -243,7 +249,7 @@ class DesignWizard(QDialog):
             return
         if i >= 2 and self.drv is None:
             self._select_default_driver()
-        if i == 2:
+        if i == 2 or (i > 2 and self._needs_tune()):
             self._enter_tune()
         if i == 3:
             self._update_shape()
@@ -253,6 +259,12 @@ class DesignWizard(QDialog):
         self.steps.blockSignals(True); self.steps.setCurrentRow(i); self.steps.blockSignals(False)
         self.b_back.setEnabled(i > 0)
         self.b_next.setText("Create design" if i == len(STEPS) - 1 else "Next")
+
+    def _needs_tune(self):
+        """True when the design doesn't match the type / drivers chosen (e.g. a step was skipped)."""
+        multi = wd.supports_multi(self.kind)
+        sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
+        return self.c is None or sig != self._sig
 
     def _next(self):
         i = self.pages.currentIndex()
@@ -264,7 +276,7 @@ class DesignWizard(QDialog):
     # ================================================================ 1 type
     def _build_type_page(self):
         w = QWidget(); v = QVBoxLayout(w)
-        v.addWidget(_h("What kind of speaker box are you building?", "h1"))
+        v.addWidget(_h("What kind of enclosure are you building?", "h1"))
         v.addWidget(_dim("Not sure? Ported is the most popular choice for subwoofers and bookshelf speakers; "
                          "sealed is the simplest and most forgiving."))
         v.addSpacing(18)
@@ -285,20 +297,27 @@ class DesignWizard(QDialog):
         self.kind = k
         self.c = None
         self._update_driver_verdict()
-        if hasattr(self, "multi_box"):
-            self._sync_multi_ui()
+        if hasattr(self, "n_woof"):
+            self._multi_changed()
 
     # ================================================================ 2 driver
     def _build_driver_page(self):
         w = QWidget(); h = QHBoxLayout(w)
         left = QVBoxLayout()
-        left.addWidget(_h("Choose a driver", "h1"))
-        left.addWidget(_dim("Pick the speaker driver (woofer) you plan to use. Search by name or size."))
+        left.addWidget(_h("Choose your drivers", "h1"))
+        left.addWidget(_dim("Click a woofer to use it. In a sealed or ported enclosure you can also click a tweeter to add "
+                            "it (a 2-way speaker). Search by name or size."))
+        srow = QHBoxLayout()
         self.search = QLineEdit(); self.search.setPlaceholderText("Search drivers…")
         self.search.textChanged.connect(self._fill_drivers)
-        left.addWidget(self.search)
-        self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(["Driver", "Size", "Fs (Hz)", "Qts", "Vas (L)", "Xmax (mm)", "EBP", "Data"])
+        self.type_filter = QComboBox()
+        self.type_filter.addItems(["All drivers", "Woofers & subwoofers", "Tweeters"])
+        self.type_filter.currentIndexChanged.connect(self._fill_drivers)
+        srow.addWidget(self.search, 1); srow.addWidget(self.type_filter)
+        left.addLayout(srow)
+        self.table = QTableWidget(0, 9)
+        self.table.setHorizontalHeaderLabels(["Driver", "Type", "Size", "Fs (Hz)", "Qts", "Vas (L)", "Xmax (mm)", "EBP",
+                                              "Data"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -319,32 +338,38 @@ class DesignWizard(QDialog):
         right.addWidget(_h("Is it a good match?"))
         right.addWidget(self.verdict)
         right.addSpacing(10)
-        # drivers in the box (sealed and ported): 1 or 2 woofers, and an optional tweeter for a 2-way
-        self.multi_box = QWidget()
-        mv = QVBoxLayout(self.multi_box); mv.setContentsMargins(0, 0, 0, 0); mv.setSpacing(4)
-        mv.addWidget(_h("Drivers in this box"))
-        mf = QFormLayout(); mf.setHorizontalSpacing(12)
-        self.n_woof = QComboBox(); self.n_woof.addItems(["1 woofer", "2 woofers (identical)"])
-        self.tw_combo = QComboBox()
-        self.tw_cb = QCheckBox("Add a tweeter (2-way)")
-        mf.addRow("Woofers", self.n_woof)
-        mf.addRow(self.tw_cb)
-        mf.addRow("Tweeter", self.tw_combo)
-        mv.addLayout(mf)
-        mv.addWidget(_dim("You choose the crossover on the next step and place the drivers and port on the "
-                          "Shape & size step."))
-        right.addWidget(self.multi_box)
+        # drivers in the box: the woofer (1 or 2 of it) and, in sealed / ported boxes, an optional tweeter
+        right.addWidget(_h("Drivers in this enclosure"))
+        box = QFrame(); box.setObjectName("card")
+        bf = QGridLayout(box); bf.setContentsMargins(14, 10, 14, 10); bf.setHorizontalSpacing(10)
+        bf.addWidget(QLabel("Woofer"), 0, 0)
+        self.woof_name = QLabel("—"); self.woof_name.setWordWrap(True)
+        bf.addWidget(self.woof_name, 0, 1)
+        self.n_woof = QComboBox(); self.n_woof.addItems(["× 1", "× 2"])
+        self.n_woof.setToolTip("How many of this woofer (identical)")
+        bf.addWidget(self.n_woof, 0, 2)
+        self.tw_label = QLabel("Tweeter")
+        bf.addWidget(self.tw_label, 1, 0)
+        self.tw_name = QLabel(""); self.tw_name.setWordWrap(True)
+        bf.addWidget(self.tw_name, 1, 1)
+        self.tw_remove = QPushButton("Remove"); self.tw_remove.setAutoDefault(False)
+        self.tw_remove.clicked.connect(lambda: self._set_tweeter(None))
+        bf.addWidget(self.tw_remove, 1, 2)
+        bf.setColumnStretch(1, 1)
+        right.addWidget(box)
+        self.box_note = _dim("")
+        right.addWidget(self.box_note)
         right.addSpacing(10)
+        self._tweeter_id = None
         self.n_woof.currentIndexChanged.connect(self._multi_changed)
-        self.tw_cb.toggled.connect(self._multi_changed)
-        self.tw_combo.currentIndexChanged.connect(self._multi_changed)
         from ..explain import tag as _tag3
-        _tag3(self.n_woof, "wiz:n_woofers"); _tag3(self.tw_cb, "wiz:tweeter"); _tag3(self.tw_combo, "wiz:tweeter")
+        _tag3(self.n_woof, "wiz:n_woofers"); _tag3(self.tw_name, "wiz:tweeter"); _tag3(self.tw_remove, "wiz:tweeter")
+        _tag3(self.tw_label, "wiz:tweeter"); _tag3(self.type_filter, "wiz:driver_search")
         right.addWidget(_h("What the numbers mean"))
         gl = QLabel(
             "<b>Fs</b>: the driver's natural resonance. Lower usually means deeper bass is possible.<br><br>"
-            "<b>Qts</b>: how strongly the driver controls that resonance. 0.2–0.4 suits ported boxes; "
-            "0.4–0.7 suits sealed boxes.<br><br>"
+            "<b>Qts</b>: how strongly the driver controls that resonance. 0.2–0.4 suits ported enclosures; "
+            "0.4–0.7 suits sealed enclosures.<br><br>"
             "<b>Vas</b>: the air volume as springy as the cone suspension. Bigger Vas usually means a bigger box.<br><br>"
             "<b>Xmax</b>: how far the cone can travel cleanly. More Xmax means more deep-bass output.<br><br>"
             "<b>EBP</b> (Fs/Qes): below ~50 prefers sealed, above ~90 prefers ported.")
@@ -360,9 +385,13 @@ class DesignWizard(QDialog):
     def _fill_drivers(self):
         q = self.search.text().lower()
         self.table.setRowCount(0)
-        self._fill_tweeters()
+        want = self.type_filter.currentIndex() if hasattr(self, "type_filter") else 0
+        keep = self.table.blockSignals(True)
         for rec in self.lib.records():
-            if rec.get("kind") in ("compression", "tweeter"):
+            kind = rec.get("kind")
+            if kind == "compression":
+                continue
+            if (want == 1 and kind == "tweeter") or (want == 2 and kind != "tweeter"):
                 continue
             name = f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip()
             if q and q not in name.lower() and q not in rec["id"]:
@@ -373,40 +402,61 @@ class DesignWizard(QDialog):
                 continue
             r = self.table.rowCount()
             self.table.insertRow(r)
-            size = f"{d.nominal_diameter / 0.0254:.0f}\"" if d.nominal_diameter else "—"
-            vals = [name, size, f"{d.Fs:.1f}", f"{d.Qts:.2f}", f"{d.Vas * 1e3:.1f}",
-                    f"{d.Xmax * 1e3:.1f}" if d.Xmax else "—", f"{d.Fs / d.Qes:.0f}",
+            if d.kind == "tweeter":   # tweeters go by dome size, not the faceplate
+                size = f"{2 * d.piston_radius / 0.0254:.0f}\"" if d.piston_radius else "—"
+            else:
+                size = f"{d.nominal_diameter / 0.0254:.0f}\"" if d.nominal_diameter else "—"
+            in_box = d.id == (self.drv.id if self.drv else None) or d.id == self._tweeter_id
+            vals = [("●  " if in_box else "") + name, KIND_NAMES.get(d.kind, d.kind.title()), size, f"{d.Fs:.1f}",
+                    f"{d.Qts:.2f}", f"{d.Vas * 1e3:.1f}" if d.Vas and d.Vas > 5e-5 else "—",
+                    f"{d.Xmax * 1e3:.1f}" if d.Xmax else "—", f"{d.Fs / d.Qes:.0f}" if d.Qes else "—",
                     "placeholder" if d.generic else "datasheet"]
             for col, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 it.setData(Qt.UserRole, d.id)
-                if col == 7 and d.generic:
+                if col == 0:
+                    it.setToolTip(name)
+                if col == 8 and d.generic:
                     it.setForeground(QColor(theme.current().warn))
+                if in_box:
+                    it.setForeground(QColor(theme.BRAND_RED)) if col == 0 else None
                 self.table.setItem(r, col, it)
+        self.table.blockSignals(keep)
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
 
-    def _fill_tweeters(self):
-        cur = self.tw_combo.currentData()
-        self.tw_combo.blockSignals(True)
-        self.tw_combo.clear()
-        for rec in self.lib.records():
-            if rec.get("kind") == "tweeter":
-                tag = " (placeholder)" if rec.get("generic") else ""
-                self.tw_combo.addItem(f"{rec.get('manufacturer', '')} {rec.get('model', '')}{tag}".strip(), rec["id"])
-        i = self.tw_combo.findData(cur)
-        self.tw_combo.setCurrentIndex(max(i, 0))
-        self.tw_combo.blockSignals(False)
-        self._sync_multi_ui()
+    def _set_tweeter(self, tid):
+        self._tweeter_id = tid
+        self._multi_changed()
+        self._fill_drivers()
 
     def _sync_multi_ui(self):
+        if not hasattr(self, "n_woof"):
+            return
         multi = wd.supports_multi(self.kind)
-        self.multi_box.setVisible(multi)
-        self.tw_combo.setEnabled(self.tw_cb.isChecked() and self.tw_combo.count() > 0)
+        self.n_woof.setEnabled(multi)
+        if not multi and self.n_woof.currentIndex():
+            self.n_woof.setCurrentIndex(0)
+        d = self.drv
+        self.woof_name.setText(f"<b>{d.manufacturer} {d.model}</b>" if d else "click a woofer in the list")
+        tw = self.lib.get(self._tweeter_id) if (self._tweeter_id and multi) else None
+        for wdg in (self.tw_label, self.tw_name):
+            wdg.setVisible(multi)
+        self.tw_remove.setVisible(tw is not None)
+        self.tw_name.setText(f"<b>{tw.manufacturer} {tw.model}</b>" + (" (placeholder)" if tw.generic else "")
+                             if tw else "none: click a tweeter in the list to add one (2-way)")
+        if not multi:
+            note = "Tweeters and a second woofer can be added to sealed and ported enclosures."
+        elif tw:
+            note = "You set the crossover on the next step, and place the drivers and port on the Shape & size step."
+        else:
+            note = "Tip: choose “Tweeters” in the list filter to see just the tweeters."
+        self.box_note.setText(note)
 
     def _multi_changed(self, *_):
-        self.multi = {"n": self.n_woof.currentIndex() + 1,
-                      "tweeter": self.tw_combo.currentData() if self.tw_cb.isChecked() else None}
+        multi = wd.supports_multi(self.kind)
+        self.multi = {"n": self.n_woof.currentIndex() + 1 if multi else 1,
+                      "tweeter": self._tweeter_id if multi else None}
         self._sync_multi_ui()
 
     @property
@@ -433,16 +483,47 @@ class DesignWizard(QDialog):
                 if self.table.item(r, 0).data(Qt.UserRole) == "generic-12-woofer":
                     self.table.selectRow(r)
                     return
-            self.table.selectRow(0)
+            for r in range(self.table.rowCount()):
+                if self.lib.get(self.table.item(r, 0).data(Qt.UserRole)).kind != "tweeter":
+                    self.table.selectRow(r)
+                    return
+        if self.drv is None:    # nothing in the (filtered) list: fall back to the library
+            self.drv = self.lib.get(next(r["id"] for r in self.lib.records() if r.get("kind") not in
+                                         ("tweeter", "compression")))
 
     def _driver_selected(self):
         rows = self.table.selectionModel().selectedRows()
         if not rows:
             return
         did = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
-        self.drv = self.lib.get(did)
+        d = self.lib.get(did)
+        if d.kind == "tweeter":   # same gesture as a woofer: click to put it in the box
+            if wd.supports_multi(self.kind):
+                self._tweeter_id = d.id
+                self._multi_changed()
+                self._update_tweeter_verdict(d)
+            else:
+                self.verdict.setText(f"<b>{d.manufacturer} {d.model}</b> is a tweeter. Tweeters can be added to "
+                                     "sealed and ported enclosures: pick one of those on step 1 to build a 2-way.")
+            QTimer.singleShot(0, self._fill_drivers)
+            return
+        self.drv = d
         self.c = None
+        self._multi_changed()
         self._update_driver_verdict()
+        QTimer.singleShot(0, self._fill_drivers)
+
+    def _update_tweeter_verdict(self, tw):
+        t = theme.current()
+        msg = (f'<span style="color:{t.ok};font-size:12pt">●  Tweeter added</span><br><br>'
+               f"<b>{tw.manufacturer} {tw.model}</b> plays the highs above the crossover.<br>"
+               f"Fs {tw.Fs:.0f} Hz · keep the crossover above about <b>{2 * tw.Fs:.0f} Hz</b>")
+        if self.drv is not None:
+            msg += f"; suggested with this woofer: <b>{wd.recommended_xo(self.drv, tw):.0f} Hz</b>"
+        msg += "."
+        if tw.generic:
+            msg += f'<br><br><span style="color:{t.warn}">Placeholder data (not a real product).</span>'
+        self.verdict.setText(msg)
 
     def _update_driver_verdict(self):
         if not hasattr(self, "verdict"):
@@ -569,7 +650,7 @@ class DesignWizard(QDialog):
                 widget.valueChanged.connect(lambda v, k=key: self._ctl_changed(k, v))
 
         if c.kind in ("sealed", "ported"):
-            add("volume", "Box size", ValueSlider(c.volume / 4, c.volume * 4, c.volume, " L", 1e-3),
+            add("volume", "Enclosure size", ValueSlider(c.volume / 4, c.volume * 4, c.volume, " L", 1e-3),
                 "Internal air volume")
         if c.kind == "ported":
             add("fb", "Tuning", ValueSlider(15, 120, c.fb, " Hz", 1, decimals=1),
@@ -748,7 +829,7 @@ class DesignWizard(QDialog):
         w = QWidget(); h = QHBoxLayout(w)
         left = QVBoxLayout()
         left.addWidget(_h("Shape & size", "h1"))
-        left.addWidget(_dim("Choose the box proportions and wall thickness. SimCaste solves the exact dimensions, "
+        left.addWidget(_dim("Choose the enclosure proportions and wall thickness. SimCaste solves the exact dimensions, "
                             "port length and driver position for you."))
         form = QFormLayout()
         self.prop = QComboBox(); self.prop.addItems(list(wd.PROPORTIONS))
@@ -882,7 +963,7 @@ class DesignWizard(QDialog):
             self.params, self.insts, self.info = wd.build(self.c, self.drv, self.tw)
             self.inst = self.insts[0]
         except Exception as e:  # noqa: BLE001
-            self.shape_checks.setText(f"<span style='color:{t.error}'>Could not size the box: {e}</span>")
+            self.shape_checks.setText(f"<span style='color:{t.error}'>Could not size the enclosure: {e}</span>")
             return
         p, info = self.params, self.info
         fr = wizard.frame(p)
@@ -991,20 +1072,76 @@ class DesignWizard(QDialog):
         self.quality.addItems(["Quick preview (fast, coarser mesh)", "Standard", "Fine (slow, most accurate)"])
         self.quality.setCurrentIndex(1)
         form.addRow("Simulation quality", self.quality)
+        rrow = QHBoxLayout()
+        self.f_from = QDoubleSpinBox(); self.f_from.setRange(5, 20000); self.f_from.setDecimals(0)
+        self.f_to = QDoubleSpinBox(); self.f_to.setRange(20, 40000); self.f_to.setDecimals(0)
+        for sp in (self.f_from, self.f_to):
+            sp.setSuffix(" Hz"); sp.setKeyboardTracking(False); sp.setMinimumWidth(110)
+            sp.valueChanged.connect(self._range_edited)
+        rrow.addWidget(self.f_from); rrow.addWidget(QLabel("to")); rrow.addWidget(self.f_to)
+        self.range_full = QPushButton("Full range (20 Hz – 20 kHz)"); self.range_full.setAutoDefault(False)
+        self.range_full.clicked.connect(lambda: (self.f_from.setValue(20), self.f_to.setValue(20000)))
+        rrow.addWidget(self.range_full); rrow.addStretch(1)
+        lab_r = QLabel("Simulate from")
+        form.addRow(lab_r, rrow)
+        self.range_note = _dim("")
+        form.addRow("", self.range_note)
         v.addLayout(form)
+        self._range_user = False
         self.run_cb = QCheckBox("Run the full 3D simulation as soon as the design is created")
         self.run_cb.setChecked(True)
         v.addWidget(self.run_cb)
         from ..explain import tag as _tag
         _tag(self.name, "wiz:project_name"); _tag(self.quality, "wiz:quality"); _tag(self.run_cb, "wiz:run_now")
+        for wdg in (self.f_from, self.f_to, self.range_full, lab_r):
+            _tag(wdg, "wiz:freq_range")
         v.addSpacing(10)
         self.summary = QLabel(""); self.summary.setTextFormat(Qt.RichText); self.summary.setWordWrap(True)
         v.addWidget(self.summary)
         v.addStretch(1)
         self.pages.addWidget(_scroll(w))
 
+    def _drivers_text(self):
+        n = self.c.n_woofers if (self.c is not None and wd.supports_multi(self.kind)) else 1
+        txt = (f"{n} × " if n > 1 else "") + f"{self.drv.manufacturer} {self.drv.model}"
+        if self.tw is not None:
+            txt += f" + {self.tw.manufacturer} {self.tw.model} tweeter"
+        return txt
+
+    def _default_range(self):
+        f3 = (self.pred or {}).get("f3") or self.drv.Fs
+        lo = max(10.0, round(0.4 * f3))
+        hi = 20000.0 if wd.is_two_way(self.c) else float(DEFAULT_TOP)
+        return lo, hi
+
+    def _range_edited(self, *_):
+        if getattr(self, "_range_setting", False):
+            return
+        self._range_user = True
+        self._range_note()
+
+    def _range_note(self):
+        from ..panels.preferences import fem_fmax_default
+        cut = fem_fmax_default()
+        hi = self.f_to.value()
+        if cut and hi > cut:
+            txt = (f"Full 3D simulation up to {cut:.0f} Hz, the fast analytic model above it (change the cut-over in "
+                   "Settings…).")
+        else:
+            txt = "All of it with the full 3D simulation."
+        self.range_note.setText(txt + " You can change the range later in the project's Sweep settings.")
+
     def _enter_review(self):
         self._update_shape()
+        sig = (self._sig, wd.is_two_way(self.c))
+        if not self._range_user or getattr(self, "_range_sig", None) != sig:
+            lo, hi = self._default_range()
+            self._range_setting = True
+            self.f_from.setValue(lo); self.f_to.setValue(hi)
+            self._range_setting = False
+            self._range_user = False
+            self._range_sig = sig
+        self._range_note()
         t = theme.current()
         if not self.name.text():
             self.name.setText(f"{TYPE_TEXT[self.kind][0]} · {self.drv.model}")
@@ -1014,7 +1151,7 @@ class DesignWizard(QDialog):
         errors = [m for l, m in items if l == "error"]
         self.b_next.setEnabled(not errors)
         self.summary.setText(
-            f"<p><b>{TYPE_TEXT[self.kind][0]}</b> with <b>{self.drv.manufacturer} {self.drv.model}</b>.</p>"
+            f"<p><b>{TYPE_TEXT[self.kind][0]}</b> with <b>{self._drivers_text()}</b>.</p>"
             + self.dims.text()
             + ("<p style='color:%s'>Fix these before creating:<br>%s</p>" % (t.error, "<br>".join(errors)) if errors else
                "<p>The 3D simulation computes the real acoustic behaviour (box resonances, baffle and port effects, "
@@ -1022,15 +1159,13 @@ class DesignWizard(QDialog):
 
     def _create(self):
         q = self.quality.currentIndex()
-        f3 = self.pred.get("f3") or self.drv.Fs
-        f_lo = max(10.0, round(0.4 * f3))
-        f_hi = float(np.clip(10 * self.drv.Fs, 200, 600))
+        f_lo, f_hi = float(self.f_from.value()), float(self.f_to.value())
+        if f_hi <= f_lo * 1.5:
+            f_hi = f_lo * 4
         insts = [DriverInstance(**i) for i in self.insts]
         p = Project(name=self.name.text() or "New design", units=self.units,
                     enclosure=EnclosureSpec(kind="wizard", params=self.params), drivers=insts)
         two = wd.is_two_way(self.c)
-        if two:
-            f_hi = 20000.0       # the whole audio range: 3D solver up to the cut-over, analytic above it
         from ..panels.preferences import fem_fmax_default
         p.sweep.fem_fmax = fem_fmax_default()
         woofers = [i for i in insts if self.lib.get(i.driver_id).kind != "tweeter"]

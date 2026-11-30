@@ -2,7 +2,7 @@
 from . import add
 
 # ------------------------------------------------------------------ box types
-add("type:sealed", "Air-tight box: 12 dB/oct roll-off, tight and forgiving. Needs the most excursion per dB of bass.", """
+add("type:sealed", "Air-tight enclosure: 12 dB/oct roll-off, tight and forgiving. Needs the most excursion per dB of bass.", """
 ## How it works
 The back wave of the cone is trapped in a closed box. The trapped air acts as an extra spring behind the cone, raising its resonance to fc and controlling its movement. Nothing from the back is used for output.
 
@@ -114,7 +114,7 @@ High-output subwoofers and mid-bass for live sound, low-Qts high-Bl drivers, and
 """)
 
 # ------------------------------------------------------------------ wizard controls
-add("wiz:volume", "Net internal air volume. Bigger = deeper bass and lower Q, but a bigger box.", """
+add("wiz:volume", "Net internal air volume. Bigger = deeper bass and lower Q, but a bigger enclosure.", """
 ## What it is
 The air volume inside the box after subtracting panels, ports and the driver. It is the spring the cone works against.
 
@@ -126,7 +126,7 @@ The air volume inside the box after subtracting panels, ports and the driver. It
 It is the main trade-off between size and bass. The prediction graph updates as you move it: watch F3 and the shape just above it.
 
 ## Rule of thumb
-Box volumes are relative to the driver's Vas. A sealed box of about Vas / 2 to Vas typically gives Qtc 0.7-0.8 for a Qts 0.4 driver.
+Enclosure volumes are relative to the driver's Vas. For a Qts 0.4 driver, a sealed enclosure of about Vas / 3 to Vas / 2 gives Qtc 0.8-0.7 (Qtc = Qts × √(1 + Vas / Vb)).
 """)
 
 add("wiz:fb", "Port/line tuning frequency. Lower = deeper bass but longer port and more excursion below it.", """
@@ -215,7 +215,7 @@ The power level at which the wizard checks cone excursion and port air speed.
 The response curve is shown at the standard 2.83 V, but limits depend on how hard you will drive it. Enter your real amplifier power (or the power you expect to use for loud music) to get honest warnings.
 """)
 
-add("wiz:proportions", "Box shape ratio. Unequal sides spread internal standing waves; golden ratio is a classic choice.", """
+add("wiz:proportions", "Enclosure shape ratio. Unequal sides spread internal standing waves; golden ratio is a classic choice.", """
 ## What it is
 The width : height : depth ratio of the box.
 
@@ -231,7 +231,7 @@ The thickness of the panels (19 mm / 0.75" MDF or plywood is typical).
 Cabinet walls vibrate and radiate sound of their own; thicker, braced panels reduce this. SimCaste treats walls as rigid, so wall thickness affects the inner dimensions but not panel resonances.
 """)
 
-add("wiz:folds", "How many times the line folds. More folds = more compact box, more bends in the path.", """
+add("wiz:folds", "How many times the line folds. More folds = more compact enclosure, more bends in the path.", """
 ## What it is
 The number of internal partitions that fold the line back and forth.
 
@@ -250,7 +250,7 @@ Place it 1.5-2 octaves above the low tuning (about 2.8-4 times the frequency). I
 The short line cannot be shorter than the space the driver needs, so big drivers limit how high it can go. The wizard warns when that happens.
 """)
 
-add("wiz:pf_fold", "How the long para-flex line folds: horizontal shelves (deep box) or vertical serpentine (tall box).", """
+add("wiz:pf_fold", "How the long para-flex line folds: horizontal shelves (deep enclosure) or vertical serpentine (tall enclosure).", """
 ## What it is
 The geometry used to fold the long line into the rear of the cabinet.
 
@@ -336,7 +336,7 @@ The frequency of the impedance minimum between the two bass peaks of a vented sy
 It verifies the built design hits the intended tuning. SimCaste's ported validation matches the analytic tuning to within about 0.1 Hz.
 """)
 
-add("metric:z peak", "Frequency of an impedance peak: a box or driver resonance.", """
+add("metric:z peak", "Frequency of an impedance peak: an enclosure or driver resonance.", """
 ## What it is
 The frequency of a local maximum in the impedance curve.
 
@@ -517,7 +517,7 @@ Inverts the driver's signal.
 ## Why you should care
 Around a crossover, two sources can be roughly opposite in phase; inverting one turns a deep cancellation dip into a sum. Also used in cardioid arrays.
 """)
-add("drive:hp", "High-pass filter for this driver. Essential below a ported box's tuning to protect the cone.", """
+add("drive:hp", "High-pass filter for this driver. Essential below a ported enclosure's tuning to protect the cone.", """
 ## What it is
 A filter that removes frequencies below its corner frequency (Butterworth or Linkwitz-Riley, chosen order).
 
@@ -558,7 +558,7 @@ for key, tip, text in (
     add(key, tip, text)
 
 # ------------------------------------------------------------------ pressure field
-add("field:show", "Animates the simulated air pressure inside and around the box (pink = compression).", """
+add("field:show", "Animates the simulated air pressure inside and around the enclosure (pink = compression).", """
 ## What it is
 The pressure field from the last simulation, shown in the 3D view and animated in slow motion: pink is compressed air, blue is rarefied air, black is at rest.
 
@@ -577,21 +577,21 @@ Selects the frequency of the displayed field (all simulated frequencies are stor
 ## Why you should care
 Jump to the frequencies of peaks and dips you saw in the graphs and look at what the air is doing there: it is the fastest way to understand an unexpected dip.
 """)
-add("field:mode", "Section through the air, or pressure painted on the inner walls with the box cut open.", """
+add("field:mode", "Section through the air, or pressure painted on the inner walls with the enclosure cut open.", """
 ## What it is
 How the field is displayed: a flat slice (side, top or front, positioned with the Cut slider), or the interior wall surfaces.
 
 ## Why you should care
 Slices show the pattern in the air; the walls view shows where panels are pushed hardest, which is where bracing and damping help most.
 """)
-add("field:scale", "Colour range: tuned to the loud inside, or to the much quieter wave leaving the box.", """
+add("field:scale", "Colour range: tuned to the loud inside, or to the much quieter wave leaving the enclosure.", """
 ## What it is
 Which pressure counts as full colour. Inside the box pressure is often 20-40 dB higher than outside.
 
 ## Why you should care
 The inside scale shows internal patterns; the radiated scale shows the sound leaving the box (the inside then looks saturated).
 """)
-add("field:sweep", "Steps through the frequencies automatically, one cycle each: a slow movie of the box.", """
+add("field:sweep", "Steps through the frequencies automatically, one cycle each: a slow movie of the enclosure.", """
 ## What it is
 Automatic stepping of the frequency slider.
 

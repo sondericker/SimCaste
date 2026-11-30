@@ -194,7 +194,7 @@ The vertical version of the polar plot: up is the listening axis, the circle goe
 Vertical behaviour controls floor and ceiling reflections and how the sound changes when you stand up or sit down. Stacked sources and floor-firing mouths show their interference patterns here most clearly.
 """)
 
-add("graph:z", "Electrical impedance vs frequency: what the amplifier sees, and a fingerprint of the box tuning.", """
+add("graph:z", "Electrical impedance vs frequency: what the amplifier sees, and a fingerprint of the enclosure tuning.", """
 ## What it is
 The driver's electrical impedance |Z| in ohms (and its phase) across frequency, as seen by the amplifier terminals. SimCaste computes it from the coupled driver-plus-air model, so the box's acoustic behaviour is visible in it.
 

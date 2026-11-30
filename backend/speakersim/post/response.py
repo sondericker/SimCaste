@@ -83,20 +83,25 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
               if ch.get("wiring") == "series" and len([j for j in ch["members"] if j in pos]) > 1]
     in_series = {k: g for g, grp in enumerate(series) for k in grp}
     ns = len(series)
+    # impedance "cases": each crossover channel (or lone driver) driven alone at 1 V unfiltered, every other driver
+    # shorted by its amplifier. That is what an impedance measurement sees; the ratio V/I under the real (filtered)
+    # drive is meaningless where the filter has removed the voltage but neighbours still move the cone.
+    grp_of = {}
+    for ch in channels or []:
+        mem = [pos[j] for j in ch["members"] if j in pos]
+        for k in mem:
+            grp_of.setdefault(k, tuple(mem))
+    cases = list(dict.fromkeys(grp_of.get(k, (k,)) for k in range(nw)))
+    case_of = {k: c for c, mem in enumerate(cases) for k in mem}
+    nk = len(cases)
     Iser = np.zeros((ns, nf), complex)
+    U1 = np.zeros((nk, nw, nf), complex)      # cone velocities per unit-voltage case
+    I1 = np.zeros((nk, ns, nf), complex)      # series-group currents per case
     for i in range(nf):
         if nw == 0:
             break
-        if not ns:
-            A = np.diag(Zm[:, i] + Bl**2 / Ze[:, i]) + sweep.Za[i]
-            rhs = Bl * V[widx, i] / Ze[:, i]
-            if nc:
-                rhs = rhs - sweep.D[i] @ s[:, i]
-            u[:, i] = np.linalg.solve(A, rhs)
-            continue
         # unknowns: cone velocities u (nw) and one current per series group (ns)
         A = np.zeros((nw + ns, nw + ns), complex)
-        rhs = np.zeros(nw + ns, complex)
         A[:nw, :nw] = sweep.Za[i]
         for k in range(nw):
             if k in in_series:              # Zm u + Za u - Bl I_g = 0 (force balance with the shared current)
@@ -104,17 +109,25 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
                 A[k, nw + in_series[k]] = -Bl[k]
             else:                           # current eliminated: I = (V - Bl u) / Ze
                 A[k, k] += Zm[k, i] + Bl[k] ** 2 / Ze[k, i]
-                rhs[k] = Bl[k] * V[widx[k], i] / Ze[k, i]
-        if nc:
-            rhs[:nw] -= sweep.D[i] @ s[:, i]
         for g, grp in enumerate(series):    # sum over the group of (Bl u + Ze I) = channel voltage
             for k in grp:
                 A[nw + g, k] = Bl[k]
                 A[nw + g, nw + g] += Ze[k, i]
-            rhs[nw + g] = V[widx[grp[0]], i]
-        x = np.linalg.solve(A, rhs)
-        u[:, i] = x[:nw]
-        Iser[:, i] = x[nw:]
+        R = np.zeros((nw + ns, 1 + nk), complex)
+        for k in range(nw):
+            if k not in in_series:
+                R[k, 0] = Bl[k] * V[widx[k], i] / Ze[k, i]
+                R[k, 1 + case_of[k]] = Bl[k] / Ze[k, i]
+        if nc:
+            R[:nw, 0] -= sweep.D[i] @ s[:, i]
+        for g, grp in enumerate(series):
+            R[nw + g, 0] = V[widx[grp[0]], i]
+            R[nw + g, 1 + case_of[grp[0]]] = 1.0
+        X = np.linalg.solve(A, R)
+        u[:, i] = X[:nw, 0]
+        Iser[:, i] = X[nw:, 0]
+        U1[:, :, i] = X[:nw, 1:].T
+        I1[:, :, i] = X[nw:, 1:].T
 
     excit = np.zeros((len(kinds), nf), complex)
     excit[widx] = u
@@ -137,6 +150,14 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         "contrib_on_axis": {sweep.source_labels[j]: contrib[j, 0] for j in range(len(kinds))},
         "drivers": {},
     }
+    def unit_current(k):
+        """Coil current and voltage of source k in its own unit-voltage case (others shorted)."""
+        c = case_of[k]
+        if k in in_series:
+            I = I1[c, in_series[k]]
+            return I, Ze[k] * I + Bl[k] * U1[c, k]
+        return (1.0 - Bl[k] * U1[c, k]) / Ze[k], np.ones(nf, complex)
+
     for k, j in enumerate(widx):
         if k in in_series:   # the group's current; this coil's share of the channel voltage
             I = Iser[in_series[k]]
@@ -144,8 +165,9 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         else:
             I = (V[j] - Bl[k] * u[k]) / Ze[k]
             Vk = V[j]
+        I_1, V_1 = unit_current(k)
         with np.errstate(divide="ignore", invalid="ignore"):
-            Z = np.where(np.abs(I) > 0, Vk / I, np.nan)
+            Z = np.where(np.abs(I_1) > 0, V_1 / I_1, np.nan)     # impedance as measured (see `cases`)
         out["drivers"][sweep.source_labels[j]] = {
             "velocity": u[k], "excursion": u[k] / (1j * w), "current": I, "impedance": Z,
             "power_in": np.real(Vk * np.conj(I)), "voltage": Vk,
@@ -158,12 +180,12 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
             continue
         labs = [sweep.source_labels[j] for j in mem]
         Vch = V[mem[0]]
-        if ch.get("wiring") == "series" and len(mem) > 1:
-            Ich = out["drivers"][labs[0]]["current"]
-        else:
-            Ich = sum(out["drivers"][lb]["current"] for lb in labs)
+        ser = ch.get("wiring") == "series" and len(mem) > 1
+        Ich = out["drivers"][labs[0]]["current"] if ser else sum(out["drivers"][lb]["current"] for lb in labs)
+        ks = [pos[j] for j in mem]   # load impedance: the channel alone at 1 V, the others shorted
+        I_1 = unit_current(ks[0])[0] if ser else sum(unit_current(k)[0] for k in ks)
         with np.errstate(divide="ignore", invalid="ignore"):
-            Zch = np.where(np.abs(Ich) > 0, Vch / Ich, np.nan)
+            Zch = np.where(np.abs(I_1) > 0, 1.0 / I_1, np.nan)
         out["channels"][ch["name"]] = {"voltage": Vch, "current": Ich, "impedance": Zch,
                                        "wiring": ch.get("wiring", "parallel"), "drivers": labs}
     out["fem_fmax"] = sweep.timings.get("fem_fmax") if sweep.timings.get("hybrid") else None

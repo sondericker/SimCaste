@@ -19,19 +19,19 @@ SETTING = "tour/hide"
 # (image, eyebrow, title, body html)
 PAGES = [
     ("__logo__", "WELCOME", "Welcome to SimCaste",
-     "SimCaste designs loudspeaker boxes and then <b>simulates the real acoustics</b>: the air inside and around "
-     "the box is solved in 3D, so ports, folded quarter-wave lines, para-flex designs, baffle edges and "
+     "SimCaste designs loudspeaker enclosures and then <b>simulates the real acoustics</b>: the air inside and around "
+     "the enclosure is solved in 3D, so ports, folded quarter-wave lines, para-flex designs, baffle edges and "
      "directivity all come out of the physics. No guessing.<br><br>"
      "This tour takes about a minute. You can open it again any time from <b>Help ▸ Welcome tour</b>."),
-    ("wizard", "STEP 1 · START A DESIGN", "Let the wizard build a box",
-     "<b>File ▸ New design wizard</b> (or the wand in the toolbar). Pick a box type: sealed, ported, "
+    ("wizard", "STEP 1 · START A DESIGN", "Let the wizard design an enclosure",
+     "<b>File ▸ New design wizard</b> (or the wand in the toolbar). Pick an enclosure type: sealed, ported, "
      "transmission line, bandpass or para-flex. Each card shows what it is good at and what it costs you."),
     ("wizard_tune", "STEP 1 · START A DESIGN", "Tune it with live predictions",
      "Choose a driver from the library (real datasheet data), then move the sliders. The response, cone "
      "excursion, port air speed and impedance update instantly, and plain-language checks warn you about "
-     "port noise or a cone hitting its limits. SimCaste then sizes the box exactly."),
+     "port noise or a cone hitting its limits. SimCaste then sizes the enclosure exactly."),
     ("examples", "OR", "Start from an example",
-     "<b>File ▸ Examples</b> opens ready-made projects, from a simple sealed box to three different "
+     "<b>File ▸ Examples</b> opens ready-made projects, from a simple sealed enclosure to three different "
      "para-flex designs based on the TU Graz thesis, each with 3D models and finished simulations. "
      "You can also <b>import your own CAD</b> (STEP or STL)."),
     ("setup", "STEP 2 · SET IT UP", "Follow the Setup checklist",
@@ -40,10 +40,10 @@ PAGES = [
      "corner) and simulation settings. Green ticks mean ready."),
     ("design", "STEP 2 · SET IT UP", "Look around in 3D",
      "Drag to orbit, scroll to zoom, right-drag to pan. Keys <b>0 1 3 7</b> jump to the iso, front, side and "
-     "top views; <b>X</b> makes the box see-through and <b>C</b> cuts it in half so you can see folds and lines."),
+     "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
     ("topbar", "STEP 3 · RUN", "Press Run simulation (F5)",
      "A preflight check lists anything missing, then the simulation runs in the background while you keep "
-     "working. Simple boxes take seconds; big folded designs take a minute or two."),
+     "working. Simple enclosures take seconds; big folded designs take a minute or two."),
     ("analysis", "STEP 4 · ANALYSE", "Dive into the results",
      "The <b>Analysis</b> workspace has more than 35 graphs: response, phase, impedance, excursion, port air "
      "speed, polar maps, spinorama, waterfall and more. Every graph has cursors, peak finding and band "

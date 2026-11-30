@@ -328,7 +328,7 @@ class DriverLibraryDialog(QDialog):
                 sb, pb = pv.suggest("sealed", d), pv.suggest("ported", d)
                 rs = pv.predict("sealed", d, {"volume": sb["volume"]})
                 f3s, _ = pv.f3(rs["f"], rs["spl"], d.Fs)
-                txt += (f"<br><b>Suggested boxes:</b> sealed {sb['volume'] * 1e3:.0f} L (Qtc {sb['qtc']:.2f}"
+                txt += (f"<br><b>Suggested enclosures:</b> sealed {sb['volume'] * 1e3:.0f} L (Qtc {sb['qtc']:.2f}"
                         + (f", F3 ≈ {f3s:.0f} Hz" if f3s else "") + f") · ported {pb['volume'] * 1e3:.0f} L tuned to "
                         f"{pb['fb']:.0f} Hz · quarter-wave line {343.2 / (4 * d.Fs) * 100:.0f} cm")
             except Exception:

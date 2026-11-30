@@ -1,7 +1,7 @@
 """Driver (Thiele-Small and datasheet) parameters."""
 from . import add
 
-add("param:Fs_Hz", "Where the bare driver resonates. Woofers 20-50 Hz, mids 50-150 Hz; it sets how low the box can go.", """
+add("param:Fs_Hz", "Where the bare driver resonates. Woofers 20-50 Hz, mids 50-150 Hz; it sets how low the enclosure can go.", """
 ## What it is
 Fs is the free-air resonance: the frequency at which the cone bounces most easily when the driver hangs in open air with nothing behind it. The cone and everything attached to it is a mass, and the surround and spider are a spring. Every mass on a spring has one frequency it prefers, and that is Fs. Physically Fs = 1 / (2π·√(Mms·Cms)): heavier cones and softer suspensions resonate lower.
 
@@ -129,7 +129,7 @@ Putting a driver in the "wrong" box type is the most common beginner mistake. A 
 Qts measured on a fresh driver is often 10-15 % off after break-in. Series resistance (cables, crossover coils) raises it.
 """)
 
-add("param:Vas_L", "Air volume as stiff as the suspension. Big Vas = soft suspension = bigger box needed for the same tuning.", """
+add("param:Vas_L", "Air volume as stiff as the suspension. Big Vas = soft suspension = bigger enclosure needed for the same tuning.", """
 ## What it is
 The suspension is a spring. Air trapped in a closed box is also a spring: the smaller the box, the stiffer. Vas is the volume of air whose springiness exactly equals the driver's suspension (for that driver's cone area). Vas = ρ·c²·Sd²·Cms, so it grows fast with cone size and with a soft suspension.
 
@@ -365,7 +365,7 @@ SimCaste uses the driver's dimensions to cut the mounting hole in wizard-made bo
 Leave enough wood around the cut-out; a 15" driver in a 16" wide panel leaves a fragile ring. Brace large baffles.
 """)
 
-add("param:mounting_depth_mm", "How far the driver sticks into the box behind the baffle. Check it against inner depth and folds.", """
+add("param:mounting_depth_mm", "How far the driver sticks into the enclosure behind the baffle. Check it against inner depth and folds.", """
 ## What it is
 The depth from the mounting flange to the back of the magnet.
 
@@ -416,7 +416,7 @@ EBP = Fs / Qes. It combines resonance and motor strength into one quick box-type
 It is the fastest sanity check when browsing a driver catalogue for a particular box type. It is a rule of thumb, not a law: use it together with Qts and the wizard's predicted response.
 """)
 
-add("param:displacement_volume_L", "Volume the driver itself takes up inside the box. Subtract it from the gross volume.", """
+add("param:displacement_volume_L", "Volume the driver itself takes up inside the enclosure. Subtract it from the gross volume.", """
 ## What it is
 The space taken by the driver's frame, magnet and cone inside the box. Big subwoofers can displace 3-8 litres.
 

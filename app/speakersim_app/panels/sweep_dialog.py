@@ -55,7 +55,7 @@ class SweepDialog(QDialog):
             w.valueChanged.connect(self._update)
         self.steps.valueChanged.connect(self._update)
         if not self.params:
-            self.preview.setText("This project has no sweepable values. Sweeps work on wizard-made boxes and "
+            self.preview.setText("This project has no sweepable values. Sweeps work on wizard-made enclosures and "
                                  "on placement distances.")
             self._ok.setEnabled(False)
         else:

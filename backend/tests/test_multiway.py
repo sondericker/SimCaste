@@ -186,3 +186,19 @@ def test_two_way_prediction_sums_and_checks():
     assert np.max(np.abs(s2 - s)[near]) > 1.0 and np.max(np.abs(s2 - s)[far]) < 0.5
     msgs = " ".join(m for _, m in wd.checks(c, drv, pr, info, t))
     assert "beam" in msgs.lower() or "crossover" in msgs.lower()
+
+
+def test_impedance_is_measured_per_channel():
+    """With a crossover, impedance = the channel driven alone (others shorted): never below Re, filter-independent."""
+    from speakersim.post.response import Drive, evaluate
+    f = np.geomspace(20, 20000, 80)
+    sw = _synthetic_sweep(n_woofers=2, tweeter=True, f=f)
+    drv = _drivers(tweeter=True)
+    chans = [{"name": "Low", "members": [0, 1], "wiring": "parallel"}, {"name": "High", "members": [2], "wiring": "parallel"}]
+    lo, hi = ("lr", 4, 2000.0), ("lr", 4, 2000.0)
+    a = evaluate(sw, drv, [Drive(2.83, lp=lo), Drive(2.83, lp=lo), Drive(2.83, hp=hi)], chans)
+    b = evaluate(sw, drv, [Drive(2.83), Drive(2.83), Drive(2.83)], chans)
+    Zt = np.abs(a["drivers"]["T"]["impedance"])
+    assert Zt.min() >= drv[2].Re * 0.98
+    assert np.allclose(Zt, np.abs(b["drivers"]["T"]["impedance"]))
+    assert np.allclose(np.abs(a["channels"]["Low"]["impedance"]), np.abs(b["channels"]["Low"]["impedance"]))

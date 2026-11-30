@@ -409,7 +409,7 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Probe": ("A virtual microphone or air-speed meter you place in the model.", "setup:probes"),
     "Q": ("Quality factor: how sharp and long-ringing a resonance is.", "param:Qts"),
     "Qes, Qms, Qts": ("The electrical, mechanical and total damping of a driver's resonance.", "param:Qts"),
-    "Qtc": ("Total Q of a driver in a sealed box. 0.707 is the flattest alignment.", "type:sealed"),
+    "Qtc": ("Total Q of the system: a driver in a sealed enclosure. 0.707 is the flattest alignment.", "type:sealed"),
     "Quarter-wave resonance": ("A pipe closed at one end resonates when its length is a quarter of the wavelength.", "type:tl"),
     "Re": ("DC resistance of the voice coil.", "param:Re_ohm"),
     "Reactance": ("The part of impedance that stores energy (mass, springs, inductance) instead of burning it.", "graph:nyquist"),

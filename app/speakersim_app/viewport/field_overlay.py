@@ -447,7 +447,7 @@ class PressureField:
             self._cone_meshes.append((moving, np.asarray(c.points).copy(), ax, j))
         self._apply_phase()
         spl_in = 20 * np.log10(float(np.max(np.abs(p[self._inside]))) / 20e-6) if self._inside.any() else 0
-        b.info.setText(f"peak in the box {spl_in:.0f} dB SPL · pink = compression, blue = suction")
+        b.info.setText(f"peak inside the enclosure {spl_in:.0f} dB SPL · pink = compression, blue = suction")
         pl.render()
 
     def _tick(self):

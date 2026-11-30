@@ -77,7 +77,7 @@ class ExamplesGallery(QDialog):
         v = QVBoxLayout(self)
         v.setContentsMargins(22, 16, 22, 14)
         h = QLabel("Example projects"); h.setObjectName("h1"); v.addWidget(h)
-        sub = QLabel("Ready-to-explore designs, from a simple sealed box to para-flex quarter-wave bandpass "
+        sub = QLabel("Ready-to-explore designs, from a simple sealed enclosure to para-flex quarter-wave bandpass "
                      "systems. Each opens with its simulation results, and its enclosure is also provided as "
                      "STEP and STL 3D models.")
         sub.setObjectName("dim"); sub.setWordWrap(True); v.addWidget(sub)

@@ -159,7 +159,7 @@ class AnalysisWorkspace(QWidget):
         self.b_clear_markers = b
         mrow.addWidget(b); mrow.addStretch(1)
         tv.addLayout(mrow)
-        tips = QLabel("Tips: hover to read every curve (cursor is linked across graphs) · drag to zoom a box · "
+        tips = QLabel("Tips: hover to read every curve (cursor is linked across graphs) · drag a rectangle to zoom · "
                       "right-click for more · double-click drops a marker · A|B, Peaks, Band and Ref "
                       "tools are on each graph.")
         tips.setObjectName("dim"); tips.setWordWrap(True)

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
 from .. import theme
 from ..theme import COMPANY, PRODUCT
 
-DEFAULT_FEM_FMAX = 2000.0
+DEFAULT_FEM_FMAX = 1000.0
 
 
 def fem_fmax_default() -> float:

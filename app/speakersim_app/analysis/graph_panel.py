@@ -202,7 +202,7 @@ class GraphPanel(QFrame):
             return
         if not available(gd, dsets[0]):
             need = {"sphere": "a full-sphere far field (enable sphere points in Sweep settings)",
-                    "port": "a port probe (ported wizard boxes add one automatically)",
+                    "port": "a port probe (ported wizard enclosures add one automatically)",
                     "line": "a line probe along the enclosure path", "point": "an interior point probe"}
             self._show_message(f"{gd.title} needs {need.get(gd.needs, gd.needs)}.")
             return
@@ -637,7 +637,7 @@ class GraphPanel(QFrame):
                         pen=pk.pen(color=col, width=c.width, style=None if ds.primary else "dash"),
                         name=c.name if ds.primary else f"{c.name} · {ds.label}")
         pi.setRange(xRange=(-1.2 * R, 1.2 * R), yRange=(-1.2 * R, 1.2 * R), padding=0)
-        self.readout.setText("0° is on-axis (top). Set frequencies with the box above (Enter to add, empty resets).")
+        self.readout.setText("0° is on-axis (top). Set frequencies in the field above (Enter to add, empty resets).")
         self._items = {}
         self._curves = []
 

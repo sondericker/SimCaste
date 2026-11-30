@@ -15,6 +15,7 @@ NEW = [
     ("xo:crossover", "Crossover", "Splits the music into a low part for the woofers and a high part for the tweeter."),
     ("xo:drivers", "Channel drivers", "Which drivers belong to this crossover channel."),
     ("xo:wiring", "Channel wiring", "How the drivers in one channel connect: parallel or series."),
+    ("wiz:freq_range", "Simulated frequency range", "The lowest and highest frequency the simulation calculates, and so the range every graph shows."),
     ("sweep:fem_fmax", "3D solver up to", "The highest frequency the full 3D simulation covers. A fast analytic model takes over above it."),
 ]
 for key, title, plain in NEW:
@@ -22,7 +23,7 @@ for key, title, plain in NEW:
         _t(key, title, plain, "", "")
 
 PAGES = {
-    "wiz:n_woofers": ("One woofer, or two identical woofers in the same box.", """
+    "wiz:n_woofers": ("One woofer, or two identical woofers in the same enclosure.", """
 ## In plain words
 Two woofers move twice the air of one. That gives about **6 dB more output** at the same cone travel, or the same loudness with half the excursion each.
 
@@ -34,7 +35,10 @@ Two woofers move twice the air of one. That gives about **6 dB more output** at 
 ## Tip
 Use two identical woofers. Mixing different models in one box makes them fight each other.
 """),
-    "wiz:tweeter": ("Adds a tweeter for the high notes, making a 2-way speaker.", """
+    "wiz:tweeter": ("Click a tweeter in the driver list to add it (2-way). Remove takes it out again.", """
+## How to add one
+Tweeters are in the same driver list as the woofers (the **Type** column says *Tweeter*; the list filter can show just the tweeters). In a **sealed** or **ported** box, **click a tweeter** to put it in the box, just as you click a woofer to choose it. The *Drivers in this box* card shows what's in the box. **Remove** takes the tweeter out again.
+
 ## In plain words
 Big cones are good at bass but bad at high notes: they get **beamy** (the sound narrows to a torch-beam straight ahead) and their response gets ragged. A small dome tweeter plays the high notes much more cleanly and spreads them widely.
 
@@ -103,14 +107,14 @@ Inverting the polarity makes the tweeter's dome move **in** when it would have m
 ## How to check
 Watch the summed curve around the crossover frequency. A deep notch there means the polarity is wrong.
 """),
-    "wiz:layout": ("Drag the drivers and port on the front of the box. Red means overlap or too close to an edge.", """
+    "wiz:layout": ("Drag the drivers and port on the front of the enclosure. Red means overlap or too close to an edge.", """
 ## In plain words
 This is a to-scale view of the box's front panel (the **baffle**). Each circle is a driver or the port, drawn at its real cut-out size.
 
 ## Tools
 - **Drag** a circle to move it. **Snap** keeps positions on a grid.
 - **X / Y** boxes type an exact position for the selected item, measured from the box's outside bottom-left corner.
-- **Centre** moves the selection to the middle of the width. **Space evenly** spreads everything evenly up the baffle. **Mirror** flips the layout upside down. **Reset** restores the wizard's layout.
+- **Centre** moves the selection to the middle of the width. **Space evenly** spreads everything evenly up the baffle. **Mirror** flips the layout left to right (for the other speaker of a pair). **Reset** restores the wizard's layout.
 - **Arrangement**: *Tweeter on top* (woofers below it) or *MTM* (woofer, tweeter, woofer, symmetric about the tweeter).
 - **Front / Back** shows the rear panel when the port is on the back.
 
@@ -159,6 +163,20 @@ With more than one driver in a channel, this sets how they connect to that ampli
 
 The impedance graph shows the channel's total as a thicker line: that is what the amplifier has to drive.
 """),
+    "wiz:freq_range": ("From / to: the frequencies to simulate. Graphs show this range.", """
+## In plain words
+The simulation calculates the speaker's behaviour at many frequencies between **From** and **To**. Every graph in the Analysis view covers exactly this range.
+
+## Defaults
+- **From**: a bit below where the bass rolls off, so you see the whole low end.
+- **To**: 20 kHz, the top of human hearing. **Full range** sets 20 Hz – 20 kHz.
+
+## Does a wide range make it slow?
+Not much. The slow part is the full 3D simulation, and it only runs up to the **cut-over** set in **Settings…** (1 kHz by default). Above that, the fast analytic model fills in the rest in seconds. So simulating to 20 kHz costs about the same as stopping at 1 kHz, unless you raise the cut-over.
+
+## Later
+Change it any time in the project's **Sweep** settings (click *Sweep* in the project tree), then run again.
+"""),
     "sweep:fem_fmax": ("Highest frequency for the full 3D solver; a fast analytic model covers the rest.", """
 ## In plain words
 The full 3D simulation (FEM) is very accurate, but the work grows roughly with the **cube of the frequency**: doubling the top frequency means about 8× the mesh and time. Running a tweeter's range to 20 kHz in 3D can take hours and lots of memory.
@@ -169,8 +187,9 @@ So SimCaste is a **hybrid**:
 - Around the cut-over the two are **blended smoothly**, and the graphs mark the point **3D | analytic**.
 
 ## Choosing a value
-- **2000 Hz** (default): covers the woofer range and box behaviour, and keeps runs fast.
-- **Higher (4-8 kHz)**: more accurate around a 2-3 kHz crossover. Slower.
+- **1000 Hz** (default): covers the bass, the port and the box's main resonances. A 2-way bookshelf runs in a minute or two.
+- **2000 Hz**: 3D through a typical 2 kHz crossover. Roughly 8-10× the time and memory.
+- **Higher (4-8 kHz)**: slower again, and needs a lot of memory for big boxes.
 - **0 = everything**: 3D all the way to the top of the sweep. Accurate but long: the "long painful sim".
 
 Set the default for new projects in **Settings**; change it per project in the Sweep settings.
@@ -194,4 +213,5 @@ related("wiz:port_face", "wiz:layout", "wiz:fb")
 related("xo:crossover", "xo:drivers", "xo:wiring", "drive:hp", "drive:lp", "wiz:xo_type")
 related("xo:drivers", "xo:crossover")
 related("xo:wiring", "xo:crossover", "wiz:woofer_wiring")
+related("wiz:freq_range", "sweep:fem_fmax", "sweep:range", "wiz:quality")
 related("sweep:fem_fmax", "guide:fem", "guide:accuracy", "sweep:range")

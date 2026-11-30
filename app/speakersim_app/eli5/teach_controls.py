@@ -197,7 +197,7 @@ related("tool:mark", "view:markers", "tool:ab", "tool:peaks")
 # ====================================================================== drive & crossover
 deep("drive:voltage", """
 ## In plain words
-How hard the amplifier drives this speaker, in volts. Every level-dependent graph (SPL, excursion, port air speed, current, power) updates instantly, with no new simulation.
+The voltage the amplifier sends to this driver (rms). Every level-dependent graph (SPL, excursion, port air speed, current, power) updates instantly, with no new simulation.
 
 ## Reference values
 - **2.83 V** is the industry standard: 1 W into 8 Ω (2 W into 4 Ω). Sensitivity is quoted at this level.

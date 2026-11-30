@@ -15,18 +15,18 @@ def _t(key, title, plain, why="", typical=""):
 
 # ============================================================ driver parameters
 _t("param:Fs_Hz", "Fs: resonance frequency",
-   "Every speaker cone is like a weight on a spring. If you push it and let go, it bounces at one natural "
+   "Every driver's cone is like a weight on a spring. If you push it and let go, it bounces at one natural "
    "speed. Fs is how many times per second it bounces when it's just hanging in the air.",
-   "It tells you roughly how deep the speaker can play. Lower Fs usually means deeper bass is possible.",
+   "It tells you roughly how deep the driver can play. Lower Fs usually means deeper bass is possible.",
    "Subwoofers 18-40 Hz · woofers 30-60 Hz · midranges 60-150 Hz.")
 _t("param:Re_ohm", "Re: voice-coil resistance",
-   "The wire inside the speaker (the voice coil) resists electricity a little, like a narrow pipe resists water. "
+   "The wire inside the driver (the voice coil) resists electricity a little, like a narrow pipe resists water. "
    "Re is that resistance measured with steady (DC) current.",
    "It sets how much current the amplifier pushes and how much power turns into heat in the coil.",
-   "Usually a bit below the nominal impedance: an 8 Ω speaker has Re around 5-7 Ω.")
+   "Usually a bit below the nominal impedance: an 8 Ω driver has Re around 5-7 Ω.")
 _t("param:Le_mH", "Le: voice-coil inductance",
    "The coil is also a little electromagnet, so it resists fast changes in current. Le measures that.",
-   "Higher Le makes the speaker's impedance rise and its output fall at high frequencies.",
+   "Higher Le makes the driver's impedance rise and its output fall at high frequencies.",
    "0.2-2 mH for most woofers.")
 _t("param:Qms", "Qms: mechanical Q",
    "How 'bouncy' the cone's suspension is on its own. High Qms = it keeps ringing like a bell; low = it stops "
@@ -46,7 +46,7 @@ _t("param:Vas_L", "Vas: equivalent air volume",
    "Big Vas means the driver usually needs a big box; small Vas means it's happy in a small one.",
    "From a few litres (small woofers) to 400+ L (big subwoofers).")
 _t("param:Sd_cm2", "Sd: cone area",
-   "The area of the moving part of the cone: how big a 'paddle' the speaker pushes the air with.",
+   "The area of the moving part of the cone: how big a 'paddle' the driver pushes the air with.",
    "A bigger paddle moves more air, so bass gets louder and deeper without as much back-and-forth travel.",
    "6.5\" ≈ 130 cm² · 10\" ≈ 350 cm² · 12\" ≈ 530 cm² · 15\" ≈ 850 cm² · 18\" ≈ 1150 cm².")
 _t("param:Mms_g", "Mms: moving mass",
@@ -61,7 +61,7 @@ _t("param:Cms_mm_per_N", "Cms: compliance",
    "Softer suspension (bigger Cms) means lower Fs and bigger Vas.", "0.05-2 mm/N.")
 _t("param:Bl_Tm", "BL: motor strength",
    "How strongly the magnet pushes the coil for each amp of current. Think of it as the engine size.",
-   "A strong motor controls the cone tightly and makes the speaker more efficient.",
+   "A strong motor controls the cone tightly and makes the driver more efficient.",
    "5-15 T·m for hi-fi woofers, 20-35 T·m for powerful pro subwoofers.")
 _t("param:Rms_kg_s", "Rms: mechanical losses",
    "The friction and air drag that slow the cone down mechanically.", "Sets Qms together with the mass and spring.", "")
@@ -70,22 +70,22 @@ _t("param:Xmax_mm", "Xmax: linear excursion",
    "It sets how loud the deepest bass can get cleanly: bass needs big cone movements.",
    "3-6 mm hi-fi woofers · 8-15 mm subwoofers · 15 mm+ long-throw subs.")
 _t("param:Xmech_mm", "Xmech: mechanical limit",
-   "The travel at which the cone physically hits something. Never go here!", "Exceeding it damages the speaker.", "")
+   "The travel at which the cone physically hits something. Never go here!", "Exceeding it damages the driver.", "")
 _t("param:nominal_impedance_ohm", "Nominal impedance",
-   "The 'label' resistance of the speaker as the amplifier sees it: 4, 8 or 16 Ω.",
+   "The driver's rated ('label') impedance, as printed on it: 4, 8 or 16 Ω.",
    "Your amplifier must be rated for it. Lower impedance draws more current.", "4 Ω or 8 Ω are most common.")
 _t("param:power_aes_W", "Power rating",
-   "How much amplifier power the speaker can take continuously without overheating.",
+   "How much amplifier power the driver can take continuously without overheating.",
    "Used for the thermal limit in the maximum-SPL analysis.",
    "Check which rating the datasheet means (AES, RMS, program); AES is the most honest.")
 _t("param:sensitivity_dB", "Sensitivity",
-   "How loud the speaker plays with a small, standard signal (1 watt or 2.83 V, measured 1 m away).",
+   "How loud the driver plays with a small, standard signal (1 watt or 2.83 V, measured 1 m away).",
    "Every 3 dB more sensitivity is like doubling your amplifier power.", "85-90 dB hi-fi · 95-100 dB pro audio.")
-_t("param:nominal_diameter_mm", "Nominal size", "The advertised size of the speaker (10\", 12\", 15\"...).",
+_t("param:nominal_diameter_mm", "Nominal size", "The advertised size of the driver (10\", 12\", 15\"...).",
    "The real cone (Sd) is smaller than the label size.", "")
-_t("param:cutout_diameter_mm", "Cut-out diameter", "The size of the hole you cut in the panel to mount the speaker.",
+_t("param:cutout_diameter_mm", "Cut-out diameter", "The size of the hole you cut in the panel to mount the driver.",
    "Make sure the panel and nearby parts leave room for it.", "")
-_t("param:mounting_depth_mm", "Mounting depth", "How far the speaker sticks into the box behind the panel.",
+_t("param:mounting_depth_mm", "Mounting depth", "How far the driver sticks into the enclosure behind the panel.",
    "Check it fits before the back wall or an internal panel.", "")
 _t("param:throat_diameter_mm", "Throat diameter",
    "The size of the exit hole of a compression driver, where the horn attaches.", "It must match the horn.", "1\" or 1.4\" or 2\".")
@@ -96,7 +96,8 @@ _t("param:id", "Library id", "A short unique name SimCaste uses to find this dri
 _t("param:manufacturer", "Manufacturer", "Who makes the driver.", "", "")
 _t("param:model", "Model", "The driver's model name or number.", "", "")
 _t("param:kind", "Driver type",
-   "Woofer = a normal cone speaker. Compression driver = a small high-frequency driver that feeds a horn.", "", "")
+   "Woofer = a cone driver for the bass (and mids). Tweeter = a small dome driver for the treble. "
+   "Compression driver = a small high-frequency driver that feeds a horn.", "", "")
 _t("param:source", "Source", "Where the numbers came from: ideally a link to the manufacturer's datasheet.",
    "So you (and others) can always check them.", "")
 _t("param:EBP", "EBP (efficiency bandwidth product)",
@@ -224,21 +225,21 @@ _t("metric:max air velocity", "Maximum port air speed", "The fastest the port ai
 _t("metric:peak efficiency", "Peak efficiency", "The best percentage of electrical power turned into sound.", "", "")
 
 # ============================================================ enclosure types & wizard
-_t("type:sealed", "Sealed box", "An air-tight box. The trapped air acts like a spring behind the cone.",
+_t("type:sealed", "Sealed enclosure", "An air-tight box. The trapped air acts like a spring behind the cone.",
    "Tight, accurate bass and small boxes. It needs more power for deep bass.", "")
-_t("type:ported", "Ported box (bass reflex)",
+_t("type:ported", "Ported enclosure (bass reflex)",
    "A box with a tube (port). The air in the port bounces on the air in the box and adds deep bass.",
    "More bass from the same box, but the cone unloads below the tuning: use a high-pass filter.", "")
 _t("type:tl", "Quarter-wave / transmission line",
    "A long folded channel behind the driver. Sound travels down it and comes out a quarter of a wave later, "
    "helping the bass.", "Deep, well-damped bass, but large and more complex to build.", "")
-_t("type:bandpass4", "Bandpass box",
+_t("type:bandpass4", "Bandpass enclosure",
    "The driver sits between two chambers; only the port plays. It's like a built-in acoustic filter.",
    "Very loud in a narrow bass band.", "")
 _t("type:paraflex", "Para-flex",
    "Two quarter-wave lines: a short one fed by the front of the cone, a long one fed by the back, sharing one mouth.",
    "Two resonances add up to strong bass over a wide band, but it needs EQ.", "")
-_t("wiz:volume", "Box size", "How much air is inside the box.", "Bigger usually means deeper bass but a larger cabinet.", "")
+_t("wiz:volume", "Enclosure size", "How much air is inside the box.", "Bigger usually means deeper bass but a larger cabinet.", "")
 _t("wiz:fb", "Tuning", "The frequency the port resonates at.", "Lower tuning goes deeper but needs a longer port.", "")
 _t("wiz:port_diameter", "Port diameter", "How wide the port tube is.",
    "Wider ports are quieter (less chuffing) but have to be longer for the same tuning.", "")
@@ -315,7 +316,7 @@ _t("panel:analysis", "Analysis workspace", "Graphs of your simulation results. P
 _t("panel:catalog", "Graph catalogue", "All the graph types. Click one to show it in the selected panel.", "", "")
 _t("panel:driver_table", "Driver list", "Every driver in the library. Click a column title to sort.", "", "")
 _t("item:enclosure", "Enclosure", "The box: its type, size and volume.", "", "")
-_t("item:driver", "Driver", "One speaker mounted in the box: which model, where, and which way it points.", "", "")
+_t("item:driver", "Driver", "One driver mounted in the enclosure: which model, where, and which way it points.", "", "")
 _t("item:axis", "Listening axis", "Where the listener is, as seen from the speaker.", "", "")
 _t("item:probes", "Probes", "Virtual measuring points inside the box.", "", "")
 _t("item:mesh", "Mesh", "How finely the air is divided up for the simulation.", "", "")
@@ -419,7 +420,7 @@ def brief(key: str) -> str:
 
 
 # toolbar / menu actions
-_t("act:wizard", "New design wizard", "A step-by-step guide that builds a speaker box for you: pick a box type and a driver, "
+_t("act:wizard", "New design wizard", "A step-by-step guide that designs an enclosure for you: pick an enclosure type and a driver, "
    "move a few sliders while watching the predicted sound, and it sizes everything.", "The easiest way to start.", "")
 _t("act:new", "New project", "Starts an empty project.", "", "")
 _t("act:open", "Open project", "Opens a saved SimCaste project (.ssim file) with its designs and results.", "", "")
@@ -429,22 +430,22 @@ _t("act:front", "Front view", "Looks straight at the front panel (the baffle).",
 _t("act:top", "Top view", "Looks down on the speaker from above.", "", "")
 _t("act:side", "Side view", "Looks at the speaker from the side, good for seeing folds and lines.", "", "")
 _t("act:fit", "Fit to window", "Zooms so the whole speaker fills the view.", "", "")
-_t("act:add_driver", "Add driver", "Choose a speaker model, then click the panel in the 3D view where it should be mounted.",
+_t("act:add_driver", "Add driver", "Choose a driver model, then click the panel in the 3D view where it should be mounted.",
    "Clicking inside an existing hole centres the driver on that hole.", "")
 _t("act:cancel", "Stop simulation", "Stops a simulation that is running. Nothing is saved from that run.", "", "")
 
 SHORT.update({
-    "act:wizard": "Build a box step by step", "act:new": "Start an empty project (Ctrl+N)",
+    "act:wizard": "Design an enclosure step by step", "act:new": "Start an empty project (Ctrl+N)",
     "act:open": "Open a .ssim project (Ctrl+O)", "act:save": "Save design + results (Ctrl+S)",
     "act:iso": "3/4 view (key 0)", "act:front": "Look at the baffle (key 1)", "act:top": "Look from above (key 7)",
-    "act:side": "Look from the side (key 3)", "act:fit": "Zoom to fit (F)", "act:xray": "See through the box (X)",
-    "act:section": "Cut the box in half (C)", "act:add_driver": "Mount a driver on a panel (D)",
+    "act:side": "Look from the side (key 3)", "act:fit": "Zoom to fit (F)", "act:xray": "See through the enclosure (X)",
+    "act:section": "Cut the enclosure in half (C)", "act:add_driver": "Mount a driver on a panel (D)",
     "act:run": "Start the 3D simulation (F5)", "act:cancel": "Stop the simulation (Shift+F5)",
     "act:design": "Build and set up the speaker", "act:analysis": "Explore the simulation results",
     "act:explain": "Explain what you picked (F1)",
     "place:free": "No walls nearby (4π)", "place:floor": "Floor reflection: about +6 dB bass",
     "place:floor_back": "Floor + wall: up to +12 dB bass", "place:corner": "Three surfaces: up to +18 dB bass",
-    "type:sealed": "Air-tight box: tight, accurate bass", "type:ported": "Tuned port adds deep bass",
+    "type:sealed": "Air-tight enclosure: tight, accurate bass", "type:ported": "Tuned port adds deep bass",
     "type:bandpass4": "Two chambers, only the port plays",
     "view:smoothing": "Average out small wiggles", "view:normalize": "Shift curves to compare shapes",
     "view:range": "Vertical scale of the graphs", "view:contrib": "Each driver's own share",

@@ -438,7 +438,7 @@ operation for the whole simulation, and how FEM works.
 - User manual: requested, then postponed by the user ("when we're done").
 
 ## Session 2026-11-30 (Mac, night): 2-way / multi-driver, crossover, baffle layout, hybrid solver
-- **Hybrid solver**: `SweepSettings.fem_fmax` (default 2000 Hz; Settings… dialog stores the default in QSettings
+- **Hybrid solver**: `SweepSettings.fem_fmax` (default 1000 Hz: a 2-way 2×6.5" ported run takes ~80 s at 1 kHz, the 2.24 kHz mesh is ~10× bigger (>6 GB, minutes before the first solve); Settings… dialog stores the default in QSettings
   `sim/fem_fmax`, the Sweep inspector page edits it per project, 0 = 3D everywhere). FEM runs up to cut×1.12; above
   it `fem/analytic.py` (baffled piston + −½-weighted edge diffraction, Struve radiation load, mutual coupling,
   image planes); blended in log-f over cut/1.12…cut×1.12. Graphs mark "3D | analytic". Mesh f_max capped at fem_top.
@@ -455,3 +455,6 @@ operation for the whole simulation, and how FEM works.
 - Help: `eli5/multiway.py` (wizard multi-driver controls, xo:*, sweep:fem_fmax). Tests: `test_multiway.py`.
 - Open ideas: passive crossover components; 3-way; tweeter waveguides; analytic model ignores port/other faces above
   the cut-over.
+- Follow-up (same night): tweeters moved into the wizard's main driver table (Type column + filter; click a tweeter to add it,
+  Remove on the "Drivers in this box" card); Review step has "Simulate from / to" (default to 20 kHz; was capped at
+  10·Fs ≤ 600 Hz) and lists all drivers; skipping steps via the sidebar re-runs the Tune setup.

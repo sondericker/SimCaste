@@ -304,7 +304,7 @@ if "act:plans" not in _T:
     _tt("act:plans", "Export build plans",
         "A PDF a carpenter can build from: a cut list, dimensioned drawings of the finished box, an exploded view, "
         "and one dimensioned drawing for every panel you have to cut.", "", "")
-add("act:plans", "PDF to build it: cut list, dimensioned box and exploded drawings, one drawing per panel (Ctrl+Shift+B).", """
+add("act:plans", "PDF to build it: cut list, dimensioned enclosure and exploded drawings, one drawing per panel (Ctrl+Shift+B).", """
 ## In plain words
 Design it, simulate it, analyse it, then **build it**. File ▸ **Export build plans (PDF)…** turns your design into drawings a carpenter can cut from.
 
@@ -318,7 +318,7 @@ Design it, simulate it, analyse it, then **build it**. File ▸ **Export build p
 
 @img plans_assembled | The assembled-box page of a para-flex: front, side cut, top and a 3D view.
 
-@img plans_panel | A panel page: the para-flex driver panel with its cut-out located from the left and front edges.
+@img plans_panel | A panel page: the para-flex enclosure's driver mounting panel, with the cut-out located from the left and front edges.
 
 ## How the box goes together
 Plain butt joints: the **sides** are full height and depth; **top and bottom** fit between the sides; **front and back** fit between the sides and between top and bottom. Internal panels fit between the inside faces. Built this way, the air inside matches the simulation.

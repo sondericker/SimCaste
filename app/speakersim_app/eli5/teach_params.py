@@ -398,12 +398,13 @@ What sort of driver this is: subwoofer, woofer, midrange, full-range, tweeter or
 
 ## What it is
 A category used for filtering and for choosing how SimCaste models the driver:
-- **Cone drivers** (subwoofer, woofer, midrange, full-range) are simulated as pistons with the full T/S model.
+- **Cone drivers** (subwoofer, woofer, midrange, full-range) are simulated as pistons with the full T/S model. Their back radiates into the enclosure.
+- **Tweeters** (dome drivers) use the same T/S model, but their back is sealed inside the tweeter itself, so only the front radiates and the enclosure air doesn't load them.
 - **Compression drivers** are simulated as a pressure source at the throat, with [[param:throat_diameter_mm|throat]] and [[param:pwt_sensitivity_dB|plane-wave-tube]] data.
 
 ## Where you'll see it in SimCaste
 - The "All types" filter in the Driver library.
-- The design wizard only offers cone drivers suitable for bass enclosures.
+- The design wizard lists cone drivers and tweeters. Tweeters can be added to sealed and ported enclosures for a 2-way speaker.
 
 ## Why you should care
 Use the right category so the right fields are shown and the right model is used.
