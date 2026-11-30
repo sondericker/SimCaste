@@ -113,7 +113,7 @@ class SweepResult:
         folder.mkdir(parents=True, exist_ok=True)
         G = self.G if self.G is not None else np.zeros((len(self.freqs), 0, len(self.source_labels)), complex)
         np.savez_compressed(folder / "sweep.npz", freqs=self.freqs, Za=self.Za, D=self.D, H=self.H, G=G,
-                            snap_freqs=self.snap_freqs, snap_fields=self.snap_fields,
+                            snap_freqs=self.snap_freqs, snap_fields=np.asarray(self.snap_fields, np.complex64),
                             obs_ref=self.obs.ref, obs_forward=self.obs.forward, obs_up=self.obs.up,
                             obs_r=self.obs.r_eval, obs_angles=self.obs.angles_deg, obs_sphere_n=self.obs.sphere_n,
                             obs_planes=np.array(self.obs.planes, float).reshape(-1, 2))

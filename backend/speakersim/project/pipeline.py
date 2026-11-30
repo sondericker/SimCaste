@@ -150,8 +150,16 @@ def placement_planes(project: Project, mesh) -> list:
     return out
 
 
-def default_snap_freqs(freqs, n=8):
-    """3D-field snapshot frequencies taken from the sweep grid (no extra solves)."""
+SNAP_BUDGET_BYTES = 40e6  # stored 3D fields per run (complex64)
+
+
+def default_snap_freqs(freqs, n=8, nverts=None, nsrc=1):
+    """3D-field snapshot frequencies taken from the sweep grid (no extra solves).
+    With the mesh size known: EVERY sweep frequency while the stored fields stay under
+    SNAP_BUDGET_BYTES (so the field viewer's frequency slider is smooth), else evenly thinned."""
+    if nverts:
+        n = int(max(8, min(len(freqs), SNAP_BUDGET_BYTES // (8 * nverts * max(nsrc, 1)))))
+    n = min(n, len(freqs))
     idx = np.unique(np.round(np.linspace(0, len(freqs) - 1, n)).astype(int))
     return [float(freqs[i]) for i in idx]
 
@@ -188,7 +196,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
         progress("solve", n / total, f"{n}/{total} frequencies ({f:.1f} Hz)")
 
     progress("solve", 0.0, f"solving {len(freqs)} frequencies")
-    snaps = p.sweep.snap_freqs or default_snap_freqs(freqs)
+    snaps = p.sweep.snap_freqs or default_snap_freqs(freqs, nverts=len(mesh.points), nsrc=len(placements))
     sweep = run_sweep(model, freqs, obs, snap_freqs=snaps, progress=on_freq, workers=workers,
                       probes=probes_for(p))
     rec = p.new_run(name)

@@ -52,3 +52,13 @@ def test_sweep_job_runs_every_step():
     assert [r.name for r in doc.project.runs] == ["fb = 40", "fb = 48"]
     assert last.name == "fb = 48"
     assert doc.project.runs[0].snapshot["enclosure"]["params"]["port"]["fb"] == 40.0
+
+
+def test_snapshots_cover_every_frequency_within_budget():
+    import numpy as np
+    from speakersim.project.pipeline import SNAP_BUDGET_BYTES, default_snap_freqs
+    f = np.geomspace(20, 400, 70)
+    assert len(default_snap_freqs(f, nverts=5000, nsrc=1)) == 70  # small mesh: every frequency
+    big = default_snap_freqs(f, nverts=200_000, nsrc=2)  # big mesh: thinned to the budget
+    assert 8 <= len(big) < 70 and len(big) * 200_000 * 2 * 8 <= SNAP_BUDGET_BYTES * 1.01 + 8 * 200_000 * 2 * 8
+    assert len(default_snap_freqs(f)) == 8  # unknown mesh size: the old default

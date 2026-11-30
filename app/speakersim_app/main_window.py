@@ -60,6 +60,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.viewport)
         self.analysis = AnalysisWorkspace()
         self.analysis.driveChanged.connect(self._mark_dirty)
+        self.analysis.driveChanged.connect(lambda *_: self.viewport.field.invalidate_drive())
         self.stack.addWidget(self.analysis)
         self.setCentralWidget(self.stack)
         self.mode = "design"
@@ -826,6 +827,7 @@ class MainWindow(QMainWindow):
         empty = self._is_empty()
         self.tree.populate(self.doc)
         self.viewport.show_document(self.doc, reset_camera=reset_camera)
+        self.viewport.field.set_document(self.doc)
         self.analysis.set_document(self.doc)
         self.set_mode("welcome" if empty else ("analysis" if self.mode == "analysis" and self.doc.project.runs
                                                else "design"))
@@ -911,6 +913,7 @@ class MainWindow(QMainWindow):
             self.log_panel.set_progress(None, "the sweep produced no runs")
             return
         self.log_panel.set_progress(None, f"sweep finished · {len(recs)} runs")
+        self.viewport.field.set_document(self.doc, recs[0].id)
         self.analysis.set_document(self.doc, recs[0].id)
         self.analysis.session.set_overlays([r.id for r in recs[1:]])
         try:
@@ -936,6 +939,7 @@ class MainWindow(QMainWindow):
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.tree.select("run", rec.id)
         self.analysis.set_document(self.doc, rec.id)
+        self.viewport.field.set_document(self.doc, rec.id)
         self.set_mode("analysis")
 
     def _on_run_failed(self, msg, tb):

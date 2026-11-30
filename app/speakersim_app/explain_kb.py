@@ -483,3 +483,31 @@ _t("sweep:param", "Parameter sweep",
 _t("sweep:steps", "Steps", "How many versions to simulate, evenly spaced from 'From' to 'To'.", "",
    "3 to 5 steps usually show the trend clearly.")
 SHORT.update({"sweep:param": "Value to step over several runs", "sweep:steps": "Number of versions"})
+
+
+# pressure field in the Design view
+_t("field:show", "Pressure field",
+   "Sound is the air being squeezed and stretched very fast. This shows that squeezing as colour, in slow motion: "
+   "red is air pushed together (higher pressure), blue is air pulled apart (lower pressure), black is calm. "
+   "Watch the colours swing back and forth: that is the sound wave moving.",
+   "You can see where the box works hard: standing waves in a line, the port 'breathing', or a corner that "
+   "rings at one note.",
+   "Inside a box the pressure is usually far higher than outside, so pick 'Scale: radiated wave' to see the "
+   "sound leaving the box.")
+_t("field:freq", "Frequency",
+   "Which note (pitch) you are looking at. Low numbers are deep bass, high numbers higher notes. Slide it to "
+   "watch the patterns change: at some notes the air inside settles into fixed patterns (standing waves).",
+   "Resonances in the graphs show up here as strong, simple patterns.", "")
+_t("field:mode", "Section or walls",
+   "A section is a flat slice through the air, like cutting a cake to see inside. 'Inside walls' paints the "
+   "pressure onto the inner surfaces of the box instead, with the box cut in half so you can look in.", "", "")
+_t("field:scale", "Colour scale",
+   "Sets how strong a pressure counts as 'full red'. Inside the box: tuned to the air inside. Radiated wave: "
+   "tuned to the much weaker sound outside, so the waves leaving the box become visible (the inside then "
+   "looks saturated).", "", "")
+_t("field:sweep", "Sweep",
+   "Plays through the frequencies one after another, one wave cycle each, like a slow movie of the box from "
+   "deep bass upward.", "", "")
+SHORT.update({"field:show": "Animate the pressure from the last run", "field:freq": "Pitch to look at",
+              "field:mode": "Slice through the air or paint the walls", "field:scale": "What counts as full colour",
+              "field:sweep": "Step through the frequencies"})

@@ -44,10 +44,16 @@ class Viewport(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.plotter = QtInteractor(self, auto_update=False)
-        lay.addWidget(self.plotter.interactor)
+        lay.addWidget(self.plotter.interactor, 1)
+        from .field_overlay import FieldBar, PressureField
+        self.field_bar = FieldBar(self)
+        self.field_bar.setVisible(False)
+        lay.addWidget(self.field_bar)
         self.surface: DisplaySurface | None = None
         self.xray = False
         self.clip = False
+        self.ghost = False  # cabinet see-through while the pressure field is shown
+        self.field = PressureField(self, self.field_bar)
         self._actors = {}
         self._bounds = None
         self.apply_theme()
@@ -90,6 +96,8 @@ class Viewport(QWidget):
         self._add_overlays(doc, placements)
         if reset_camera:
             self.view_iso()
+        if self.field.active:
+            self.field.redraw()
         self.plotter.render()
 
     def _add_enclosure(self, pd):
@@ -103,6 +111,8 @@ class Viewport(QWidget):
         kw = dict(color=t.enclosure, smooth_shading=True, specular=0.35, specular_power=18, ambient=0.28, diffuse=0.75)
         if self.xray:
             kw.update(opacity=0.22)
+        if self.ghost:
+            kw.update(opacity=0.12)
         a = self.plotter.add_mesh(pd, name="enclosure", show_edges=False, pickable=True, **kw)
         self._actors["enclosure"] = a
         edges = pd.extract_feature_edges(feature_angle=35, boundary_edges=True, non_manifold_edges=False,
@@ -289,6 +299,19 @@ class Viewport(QWidget):
         self.facePicked.emit(fid, pos, normal)
 
     # ------------------------------------------------------------------ view controls
+    def set_ghost(self, on: bool):
+        """See-through cabinet so the pressure field inside is visible."""
+        if on == self.ghost:
+            return
+        self.ghost = on
+        enc = self._actors.get("enclosure")
+        if enc is not None:
+            enc.GetProperty().SetOpacity(0.12 if on else (0.22 if self.xray else 1.0))
+        edges = self._actors.get("edges")
+        if edges is not None:
+            edges.GetProperty().SetOpacity(0.35 if on else (0.5 if self.xray else 0.9))
+        self.plotter.render()
+
     def set_xray(self, on: bool, doc=None):
         self.xray = on
         if doc is not None:
