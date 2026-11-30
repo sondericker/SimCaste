@@ -1,0 +1,294 @@
+"""Cross-links and pictures for enclosure types, and fuller pages for the toolbar, project tree and
+panels. Loaded last, so it can refine anything above."""
+from . import DEEP, add, deep, img, related
+
+
+def more(key, text):
+    DEEP[key] = DEEP.get(key, "").rstrip() + "\n\n" + text.strip()
+
+
+# ------------------------------------------------------------------ enclosure types
+TYPES = {
+    "type:sealed": (("concept_q_shapes", "Sealed boxes: the volume sets the Q and the shape of the bass."),
+                    ("ex_sealed_10", "Example project: Sealed 10\"."), "sealed_10"),
+    "type:ported": (("concept_helmholtz", "A port's air mass bounces on the box's air spring: deeper bass, steeper roll-off."),
+                    ("ex_ported_12", "Example project: Ported 12\" subwoofer."), "ported_12"),
+    "type:tl": (("concept_standing_wave", "A quarter-wave line: highest pressure at the closed end, fastest air at the mouth."),
+                ("ex_tl_10", "Example project: Transmission line 10\"."), "tl_10"),
+    "type:bandpass4": (("concept_enclosures", "In a bandpass box the driver is hidden; only the port speaks."),
+                       ("ex_bandpass_12", "Example project: 4th-order bandpass 12\"."), "bandpass_12"),
+    "type:paraflex": (("field", "The pressure inside and around a para-flex: chambers, slots and the shared mouth."),
+                      ("ex_paraflex_sub", "Example project: Para-flex sub (one of three para-flex examples)."), "paraflex_sub"),
+}
+for key, (concept, example, ex) in TYPES.items():
+    img(key, ("concept_enclosures", "The five box families, side by side."), concept, example)
+    more(key, f"""
+> **Try this:** open **File ▸ Example projects…** (Ctrl+E) and load the "{ex}" project. It has a finished simulation, so you can explore its graphs and 3D pressure field at once, then change it and run again.
+""")
+    related(key, "guide:enclosures", "act:wizard", "act:examples", *[k for k in TYPES if k != key])
+
+# ------------------------------------------------------------------ ELI5 itself
+add("act:explain", "Opens the Help Center on whatever you last clicked (F1). Flashes when it has a page for it.", """
+## What it does
+Opens the **Help Center** (this window) on the thing you picked: a field, a graph, a button, a panel. Every page starts with plain words, then goes deeper: how to read it, examples, things to try, and links to related topics.
+
+## How to use it
+- **Click** something, then press **F1** or this button. The button flashes when what you clicked has a page.
+- **F1** explains whatever has keyboard focus, or what's under the mouse.
+- **Hover** over anything for a short one-line hint (a tooltip).
+- **Help ▸ Help Center** opens the start page, with the theory pages and the glossary.
+- **Shift+F1** opens the quick-start guide; **Help ▸ Welcome tour** replays the tour.
+""")
+related("act:explain", "guide:start", "guide:glossary", "guide:quickstart")
+
+# ------------------------------------------------------------------ panels
+deep("panel:viewport", """
+## In plain words
+The 3D view of your speaker: the box, the drivers (pink cones), the listening axis (pink arrow), probes and room boundaries. After a simulation, it can also show the air moving.
+
+## Mouse
+- **Left-drag**: orbit around the speaker.
+- **Scroll**: zoom.
+- **Right-drag** (or Shift+drag): pan.
+- **Click**: pick a panel, driver or probe (and place things when a tool asks for a click).
+
+## Keys
+- **0 / 1 / 3 / 7**: iso, front, side and top views. **F**: fit to window.
+- **X**: X-ray (see-through). **C**: section (cut in half, so you can click inside).
+- **D**: add a driver. **M**: preview the mesh. **Esc**: cancel picking.
+
+## After a run
+Press **Show pressure** under the view to animate the pressure field (see [[field:show]]).
+""")
+related("panel:viewport", "act:iso", "act:xray", "act:section", "field:show", "act:add_driver")
+
+deep("panel:tree", """
+## In plain words
+Everything in your project, as a list: the enclosure, the drivers, the listening axis, probes, mesh and sweep settings, and every simulation run.
+
+## How to use it
+- **Click an item** to see and edit its details in the [[panel:properties|Properties]] panel (and to highlight it in 3D).
+- **Click a run** to open it in Analysis.
+- **Right-click a run** for: Open in Analysis, Compare with all other runs, Rename… and Delete….
+
+## The items
+[[item:enclosure]] · [[item:driver]] · [[item:axis]] · [[item:probes]] · [[item:mesh]] · [[item:sweep]] · [[item:run]]
+""")
+related("panel:tree", "panel:properties", "item:run", "setup:enclosure")
+
+deep("panel:properties", """
+## In plain words
+The details of whatever you selected in the Project tree (or clicked in 3D), shown in your units and editable.
+
+## What you'll find
+- **Enclosure**: inside and outside dimensions, wall thickness, net volume, port length and tuning (wizard boxes); file, units and orientation (imports).
+- **Driver**: its label, the driver model, and which way it fires (with presets, or a custom direction picked from a face).
+- **Axis, probes**: positions and directions.
+- **Mesh / Sweep**: the simulation settings ([[mesh:quality]], [[sweep:range]], [[sweep:density]], [[sweep:sphere]], [[sweep:losses]]).
+
+Every field has its own ELI5 page: click it and press F1.
+""")
+related("panel:properties", "panel:tree", "setup:simulation")
+
+deep("panel:log", """
+## In plain words
+SimCaste's diary: what it is doing and what happened. Progress of simulations, finished runs, warnings and errors.
+
+## When to look here
+- A simulation finished but something looks odd: the log lists mesh size, solve times and any warnings.
+- Something didn't happen when you clicked: the reason is usually written here.
+""")
+related("panel:log", "act:run", "setup:preflight")
+
+deep("panel:analysis", """
+## In plain words
+Where the results live: tiles of graphs, with tools on every graph, and live drive and crossover controls on the right.
+
+## The parts
+- **Left**: the [[view:run|Run]] selector, [[view:compare|Compare with]] and the list of all graphs.
+- **Top**: [[view:layout|Layout]] (how many tiles) and [[view:preset|Preset]] (ready-made sets).
+- **Centre**: the graph tiles. Click one to select it; choose its graph from the list or its own drop-down.
+- **Right**: Display options ([[view:smoothing]], [[view:normalize]], [[view:range]], [[view:contrib]], [[view:diff]]), [[drive:voltage|Drive & crossover]] per driver, and [[view:markers|Markers]].
+
+## Everything is instant
+Changing display options, drive levels, delays, polarity or filters never needs a new simulation.
+
+New here? Read [[guide:reading]].
+""")
+related("panel:analysis", "guide:reading", "view:preset", "view:layout", "drive:voltage")
+
+deep("panel:catalog", """
+## In plain words
+The list of every graph type, grouped by topic. Click one to show it in the selected tile (the one with the pink frame).
+
+## The groups
+Summary · Frequency response · Directivity · Electrical · Mechanical · Ports & lines · Limits · Time domain · 3D field.
+
+## Greyed out?
+Some graphs need extra data: port probes, line probes, interior probes or the far-field sphere. See [[view:graph_select]].
+
+Every graph has its own page here: select it and press F1, or browse **Graphs** in this window.
+""")
+related("panel:catalog", "view:graph_select", "guide:reading")
+
+deep("panel:driver_table", """
+## In plain words
+All drivers in the library, one per row, with the numbers that matter most for choosing one.
+
+## The columns
+- **Maker, Model**: who makes it and what it is called.
+- **Size**: nominal frame size.
+- **Fs, Qts, Vas**: the three key bass numbers (resonance, damping, springiness). See [[guide:drivers]].
+- **Sd**: cone area. **Xmax**: clean cone travel. **Power**: thermal rating.
+- **Data**: datasheet (verified), unverified or placeholder, plus "mine" for drivers you added.
+
+## Tips
+- Click a column header to sort, for example by Fs to find the deepest drivers, or by Xmax for the most output.
+- Low Qts (under 0.4) drivers suit ported, line and para-flex boxes; higher Qts suit sealed boxes.
+""")
+related("panel:driver_table", "panel:driver_library", "param:Fs_Hz", "param:Qts", "param:Vas_L", "param:Xmax_mm")
+
+# ------------------------------------------------------------------ project tree items
+for key, body, rel in (
+    ("item:enclosure", """
+## What you can do
+- See the box's inside and outside sizes, net volume and (for ported designs) port length and tuning.
+- For imported CAD: reopen [[act:orient|Units & orientation]] if the model is the wrong size or the wrong way round.
+""", ("setup:enclosure", "act:wizard", "act:import", "act:orient")),
+    ("item:driver", """
+## What you can do
+- Change the driver model (swap a 10" for a 12" in the same place).
+- Rename it (its label, such as "Woofer").
+- Change which way it fires.
+- Its **drive** settings (level, delay, polarity, filters) are in Analysis, because changing them needs no new simulation.
+""", ("setup:drivers", "act:add_driver", "drive:voltage", "panel:driver_library")),
+    ("item:axis", """
+## What you can do
+Set it from a driver (it then follows the driver) or from a panel you pick. Every on-axis graph, polar and spinorama refers to it.
+""", ("setup:axis", "graph:spl", "graph:polar_h")),
+    ("item:probes", """
+## What you can do
+See and edit all probes: port and line-mouth discs (air speed), interior points (pressure) and traced lines (pressure and velocity maps). Wizard designs add the important ones automatically.
+""", ("setup:probes", "act:port_probe", "act:point_probe", "act:line_probe")),
+    ("item:mesh", """
+## What you can do
+Set [[mesh:quality]] and [[mesh:f_max]]. Press **Preview mesh** (M) to see the result and its size before running.
+""", ("mesh:quality", "mesh:f_max", "act:preview_mesh", "guide:fem")),
+    ("item:sweep", """
+## What you can do
+Set the [[sweep:range|frequency range]], [[sweep:density|density]], [[sweep:sphere|far-field sphere]], [[sweep:losses|wall losses]] and [[sweep:snap|3D field frequencies]].
+""", ("setup:simulation", "sweep:range", "sweep:density")),
+    ("item:run", """
+## What you can do
+- **Click** it to open it in Analysis.
+- **Right-click** it for **Open in Analysis**, **Compare with all other runs**, **Rename…** (to remember what you changed, such as "port +5 cm") and **Delete…** (to keep the project file small).
+""", ("view:run", "view:compare", "act:run")),
+):
+    more(key, body)
+    related(key, *rel)
+
+# ------------------------------------------------------------------ toolbar actions
+for key, body, rel in (
+    ("act:run", """
+## Before it starts
+A [[setup:preflight|preflight check]] lists anything missing or doubtful. Red items must be fixed; yellow ones are warnings.
+
+## What happens
+Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. Progress shows in the top bar and the Log.
+
+@img concept_pipeline | The stages of a run.
+""", ("guide:theory", "setup:preflight", "act:cancel", "setup:simulation")),
+    ("act:xray", "## Tip\nCombine with the side view (key 3) to see folded lines from the side.", ("act:section", "act:side", "panel:viewport")),
+    ("act:section", "## Tip\nUse it before placing interior probes or tracing a line, so you can click on the inside walls.", ("act:xray", "act:point_probe", "act:line_probe")),
+    ("act:design", "## Also here\nThe Setup checklist, Project tree, Properties and, after a run, the animated pressure field.", ("act:analysis", "panel:viewport", "setup:enclosure")),
+    ("act:analysis", "## New here?\nRead [[guide:reading]] for a tour of the graphs.", ("act:design", "panel:analysis", "guide:reading")),
+    ("act:new", "## Then\nUse the [[act:wizard|design wizard]] or [[act:import|import CAD]] to create the enclosure.", ("act:wizard", "act:import", "act:open")),
+    ("act:open", "## Tip\nRecently used projects are under **File ▸ Open recent**. Example projects are under **File ▸ Example projects…** (Ctrl+E).", ("act:save", "act:examples")),
+    ("act:save", "## Tip\nRuns are saved inside the project, so a project with many runs can get large. Delete runs you no longer need.", ("act:open", "item:run")),
+    ("act:iso", "## Other views\n[[act:front]] (1) · [[act:side]] (3) · [[act:top]] (7) · [[act:fit]] (F)", ("act:front", "act:side", "act:top", "panel:viewport")),
+    ("act:front", "## Tip\nThe best view for checking driver and port positions on the baffle.", ("act:iso", "act:side", "act:top")),
+    ("act:top", "## Tip\nUseful for checking that drivers and probes are centred left-right.", ("act:iso", "act:front", "act:side")),
+    ("act:side", "## Tip\nThe pressure field's side section is seen best from here.", ("act:section", "field:mode", "act:iso")),
+    ("act:fit", "## Tip\nPress it whenever you lose the model after zooming or panning.", ("panel:viewport", "act:iso")),
+    ("act:cancel", "## Tip\nCancelling is safe: your design is untouched. Lower the mesh quality or frequency range if runs take too long.", ("act:run", "mesh:quality")),
+):
+    more(key, body)
+    related(key, *rel)
+
+# ------------------------------------------------------------------ probes, import, report (fuller pages)
+for key, body, rel in (
+    ("act:port_probe", """
+## How to use it
+1. Press **Mark a port opening** in the Setup tab (Ports & probes).
+2. Click on the rim or inside of a port or line mouth in the 3D view. Use [[act:section|Section]] (C) if it is hidden.
+3. SimCaste places a disc probe a little inside the opening, where the air flows evenly.
+
+## What you get
+[[graph:port_v|Port air velocity]], [[graph:port_mach|Port Mach number]], [[graph:port_cone|Port vs total output]], port contributions on the SPL graph, and the port limit in [[graph:maxspl|Maximum SPL]].
+
+## Good to know
+Wizard designs add port probes automatically. Imported CAD needs one per opening.
+""", ("setup:probes", "graph:port_v", "act:point_probe", "act:line_probe")),
+    ("act:point_probe", """
+## How to use it
+1. Turn on [[act:section|Section]] (C) so you can see inside.
+2. Press **Interior probe**, then click on an inside wall. The probe sits about 5 cm into the air from that spot.
+
+## What you get
+The [[graph:interior|Interior pressure]] graph: the SPL at that point inside the box at every frequency.
+
+## Where to put probes
+- At the closed end of a line (where pressure is highest at the line's resonances).
+- In a corner of a large box (where all box modes have a pressure maximum).
+- Either side of a slot or partition, to compare chambers.
+""", ("setup:probes", "graph:interior", "act:section")),
+    ("act:line_probe", """
+## How to use it
+1. Turn on [[act:section|Section]] (C) and choose the side view (3).
+2. Press **Trace a line…** and click points along the channel, from the closed end to the mouth. Each click snaps to the middle of the channel, and the path is drawn live.
+3. Press **Finish line** or Enter.
+
+## What you get
+The [[graph:line_p|Line pressure map]] and [[graph:line_u|Line velocity map]]: standing waves along the whole path, at every frequency.
+
+@img concept_standing_wave | What the line maps reveal: pressure and air speed along a quarter-wave line.
+""", ("setup:probes", "graph:line_p", "graph:line_u", "type:tl")),
+    ("act:report", """
+## What's inside
+The project summary (enclosure, drivers, settings), the key metrics, and the main graphs (SPL, impedance, excursion, port velocity, maximum SPL and more) for the selected run, at the current drive and display settings.
+
+## Tip
+Set the drive level, filters and placement you care about before exporting. The report shows exactly what the graphs show.
+""", ("graph:dashboard", "view:graph_menu", "item:run")),
+    ("act:orient", """
+## Why it matters
+- **Units**: a model drawn in inches but read as millimetres is 25.4 times too small, and every resonance moves by the same factor.
+- **Orientation**: SimCaste needs to know which way is UP (for the floor and placement) and which way is FRONT (for the listening axis).
+
+## How to check
+After setting them, look at the Properties of the enclosure: are the outside sizes what you designed? Does the front view (key 1) show the baffle?
+""", ("act:import", "setup:enclosure", "view:units")),
+    ("act:preview_mesh", """
+## What to look for
+- **Small features** (thin slots, port flares, narrow gaps) should have several elements across them.
+- **Element count and estimated time**: if the solve would take too long, lower the [[mesh:quality|quality]] or the [[mesh:f_max|top frequency]].
+
+@img concept_fem_mesh | A mesh: the air cut into small pieces.
+""", ("mesh:quality", "mesh:f_max", "guide:fem")),
+    ("act:examples", """
+## The examples
+Sealed 10", ported 12", slot-ported 15", transmission line 10", 4th-order bandpass 12", and three para-flex designs (sub, mid, top). Each has a finished simulation, so every graph and the 3D pressure field work immediately.
+
+## Tip
+Open an example, change one thing (a port length, the driver, the placement), run again, and compare the two runs. It's the fastest way to learn.
+""", ("type:sealed", "type:ported", "type:tl", "type:bandpass4", "type:paraflex")),
+    ("act:import", """
+## Preparing your model
+- Model the **air** spaces as empty, with solid walls around them (as you would build it).
+- Include driver cut-outs. SimCaste centres drivers on them when you click inside a hole.
+- STEP is exact and preferred; STL works and is repaired automatically.
+""", ("act:orient", "setup:enclosure", "act:add_driver")),
+    ("act:library", "## See also\nThe [[panel:driver_library]] page explains every part of the library window.", ("panel:driver_library", "guide:drivers")),
+):
+    more(key, body)
+    related(key, *rel)

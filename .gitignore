@@ -9,3 +9,4 @@ build/
 /results/
 *.egg-info/
 *.ssim.tmp
+.DS_Store

@@ -88,10 +88,11 @@ class DriverLibraryDialog(QDialog):
         lv.addLayout(row)
         row2 = QHBoxLayout()
         b = QPushButton("Import datasheet PDF…"); b.setObjectName("primary"); b.setAutoDefault(False)
-        b.setToolTip("Read values from a PDF datasheet")
         b.clicked.connect(self._import_pdf); row2.addWidget(b)
+        self.b_import_pdf = b
         for txt, fn in (("Import JSON…", self._import), ("Export…", self._export)):
             b = QPushButton(txt); b.clicked.connect(fn); b.setAutoDefault(False); row2.addWidget(b)
+            setattr(self, "b_import_json" if txt.startswith("Import") else "b_export", b)
         lv.addLayout(row2)
         split.addWidget(left)
         # ---- editor
@@ -147,6 +148,14 @@ class DriverLibraryDialog(QDialog):
         self.b_sheet.clicked.connect(self._open_sheet)
         bot.addWidget(self.b_sheet)
         bot.addWidget(self.b_save); bot.addWidget(self.b_use); bot.addWidget(close)
+        self.setProperty("eli5", "panel:driver_library")   # anything untagged in this window explains the library
+        for w, k in ((self.search, "lib:search"), (self.cat, "lib:filter_type"), (self.maker, "lib:filter_maker"),
+                     (self.quality, "lib:filter_data"), (self.b_new, "lib:new"), (self.b_duplicate, "lib:duplicate"),
+                     (self.b_delete, "lib:delete"), (self.b_import_pdf, "lib:import_pdf"),
+                     (self.b_import_json, "lib:import_json"), (self.b_export, "lib:export"),
+                     (self.b_sheet, "lib:open_datasheet"), (self.b_save, "lib:save"), (self.b_use, "lib:use"),
+                     (self.source, "param:source"), (self.notes, "lib:notes")):
+            tag(w, k)
         rv.addLayout(bot)
         split.addWidget(right)
         split.setSizes([780, 620])

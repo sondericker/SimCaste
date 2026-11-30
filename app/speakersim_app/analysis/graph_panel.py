@@ -95,6 +95,7 @@ class GraphPanel(QFrame):
         self.b_menu = _tool("⋯", "Export and graph options", checkable=False)
         self.b_menu.setPopupMode(QToolButton.InstantPopup)
         self.b_menu.setMenu(self._build_menu())
+        tag(self.b_menu, "view:graph_menu")
         hdr.addWidget(self.b_menu)
         lay.addLayout(hdr)
         # ---- body
@@ -124,8 +125,10 @@ class GraphPanel(QFrame):
                 idx = self.combo.count() - 1
                 self.combo.model().item(idx).setEnabled(False)
             self.combo.addItem("   " + g.title, g.id)
+            from ..eli5 import TIP
             from ..explain_kb import brief
-            self.combo.setItemData(self.combo.count() - 1, brief(f"graph:{g.id}"), Qt.ToolTipRole)
+            self.combo.setItemData(self.combo.count() - 1, TIP.get(f"graph:{g.id}") or brief(f"graph:{g.id}"),
+                                   Qt.ToolTipRole)
         i = self.combo.findData(self.graph_id)
         self.combo.setCurrentIndex(max(i, 0))
         self.combo.blockSignals(False)

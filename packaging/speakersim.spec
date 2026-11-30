@@ -8,7 +8,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
 datas = []
 datas += collect_data_files("speakersim", includes=["drivers/data/*.json"])
-datas += collect_data_files("speakersim_app", includes=["theme/brand/*.png", "theme/brand/*.ico", "theme/brand/*.icns", "theme/tour/*.png",
+datas += collect_data_files("speakersim_app", includes=["theme/brand/*.png", "theme/brand/*.ico", "theme/brand/*.icns", "theme/tour/*.png", "theme/help/*.png",
                                                        "examples/*/*"])
 for pkg in ("netgen", "trimesh", "skfem", "pyvista", "pyqtgraph", "matplotlib", "skimage"):
     datas += collect_data_files(pkg)
@@ -35,7 +35,9 @@ a = Analysis(
     datas=datas,
     hiddenimports=hidden,
     excludes=["tkinter", "pytest", "IPython", "notebook", "PyQt5", "PyQt6"],
-    runtime_hooks=[os.path.join(SPECPATH, "rthook_netgen.py")] if sys.platform == "win32" else [],
+    # all platforms: netgen's metadata-based OCCT loader points outside the frozen app
+    # (KeyError 'tkernel'); the bundled libTK* resolve via the app folder / @rpath instead
+    runtime_hooks=[os.path.join(SPECPATH, "rthook_netgen.py")],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

@@ -172,6 +172,11 @@ class MainWindow(QMainWindow):
         self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
         self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
+        self.a_help = A("Help Center (ELI5)…", lambda: self.help_center("guide:start"))
+        self.a_theory = A("Theory of operation", lambda: self.help_center("guide:theory"))
+        self.a_fem = A("How the FEM simulation works", lambda: self.help_center("guide:fem"))
+        self.a_glossary = A("Glossary of terms", lambda: self.help_center("guide:glossary"))
+        self.a_graphs_help = A("How to read the graphs", lambda: self.help_center("guide:reading"))
         self.a_tour = A("Welcome tour", lambda: self.show_tour(force=True))
         self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
                           tip="PDF report of the selected run")
@@ -226,8 +231,11 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_dark, self.a_light])
         m = mb.addMenu("&Help")
+        m.addAction(self.a_help)
+        m.addSeparator()
+        m.addActions([self.a_guide, self.a_graphs_help, self.a_theory, self.a_fem, self.a_glossary])
+        m.addSeparator()
         m.addAction(self.a_tour)
-        m.addAction(self.a_guide)
         m.addAction(self.a_about)
 
     def _build_toolbar(self):
@@ -282,6 +290,8 @@ class MainWindow(QMainWindow):
         self.sb_info = QLabel(""); sb.addWidget(self.sb_info, 1)
         lab = QLabel("Units"); lab.setObjectName("dim")
         self.units_combo = QComboBox(); self.units_combo.addItems(["in", "mm", "cm"])
+        from .explain import tag as _tag
+        _tag(self.units_combo, "view:units")
         self.units_combo.currentTextChanged.connect(self._set_units)
         sb.addPermanentWidget(lab); sb.addPermanentWidget(self.units_combo)
 
@@ -965,6 +975,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Simulation failed", msg)
 
     # ------------------------------------------------------------------ misc
+    def help_center(self, key="guide:start"):
+        """The Help Center: every ELI5 page, the theory guides and the glossary, in one window."""
+        from .helpcenter import HelpCenter
+        HelpCenter.open(self, key)
+
     def show_tour(self, force=False):
         """The welcome tour: at start-up unless 'Don't show this again' was ticked; always from Help."""
         from .tour import WelcomeTour, should_show
@@ -976,8 +991,7 @@ class MainWindow(QMainWindow):
         tour.exec()
 
     def _guide(self):
-        from .help import QuickStart
-        QuickStart(self).exec()
+        self.help_center("guide:quickstart")
 
     def export_report(self):
         p = self.doc.project if self.doc else None

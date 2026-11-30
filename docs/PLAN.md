@@ -107,7 +107,7 @@ Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
 **Phase 5: Packaging**: in progress
 - [x] PyInstaller one-folder spec (`packaging/speakersim.spec`, entry `packaging/launch.py`), build script with frozen smoke test (`tools/build_windows.ps1`), Inno Setup installer with `.ssim` association (`packaging/installer.iss`), third-party licence notice (`LICENSE-THIRD-PARTY.txt`)
 - [x] Frozen build verified on Windows: 739 MB one-folder app starts, renders, and runs a full simulation in a spawned worker (OCCT DLLs bundled + `packaging/rthook_netgen.py`)
-- [ ] Installer: needs Inno Setup 6 installed (script ready); macOS build needs a Mac (GitHub Actions matrix still to set up)
+- [x] Installer: Windows (Inno Setup) and macOS (unsigned arm64 .dmg via tools/build_macos.sh) both build; GitHub Actions matrix not set up
 
 **Ideas / next**
 - Real driver datasheets in the built-in library (only one verified entry today)
@@ -319,3 +319,46 @@ Next, in order:
   2. Lengthen the shorter DEEP entries (act/item/panel/view/tool/metric average 100-300 chars; the user wants long explanations for every element).
   3. Extend `test_eli5` to require TIP and DEEP for every topic.
   4. Rebuild the exe/installer.
+
+## Session 2026-11-29 (Mac): first macOS build, working
+- Mac: Apple Silicon, macOS 27; Python 3.12 from Homebrew (`brew install python@3.12`). All `requirements.txt` pins have macOS arm64 wheels as-is; no version changes needed.
+- `tools/build_macos.sh`: the requirements filter now also drops the Windows-only Intel runtimes (`mkl`, `intel-*`, `pypardiso`, `tbb`, `tcmlib`, `umf`) and the `-e c:\...` line.
+- `packaging/speakersim.spec`: `rthook_netgen.py` now runs on all platforms. On macOS the libTK*.dylib are bundled in `Contents/Frameworks` and resolve through netgen's `@rpath` (`@loader_path/..`); without the hook netgen's metadata loader fails with `'tkernel'`.
+- Verified: quick tests pass (47); the frozen app opens the example and runs a full simulation (`--example --run --screenshot`), fb 37.7 Hz vs 38.0 Hz design.
+- DMG (`dist/SimCaste.dmg`, ~317 MB, arm64 only, ad-hoc signed): app + Applications shortcut + "How to open SimCaste.txt". The user decided **no Apple Developer account** (it's for friends to test), so no notarisation. Friends open it via System Settings > Privacy & Security > Open Anyway (right-click > Open no longer bypasses Gatekeeper on current macOS).
+- Known harmless build warnings: numba's optional `libomp` threading layer is missing (numba falls back), and the "Segoe UI" font is missing on Mac (Qt substitutes).
+
+## Session 2026-11-30 (Mac): Help Center (large illustrated ELI5), theory pages, glossary
+User request: tooltips stay brief; the ELI5 button/F1 opens a **large window** with teaching content and images,
+covering every driver parameter, graph type and display option; plus a help entry with a glossary, a theory of
+operation for the whole simulation, and how FEM works.
+- `helpcenter.py`: `HelpCenter` (single, non-modal window): topic tree (sections by prefix; graphs by catalogue
+  category), search over all text, back/forward, Theory / How FEM works / Glossary buttons, `[[links]]`, "See also".
+  F1 / ELI5 button → `HelpCenter.open(window, key)`. While a modal dialog (wizard, driver library) is open it is
+  re-parented to that dialog (otherwise blocked) and moves back afterwards. The old `ExplainCard` popup is gone.
+- `explain.py`: app-wide event filter also catches F1 in other windows (a modal dialog blocks the main window's
+  shortcut). Tooltips end in "(F1: more)".
+- `eli5/__init__.py` markup: `[[key]]`/`[[key|text]]` links, `@img name | caption`, `> tip box`; `IMAGES`, `RELATED`,
+  `deep()` (replace), images from `theme/help/`, `theme/tour/` or `ex_<example>` (example thumbnails).
+- New content modules (loaded after design/graphs/params/ui, can refine them): `theory.py` (guide:* pages: start,
+  quickstart (renders help.GUIDE), acoustics, drivers, enclosures, reading, theory, fem, accuracy, glossary +
+  `GLOSSARY` ~100 terms), `teach_graphs.py` (all 37 graphs; short ones rewritten, examples/try-this/diagrams),
+  `teach_params.py` (all 32 driver fields), `teach_controls.py` (display, tools, drive, field, mesh, sweep,
+  placement, setup, metrics, wizard), `new_topics.py` (~40 new keys: view:layout/preset/run/compare/markers/
+  normalize_at/graph_select/graph_menu/units, drive:enabled, field:cut/run/play/qty/plane/cabinet, balloon:*,
+  panel:driver_library, lib:* (every library control), panel:wizard, wiz:driver_search/port_shape/reset/
+  project_name/quality/run_now), `links.py` (types, panels, tree items, toolbar). 233 topics, all with TIP + page.
+  All claims about SimCaste behaviour were checked against the code (e.g. size fields are library-only, no Xmech
+  line, mesh presets Quick preview/Standard/Fine/Very fine, Parameter sweep is in the Design menu).
+- New tags in workspace (layout, preset, run, compare, markers), graph_panel (⋯ menu; combo tooltips = TIP),
+  drive_panel (Enabled), field_overlay (cut, run, play), field_view (3D controls + balloon), driver_library (all),
+  design_wizard (nav, search, library, reset, port style, review page), main_window (units).
+- Help menu: Help Center (ELI5)…, Quick start (Shift+F1, now a Help Center page), How to read the graphs, Theory of
+  operation, How the FEM simulation works, Glossary, Welcome tour.
+- `tools/make_help_images.py`: `graph_<id>.png` for all 37 graphs rendered by the real app from the bundled examples
+  (directivity from paraflex_mid, which goes to 800 Hz; 3D views captured standalone and composited), and 19
+  matplotlib teaching diagrams (`concept_*.png`). Re-run after graph/brand changes. Packaged via spec + pyproject.
+- `main.py --help-topic KEY [--screenshot out.png]` captures the Help Center (verified in the frozen Mac app).
+- Tests: `test_eli5.py` now checks TIP ≤ 120 chars + page for every topic, graph/param pages ≥ 450 chars, guide
+  pages > 2000, all links/images/related/glossary keys resolve, a screenshot per graph, and that every page renders.
+- Tour: ELI5 page text/image now show the Help Center (`tools/make_tour_images.py` updated).

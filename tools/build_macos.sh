@@ -11,7 +11,8 @@ if [ ! -x .venv/bin/python ]; then
 fi
 .venv/bin/pip install --upgrade pip wheel
 # requirements.txt was frozen on Windows; install the cross-platform set, then the project itself
-grep -v -i -E "^(pywin32|pefile|pywin32-ctypes)" requirements.txt > /tmp/simcaste-req.txt || true
+# (drops Windows-only packages, Intel MKL/oneAPI runtimes, and the local editable "-e c:\..." line)
+grep -v -i -E "^(pywin32|pefile|pywin32-ctypes|mkl|intel-|pypardiso|tbb|tcmlib|umf|-e |#)" requirements.txt > /tmp/simcaste-req.txt || true
 .venv/bin/pip install -r /tmp/simcaste-req.txt
 .venv/bin/pip install -e .
 
@@ -23,6 +24,23 @@ grep -v -i -E "^(pywin32|pefile|pywin32-ctypes)" requirements.txt > /tmp/simcast
 dist/SimCaste.app/Contents/MacOS/SimCaste --example --screenshot build/smoke.png
 test -f build/smoke.png
 
-rm -f dist/SimCaste.dmg
-hdiutil create -volname "SimCaste" -srcfolder dist/SimCaste.app -ov -format UDZO dist/SimCaste.dmg
-echo "Built dist/SimCaste.dmg  (unsigned: first launch = right-click > Open)"
+# dmg contents: the app, an Applications shortcut to drag it onto, and first-launch help
+STAGE=build/dmg
+rm -rf "$STAGE" dist/SimCaste.dmg
+mkdir -p "$STAGE"
+cp -R dist/SimCaste.app "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+cat > "$STAGE/How to open SimCaste.txt" <<'EOF'
+Installing SimCaste (Apple Silicon Macs: M1 or newer)
+
+1. Drag SimCaste onto the Applications folder in this window.
+2. Open SimCaste from Applications. macOS will say it "cannot verify" the app
+   because it isn't from the App Store or a registered developer. Click Done.
+3. Open System Settings > Privacy & Security, scroll down, and click
+   "Open Anyway" next to the SimCaste message. Confirm with your password.
+
+You only have to do this once. Everything SimCaste needs (including Python)
+is built in; nothing else has to be installed.
+EOF
+hdiutil create -volname "SimCaste" -srcfolder "$STAGE" -ov -format UDZO dist/SimCaste.dmg
+echo "Built dist/SimCaste.dmg  (unsigned: see 'How to open SimCaste.txt' inside)"

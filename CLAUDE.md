@@ -16,7 +16,7 @@ Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sou
 - `backend/tests/`: validation scripts (sealed box, ported box vs analytic models).
 
 ## Commands (Windows; the venv is at `.venv`; the package is installed editable via `pip install -e .`)
-- GUI: `.venv/Scripts/python -m speakersim_app [file.ssim] [--example] [--run] [--screenshot out.png]`. `--screenshot` saves the window and exits; use it to check UI changes visually.
+- GUI: `.venv/Scripts/python -m speakersim_app [file.ssim] [--example] [--run] [--help-topic KEY] [--screenshot out.png]`. `--screenshot` saves the window and exits; use it to check UI changes visually. With `--help-topic graph:spl` it captures the Help Center on that page instead.
 - CLI: `.venv/Scripts/python -m speakersim example x.ssim | run x.ssim | info x.ssim | export x.ssim outdir | report x.ssim out.pdf`
 - Build: `powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1`
 - Tests: `.venv/Scripts/python -m pytest -q` (~1.5 min); quick: `-m "not slow"`

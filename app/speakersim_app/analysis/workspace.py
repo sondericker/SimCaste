@@ -152,6 +152,7 @@ class AnalysisWorkspace(QWidget):
         tv.addWidget(self.marker_list)
         mrow = QHBoxLayout()
         b = QPushButton("Clear all"); b.clicked.connect(lambda: self.session.clear_markers())
+        self.b_clear_markers = b
         mrow.addWidget(b); mrow.addStretch(1)
         tv.addLayout(mrow)
         tips = QLabel("Tips: hover to read every curve (cursor is linked across graphs) · drag to zoom a box · "
@@ -167,7 +168,12 @@ class AnalysisWorkspace(QWidget):
         split.setStretchFactor(1, 1)
 
         from ..explain import tag
-        for w, k in ((self.smooth, "view:smoothing"), (self.norm, "view:normalize"), (self.norm_f, "view:normalize"),
+        for b in self.layout_group.buttons():
+            tag(b, "view:layout")
+        for w, k in ((self.preset, "view:preset"), (self.run_combo, "view:run"), (self.overlay_list, "view:compare"),
+                     (self.marker_list, "view:markers"), (self.b_clear_markers, "view:markers")):
+            tag(w, k)
+        for w, k in ((self.smooth, "view:smoothing"), (self.norm, "view:normalize"), (self.norm_f, "view:normalize_at"),
                      (self.range, "view:range"), (self.c_contrib, "view:contrib"), (self.c_diff, "view:diff"),
                      (self.catalog, "panel:catalog")):
             tag(w, k)

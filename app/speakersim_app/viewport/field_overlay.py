@@ -69,7 +69,8 @@ class FieldBar(QWidget):
         self.set_active(False)
         from ..explain import tag, tooltip_for
         for w, k in ((self.show_btn, "field:show"), (self.freq, "field:freq"), (self.mode, "field:mode"),
-                     (self.scale, "field:scale"), (self.sweep, "field:sweep"), (self.play, "field:show")):
+                     (self.scale, "field:scale"), (self.sweep, "field:sweep"), (self.play, "field:play"),
+                     (self.pos, "field:cut"), (self.pos_label, "field:cut"), (self.run, "field:run")):
             tag(w, k)
         self.show_btn.setToolTip(tooltip_for("field:show", self.show_btn.text()))
 

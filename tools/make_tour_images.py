@@ -87,11 +87,11 @@ def main():
                                      int(img.width() * 0.62), int(img.height() * 0.66)))
             shot.unlink(missing_ok=True)
             fb.show_btn.setChecked(False)
-            # 7 ELI5 card
-            from speakersim_app.explain import ExplainCard
-            card = ExplainCard("graph:spl"); card.show(); QTest.qWait(400)
-            save(card.grab(), "eli5")
-            card.close()
+            # 7 ELI5: the Help Center on a graph page
+            from speakersim_app.helpcenter import HelpCenter
+            hc = HelpCenter.open(w, "graph:spl"); hc.resize(1240, 820); QTest.qWait(700)
+            save(hc.grab(), "eli5")
+            hc.close()
         except Exception:  # noqa: BLE001
             import traceback
             traceback.print_exc()

@@ -203,6 +203,10 @@ class DesignWizard(QDialog):
             b.setAutoDefault(False)
         self.b_next.setDefault(True)
         nav.addWidget(self.b_cancel); nav.addStretch(1); nav.addWidget(self.b_back); nav.addWidget(self.b_next)
+        from ..explain import tag as _tag
+        self.setProperty("eli5", "panel:wizard")   # anything untagged in the wizard explains the wizard itself
+        for b in (self.b_back, self.b_next, self.b_cancel):
+            _tag(b, "panel:wizard")
         right.addLayout(nav)
         root.addLayout(right, 1)
         self._build_type_page()
@@ -285,6 +289,8 @@ class DesignWizard(QDialog):
         lib_btn = QPushButton("Add or edit drivers in the library…")
         lib_btn.setAutoDefault(False)
         lib_btn.clicked.connect(self._open_library)
+        from ..explain import tag as _tag
+        _tag(lib_btn, "act:library"); _tag(self.search, "wiz:driver_search")
         left.addWidget(lib_btn)
         h.addLayout(left, 3)
         right = QVBoxLayout()
@@ -409,6 +415,8 @@ class DesignWizard(QDialog):
         self.tune_form.setHorizontalSpacing(14); self.tune_form.setVerticalSpacing(10)
         left.addWidget(self.tune_form_host)
         b = QPushButton("Reset to the recommended design"); b.clicked.connect(self._reset_recommended)
+        from ..explain import tag as _tag
+        _tag(b, "wiz:reset")
         left.addWidget(b)
         left.addSpacing(8)
         left.addWidget(_h("Checks"))
@@ -470,7 +478,9 @@ class DesignWizard(QDialog):
             shp = QComboBox(); shp.addItems(["Round tube", "Slot along the bottom"])
             shp.setCurrentIndex(0 if c.port_shape == "round" else 1)
             shp.currentIndexChanged.connect(lambda i: self._ctl_changed("port_shape", "round" if i == 0 else "slot"))
-            f.addRow(QLabel("Port style"), shp)
+            lab_shape = QLabel("Port style"); f.addRow(lab_shape, shp)
+            from ..explain import tag as _tag
+            _tag(shp, "wiz:port_shape"); _tag(lab_shape, "wiz:port_shape")
             add("port_diameter", "Port diameter", ValueSlider(0.02, 0.25, c.port_diameter, f" {lu}", ls, decimals=2),
                 f"Quiet minimum: {fmt_len(wd.min_port_diameter(c, self.drv), u)}")
             add("slot_height", "Slot height", ValueSlider(0.01, 0.15, c.slot_height, f" {lu}", ls, decimals=2),
@@ -758,6 +768,8 @@ class DesignWizard(QDialog):
         self.run_cb = QCheckBox("Run the full 3D simulation as soon as the design is created")
         self.run_cb.setChecked(True)
         v.addWidget(self.run_cb)
+        from ..explain import tag as _tag
+        _tag(self.name, "wiz:project_name"); _tag(self.quality, "wiz:quality"); _tag(self.run_cb, "wiz:run_now")
         v.addSpacing(10)
         self.summary = QLabel(""); self.summary.setTextFormat(Qt.RichText); self.summary.setWordWrap(True)
         v.addWidget(self.summary)

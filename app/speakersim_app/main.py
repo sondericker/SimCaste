@@ -26,6 +26,8 @@ def main(argv=None):
     ap.add_argument("--mode", choices=["design", "analysis"], help="start in this mode")
     ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")
     ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
+    ap.add_argument("--help-topic", metavar="KEY",
+                    help="open the Help Center on this topic, e.g. graph:spl (with --screenshot: capture it)")
     a = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
@@ -68,11 +70,15 @@ def main(argv=None):
     w.show()
     splash.finish(w)
 
+    if a.help_topic:
+        QTimer.singleShot(600, lambda: w.help_center(a.help_topic))
     if a.screenshot:
         def grab():
             app.processEvents()
             w.viewport.plotter.render()
-            w.grab().save(a.screenshot)
+            from .helpcenter import HelpCenter
+            target = HelpCenter._instance if a.help_topic and HelpCenter._instance is not None else w
+            target.grab().save(a.screenshot)
             w.dirty = False
             w.close()
 
@@ -84,7 +90,7 @@ def main(argv=None):
             QTimer.singleShot(2500, grab)
     elif a.run:
         QTimer.singleShot(500, w.run_simulation)
-    else:
+    elif not a.help_topic:
         QTimer.singleShot(700, w.show_tour)  # welcome tour (until "Don't show this again")
     return app.exec()
 

@@ -1,0 +1,433 @@
+"""Help Center guide pages: theory of operation, how the FEM works, sound basics, drivers, enclosures,
+reading graphs, accuracy, and the glossary. Keys: guide:<name>."""
+from ..explain_kb import _t
+from . import add, img, related
+
+# ------------------------------------------------------------------ titles (explain_kb.T)
+for key, title, plain in (
+    ("guide:start", "Welcome to the Help Center",
+     "Everything SimCaste can explain lives here: every graph, every driver parameter, every setting and button, "
+     "plus the theory behind the simulation. Pick a topic on the left or search for a word."),
+    ("guide:theory", "Theory of operation",
+     "What SimCaste actually does when you press Run: from your box and drivers to a 3D model of the air, a "
+     "solved sound field at every frequency, and the graphs you read."),
+    ("guide:fem", "How the finite element method (FEM) works",
+     "The FEM cuts the air into thousands of tiny pieces, writes a simple equation for each piece, and solves "
+     "them all together. That is how SimCaste predicts sound without guessing."),
+    ("guide:acoustics", "Sound basics for speaker builders",
+     "Frequency, wavelength, decibels, phase and the log frequency axis: the five ideas you need to read every "
+     "graph in SimCaste."),
+    ("guide:drivers", "How a loudspeaker driver works",
+     "A driver is a motor, a mass and a spring. The Thiele-Small parameters are simply numbers that describe those "
+     "three parts, so a simulation can predict what the driver will do in a box."),
+    ("guide:enclosures", "How enclosures shape the bass",
+     "A box is not just a container: the air inside is a spring, ports and lines are masses and pipes, and together "
+     "they decide how deep, how loud and how controlled the bass is."),
+    ("guide:reading", "How to read the graphs",
+     "Axes, log scales, decibels, curves and overlays: a step-by-step guide to reading any SimCaste graph, with the "
+     "first five graphs every beginner should look at."),
+    ("guide:accuracy", "How accurate is it? Limits and good practice",
+     "What the simulation includes, what it leaves out, how it was validated, and the settings that matter for "
+     "trustworthy results."),
+    ("guide:quickstart", "Quick start: your first simulation",
+     "Five steps from nothing to results: create a box, set it up, run, analyse, and change things."),
+    ("guide:glossary", "Glossary of terms",
+     "Every acronym and technical word used in SimCaste, explained in one or two plain sentences, with links to the "
+     "full explanation."),
+):
+    _t(key, title, plain, "", "")
+
+# ------------------------------------------------------------------ welcome
+add("guide:start", "Start here: how the Help Center is organised.", """
+## How to get help in SimCaste
+- **Hover** over anything for a short hint (a tooltip).
+- **Click** something (a field, a graph, a button), then press **F1** or the **ELI5** button. This window opens on that exact topic. ELI5 means "explain like I'm five": every page starts in plain words and then goes deeper.
+- **Browse** the list on the left, or **search**: type any word (for example "port", "Qts" or "phase").
+- Blue links inside a page jump to related topics. Use the **back** and **forward** arrows at the top like in a web browser.
+
+## New to speaker design? Read these first, in order
+- [[guide:acoustics]]: frequency, wavelength, decibels and phase.
+- [[guide:drivers]]: what the Thiele-Small numbers mean.
+- [[guide:enclosures]]: why boxes, ports and lines change the bass.
+- [[guide:reading]]: how to read the graphs.
+- [[guide:quickstart]]: your first simulation, step by step.
+
+## Curious how it works inside?
+- [[guide:theory]]: what happens when you press Run.
+- [[guide:fem]]: the finite element method, explained without equations (and then with a few).
+- [[guide:accuracy]]: how far you can trust the numbers.
+
+## Looking for a word?
+The [[guide:glossary]] explains every acronym (SPL, T/S, Qts, Vas, DI, CSD, FEM…) in a sentence or two.
+""")
+
+# ------------------------------------------------------------------ theory of operation
+add("guide:theory", "The whole simulation pipeline, from geometry to graphs.", """
+## The big idea
+Most speaker calculators treat a box as a few ideal parts: a spring (the air), a mass (the port) and a piston (the cone). That works for simple boxes at low frequencies. It fails for folded lines, para-flex chambers, big boxes at higher frequencies, and anything where the **shape** matters.
+
+SimCaste instead simulates the **air itself**, in 3D, inside and around the enclosure. The box shape, the folds, the port flares, the baffle edges and the room boundaries all come out of the physics. No "correction factors" are needed.
+
+@img concept_pipeline | The five stages of a simulation. Only the first three take time; everything after "Store" is instant.
+
+## Step 1: geometry
+SimCaste builds an exact 3D model of the enclosure: from the [[act:wizard|design wizard]], or from your imported STEP or STL file. The [[setup:drivers|drivers]] become circular pistons at their mounting positions, with their rear sides opening into the box. A large **sphere of air** is placed around everything, because the sound outside the box matters just as much as inside.
+
+## Step 2: mesh
+The air (inside the box, inside ports and lines, and around the box out to the sphere) is cut into thousands of small **tetrahedra** (4-cornered pyramids). This is the **mesh**. Small pieces are used where the shape is detailed or the frequency is high; bigger pieces where nothing much happens. See [[mesh:quality]] and [[mesh:f_max]].
+
+@img concept_fem_mesh | Left: a 2D picture of a mesh around a box, coloured by pressure. Right: inside each piece, pressure is a simple shape; added together they make the real curve.
+
+## Step 3: solve the sound field at every frequency
+For each frequency in the [[sweep:range|sweep]], SimCaste solves the **Helmholtz equation**, the law that tells how sound pressure waves move through air, on the whole mesh at once. The result is the pressure at every point of the mesh.
+- Every driver is solved separately with a "unit" movement (1 m/s of cone velocity). Because sound in air adds up linearly, any mix of drivers, levels and delays can later be built from these separate solutions.
+- The sphere's surface **absorbs** outgoing sound, so the air behaves as if it went on forever (an anechoic room).
+- Optional extras: [[sweep:losses|boundary-layer losses]] in narrow channels, and damping material (foam, fibre) as a lossy "equivalent air".
+
+@img concept_absorbing | The air domain ends in a sphere that swallows outgoing sound. The far-away sound (1 m, polars) is computed from what crosses that sphere.
+
+## Step 4: couple the drivers (electrical + mechanical + acoustic)
+A real driver is not a perfect piston: the air pushes back on it, and that changes how it moves. SimCaste couples each driver's **Thiele-Small model** (voice coil, magnet, moving mass, suspension) to the air forces from step 3. Out comes the actual cone motion, the impedance and the current, for any input voltage. See [[guide:drivers]].
+
+## Step 5: store, then analyse instantly
+The run stores compact "transfer" data: how each source makes pressure at every listening point, and how the air loads every cone. Then, when you change the [[drive:voltage|drive voltage]], [[drive:gain|gain]], [[drive:delay|delay]], [[drive:polarity|polarity]] or [[drive:hp|crossover filters]], every graph updates **instantly**, with no new simulation.
+
+From the stored data SimCaste derives everything in the Analysis workspace: on-axis response, polars and spinorama, impedance, excursion, port air speed, max SPL, impulse and step responses, waterfalls and the 3D pressure field. See [[guide:reading]].
+
+## What the sound outside looks like
+Pressure at 1 m, 2 m or on a polar arc is computed from the sphere's surface with the **Kirchhoff-Helmholtz integral**: if you know the pressure and air movement on a closed surface, you can calculate the sound anywhere outside it. Room boundaries (floor, wall, corner) are added with **mirror images**: each hard surface acts like a mirror, so a second, mirrored speaker is added behind it. See [[setup:placement]].
+
+@img concept_boundaries | Hard surfaces act as mirrors. Each mirror image adds bass: up to +6 dB per surface at low frequencies.
+
+> **In one sentence:** SimCaste turns your box into a 3D cloud of tiny air pieces, solves the physics of sound on all of them at every frequency, couples the drivers' electrical and mechanical behaviour, and stores the result so every graph and crossover change is instant.
+""")
+img("guide:theory")
+related("guide:theory", "guide:fem", "guide:drivers", "guide:accuracy", "setup:simulation", "mesh:quality")
+
+# ------------------------------------------------------------------ FEM
+add("guide:fem", "The finite element method in plain words, then with a bit of maths.", """
+## The problem
+Sound is a pressure wave. Inside a box with folds, slots and ports, the wave bounces, bends, resonates and leaks out in ways no simple formula can predict. We need the pressure **everywhere**, but "everywhere" has infinitely many points.
+
+## The trick: cut it into small pieces
+The finite element method (FEM) replaces "everywhere" with a **finite** number of points. The air is cut into small **elements** (SimCaste uses tetrahedra: little 4-cornered pyramids). Inside each element, pressure is assumed to follow a very simple shape, a gentle curve set by the values at the element's corners and edge midpoints (SimCaste uses quadratic, "second-order" elements, which follow curved waves much better than flat ones).
+
+@img concept_fem_mesh | Left: the air cut into pieces. Right: the pressure along a line is built from simple "tent" shapes, one per point; their sum follows the real wave.
+
+## Like a big group of springs
+Picture every mesh point as a small ball connected to its neighbours by springs. Push one ball and the push spreads to its neighbours, then theirs, and so on. That is how a pressure wave travels. The FEM writes down, for every ball, "the forces from my neighbours must balance": one simple equation per point.
+
+A typical SimCaste mesh has 20,000 to 300,000 points, so that makes 20,000 to 300,000 equations, all linked. A computer solves them together in a fraction of a second to a few seconds per frequency.
+
+## What equation is being solved?
+The **Helmholtz equation**, the wave equation for one frequency at a time:
+- In words: "how much the pressure curves in space" balances "how fast it oscillates in time".
+- In symbols: ∇²p + k²p = 0, where p is the complex pressure (size and timing) and k = 2πf/c is the wavenumber (c = 343 m/s, the speed of sound).
+- At the cone: the air must move with the cone (the cone's velocity is the source).
+- At the box walls: the air cannot go through, so the walls are rigid. Optionally they take a little energy (boundary-layer losses).
+- At the outer sphere: an "absorbing" condition lets the sound leave without reflecting.
+
+## From equations to a matrix
+Each element contributes a small block of numbers ("stiffness" from how pressure bends, "mass" from how it compresses). These blocks are assembled into one giant but mostly empty (**sparse**) matrix A. The drivers go on the right-hand side b. Solving **A·p = b** gives the pressure p at every point. SimCaste uses a sparse direct solver (LU factorisation) and, for nearby frequencies, re-uses that factorisation to speed things up (GMRES iterations).
+
+## Why the mesh size matters
+A wave must be drawn by enough points to look like a wave. The rule is a minimum number of **elements per wavelength**. With quadratic elements SimCaste aims for about 5 per wavelength at the [[mesh:f_max|highest frequency]]. Higher frequencies mean shorter waves, so smaller elements and many more equations. That is why the solve time grows quickly with f max.
+
+@img concept_wavelength | Short waves (high frequency) need small elements; long bass waves are easy.
+
+> **Try this:** press **Preview mesh** (key M) in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Raise the mesh quality and watch both grow.
+
+## What the FEM gives you
+- The full 3D pressure inside and outside the box (see [[graph:field]]).
+- The force of the air on every cone (the "acoustic load"), which changes how the cone moves.
+- Pressure and air speed at any probe, port mouth or line position.
+- With the Kirchhoff-Helmholtz integral, the sound at any distance or angle.
+
+## Why not just use a simple calculator?
+Lumped (Thiele-Small box) calculators are perfect for a sealed or ported box well below the first internal resonance. SimCaste's [[act:wizard|wizard]] uses one for its instant previews. The FEM is needed for everything else: line and chamber resonances, port and slot shapes, baffle diffraction, directivity, multiple drivers interacting, and placement in a room. And SimCaste's FEM agrees with the analytic formulas where they are valid (see [[guide:accuracy]]).
+""")
+related("guide:fem", "guide:theory", "mesh:quality", "mesh:f_max", "sweep:density", "act:preview_mesh", "guide:accuracy")
+
+# ------------------------------------------------------------------ acoustics basics
+add("guide:acoustics", "Frequency, wavelength, decibels, phase and log axes.", """
+## 1. Frequency: how fast the air wiggles
+Sound is the air pushing and pulling back and forth. **Frequency** is how many times per second that happens, in hertz (Hz). Low frequencies are bass (a kick drum is about 50-80 Hz); high frequencies are treble (cymbals are around 5,000-15,000 Hz). People hear roughly 20 Hz to 20,000 Hz.
+
+@img concept_log_axis | The audio range, split into the bands people usually talk about.
+
+## 2. The log frequency axis
+Almost every graph in SimCaste has frequency on a **logarithmic** axis: each doubling of frequency (an **octave**) gets the same width. 20→40 Hz looks as wide as 1,000→2,000 Hz. This matches how we hear: every octave sounds like the same "step" in pitch.
+
+## 3. Wavelength: how big the wave is
+The wavelength λ is the distance between two pressure peaks: **λ = 343 / f** metres. At 34 Hz a wave is 10 metres long; at 3,430 Hz it is 10 cm. When something is small compared with the wavelength, sound flows around it as if it were not there. When it is big, it blocks, reflects and beams the sound. This one idea explains why:
+- bass spreads in all directions while treble beams forward ([[graph:polar_h|polar plots]]);
+- a quarter-wave line must be about a quarter of a wavelength long ([[type:tl]]);
+- boxes have internal resonances once their size reaches half a wavelength.
+
+@img concept_wavelength | A 343 Hz wave is 1 m long; an 86 Hz wave is 4 m long.
+
+## 4. Decibels: how loud
+Loudness is measured in **decibels (dB)**, a logarithmic scale. Useful facts:
+- **+6 dB** = twice the sound pressure, which is what doubling the cone movement or the voltage does.
+- **+3 dB** = twice the acoustic power, which is what doubling the amplifier power does.
+- **+10 dB** sounds roughly twice as loud.
+- **1 dB** is about the smallest change most people notice in music.
+- **dB SPL** means "relative to the quietest sound we can hear" (20 micropascals).
+
+@img concept_decibels | The decibel scale with everyday sounds.
+
+## 5. Phase: when the wave arrives
+Two waves can be the same size but arrive at different times. **Phase** measures the delay as a fraction of one cycle, in degrees: 360° is one whole cycle late, 180° is half a cycle (the two waves exactly cancel), and 0° means perfectly in step. Phase decides whether two sources (two drivers, or a driver and its port) **add up or cancel**. See [[graph:phase]].
+
+@img concept_phase | The pink wave is a quarter cycle (90°) late. The dashed one is half a cycle (180°) late: added to the input, it would cancel it.
+
+## 6. Resonance and Q
+A **resonance** is a frequency where something "wants" to move: a cone on its suspension, the air in a port, the air in a pipe. At resonance a small push gives a big movement. **Q** describes how sharp the resonance is: high Q is a tall, narrow peak that rings on; low Q is a gentle, well-damped bump. Every box design is really a way of arranging resonances. See [[param:Qts]] and [[guide:enclosures]].
+
+> **Remember these three:** λ = 343/f · +6 dB is double the pressure · 180° is cancellation.
+""")
+related("guide:acoustics", "guide:reading", "guide:drivers", "graph:spl", "graph:phase", "guide:glossary")
+
+# ------------------------------------------------------------------ drivers
+add("guide:drivers", "The driver as motor + mass + spring, and what each T/S number means.", """
+## What's inside a driver
+- A **voice coil** (a coil of wire) sits in the gap of a strong **magnet**. Current through the coil pushes it forward or back. The push per amp is [[param:Bl_Tm|Bl]].
+- The coil is glued to the **cone**, the paddle that pushes the air. Its moving mass (cone, coil and the air that moves with it) is [[param:Mms_g|Mms]]; its area is [[param:Sd_cm2|Sd]].
+- The **suspension** (spider and surround) centres the cone and pulls it back like a spring. Its softness is [[param:Cms_mm_per_N|Cms]], also expressed as the equivalent air volume [[param:Vas_L|Vas]].
+- Friction and losses in the suspension are [[param:Rms_kg_s|Rms]], which sets [[param:Qms|Qms]].
+
+@img concept_mass_spring | A driver is a mass on a spring with a damper, pushed by a motor. It moves most easily at its resonance Fs; Q decides how sharp that peak is.
+
+## The Thiele-Small (T/S) parameters
+In the 1970s Neville Thiele and Richard Small showed that a handful of numbers predict a driver's bass behaviour in any box. SimCaste uses them to couple each driver to its 3D sound field:
+- [[param:Fs_Hz|Fs]]: the resonance, where the mass and spring bounce on their own.
+- [[param:Qts|Qts]], [[param:Qes|Qes]], [[param:Qms|Qms]]: how damped that bounce is. Electrical damping (Qes) comes from the magnet and amplifier; mechanical damping (Qms) from the suspension.
+- [[param:Vas_L|Vas]]: how springy the suspension is, given as a volume of air. It is the key to box size.
+- [[param:Re_ohm|Re]] and [[param:Le_mH|Le]]: the coil's resistance and inductance (the electrical side).
+- [[param:Xmax_mm|Xmax]]: how far the cone can move cleanly. That sets the bass loudness limit.
+- [[param:sensitivity_dB|Sensitivity]]: how loud it plays per watt or per 2.83 V.
+
+## How a driver "talks" to the box
+The air in the box is another spring, added to the suspension. A small box is a stiff spring: it raises the resonance and the Q. A port or line adds a second resonance that takes over in the deep bass. SimCaste does not use formulas for this: the 3D air field pushes back on the cone, and the driver model responds. That is why folded lines and multi-chamber designs come out right.
+
+@img concept_q_shapes | The same driver in boxes of different size: a smaller box gives a higher Q (more hump), a bigger box a lower Q (a gentler, earlier roll-off).
+
+## Which box suits which driver?
+A quick guide from Qts and [[param:EBP|EBP]] (= Fs/Qes):
+- Qts below about 0.35, EBP above 100: ported, line, horn or para-flex.
+- Qts 0.35-0.55: either. A ported box gives deeper bass; a sealed box is tighter and smaller.
+- Qts above 0.55, EBP below 50: sealed or open baffle.
+The [[act:wizard|design wizard]] checks this for you.
+
+> **Never trust made-up numbers.** SimCaste's library marks placeholder drivers as "generic". Real drivers cite their datasheet. If you type in your own driver, use the manufacturer's data or your own measurements.
+""")
+related("guide:drivers", "param:Fs_Hz", "param:Qts", "param:Vas_L", "param:Bl_Tm", "param:Xmax_mm", "panel:driver_table")
+
+# ------------------------------------------------------------------ enclosures
+add("guide:enclosures", "Sealed, ported, transmission line, bandpass and para-flex: how each one works.", """
+## Why a box at all?
+A bare cone makes sound from its front **and** its back, in opposite phase. In the bass, where the waves are long, the back wave sneaks around and cancels the front wave, so there is almost no bass. A box stops the back wave. What the box then does with that back wave is what makes the five families different.
+
+@img concept_enclosures | Side cuts through the five box families. Pink: where the cone's sound comes out. Blue: sound from a port or line mouth.
+
+## Sealed ([[type:sealed]])
+The back wave is trapped. The air inside is a **spring** that stiffens the suspension. Result: a gentle 12 dB/octave roll-off, tight transient behaviour and forgiving tuning. It needs more cone movement for deep bass. The box size sets the system Q (see the picture below).
+
+@img concept_q_shapes | Sealed boxes: Qtc 0.707 is the classic "flattest" alignment; higher Qtc adds a hump; lower Qtc is tighter but rolls off earlier.
+
+## Ported, or bass reflex ([[type:ported]])
+A tube or slot lets the back wave out, but the **air in the port** is a mass that bounces on the **springy air in the box**: a Helmholtz resonator, like blowing over a bottle. At the tuning frequency [[wiz:fb|Fb]] the port does most of the work and the cone barely moves. Result: deeper bass from the same driver, a steeper 24 dB/octave roll-off, and more ringing. Below Fb the cone unloads, so use a high-pass filter.
+
+@img concept_helmholtz | The air in the port bounces on the box air. Ported boxes go deeper, then fall off faster.
+
+## Transmission line and quarter-wave ([[type:tl]])
+The back wave travels down a long folded pipe. At the frequency where the pipe is a **quarter of a wavelength** long, the wave leaves the mouth in step with the front and reinforces the bass. A tapered line and damping material shape the response. Lines give deep, well-controlled bass, but they are big. Their higher pipe resonances (3/4, 5/4 wavelength…) make ripples that SimCaste shows clearly.
+
+@img concept_standing_wave | In a quarter-wave line the pressure is largest at the closed end and the air speed is largest at the mouth.
+
+## Bandpass ([[type:bandpass4]])
+The driver sits inside, between a sealed chamber and a ported chamber. Only the port speaks. The output is a band of bass with filtering built in (it rolls off above and below). It can be very loud in a narrow band, and it is sensitive to tuning.
+
+## Para-flex ([[type:paraflex]])
+A family of folded designs with chambers joined by slots, giving two tunings that spread the bass support over a wider range. SimCaste follows the TU Graz bachelor thesis by Hovorka (2023). Because of the folds and multiple resonances, these designs really need a 3D simulation.
+
+## Where SimCaste helps most
+Sealed and ported boxes are well described by simple formulas, and the FEM agrees with them. Lines, bandpass and para-flex designs have internal resonances, folds and interactions that formulas miss. Those are where the 3D simulation pays off.
+""")
+related("guide:enclosures", "type:sealed", "type:ported", "type:tl", "type:bandpass4", "type:paraflex", "act:wizard")
+
+# ------------------------------------------------------------------ reading graphs
+add("guide:reading", "Axes, scales, overlays: how to read any graph, and the five to start with.", """
+## Step 1: read the axes
+- The **x-axis** is almost always frequency, on a log scale (bass left, treble right). See [[guide:acoustics]].
+- The **y-axis** says what is measured: dB SPL (loudness), Ω (impedance), mm (cone travel), m/s (air speed), degrees (phase), ms (time).
+- Some graphs have a second y-axis on the right (impedance phase, for example). Its curve is drawn dashed.
+
+## Step 2: read the curves
+- The thick pink line is your main result.
+- Thin lines are **contributions**: the cone, each port, each line mouth. Switch them with [[view:contrib]].
+- Other colours are **other runs** you ticked under "Compare with". Use [[view:diff]] to see differences directly.
+- Dashed vertical lines and labels mark key frequencies (F3, Fb, peaks).
+
+@img concept_spl_reading | A frequency response with the main features labelled.
+
+## Step 3: use the tools
+Every graph has the same tools: hover (the cursor is linked across all graphs), [[tool:ab|A|B]] cursors, [[tool:peaks|Peaks]], [[tool:band|Band]] statistics, a [[tool:ref|Ref]] line and [[tool:mark|markers]]. Drag a box to zoom; double-click to reset.
+
+## The first five graphs to look at
+- [[graph:dashboard|Key metrics]]: the headline numbers.
+- [[graph:spl|SPL]]: how deep, how flat, how loud.
+- [[graph:z|Impedance]]: is it safe for your amplifier, and where are the resonances?
+- [[graph:x|Cone excursion]]: will the cone hit its limits?
+- [[graph:port_v|Port air velocity]] (ported designs): will the port chuff and whistle?
+Then [[graph:maxspl|Maximum SPL]] combines the limits into "how loud can it play at each frequency".
+
+## Then explore by category
+- Frequency response: [[graph:spl]], [[graph:phase]], [[graph:gd]]
+- Directivity: [[graph:spin]], [[graph:hmap]], [[graph:polar_h]], [[graph:di]], [[graph:beam]]
+- Electrical: [[graph:z]], [[graph:nyquist]], [[graph:current]], [[graph:epower]], [[graph:eff]]
+- Mechanical: [[graph:x]], [[graph:v]], [[graph:acc]]
+- Ports and lines: [[graph:port_v]], [[graph:port_mach]], [[graph:port_cone]], [[graph:line_p]], [[graph:line_u]], [[graph:interior]]
+- Limits: [[graph:maxspl]], [[graph:vmax]]
+- Time domain: [[graph:impulse]], [[graph:step]], [[graph:etc]], [[graph:csd]], [[graph:csd_map]]
+- 3D: [[graph:field]], [[graph:balloon]]
+
+> **Tip:** use the **Preset** menu above the graphs. It fills the tiles with a ready-made set (Overview, Ports, Directivity…) so you don't have to choose graphs one by one.
+""")
+related("guide:reading", "guide:acoustics", "view:layout", "view:preset", "view:smoothing", "graph:dashboard")
+
+# ------------------------------------------------------------------ accuracy
+add("guide:accuracy", "What's modelled, what isn't, validation, and settings that matter.", """
+## What the simulation includes
+- The exact 3D shape of the air inside and outside the box, including folds, slots, port flares and baffle edges.
+- Every driver coupled electrically and mechanically to the air (T/S model with voice-coil inductance).
+- Multiple drivers interacting through the shared air.
+- Radiation into free space, plus floor, wall and corner boundaries ([[setup:placement]]).
+- Optional viscous and thermal losses in narrow channels ([[sweep:losses]]) and damping materials as lossy air.
+
+## What it leaves out
+- **The cone is a rigid piston.** Cone break-up (bending modes) at higher frequencies is not modelled. That is fine for woofers in their bass range.
+- **The box walls are rigid.** Panel vibration is not modelled. Brace your real box.
+- **It is linear (small signal).** Port compression, port noise, suspension non-linearity and Bl drop at high excursion are not simulated. SimCaste warns using limits instead: [[param:Xmax_mm|Xmax]], port air speed and thermal power ([[graph:maxspl]]).
+- **The room is idealised.** Boundaries are perfect, infinite mirrors. Real rooms add their own modes below about 200 Hz.
+- **The driver data must be right.** Results are only as good as the T/S parameters. Datasheets vary by ±10-20% between samples.
+
+## How it was validated
+SimCaste's test suite compares the FEM with the classic analytic models where those are exact:
+- **Sealed box:** the system resonance fc and Q match the textbook formulas within about 2%.
+- **Ported box:** the tuning Fb and the impedance peaks match within about 2%.
+- **Boundary-layer losses** match Kirchhoff's analytic tube solution.
+These checks are re-run after every change to the engine.
+
+## Settings that matter for trustworthy results
+- **Mesh quality and f max:** if a sharp feature appears near the top of the range, re-run with a finer mesh ([[mesh:quality]]). If it moves or disappears, it was a mesh effect.
+- **Sweep density:** narrow resonances need enough frequency points ([[sweep:density]]).
+- **Losses:** turn on boundary-layer losses for long lines and narrow slots, or the peaks come out too sharp.
+- **Placement:** compare like with like. Free space shows less bass than a floor or corner.
+
+> **Good practice:** look at trends and differences between designs. A 1 dB difference at one frequency is within the uncertainty of real driver data; a 5 dB dip that moves with the line length is real physics.
+""")
+related("guide:accuracy", "guide:fem", "mesh:quality", "sweep:density", "sweep:losses", "setup:placement")
+
+# ------------------------------------------------------------------ quick start (page body comes from help.GUIDE)
+add("guide:quickstart", "Five steps from nothing to results.", "")
+
+# ------------------------------------------------------------------ glossary
+# term -> (definition, topic key or "")
+GLOSSARY: dict[str, tuple[str, str]] = {
+    "Absorbing boundary": ("The outer surface of the simulated air sphere. It swallows outgoing sound so the air behaves as if it went on forever.", "guide:fem"),
+    "Acoustic impedance": ("How hard the air pushes back on a moving surface. It changes how a cone moves in a box.", "guide:theory"),
+    "Alignment": ("A named recipe for box size and tuning that gives a particular response shape (for example Butterworth, QB3 or Bessel).", "guide:enclosures"),
+    "Anechoic": ("Without echoes, like a perfect outdoor space. SimCaste's default 'free space' is anechoic.", "place:free"),
+    "Back EMF": ("The voltage a moving voice coil generates. It opposes the amplifier and is why impedance peaks at resonance.", "param:Bl_Tm"),
+    "Baffle": ("The front panel of the box that the drivers are mounted in.", ""),
+    "Baffle step": ("The rise of about 6 dB from bass to treble when a baffle starts to block sound from going backwards (when it is large compared with the wavelength).", "graph:spl"),
+    "Bandpass": ("A box where the driver is hidden inside and only a port radiates, so the output is a band of frequencies.", "type:bandpass4"),
+    "Beamwidth": ("The angle within which the sound stays within 6 dB of on-axis. It narrows as frequency rises.", "graph:beam"),
+    "Bl": ("Force factor: the magnet's push per amp of coil current, in tesla-metres.", "param:Bl_Tm"),
+    "Boundary-layer losses": ("Energy lost to friction and heat exchange in the thin layer of air next to walls. Important in long narrow lines.", "sweep:losses"),
+    "Butterworth": ("A filter or alignment with the flattest possible passband. For a sealed box it means Qtc = 0.707.", "drive:hp"),
+    "Cms": ("Compliance of the suspension: how many millimetres the cone moves per newton of force.", "param:Cms_mm_per_N"),
+    "Compression": ("Air squeezed to higher pressure. In the 3D field it is shown pink (blue is rarefaction, or suction).", "graph:field"),
+    "Contribution": ("The share of the total sound coming from one source (a cone, a port or a line mouth).", "view:contrib"),
+    "Crossover": ("Filters that split the signal so each driver plays only its own frequency range.", "drive:hp"),
+    "CSD": ("Cumulative spectral decay, or waterfall: how the response dies away over time after the signal stops.", "graph:csd"),
+    "CTA-2034": ("A standard (also called the spinorama) that summarises a speaker's directivity in a few curves that predict in-room sound.", "graph:spin"),
+    "dB": ("Decibel: a logarithmic ratio. +6 dB doubles the pressure, +3 dB doubles the power.", "guide:acoustics"),
+    "dB SPL": ("Sound pressure level relative to 20 µPa, the threshold of hearing.", "graph:spl"),
+    "DI": ("Directivity index: how much more sound goes forward than on average in all directions, in dB.", "graph:di"),
+    "Diffraction": ("Sound bending around edges. Box edges cause small ripples in the response.", "graph:spl"),
+    "Driver": ("A single loudspeaker unit (woofer, midrange, tweeter): motor, cone and suspension.", "guide:drivers"),
+    "EBP": ("Efficiency bandwidth product, Fs/Qes. A quick hint: high means ported, low means sealed.", "param:EBP"),
+    "Efficiency": ("The fraction of electrical power that becomes sound. It is usually below 2%.", "graph:eff"),
+    "Element": ("One small piece of the mesh (a tetrahedron in SimCaste).", "guide:fem"),
+    "ER": ("Early reflections: the sound that bounces once off the floor, ceiling and walls before reaching you.", "graph:er"),
+    "ETC": ("Energy-time curve: the envelope of the impulse response in dB, which shows when energy arrives.", "graph:etc"),
+    "Excursion": ("How far the cone moves from rest, in millimetres (peak).", "graph:x"),
+    "F3, F6, F10": ("The frequencies where the bass is 3, 6 or 10 dB below the passband level.", "metric:f3"),
+    "Far field": ("Far enough from the speaker that the sound falls by 6 dB per doubling of distance and the pattern no longer changes with distance.", "guide:theory"),
+    "Fb": ("Box tuning frequency: the resonance of the port or vent air mass with the box air.", "wiz:fb"),
+    "FEM": ("Finite element method: solving physics by cutting space into small elements.", "guide:fem"),
+    "Free field": ("Sound radiating into open space with no reflections (4π).", "place:free"),
+    "Frequency": ("How many times per second the air vibrates, in hertz (Hz).", "guide:acoustics"),
+    "Frequency response": ("Loudness as a function of frequency, usually on-axis at 1 m.", "graph:spl"),
+    "Fs": ("Free-air resonance of a driver.", "param:Fs_Hz"),
+    "Group delay": ("How long each frequency is delayed, in milliseconds. It comes from the slope of the phase.", "graph:gd"),
+    "Helmholtz equation": ("The wave equation for one frequency; SimCaste solves it on the mesh.", "guide:fem"),
+    "Helmholtz resonator": ("A volume of air with a neck (a port): the air in the neck bounces on the springy air in the volume.", "type:ported"),
+    "Impedance": ("The total opposition to current (resistance plus reactance) the amplifier sees, in ohms.", "graph:z"),
+    "Impulse response": ("The output for an infinitely short click. It contains all the information of the frequency response.", "graph:impulse"),
+    "Kirchhoff-Helmholtz integral": ("The formula that calculates sound anywhere outside a closed surface from the pressure and air speed on it.", "guide:theory"),
+    "Le": ("Voice-coil inductance. It makes impedance rise at high frequencies.", "param:Le_mH"),
+    "Linkwitz-Riley": ("A crossover filter type whose low-pass and high-pass outputs add up flat.", "drive:hp"),
+    "Listening axis": ("The direction (pink arrow) all on-axis, polar and spinorama results refer to.", "setup:axis"),
+    "Listening window": ("The average of the on-axis and nearby angles (±10° vertical, ±30° horizontal).", "graph:spin"),
+    "Lumped model": ("A simplified model that treats the box as a few ideal parts (spring, mass). It is fast but ignores shape.", "guide:fem"),
+    "Mach number": ("Air speed divided by the speed of sound. Port air above about Mach 0.05 starts to be audible.", "graph:port_mach"),
+    "Max SPL": ("The loudest the system can play at each frequency before a limit (excursion, heat, port speed) is reached.", "graph:maxspl"),
+    "Mesh": ("The set of small elements the air is cut into for the simulation.", "mesh:quality"),
+    "Minimum phase": ("A system whose phase follows from its magnitude response alone. Excess phase is the remainder (delay, cancellations).", "graph:phase"),
+    "Mms": ("Moving mass of the driver, including the air that moves with the cone.", "param:Mms_g"),
+    "Monopole": ("A small source that radiates equally in all directions, like a port mouth at low frequency.", "graph:port_cone"),
+    "Nyquist plot": ("Impedance drawn as resistance versus reactance, a loop with one turn per resonance.", "graph:nyquist"),
+    "Octave": ("A doubling of frequency (for example 50 to 100 Hz).", "guide:acoustics"),
+    "On-axis": ("Straight in front of the speaker along the listening axis.", "setup:axis"),
+    "Para-flex": ("Folded multi-chamber designs with two tunings, after Hovorka (TU Graz, 2023).", "type:paraflex"),
+    "Passband": ("The frequency range where the speaker plays at full level.", "metric:ripple"),
+    "Phase": ("Timing of a wave as a fraction of a cycle, in degrees.", "graph:phase"),
+    "PIR": ("Predicted in-room response: a weighted mix of listening window, early reflections and sound power.", "graph:spin"),
+    "Piston": ("A rigid moving surface. SimCaste models cones as pistons.", "guide:accuracy"),
+    "Polar plot": ("Loudness around a circle at one frequency: the speaker's radiation pattern.", "graph:polar_h"),
+    "Port": ("A tube or slot that lets air in and out of a box, tuned to resonate at Fb.", "type:ported"),
+    "Probe": ("A virtual microphone or air-speed meter you place in the model.", "setup:probes"),
+    "Q": ("Quality factor: how sharp and long-ringing a resonance is.", "param:Qts"),
+    "Qes, Qms, Qts": ("The electrical, mechanical and total damping of a driver's resonance.", "param:Qts"),
+    "Qtc": ("Total Q of a driver in a sealed box. 0.707 is the flattest alignment.", "type:sealed"),
+    "Quarter-wave resonance": ("A pipe closed at one end resonates when its length is a quarter of the wavelength.", "type:tl"),
+    "Re": ("DC resistance of the voice coil.", "param:Re_ohm"),
+    "Reactance": ("The part of impedance that stores energy (mass, springs, inductance) instead of burning it.", "graph:nyquist"),
+    "Resonance": ("A frequency where a system moves very easily and rings.", "guide:acoustics"),
+    "Ripple": ("Small ups and downs in the passband, in dB peak-to-peak.", "metric:ripple"),
+    "Rms": ("Mechanical resistance of the suspension (losses). Also root-mean-square, the effective value of a signal.", "param:Rms_kg_s"),
+    "Sd": ("Effective radiating area of the cone.", "param:Sd_cm2"),
+    "Sensitivity": ("SPL at 1 m for 2.83 V (or 1 W) input.", "metric:sensitivity"),
+    "Smoothing": ("Averaging a curve over a fraction of an octave to show trends.", "view:smoothing"),
+    "Sound power": ("The total acoustic power radiated in all directions.", "graph:power"),
+    "Spinorama": ("See CTA-2034.", "graph:spin"),
+    "SPL": ("Sound pressure level, in dB.", "graph:spl"),
+    "Standing wave": ("A wave pattern that stays in place because waves reflect back and forth (in a line or a box).", "graph:line_p"),
+    "Step response": ("The output for a sudden, held step in input: how quickly and cleanly the system settles.", "graph:step"),
+    "Sweep": ("The list of frequencies the simulation solves.", "sweep:range"),
+    "T/S parameters": ("Thiele-Small parameters: the numbers that describe a driver for bass simulation.", "guide:drivers"),
+    "Tetrahedron": ("A pyramid with four triangular faces, the element shape SimCaste's mesh uses.", "guide:fem"),
+    "Transmission line": ("A long folded pipe behind the driver that resonates at a quarter wavelength to support the bass.", "type:tl"),
+    "Tuning": ("The resonance frequency of a port, line or chamber.", "metric:tuning fb"),
+    "Vas": ("The volume of air as springy as the driver's suspension.", "param:Vas_L"),
+    "Volume velocity": ("Air flow in m³/s: area times velocity. It is what makes bass sound.", "graph:port_cone"),
+    "Waterfall": ("See CSD.", "graph:csd"),
+    "Wavelength": ("Distance between two pressure peaks: λ = 343/f metres.", "guide:acoustics"),
+    "Xmax": ("Maximum linear excursion of the cone, one way, in mm.", "param:Xmax_mm"),
+    "Xmech": ("The excursion at which the cone hits mechanical limits (damage risk).", "param:Xmech_mm"),
+    "Zmin": ("The lowest impedance above resonance, which matters for amplifier safety.", "metric:zmin"),
+}
+add("guide:glossary", "Every acronym and technical word in one place.", "")

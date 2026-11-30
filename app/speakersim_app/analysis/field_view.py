@@ -77,6 +77,10 @@ class FieldView(_Base):
         self.play = QPushButton("Pause"); self.play.setCheckable(True); self.bar.addWidget(self.play)
         self.bar.addStretch(1)
         self.info = QLabel(""); self.info.setObjectName("dim"); self.bar.addWidget(self.info)
+        from ..explain import tag
+        for w, k in ((self.freq, "field:freq"), (self.qty, "field:qty"), (self.plane, "field:plane"),
+                     (self.pos, "field:cut"), (self.walls, "field:cabinet"), (self.play, "field:play")):
+            tag(w, k)
         for w in (self.freq, self.qty, self.plane):
             w.currentIndexChanged.connect(self._rebuild)
         self.pos.valueChanged.connect(self._rebuild)
@@ -198,6 +202,8 @@ class BalloonView(_Base):
         self.bar.addStretch(1)
         self.slider.valueChanged.connect(self._draw)
         self.rng.currentIndexChanged.connect(self._draw)
+        from ..explain import tag
+        tag(self.slider, "balloon:freq"); tag(self.rng, "balloon:range")
         self._tri = None
 
     def refresh(self):

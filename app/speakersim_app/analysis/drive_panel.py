@@ -47,7 +47,7 @@ class _DriverDrive(QFrame):
         for w in (self.volt, self.gain, self.delay, self.hp_f, self.lp_f):
             w.valueChanged.connect(self._emit)
         from ..explain import tag
-        for w, k in ((self.volt, "drive:voltage"), (self.gain, "drive:gain"), (self.delay, "drive:delay"),
+        for w, k in ((self.enabled, "drive:enabled"), (self.volt, "drive:voltage"), (self.gain, "drive:gain"), (self.delay, "drive:delay"),
                      (self.pol, "drive:polarity"), (self.hp_type, "drive:hp"), (self.hp_f, "drive:hp"),
                      (self.lp_type, "drive:lp"), (self.lp_f, "drive:lp")):
             tag(w, k)

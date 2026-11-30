@@ -54,8 +54,8 @@ PAGES = [
      "in lines and ports."),
     ("eli5", "ANY TIME", "Not sure what something means?",
      "Hover anything for a short hint. For the full story, click it and press <b>F1</b> or the <b>ELI5</b> "
-     "button in the top bar. It flashes when the thing you picked has an explanation: what it is, how to "
-     "read it, typical values, and when you should (or shouldn't) care."),
+     "button in the top bar: the <b>Help Center</b> opens on that topic, with pictures, examples and things "
+     "to try. <b>Help ▸ Help Center</b> also has the theory of operation, how the FEM works, and a glossary."),
     ("__logo__", "READY", "You're set",
      "Start a design, open an example, or close this and explore. Have fun building something loud."),
 ]
