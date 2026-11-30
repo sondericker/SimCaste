@@ -88,6 +88,16 @@ class Dashboard:
 
 
 @dataclass
+class Field3D:
+    note: str = "Sound pressure on a section plane through the air (drag to orbit, scroll to zoom)"
+
+
+@dataclass
+class Balloon:
+    note: str = "Far-field directivity balloon (radius and colour = level re maximum)"
+
+
+@dataclass
 class GraphDef:
     id: str
     title: str
@@ -419,6 +429,14 @@ def g_dashboard(ds, o):
     return Dashboard(cards)
 
 
+def g_field(ds, o):
+    return Field3D()
+
+
+def g_balloon(ds, o):
+    return Balloon()
+
+
 CATALOG: list[GraphDef] = [
     GraphDef("dashboard", "Key metrics", "Summary", g_dashboard, "dashboard", "Headline numbers at a glance"),
     GraphDef("spl", "SPL (on-axis)", "Frequency response", g_spl, blurb="On-axis SPL, contributions, F3/F6/F10"),
@@ -455,6 +473,8 @@ CATALOG: list[GraphDef] = [
     GraphDef("etc", "Energy-time curve", "Time domain", g_etc),
     GraphDef("csd", "Waterfall (CSD)", "Time domain", g_csd, "waterfall"),
     GraphDef("csd_map", "Spectral decay map", "Time domain", g_csd_map, "map"),
+    GraphDef("field", "Pressure field (3D)", "3D field", g_field, "field3d", "Animated pressure on a section plane"),
+    GraphDef("balloon", "Directivity balloon (3D)", "3D field", g_balloon, "balloon", needs="sphere"),
 ]
 BY_ID = {g.id: g for g in CATALOG}
 

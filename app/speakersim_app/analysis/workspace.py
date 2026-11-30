@@ -20,6 +20,7 @@ PRESETS = {
     "Electrical & mechanical": ["z", "nyquist", "x", "eff"],
     "Ports & limits": ["port_v", "maxspl", "port_cone", "vmax"],
     "Time domain": ["impulse", "step", "csd", "etc"],
+    "3D field": ["field", "balloon"],
 }
 
 

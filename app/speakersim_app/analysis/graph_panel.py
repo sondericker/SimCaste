@@ -18,7 +18,7 @@ from speakersim.post.analysis import find_resonances, smooth_oct
 from .. import theme
 from ..theme.icons import icon
 from . import plotkit as pk
-from .graphs import BY_ID, CATALOG, XY, Curve, Dashboard, Map, Polar, Waterfall, available
+from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Polar, Waterfall, available
 
 log = logging.getLogger("speakersim.app.graph")
 
@@ -202,6 +202,8 @@ class GraphPanel(QFrame):
             self._draw_waterfall(gd, spec)
         elif isinstance(spec, Dashboard):
             self._draw_dashboard(spec, dsets)
+        elif isinstance(spec, (Field3D, Balloon)):
+            self._draw_3d(spec)
 
     def _show_message(self, text):
         w = QLabel(text)
@@ -216,6 +218,9 @@ class GraphPanel(QFrame):
         while self.stack.count():
             old = self.stack.widget(0)
             self.stack.removeWidget(old)
+            if hasattr(old, "plotter"):  # release the VTK render window
+                old.timer.stop() if hasattr(old, "timer") else None
+                old.plotter.close()
             old.deleteLater()
         self.stack.addWidget(w)
         self.pw = w if isinstance(w, pg.PlotWidget) else None
@@ -657,6 +662,18 @@ class GraphPanel(QFrame):
         self.readout.setText("")
         self._items = {}
         self._curves = []
+
+    # ------------------------------------------------------------------ 3D
+    def _draw_3d(self, spec):
+        from .field_view import BalloonView, FieldView
+        cls = FieldView if isinstance(spec, Field3D) else BalloonView
+        cur = self.stack.currentWidget()
+        if not isinstance(cur, cls):
+            cur = cls(self.session)
+            self._set_body(cur)
+        self.readout.setText("")
+        self._items, self._curves = {}, []
+        cur.refresh()
 
     # ------------------------------------------------------------------ export
     def reset_zoom(self):

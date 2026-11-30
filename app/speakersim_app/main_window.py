@@ -48,6 +48,7 @@ class MainWindow(QMainWindow):
         self.viewport = Viewport(self)
         self.welcome = WelcomePage()
         self.welcome.exampleRequested.connect(lambda: self.new_document(example=True))
+        self.welcome.wizardRequested.connect(self.design_wizard)
         self.welcome.openRequested.connect(self.open_dialog)
         self.welcome.recentRequested.connect(self.open_path)
         self.stack = QStackedWidget()
@@ -101,6 +102,8 @@ class MainWindow(QMainWindow):
         A = self._act
         self.a_new = A("&New project", lambda: self.new_document(), "Ctrl+N", "new")
         self.a_example = A("New from example: ported subwoofer", lambda: self.new_document(example=True), ic="box")
+        self.a_wizard = A("New design &wizard…", self.design_wizard, "Ctrl+Shift+N", "wizard",
+                          tip="Step-by-step: choose a box type and driver, tune it with live predictions")
         self.a_open = A("&Open…", self.open_dialog, "Ctrl+O", "open")
         self.a_save = A("&Save", self.save, "Ctrl+S", "save")
         self.a_save_as = A("Save &as…", self.save_as, "Ctrl+Shift+S")
@@ -125,7 +128,7 @@ class MainWindow(QMainWindow):
     def _build_menus(self):
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        for a in (self.a_new, self.a_example, self.a_open):
+        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open):
             m.addAction(a)
         self.m_recent = m.addMenu("Open &recent")
         self._refresh_recent()
@@ -168,7 +171,7 @@ class MainWindow(QMainWindow):
         lock.setContentsMargins(0, 0, 16, 0)
         tb.addWidget(lock)
         tb.addSeparator()
-        tb.addActions([self.a_new, self.a_open, self.a_save])
+        tb.addActions([self.a_wizard, self.a_new, self.a_open, self.a_save])
         tb.addSeparator()
         tb.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
         tb.addSeparator()
@@ -255,6 +258,17 @@ class MainWindow(QMainWindow):
             p.units = self.settings.value("units", "in")
         self._set_document(ProjectDocument(p), dirty=example)
         log.info("new project%s", " from the ported-subwoofer example" if example else "")
+
+    def design_wizard(self):
+        if not self._confirm_discard():
+            return
+        from .wizard.design_wizard import DesignWizard
+        dlg = DesignWizard(units=self.settings.value("units", "in"), parent=self)
+        if dlg.exec() and dlg.project is not None:
+            self._set_document(ProjectDocument(dlg.project), dirty=True)
+            log.info("created '%s' with the design wizard", dlg.project.name)
+            if dlg.run_now:
+                QTimer.singleShot(300, self.run_simulation)
 
     def open_dialog(self):
         if not self._confirm_discard():

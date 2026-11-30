@@ -135,9 +135,10 @@ def _probe_values(sweep: SweepResult, excit: np.ndarray, w: np.ndarray) -> dict:
             d["p"] = v[0]
         elif pm["kind"] == "disc":
             d["p"] = v[0]
-            d["Q"] = -v[1] / (1j * w * RHO0)  # volume velocity along the disc normal, m^3/s
-            d["area"] = pm["area"]
-            d["u"] = d["Q"] / pm["area"]  # mean particle velocity, m/s
+            q_disc = -v[1] / (1j * w * RHO0)  # volume velocity through the sampled disc, m^3/s
+            d["u"] = q_disc / pm["area"]  # mean particle velocity, m/s
+            d["area"] = pm.get("area_eff", pm["area"])
+            d["Q"] = d["u"] * d["area"]  # whole-duct volume velocity (uniform-flow assumption)
         elif pm["kind"] == "line":
             k = (b - a) // 2
             d["s"] = np.array(pm["s"])

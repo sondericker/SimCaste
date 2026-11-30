@@ -25,7 +25,15 @@ Last updated: 2026-11-29
 - [x] Subcaste Sound branding: palette/QSS (`theme/__init__.py`), brand assets + icon, splash, welcome page, About (`brand_ui.py`), branded 3D look (charcoal cabinet, dark cones with red surrounds) and plots (red primary series)
 - Also done early: minimal wizard (`geometry/wizard.py`: sealed + ported round port), display tessellation (`geometry/tessellate.py`), quick results dock (SPL/impedance/excursion; Xmax line; log axis 20/50/100…)
 
-**Phase 1: Geometry, drivers, 3D placement**: next. Start with: editable wizard dialog (sealed/ported first, then QW/TL), STEP/STL import with report, driver library panel, drag-to-place drivers on picked faces.
+**Phase 1: Geometry, drivers, 3D placement**: in progress
+- [x] Wizard engine: sealed, ported (round/slot), folded quarter-wave/TL (N folds, taller closed-end channel), 4th-order bandpass; mounts + automatic probes (port mid-duct, TL line path + mouth, chambers): `geometry/wizard.py`
+- [x] Instant preview models + alignments (closed/vented/1-D lossy TL/bandpass; Qtc, QB3, Fs-tuned line): `lumped/preview.py`
+- [x] Wizard design solver + plain-language checks (Xmax at power, port noise, EBP, port/driver fit, auto "make the port fit"): `geometry/wizard_design.py`
+- [x] Visual 5-step wizard dialog (illustrated type cards, driver match verdict + glossary, live response/excursion/port-speed/impedance preview vs recommendation, to-scale section + 3D preview, review + run): `app/.../wizard/`
+- [ ] Driver library manager (browse, add/edit with T/S validation, import/export)
+- [ ] STEP/STL import with report + unit guess
+- [ ] Driver placement/editing on picked faces; inspector editing
+- Earlier plan line follows: Start with: editable wizard dialog (sealed/ported first, then QW/TL), STEP/STL import with report, driver library panel, drag-to-place drivers on picked faces.
 - Known nits: the port bore looks faceted in the viewport (display tessellation too coarse on small faces); the inspector is read-only.
 
 **Phase 2: Mesh & run**: not started (basic Run/Cancel/progress/ETA already works from Phase 0)
@@ -34,7 +42,7 @@ Last updated: 2026-11-29
 - [x] Full-sphere far field (Fibonacci, `sweep.sphere_points`, default 256) for sound power / DI
 - [x] Analysis engine `post/analysis.py`: SPL/phase/min-phase/excess phase+GD, CTA-2034 spinorama (LW/ER/SP/PIR/DIs), beamwidth, polar maps, impedance (R/X/peaks with Q), power/efficiency, excursion/velocity/acceleration, port velocity/Mach/monopole SPL, max SPL (excursion/thermal/port limits), impulse/step/ETC/CSD, F3/F6/F10/ripple/fb. Tests: `test_analysis.py` (port velocity vs lumped ±12 %, sound power vs monopole ±1 dB, DI≈0 at LF, min-phase, resonance Q)
 - [x] Analysis workspace (`app/.../analysis/`): ~35 graph types in a catalogue, 1/2/3/4-panel layouts + presets, linked crosshair, A/B cursors with deltas, markers, peak/dip finder with Q, band statistics (mean/ripple/slope/σ), reference line, smoothing, normalisation, run overlays + difference mode, PNG/clipboard/CSV/FRD/ZMA export, key-metrics dashboard, live drive & crossover panel, Design | Analysis mode switch
-- [ ] 3D field view (animated pressure on sections / surfaces, SPL balloon)
+- [x] 3D field view (section-plane SPL / animated pressure / phase with cabinet; directivity balloon): `post/field.py`, `analysis/field_view.py`
 - [ ] Report export (PDF/HTML summary of a run)
 **Phase 4: Engine scale + viscothermal losses**: not started, re-confirm with the user first
 **Phase 5: Packaging / installers**: not started, re-confirm with the user first

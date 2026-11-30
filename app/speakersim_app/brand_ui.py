@@ -62,6 +62,7 @@ class Splash(QSplashScreen):
 # ---------------------------------------------------------------------- welcome page
 class WelcomePage(QWidget):
     exampleRequested = Signal()
+    wizardRequested = Signal()
     openRequested = Signal()
     recentRequested = Signal(str)
 
@@ -82,6 +83,10 @@ class WelcomePage(QWidget):
         col.addSpacing(26)
         eb = QLabel("START"); eb.setObjectName("eyebrow"); col.addWidget(eb)
         col.addSpacing(6)
+        self.b_wizard = self._action("Design a new speaker…",
+                                     "Step-by-step wizard: pick a box type and driver, tune it with live predictions")
+        self.b_wizard.clicked.connect(self.wizardRequested)
+        col.addWidget(self.b_wizard)
         self.b_example = self._action("Ported subwoofer example",
                                       "12-inch woofer in a 59 L box tuned to 38 Hz, ready to simulate")
         self.b_example.clicked.connect(self.exampleRequested)

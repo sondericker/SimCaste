@@ -30,6 +30,8 @@ class ProbeSpec:
     path: list = field(default_factory=list)  # line: polyline vertices
     n: int = 60  # line: samples along the path
     role: str = ""  # e.g. "port", "line_mouth", "box" (used for labelling / limits)
+    area_eff: float = 0.0  # disc: true duct area when the disc only samples part of it (slots,
+    #                        rectangular line mouths); Q is scaled by area_eff / disc area
 
     def to_dict(self):
         return asdict(self)
@@ -103,7 +105,7 @@ def build_probe_operator(model, probes: list[ProbeSpec]):
             dpdn = sp.csr_matrix(w[None]) @ ((Pp - Pm) / (2 * delta))
             rows += [p_mean, dpdn]
             d.update(valid=True, rows=[r0, r0 + 2], layout=["p_mean", "dpdn_int"], area=area,
-                     coverage=float(ok.mean()))
+                     area_eff=spec.area_eff or area, coverage=float(ok.mean()))
             r0 += 2
         elif spec.kind == "line":
             path = np.asarray(spec.path, float)
