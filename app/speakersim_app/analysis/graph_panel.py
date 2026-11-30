@@ -62,7 +62,7 @@ class GraphPanel(QFrame):
         hdr = QHBoxLayout()
         hdr.setSpacing(4)
         self.combo = QComboBox()
-        self.combo.setMinimumWidth(230)
+        self.combo.setMinimumWidth(150)
         self._fill_combo()
         self.combo.currentIndexChanged.connect(self._combo_changed)
         hdr.addWidget(self.combo)

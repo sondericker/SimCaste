@@ -67,7 +67,8 @@ class QuickStart(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Quick start")
-        self.resize(760, 820)
+        from . import theme as _th
+        _th.fit_to_screen(self, 760, 820)
         t = theme.current()
         v = QVBoxLayout(self)
         tb = QTextBrowser()

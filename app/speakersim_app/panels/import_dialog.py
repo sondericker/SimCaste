@@ -38,7 +38,8 @@ class ImportDialog(QDialog):
         self.kind = "step" if self.path.suffix.lower() in (".step", ".stp") else "stl"
         self.rotations: list = []
         self.setWindowTitle(f"Import {self.path.name}")
-        self.resize(1120, 700)
+        from .. import theme as _th
+        _th.fit_to_screen(self, 1120, 700)
         root = QHBoxLayout(self)
         # ---------------- left: settings
         left = QVBoxLayout()

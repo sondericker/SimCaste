@@ -106,6 +106,7 @@ class AnalysisWorkspace(QWidget):
         # ---------------- right: tools
         right = QScrollArea()
         right.setWidgetResizable(True)
+        right.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # fields shrink to fit instead of hiding off the edge
         right.setFrameShape(QFrame.NoFrame)
         tools = QWidget()
         tv = QVBoxLayout(tools)
@@ -160,9 +161,9 @@ class AnalysisWorkspace(QWidget):
         tv.addSpacing(8); tv.addWidget(tips)
         tv.addStretch(1)
         right.setWidget(tools)
-        right.setMinimumWidth(290)
+        right.setMinimumWidth(300)
         split.addWidget(right)
-        split.setSizes([240, 1100, 310])
+        split.setSizes([240, 1100, 330])
         split.setStretchFactor(1, 1)
 
         from ..explain import tag

@@ -54,6 +54,14 @@ TYPE_TEXT = {
 STEPS = ["Type", "Driver", "Tune", "Shape & size", "Review"]
 
 
+def _scroll(w):
+    """Wrap a wizard page so small screens scroll instead of cutting it off."""
+    from PySide6.QtWidgets import QScrollArea
+    sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QScrollArea.NoFrame)
+    sa.setWidget(w)
+    return sa
+
+
 def _h(text, obj="h2"):
     lab = QLabel(text)
     lab.setObjectName(obj)
@@ -123,7 +131,7 @@ class TypeCard(QPushButton):
         self.setCheckable(True)
         self.setObjectName("typecard")
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(250, 330)
+        self.setMinimumSize(220, 290)
         title, desc, best, trade = TYPE_TEXT[kind]
         v = QVBoxLayout(self); v.setContentsMargins(14, 12, 14, 12); v.setSpacing(6)
         sk = SectionView(EXAMPLES[kind], compact=True); sk.setFixedHeight(170)
@@ -146,7 +154,8 @@ class DesignWizard(QDialog):
     def __init__(self, units="in", parent=None):
         super().__init__(parent)
         self.setWindowTitle("New design wizard")
-        self.resize(1320, 860)
+        from .. import theme as _th
+        _th.fit_to_screen(self, 1320, 860)
         self.units = units
         self.lib = DriverLibrary()
         self.kind = "ported"
@@ -248,7 +257,7 @@ class DesignWizard(QDialog):
                 card.setChecked(True)
         v.addLayout(g)
         v.addStretch(1)
-        self.pages.addWidget(w)
+        self.pages.addWidget(_scroll(w))
 
     def _pick_type(self, k):
         self.kind = k
@@ -296,7 +305,7 @@ class DesignWizard(QDialog):
         right.addWidget(gl)
         right.addStretch(1)
         h.addLayout(right, 2)
-        self.pages.addWidget(w)
+        self.pages.addWidget(_scroll(w))
         from ..explain import tag
         tag(self.table, "panel:driver_table")
         self._fill_drivers()
@@ -423,7 +432,7 @@ class DesignWizard(QDialog):
         rv.addWidget(self.big_numbers)
         rv.addWidget(self.tune_tabs, 1)
         h.addLayout(rv, 1)
-        self.pages.addWidget(w)
+        self.pages.addWidget(_scroll(w))
 
     def _enter_tune(self):
         if self.c is None or self.c.kind != self.kind or self.c.driver_id != self.drv.id:
@@ -633,7 +642,7 @@ class DesignWizard(QDialog):
         views.addWidget(box3d)
         views.setSizes([380, 420])
         h.addWidget(views, 1)
-        self.pages.addWidget(w)
+        self.pages.addWidget(_scroll(w))
 
     def _shape_changed(self, key, value):
         if self.c is None:
@@ -753,7 +762,7 @@ class DesignWizard(QDialog):
         self.summary = QLabel(""); self.summary.setTextFormat(Qt.RichText); self.summary.setWordWrap(True)
         v.addWidget(self.summary)
         v.addStretch(1)
-        self.pages.addWidget(w)
+        self.pages.addWidget(_scroll(w))
 
     def _enter_review(self):
         self._update_shape()

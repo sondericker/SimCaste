@@ -70,7 +70,8 @@ class WelcomeTour(QDialog):
         self.settings = settings
         self.setWindowTitle("Welcome to SimCaste")
         self.setModal(True)
-        self.resize(860, 760)
+        from . import theme as _th
+        _th.fit_to_screen(self, 860, 760)
         t = theme.current()
         self.setStyleSheet(f"""
             QLabel#eyebrow {{ color: {t.accent}; font-size: 8.5pt; font-weight: 700; letter-spacing: 2px; }}
@@ -117,7 +118,7 @@ class WelcomeTour(QDialog):
         if not pm.isNull():
             maxw, maxh = (520, 300) if img == "__logo__" else (790, 420)
             shot.setPixmap(pm.scaled(maxw, maxh, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        shot.setMinimumHeight(320)
+        shot.setMinimumHeight(180)
         lay.addWidget(shot, 1)
         e = QLabel(eyebrow); e.setObjectName("eyebrow"); lay.addWidget(e)
         h = QLabel(title); h.setObjectName("title"); h.setWordWrap(True); lay.addWidget(h)

@@ -81,6 +81,32 @@ THEMES = {"dark": DARK, "light": LIGHT}
 _current = DARK
 
 
+def fit_to_screen(widget, width: int, height: int, frac: float = 0.94, center: bool = True):
+    """Size a window to (width, height) but never larger than `frac` of the screen it is on, and
+    centre it there. High-DPI laptops (e.g. 4K at 225 % = 1820 x 912 logical pixels) are much
+    smaller than the fixed sizes a desktop monitor would allow."""
+    from PySide6.QtGui import QGuiApplication
+    par = widget.parentWidget()
+    scr = (par.screen() if par is not None else None) or widget.screen() or QGuiApplication.primaryScreen()
+    g = scr.availableGeometry()
+    w = int(min(width, g.width() * frac))
+    h = int(min(height, g.height() * frac))
+    widget.resize(w, h)
+    if center:
+        widget.move(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2)
+    return w, h
+
+
+def keep_on_screen(widget):
+    """After restoring a saved geometry: shrink/move the window back onto its screen."""
+    from PySide6.QtGui import QGuiApplication
+    scr = widget.screen() or QGuiApplication.primaryScreen()
+    g = scr.availableGeometry()
+    fg = widget.frameGeometry()
+    if fg.width() > g.width() or fg.height() > g.height() or not g.intersects(fg):
+        fit_to_screen(widget, widget.width(), widget.height())
+
+
 def current() -> Theme:
     return _current
 

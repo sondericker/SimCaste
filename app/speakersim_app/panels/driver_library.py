@@ -43,7 +43,8 @@ class DriverLibraryDialog(QDialog):
     def __init__(self, parent=None, select_id=None):
         super().__init__(parent)
         self.setWindowTitle("Driver library")
-        self.resize(1480, 880)
+        from .. import theme as _th
+        _th.fit_to_screen(self, 1480, 880)
         self.lib = DriverLibrary()
         self.current = None  # record dict being edited
         self.read_only = True

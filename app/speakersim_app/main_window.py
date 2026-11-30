@@ -44,7 +44,7 @@ class MainWindow(QMainWindow):
         self.runner.sweepFinished.connect(self._on_sweep_finished)
 
         self.setWindowTitle(f"{PRODUCT} — {COMPANY}")
-        self.resize(1500, 920)
+        theme.fit_to_screen(self, 1500, 920)
         self.setDockNestingEnabled(True)
         self.setCorner(Qt.BottomLeftCorner, Qt.LeftDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.RightDockWidgetArea)
@@ -56,7 +56,13 @@ class MainWindow(QMainWindow):
         self.welcome.openRequested.connect(self.open_dialog)
         self.welcome.recentRequested.connect(self.open_path)
         self.stack = QStackedWidget()
-        self.stack.addWidget(self.welcome)
+        # hidden pages must not force the window size (the stack's minimum is the max over ALL pages)
+        self.stack.setMinimumSize(420, 300)
+        from PySide6.QtWidgets import QScrollArea
+        welcome_scroll = QScrollArea(); welcome_scroll.setWidgetResizable(True); welcome_scroll.setFrameShape(QScrollArea.NoFrame)
+        welcome_scroll.setWidget(self.welcome)
+        self._welcome_page = welcome_scroll
+        self.stack.addWidget(welcome_scroll)
         self.stack.addWidget(self.viewport)
         self.analysis = AnalysisWorkspace()
         self.analysis.driveChanged.connect(self._mark_dirty)
@@ -81,9 +87,9 @@ class MainWindow(QMainWindow):
         self.setup.placementChanged.connect(self._placement_changed)
         self.d_setup = self._dock("Setup", self.setup, Qt.LeftDockWidgetArea)
         self.tabifyDockWidget(self.d_tree, self.d_setup)
-        self.tree.setMinimumWidth(300)
-        self.setup.setMinimumWidth(330)
-        self.inspector.setMinimumWidth(340)
+        self.tree.setMinimumWidth(240)
+        self.setup.setMinimumWidth(280)
+        self.inspector.setMinimumWidth(270)
         self.tree.runAction.connect(self._run_action)
         self.resizeDocks([self.d_tree, self.d_insp], [350, 360], Qt.Horizontal)
         self.resizeDocks([self.d_log], [190], Qt.Vertical)
@@ -279,6 +285,7 @@ class MainWindow(QMainWindow):
         g = self.settings.value("geometry")
         if isinstance(g, QByteArray):
             self.restoreGeometry(g)
+            theme.keep_on_screen(self)  # saved on a bigger monitor / other scaling: bring it back
         s = self.settings.value("windowState")
         if isinstance(s, QByteArray):
             self.restoreState(s, LAYOUT_VERSION)
@@ -847,7 +854,7 @@ class MainWindow(QMainWindow):
             mode = "design" if not self._is_empty() else "welcome"
         if mode != "welcome":
             self.mode = mode
-        w = {"welcome": self.welcome, "design": self.viewport, "analysis": self.analysis}[mode]
+        w = {"welcome": self._welcome_page, "design": self.viewport, "analysis": self.analysis}[mode]
         self.stack.setCurrentWidget(w)
         self.d_tree.setVisible(mode == "design")
         self.d_setup.setVisible(mode == "design")

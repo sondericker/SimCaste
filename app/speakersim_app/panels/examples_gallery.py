@@ -71,7 +71,8 @@ class ExamplesGallery(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Example projects")
-        self.resize(1180, 860)
+        from .. import theme as _th
+        _th.fit_to_screen(self, 1180, 860)
         self.chosen = None
         v = QVBoxLayout(self)
         v.setContentsMargins(22, 16, 22, 14)
