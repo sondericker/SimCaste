@@ -27,6 +27,10 @@ Common keys:  {"type", "inner": [w, h, d], "wall": 0.019}
              partition top, folded down through the rear region, back under the partition).
              The LTR joins the column just above the mouth; that last stretch is shared.
              Rules: L_LTR > L_HTR > L_shared, line areas >= Sd.
+             Variants:  "fold": "horizontal" (shelves, channels stacked vertically: default) or
+                        "vertical" (serpentine of vertical channels front-to-back in the rear region);
+                        "orientation": "down" (driver fires down, mouth at the bottom: default) or
+                        "up" (everything mirrored: driver fires up, mouth at the top of the front).
 
 `mounts(p)` suggests driver positions; `default_probes(p)` the field probes the
 type gets automatically; `describe(p)` the derived numbers shown in the wizard.
@@ -196,21 +200,120 @@ def _pf_paths(p):
     return np.array(ltr), np.array(htr)
 
 
+def _pf_vertical(p):
+    """Vertical-serpentine layout ("down" orientation): the rear region is split front-to-back into N
+    vertical channels; the LTR crosses over the partition at the top, snakes down/up/down and runs
+    forward along the bottom junction channel to the mouth."""
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
+    pf = p["paraflex"]
+    tp = pf.get("panel", t)
+    N = int(pf.get("folds", 3))
+    N = max(1, N if N % 2 == 1 else N + 1)
+    af, hj = pf["front_depth"], pf["junction_height"]
+    zp1 = t + d - af
+    zp0 = zp1 - tp
+    dr = zp0 - t
+    cw = (dr - (N - 1) * tp) / N  # channel width (along z)
+    hx = min(max(cw, hj), 0.35 * h)  # crossover height above the partition
+    g = min(cw, 0.3 * h)  # turn-around gaps
+    yb, ytop = t + hj, t + h  # bottom of the channels (top of the junction), ceiling
+    yf = yb + (tp if N > 1 else 0.0)
+    chans = []
+    for i in range(N):
+        zh = zp0 - i * (cw + tp)
+        chans.append((zh - cw, zh))
+    y_panel = t + hj + pf["htr_length"]
+    boxes = [((t, yb, zp0), (t + w, ytop - hx, zp1)),  # partition
+             ((t, y_panel, zp1), (t + w, y_panel + tp, t + d))]  # driver panel
+    for i in range(N - 1):
+        zl = chans[i][0]
+        if i % 2 == 0:  # turn at the bottom
+            boxes.append(((t, yf + g, zl - tp), (t + w, ytop, zl)))
+        else:  # turn at the top
+            boxes.append(((t, yb, zl - tp), (t + w, ytop - g, zl)))
+    if N > 1:
+        boxes.append(((t, yb, chans[N - 2][0] - tp), (t + w, yb + tp, zp0)))  # floor under channels 0..N-2
+    x, zc = t + w / 2, zp1 + af / 2
+    ltr = [[x, y_panel + tp + 0.01, zc], [x, ytop - hx / 2, zc]]
+    for i, (zl, zh) in enumerate(chans):
+        zm = (zl + zh) / 2
+        down = i % 2 == 0
+        y_end = (t + hj / 2) if i == N - 1 else ((yf + g / 2) if down else (ytop - g / 2))
+        y_start = (ytop - hx / 2) if i == 0 else ltr[-1][1]
+        ltr += [[x, y_start, zm], [x, y_end, zm]]
+    ltr += [[x, t + hj / 2, zc], [x, t + hj / 2, t + d + t]]
+    htr = [[x, y_panel - 0.01, zc], [x, t + hj / 2, zc], [x, t + hj / 2, t + d + t]]
+    ok = cw >= 0.02 and y_panel + tp < ytop - hx and yf + g < ytop - g
+    return dict(boxes=boxes, ltr=np.array(ltr), htr=np.array(htr), N=N, tp=tp, af=af, hj=hj, lw=cw, zp0=zp0,
+                zp1=zp1, y_panel=y_panel, ok=ok)
+
+
+def _pf_horizontal(p):
+    L = _pf_layout(p)
+    t, w, d = L["t"], L["w"], L["d"]
+    boxes = [((t, t + L["hj"], L["zp0"]), (t + w, L["part_top"], L["zp1"])),
+             ((t, L["y_panel"], L["zp1"]), (t + w, L["y_panel"] + L["tp"], t + d))]
+    boxes += [((t, a, z0), (t + w, b, z1)) for (a, b, z0, z1) in L["shelves"]]
+    ltr, htr = _pf_paths(p)
+    ok = L["hc"] >= 0.02 and L["dr"] >= 0.05 and L["y_panel"] + L["tp"] <= t + L["h"] - 0.05
+    return dict(boxes=boxes, ltr=ltr, htr=htr, N=L["N"], tp=L["tp"], af=L["af"], hj=L["hj"], lw=L["hc"],
+                zp0=L["zp0"], zp1=L["zp1"], y_panel=L["y_panel"], ok=ok)
+
+
+def _pf_geom(p):
+    """Everything about a para-flex in world coordinates: internal panels (boxes), mouth cut, driver
+    mount, LTR/HTR centrelines and probe positions. Handles fold style and orientation."""
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
+    pf = p["paraflex"]
+    G = _pf_vertical(p) if pf.get("fold", "horizontal") == "vertical" else _pf_horizontal(p)
+    hj, af, tp = G["hj"], G["af"], G["tp"]
+    m = 0.004
+    G["mouth"] = ((t + m, t + m, d + t - 0.001), (t + w - m, t + hj - m, d + 2 * t + 0.001))
+    zc = G["zp1"] + af / 2
+    G["mount"] = {"label": "Driver panel (fires down into the HTR)",
+                  "center": [t + w / 2, G["y_panel"] + tp / 2, zc], "axis": [0, -1, 0],
+                  "max_radius": min(w / 2, af / 2)}
+    G["probe_ltr"] = ([t + w / 2, t + hj / 2, (t + G["zp0"]) / 2], 0.45 * hj, w * hj)
+    G["probe_mouth"] = ([t + w / 2, t + hj / 2, t + d - min(0.04, af / 3)], 0.45 * hj, w * hj)
+    if pf.get("orientation", "down") == "up":
+        H = h + 2 * t
+
+        def fy(q):
+            return [q[0], H - q[1], q[2]]
+
+        def fb(b):
+            return ((b[0][0], H - b[1][1], b[0][2]), (b[1][0], H - b[0][1], b[1][2]))
+
+        G["boxes"] = [fb(b) for b in G["boxes"]]
+        G["mouth"] = fb(G["mouth"])
+        G["ltr"] = np.array([fy(q) for q in G["ltr"]])
+        G["htr"] = np.array([fy(q) for q in G["htr"]])
+        G["mount"].update(center=fy(G["mount"]["center"]), axis=[0, 1, 0],
+                          label="Driver panel (fires up into the HTR)")
+        G["probe_ltr"] = (fy(G["probe_ltr"][0]),) + G["probe_ltr"][1:]
+        G["probe_mouth"] = (fy(G["probe_mouth"][0]),) + G["probe_mouth"][1:]
+    return G
+
+
 def _pf_describe(p):
     from ..constants import C0
     from ..lumped.reference import port_end_correction
-    L = _pf_layout(p)
-    w = L["w"]
-    ltr, htr = _pf_paths(p)
+    G = _pf_geom(p)
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
     length = lambda P: float(np.sum(np.linalg.norm(np.diff(P, axis=0), axis=1)))  # noqa: E731
-    L_ltr, L_htr = length(ltr), length(htr)
-    A_mouth = w * L["hj"]
+    L_ltr, L_htr = length(G["ltr"]), length(G["htr"])
+    A_mouth = w * G["hj"]
     ec = port_end_correction(np.sqrt(A_mouth / np.pi))
-    return {"net_volume": w * L["h"] * L["af"] + w * (L["h"] - L["N"] * L["tp"]) * L["dr"],
-            "ltr_length": L_ltr, "htr_length": L_htr, "shared_length": L["hj"] / 2 + L["af"] / 2 + L["t"],
+    panels = sum(float(np.prod(np.subtract(b[1], b[0]))) for b in G["boxes"])
+    return {"net_volume": w * h * d - panels,
+            "ltr_length": L_ltr, "htr_length": L_htr, "shared_length": G["hj"] / 2 + G["af"] / 2 + t,
             "line_length": L_ltr, "fb": C0 / (4 * (L_ltr + ec)), "f_quarter": C0 / (4 * (L_htr + ec)),
-            "htr_area": w * L["af"], "ltr_area": w * L["hc"], "mouth_area": A_mouth, "folds": L["N"],
-            "channel_height": L["hc"], "port_fits": True}
+            "htr_area": w * G["af"], "ltr_area": w * G["lw"], "mouth_area": A_mouth, "folds": G["N"],
+            "channel_height": G["lw"], "port_fits": True,
+            "fold": p["paraflex"].get("fold", "horizontal"), "orientation": p["paraflex"].get("orientation", "down")}
 
 
 # ------------------------------------------------------------------ describe / build
@@ -280,16 +383,12 @@ def build_solid(p: dict):
             solid = solid - _box((t + m, lo + m, -0.001), (t + w - m, hi - m, t + 0.001))
         return solid
     if kind == "paraflex":
-        L = _pf_layout(p)
-        if L["hc"] < 0.02 or L["dr"] < 0.05 or L["y_panel"] + L["tp"] > t + h - 0.05:
+        G = _pf_geom(p)
+        if not G["ok"]:
             raise ValueError("para-flex does not fit: enlarge the box or shorten the lines")
-        solid = solid + _box((t, t + L["hj"], L["zp0"]), (t + w, L["part_top"], L["zp1"]))  # partition
-        solid = solid + _box((t, L["y_panel"], L["zp1"]), (t + w, L["y_panel"] + L["tp"], t + d))  # driver panel
-        for (a, b, z0, z1) in L["shelves"]:
-            solid = solid + _box((t, a, z0), (t + w, b, z1))
-        m = 0.004
-        solid = solid - _box((t + m, t + m, d + t - 0.001), (t + w - m, t + L["hj"] - m, d + 2 * t + 0.001))
-        return solid
+        for lo, hi in G["boxes"]:
+            solid = solid + _box(lo, hi)
+        return solid - _box(*G["mouth"])
     if kind == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)
@@ -323,10 +422,7 @@ def mounts(p: dict) -> list[dict]:
         return [{"label": "Line closed end (front)", "center": [cx, (lo + hi) / 2, fr["baffle_z_mid"]],
                  "axis": [0, 0, 1], "max_radius": min(w, hi - lo) / 2}]
     if p["type"] == "paraflex":
-        L = _pf_layout(p)
-        return [{"label": "Driver panel (fires down into the HTR)",
-                 "center": [cx, L["y_panel"] + L["tp"] / 2, L["zp1"] + L["af"] / 2], "axis": [0, -1, 0],
-                 "max_radius": min(w / 2, L["af"] / 2)}]
+        return [dict(_pf_geom(p)["mount"])]
     if p["type"] == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)
@@ -380,17 +476,12 @@ def default_probes(p: dict) -> list:
                     "center": [t + w * 0.25, (top_lo + top_hi) / 2, t + d - 0.03]})
         return out
     if kind == "paraflex":
-        L = _pf_layout(p)
-        ltr, htr = _pf_paths(p)
-        hj = L["hj"]
-        out.append({"name": "LTR before the junction", "kind": "disc", "role": "port",
-                    "center": [t + w / 2, t + hj / 2, (t + L["zp0"]) / 2], "normal": [0.0, 0.0, 1.0],
-                    "radius": 0.45 * hj, "area_eff": w * hj})
-        out.append({"name": "Mouth (shared)", "kind": "disc", "role": "port",
-                    "center": [t + w / 2, t + hj / 2, t + d - min(0.04, L["af"] / 3)], "normal": [0.0, 0.0, 1.0],
-                    "radius": 0.45 * hj, "area_eff": w * hj})
-        out.append({"name": "LTR line", "kind": "line", "role": "line", "n": 160, "path": ltr[:-1].tolist()})
-        out.append({"name": "HTR line", "kind": "line", "role": "line", "n": 60, "path": htr[:-1].tolist()})
+        G = _pf_geom(p)
+        for name, (c, r, a) in (("LTR before the junction", G["probe_ltr"]), ("Mouth (shared)", G["probe_mouth"])):
+            out.append({"name": name, "kind": "disc", "role": "port", "center": [float(v) for v in c],
+                        "normal": [0.0, 0.0, 1.0], "radius": r, "area_eff": a})
+        out.append({"name": "LTR line", "kind": "line", "role": "line", "n": 160, "path": G["ltr"][:-1].tolist()})
+        out.append({"name": "HTR line", "kind": "line", "role": "line", "n": 60, "path": G["htr"][:-1].tolist()})
         return out
     if kind == "bandpass4":
         dr = d * p["bandpass"].get("rear_fraction", 0.4)

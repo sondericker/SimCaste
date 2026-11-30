@@ -16,7 +16,8 @@ def test_example_definition(ex):
     m = wizard.mounts(params)[0]
     from speakersim.drivers import DriverLibrary
     for d in p.drivers:
-        assert m["max_radius"] >= DriverLibrary().get(d.driver_id).piston_radius
+        # the cut-out (piston + 10 mm) must clear the panel edges, or netgen meets sliver faces
+        assert m["max_radius"] >= DriverLibrary().get(d.driver_id).piston_radius + 0.012
     solid = wizard.build_solid(params)
     assert len(list(solid.solids)) >= 1
     assert not preflight.blocking(preflight.checks(p))

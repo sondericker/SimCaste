@@ -88,14 +88,13 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
         dr = d * bp.get("rear_fraction", 0.4)
         p.drawRect(R(t + dr, t, t + dr + tp, t + h))
     elif kind == "paraflex":
-        L = wizard._pf_layout(par)
-        p.drawRect(R(L["zp0"], t + L["hj"], L["zp1"], L["part_top"]))  # partition
-        p.drawRect(R(L["zp1"], L["y_panel"], t + d, L["y_panel"] + L["tp"]))  # driver panel
-        for (a, b, z0, z1) in L["shelves"]:
-            p.drawRect(R(z0, a, z1, b))
+        G = wizard._pf_geom(par)
+        for lo, hi in G["boxes"]:
+            p.drawRect(R(lo[2], lo[1], hi[2], hi[1]))
         p.setBrush(air_c)
-        p.drawRect(R(t + d - 0.001, t + 0.004, D + 0.001, t + L["hj"] - 0.004))  # mouth
-        ltr, htr = wizard._pf_paths(par)
+        mlo, mhi = G["mouth"]
+        p.drawRect(R(mlo[2], mlo[1], D + 0.001, mhi[1]))  # mouth
+        ltr, htr = G["ltr"], G["htr"]
         p.setPen(QPen(accent, 1.6 if compact else 2.0, Qt.DashLine)); p.setBrush(Qt.NoBrush)
         poly = QPolygonF([P(q[2], q[1]) for q in ltr])
         p.drawPolyline(poly)

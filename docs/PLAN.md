@@ -240,3 +240,11 @@ Next, in order:
 3. Placement/room boundary pickers (user request): free space / floor / floor+back wall / corner with distances; image-source sum of the far field in run_sweep (mirrored observation points), solid-angle-aware sound power; planes drawn in the viewport; Setup card.
 4. Eminence drivers: their site rate-limited the fetcher (HTTP 429): retry /collections/pro-audio for product slugs.
 5. Rebuild the frozen app (`tools\build_windows.ps1`) so dist\SimCaste includes the rename + examples; the dist folder from earlier is stale (named SpeakerSim).
+
+## Session 2026-11-29 (night): ELI5 fix + three distinct para-flex topologies
+- ELI5: the card is parented to the main window (it was being garbage-collected, so F1 and the button seemed dead). The button explains the last pick; F1 explains focus, then hover, then the last pick. Tooltips come from `explain.tooltip_for()` and never just repeat a label.
+- Para-flex generator (`wizard._pf_geom`) now takes `"fold": horizontal|vertical` and `"orientation": down|up`. Build, mounts, probes, describe and the wizard sketch all use it.
+  - Sub = thesis case (horizontal shelves, fires down).
+  - Top 10" = vertical serpentine, 3 channels (~37/137 Hz).
+  - Mid 6.5" = inverted, fires up, mouth at the top, straight single LTR channel (~71/240 Hz).
+- Next: expose fold/orientation in the design wizard; rebuild dist (`tools\build_windows.ps1`).

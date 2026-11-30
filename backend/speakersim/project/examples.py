@@ -80,25 +80,28 @@ def bandpass_sub():
                         "Sealed rear chamber + ported front chamber; only the port radiates.", f=(15.0, 250.0))
 
 
-def paraflex_params(w, h, d, front_depth, junction_height, htr_length, folds=3, t=0.019):
-    """Para-flex wizard params (Hovorka two-line layout, see geometry/wizard.py)."""
+def paraflex_params(w, h, d, front_depth, junction_height, htr_length, folds=3, t=0.019,
+                    fold="horizontal", orientation="down"):
+    """Para-flex wizard params (Hovorka two-line layout and its variants, see geometry/wizard.py)."""
     return {"type": "paraflex", "inner": [w, h, d], "wall": t,
             "paraflex": {"front_depth": front_depth, "panel": t, "folds": folds, "junction_height": junction_height,
-                         "htr_length": htr_length}}
+                         "htr_length": htr_length, "fold": fold, "orientation": orientation}}
 
 
 # sub: the thesis case (ch. 5.2): HTR 0.5 m + 0.2 m shared, LTR 2.5 m (+0.2 shared), areas ~2000 cm2,
 # driver = the thesis' 15" (hovorka-thesis-15); thesis tunings 95 Hz (HTR) / 29.5 Hz (LTR)
 PARAFLEX_SUB = paraflex_params(0.55, 1.00, 0.85, 0.38, 0.22, 0.40, folds=3)
-# top: same layout scaled for the LaVoce 10" (real driver)
-PARAFLEX_TOP = paraflex_params(0.34, 0.62, 0.50, 0.25, 0.12, 0.26, folds=3)
-# mid: 6.5"
-PARAFLEX_MID = paraflex_params(0.22, 0.40, 0.29, 0.17, 0.075, 0.15, folds=3)
+# top: a DIFFERENT topology: the LTR snakes through three vertical channels front-to-back (serpentine)
+# instead of horizontal shelves; shorter, deeper cabinet; LaVoce 10" (real driver). LTR ~37 Hz, HTR ~137 Hz.
+PARAFLEX_TOP = paraflex_params(0.38, 0.54, 0.62, 0.25, 0.10, 0.28, folds=3, fold="vertical")
+# mid: inverted slim column: driver fires UP, the LTR is one straight drop down the back and the shared
+# mouth is at the TOP of the front (near ear height when it stands on a sub). LTR ~69 Hz, HTR ~231 Hz.
+PARAFLEX_MID = paraflex_params(0.20, 0.55, 0.33, 0.18, 0.07, 0.14, folds=1, fold="vertical", orientation="up")
 
 PARAFLEX_NOTE = ("Para-flex after Hovorka (TU Graz, 2023): two quarter-wave lines sharing one mouth. The driver lies "
-                 "on a horizontal panel and fires down: its front drives the short High Tuned Resonator (the front "
-                 "column), its back the long, folded Low Tuned Resonator that winds through the rear and joins the "
-                 "front column just above the mouth. "
+                 "on a horizontal panel: its front drives the short High Tuned Resonator (the front column), its "
+                 "back the long Low Tuned Resonator that winds through the rear and joins the front column just "
+                 "before the mouth. "
                  "Two resonances (LTR low, HTR about 1.5-2 octaves higher) combine like a high-order bandpass; "
                  "expect response ripple that wants DSP equalisation.")
 
@@ -152,10 +155,13 @@ EXAMPLES = [
             "(thesis: 95 Hz), the back a 2.7 m folded Low Tuned Resonator (thesis: 29.5 Hz), sharing one mouth. "
             "Delivered as an imported STEP model with drivers, axis and probes set up.",
             paraflex_sub, import_route=True, params=PARAFLEX_SUB),
-    Example("paraflex_top", 'Para-flex top 10"', 5, "The thesis layout scaled up for a mid-bass top.",
-            'Real LaVoce 10" driver, firing down into a short front line; the rear line folds through the cabinet.',
-            paraflex_top),
-    Example("paraflex_mid", 'Para-flex mid 6.5"', 5, "A compact para-flex for the midrange.",
-            '6.5" driver, same two-line layout scaled to the midrange.', paraflex_mid),
+    Example("paraflex_top", 'Para-flex top 10" (serpentine)', 5, "A different fold: the long line snakes up and down.",
+            'Real LaVoce 10" driver firing down into a short front line. The long rear line crosses over the top, '
+            'then snakes down, up and down through three vertical channels before joining the front at the mouth. '
+            'Tunings about 37 Hz and 137 Hz.', paraflex_top),
+    Example("paraflex_mid", 'Para-flex mid 6.5" (inverted)', 5, "Upside down: driver fires up, mouth at the top.",
+            'A slim column: the 6.5" driver fires UP into a short front line that ends in a mouth at the top of the '
+            'front; the long line runs down the front column, under the partition and straight up the back to join it. Tunings about 69 Hz and '
+            '231 Hz.', paraflex_mid),
 ]
 BY_ID = {e.id: e for e in EXAMPLES}
