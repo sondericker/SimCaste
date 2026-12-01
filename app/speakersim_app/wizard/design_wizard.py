@@ -628,10 +628,10 @@ class DesignWizard(QDialog):
                     tw = self.lib.get(self.multi["tweeter"])
                     self.c.tweeter_id = tw.id
                     self.c.xo_freq = wd.recommended_xo(self.drv, tw)
-                if self.kind == "ported":
-                    wd.fit_port(self.c, self.drv)
                 if tw is not None:
                     self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
+            if self.kind in ("ported", "bandpass4"):   # the recommended port must fit in the enclosure
+                wd.fit_port(self.c, self.drv)
             import copy
             self.rec = copy.deepcopy(self.c)
             self.rec_pred = wd.predict(self.rec, self.drv, tw=tw)
@@ -659,10 +659,10 @@ class DesignWizard(QDialog):
                 widget.valueChanged.connect(lambda v, k=key: self._ctl_changed(k, v))
 
         if c.kind in ("sealed", "ported"):
-            add("volume", "Enclosure size", ValueSlider(c.volume / 4, c.volume * 4, c.volume, " L", 1e-3),
+            add("volume", "Enclosure size", ValueSlider(max(c.volume / 8, 0.002), max(c.volume * 10, 1.0), c.volume, " L", 1e-3),
                 "Internal air volume")
         if c.kind == "ported":
-            add("fb", "Tuning", ValueSlider(15, 120, c.fb, " Hz", 1, decimals=1),
+            add("fb", "Tuning", ValueSlider(10, 150, c.fb, " Hz", 1, decimals=1),
                 "Port tuning frequency")
             shp = QComboBox(); shp.addItems(["Round tube", "Slot along the bottom"])
             shp.setCurrentIndex(0 if c.port_shape == "round" else 1)
@@ -670,12 +670,12 @@ class DesignWizard(QDialog):
             lab_shape = QLabel("Port style"); f.addRow(lab_shape, shp)
             from ..explain import tag as _tag
             _tag(shp, "wiz:port_shape"); _tag(lab_shape, "wiz:port_shape")
-            add("port_diameter", "Port diameter", ValueSlider(0.02, 0.25, c.port_diameter, f" {lu}", ls, decimals=2),
+            add("port_diameter", "Port diameter", ValueSlider(0.02, 0.50, c.port_diameter, f" {lu}", ls, decimals=2),
                 f"Quiet minimum: {fmt_len(wd.min_port_diameter(c, self.drv), u)}")
-            add("slot_height", "Slot height", ValueSlider(0.01, 0.15, c.slot_height, f" {lu}", ls, decimals=2),
+            add("slot_height", "Slot height", ValueSlider(0.01, 0.40, c.slot_height, f" {lu}", ls, decimals=2),
                 "Slot opening height")
         if c.kind == "tl":
-            add("line_length", "Line length", ValueSlider(0.4, 5.0, c.line_length, f" {lu}", ls, decimals=1),
+            add("line_length", "Line length", ValueSlider(0.4, 10.0, c.line_length, f" {lu}", ls, decimals=1),
                 "Length along the folds")
             add("line_area_ratio", "Line area", ValueSlider(0.5, 3.0, c.line_area_ratio, " × cone", 1, log=False, decimals=2),
                 "Line width vs cone area")
@@ -684,12 +684,12 @@ class DesignWizard(QDialog):
             stuff.currentIndexChanged.connect(lambda i: self._ctl_changed("line_loss", (0.015, 0.03, 0.06)[i]))
             f.addRow(QLabel("Stuffing"), stuff)
         if c.kind == "bandpass4":
-            add("rear_volume", "Rear chamber", ValueSlider(c.rear_volume / 4, c.rear_volume * 4, c.rear_volume, " L", 1e-3),
+            add("rear_volume", "Rear chamber", ValueSlider(max(c.rear_volume / 8, 0.002), max(c.rear_volume * 10, 0.6), c.rear_volume, " L", 1e-3),
                 "Sealed chamber volume")
-            add("front_volume", "Front chamber", ValueSlider(c.front_volume / 4, c.front_volume * 4, c.front_volume, " L", 1e-3),
+            add("front_volume", "Front chamber", ValueSlider(max(c.front_volume / 8, 0.002), max(c.front_volume * 10, 0.6), c.front_volume, " L", 1e-3),
                 "Ported chamber volume")
             add("fb", "Tuning", ValueSlider(20, 200, c.fb, " Hz", 1), "Port tuning frequency")
-            add("port_diameter", "Port diameter", ValueSlider(0.02, 0.25, c.port_diameter, f" {lu}", ls, decimals=2),
+            add("port_diameter", "Port diameter", ValueSlider(0.02, 0.50, c.port_diameter, f" {lu}", ls, decimals=2),
                 "Port tube diameter")
         if c.kind == "paraflex":
             add("fb", "Low tuning", ValueSlider(12, 200, c.fb, " Hz", 1, decimals=1),
@@ -698,7 +698,7 @@ class DesignWizard(QDialog):
                 "Short line (HTR) tuning")
             add("line_area_ratio", "Line area", ValueSlider(0.8, 3.0, c.line_area_ratio, " × cone", 1, log=False,
                                                              decimals=2), "Line width vs cone area")
-        add("power_w", "Power", ValueSlider(1, 2000, c.power_w, " W", 1, decimals=0),
+        add("power_w", "Power", ValueSlider(1, 5000, c.power_w, " W", 1, decimals=0),
             "Amplifier power for the checks")
         if wd.supports_multi(c.kind) and c.n_woofers == 2:
             wir = QComboBox(); wir.addItems(["Parallel (impedance halves)", "Series (impedance doubles)"])
@@ -747,7 +747,8 @@ class DesignWizard(QDialog):
     def _ctl_changed(self, key, value):
         setattr(self.c, key, value)
         if key == "port_shape":
-            self._sync_port_rows()
+            wd.fit_port(self.c, self.drv)        # the new port style must fit too
+            QTimer.singleShot(0, self._build_tune_controls)   # sliders show the fitted size
         self._update_tune()
 
     def _reset_recommended(self):
@@ -1009,7 +1010,7 @@ class DesignWizard(QDialog):
         pred = wd.predict(self.c, self.drv, p["inner"][0], info={**info, "outer_w": fr["outer"][0]}, tw=self.tw)
         items = [x for x in wd.checks(self.c, self.drv, pred, info, self.tw) if x[0] != "ok" or "Bass" in x[1]]
         self._show_checks_into(self.shape_checks, items)
-        self.fix_btn.setVisible(info.get("port_fits") is False and self.c.port_shape == "round")
+        self.fix_btn.setVisible(info.get("port_fits") is False)
         self.section.set(p, self.drv.piston_radius, u, self._sketch_drivers(self.insts))
         self._update_baffle(p, info)
         self._update_3d()

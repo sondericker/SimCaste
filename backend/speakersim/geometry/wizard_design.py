@@ -133,8 +133,23 @@ def recommended(kind: str, drv: Driver) -> Choice:
 
 
 def fit_port(c: Choice, drv: Driver) -> Choice:
-    """Largest round port (<= current) whose length fits the box: smaller ports are shorter."""
-    if c.kind not in ("ported", "bandpass4") or c.port_shape != "round":
+    """Largest port (<= current) whose length fits the box: smaller ports are shorter. Round ports shrink their
+    diameter; slot ports (ported only) their height."""
+    if c.kind not in ("ported", "bandpass4"):
+        return c
+    if c.port_shape == "slot":
+        if c.kind != "ported":
+            return c
+        lo, hi, best = 0.005, c.slot_height, None
+        for _ in range(18):
+            mid = 0.5 * (lo + hi)
+            _, _, info = build(Choice(**{**c.__dict__, "slot_height": mid}), drv)
+            if info.get("port_fits"):
+                best, lo = mid, mid
+            else:
+                hi = mid
+        if best:
+            c.slot_height = best
         return c
     lo, hi = 0.015, c.port_diameter
     best = None
@@ -446,15 +461,31 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
              "bandpass": {"rear_fraction": 0.4, "panel": t,
                           "port": {"shape": "round", "radius": c.port_diameter / 2, "length": None, "fb": c.fb,
                                    "x": t + w / 2, "y": t + h - c.port_diameter / 2 - 0.03}}}
-        for _ in range(8):  # rear volume exact, front net volume via depth
-            dr = c.rear_volume / (w * h)
-            info = wizard.describe(p)
-            d *= (c.front_volume / max(info["front_volume"], 1e-6)) ** 0.5 if info["front_volume"] > 0 else 1.2
-            d = max(d, dr + t + 0.05)
-            p["inner"][2] = d
-            p["bandpass"]["rear_fraction"] = dr / d
-        # driver on the partition, below the port so they don't collide
-        p["bandpass"]["port"]["y"] = t + h - max(c.port_diameter / 2 + 0.02, h * 0.18)
+        w_min = 2 * sr + 0.04
+        h_min = 2 * sr + c.port_diameter + 0.08      # driver on the partition with the port above it
+
+        def size_depth():
+            nonlocal d
+            w, h = p["inner"][0], p["inner"][1]
+            for _ in range(10):  # rear volume exact, front net volume via depth
+                dr = c.rear_volume / (w * h)
+                info = wizard.describe(p)
+                d *= (c.front_volume / max(info["front_volume"], 1e-6)) ** 0.5 if info["front_volume"] > 0 else 1.2
+                d = max(d, dr + t + 0.05)
+                p["inner"][2] = d
+                p["bandpass"]["rear_fraction"] = dr / d
+            # driver on the partition, below the port so they don't collide
+            p["bandpass"]["port"]["y"] = t + h - max(c.port_diameter / 2 + 0.02, h * 0.18)
+        size_depth()
+        for _ in range(30):   # the port must fit inside the front chamber: a smaller face makes the box deeper
+            if wizard.describe(p).get("port_fits", True):
+                break
+            w, h = p["inner"][0], p["inner"][1]
+            if w <= w_min * 1.01 and h <= h_min * 1.01:
+                break
+            p["inner"][0], p["inner"][1] = max(w_min, w * 0.95), max(h_min, h * 0.95)
+            p["bandpass"]["port"]["x"] = t + p["inner"][0] / 2
+            size_depth()
     else:
         s = (c.volume * 1.05 / ratios.prod()) ** (1 / 3)
         w, h, d = ratios * s
@@ -508,9 +539,13 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
         if w < need_w:
             p["inner"][0], changed = need_w, True
         info0 = wizard.describe(p)
-        if port_r and info0.get("port_length", 0) + port_r + 0.03 > d and w > need_w * 1.02:
-            p["inner"][0] = max(need_w, w * 0.94)   # trade width for depth so the port tube fits
-            changed = True
+        if port_r and info0.get("port_length", 0) + port_r + 0.03 > d:
+            if w > need_w * 1.02:
+                p["inner"][0] = max(need_w, w * 0.94)   # trade width for depth so the port tube fits
+                changed = True
+            elif h > need_h * 1.02:
+                p["inner"][1] = max(need_h, h * 0.94)   # ... then height
+                changed = True
         net = wizard.describe(p)["net_volume"]
         if net <= 0:
             p["inner"][2] *= 2.0     # the port tube fills the box: deepen it and try again

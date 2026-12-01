@@ -108,12 +108,22 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
     if kind in ("ported", "bandpass4"):
         port = par["port"] if kind == "ported" else par["bandpass"]["port"]
         L = info.get("port_length") or port.get("length") or 0.1
+        if not np.isfinite(L):          # a port that doesn't fit: draw it the full depth
+            L = D
+        back = port.get("face") == "back" and port.get("shape", "round") == "round"
         if port.get("shape", "round") == "slot":
             hs = port["slot_height"]
             p.setBrush(air_c)
             p.drawRect(R(t + d - 0.001, t, D + 0.001, t + hs))
             p.setBrush(wall_c)
             p.drawRect(R(D - L, t + hs, D - t, t + hs + t))
+        elif back:   # round port through the back panel: the tube runs forward from the rear wall
+            r, y = port["radius"], port["y"]
+            p.setBrush(air_c)
+            p.drawRect(R(-0.001, y - r, L, y + r))
+            p.setBrush(QColor("#7a7a82"))
+            p.drawRect(R(t, y + r, L, y + r + 0.004))
+            p.drawRect(R(t, y - r - 0.004, L, y - r))
         else:
             r, y = port["radius"], port["y"]
             p.setBrush(air_c)
@@ -123,7 +133,10 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
             p.drawRect(R(D - L, y - r - 0.004, D - t, y - r))
         # airflow hint
         yy = (port["y"] if port.get("shape", "round") == "round" else t + port["slot_height"] / 2)
-        _arrow(p, P(D - L * 0.4, yy), P(D + 0.05, yy), accent, dashed=True)
+        if back:
+            _arrow(p, P(L * 0.4, yy), P(-0.05, yy), accent, dashed=True)
+        else:
+            _arrow(p, P(D - L * 0.4, yy), P(D + 0.05, yy), accent, dashed=True)
     # drivers
     if drivers:
         for c, ax, rr, dome in drivers:

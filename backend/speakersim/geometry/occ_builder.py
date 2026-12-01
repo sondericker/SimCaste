@@ -122,6 +122,12 @@ def add_port(solid, center, axis, radius, length):
     base = occ.Pnt(*(center - length * axis))
     tube_outer = occ.Cylinder(base, occ.Vec(*axis), r=radius + 0.004, h=length)
     bore = occ.Cylinder(occ.Pnt(*(center - (length + 0.001) * axis)), occ.Vec(*axis), r=radius, h=length + 0.002)
+    # The tube wall is only 4 mm thick. With coarse cells the polygons approximating its inner and outer surfaces cut
+    # deeper than 4 mm and the two surface meshes cross ("boundary mesh is overlapping"). Cells of 0.4 x radius keep
+    # the polygon error near 1.5 mm. (Face sizes carry through the later boolean operations.)
+    hp = max(0.004, min(0.4 * radius, 0.02))
+    tube_outer.faces.maxh = hp
+    bore.faces.maxh = hp
     return (solid + tube_outer) - bore
 
 

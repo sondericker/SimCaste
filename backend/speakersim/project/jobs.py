@@ -37,6 +37,20 @@ class _QueueLog(logging.Handler):
             pass
 
 
+def _exit_worker(q, code=0):
+    """End a worker process without Python's interpreter teardown.
+
+    Netgen's static destructors can abort at exit ("mutex lock failed"), which macOS reports as "Python/SimCaste quit
+    unexpectedly" even though the run finished. Flush the message queue to the parent first, then exit directly."""
+    import os
+    try:
+        q.close()
+        q.join_thread()
+        logging.shutdown()
+    finally:
+        os._exit(code)
+
+
 def _child(workdir: str, name: str | None, workers: int | None, q):
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
@@ -55,6 +69,7 @@ def _child(workdir: str, name: str | None, workers: int | None, q):
         q.put(("done", rec.__dict__))
     except BaseException as e:  # noqa: BLE001 - report everything to the parent
         q.put(("error", f"{type(e).__name__}: {e}", traceback.format_exc()))
+    _exit_worker(q)
 
 
 def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int | None, q):
@@ -85,6 +100,7 @@ def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int 
         q.put(("done", None))
     except BaseException as e:  # noqa: BLE001
         q.put(("error", f"{type(e).__name__}: {e}", traceback.format_exc()))
+    _exit_worker(q)
 
 
 class SimulationJob:
