@@ -23,6 +23,7 @@ from .. import theme
 from ..analysis import plotkit as pk
 
 FILTERS = [("None", None)] + [(name, list(k)) for k, name in xd.FILTER_NAMES.items()]
+NONE_NOTE = 'No crossover: every driver plays the full range, straight from the amplifier. Choose this to compare against, or for a single full-range driver. Your channels are kept, so you can pick a template again at any time.'
 CH_COLORS = (4, 5, 6, 7, 3)    # theme series indices for the channels (0 = brand pink is the whole speaker)
 ADDABLE = ["series_L", "series_C", "series_R", "shunt_C", "shunt_L", "shunt_R", "lpad", "zobel", "bsc", "notch"]
 
@@ -260,6 +261,7 @@ class CrossoverWorkspace(QWidget):
         # template
         c = self._card("Template")
         self.tpl = QComboBox()
+        self.tpl.addItem("None: no crossover (every driver plays the full range)", "none")
         for tp in xd.XO_TEMPLATES:
             self.tpl.addItem(tp.title, tp.id)
         self.tpl.currentIndexChanged.connect(self._tpl_preview)
@@ -369,9 +371,10 @@ class CrossoverWorkspace(QWidget):
         self.source.setCurrentIndex(i if i >= 0 else (1 if p.runs else 0))
         self.source.blockSignals(False)
         self._source_note()
-        tid = xo.get("template")
+        tid = "none" if not xo.get("enabled", True) and xo.get("template") in (None, "none") else xo.get("template")
         if tid:
-            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData(tid), 0))
+            i = self.tpl.findData(tid)
+            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(i if i >= 0 else 1)
             self.tpl.blockSignals(False)
         self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc()))
         self.volt.setValue(float(xo.get("voltage", 2.83)))
@@ -388,11 +391,50 @@ class CrossoverWorkspace(QWidget):
             from ..analysis.drive_panel import default_crossover
             xo = default_crossover(p, self.lib)
             xo["enabled"] = len(xo["channels"]) > 1
+        else:
+            self._sync_channel_drivers(xo)
         for ch in xo["channels"]:
             if "role" not in ch:
                 ch["role"] = "high" if self._is_high(ch) else "low"
         xo.setdefault("type", "active")
         p.crossover = xo
+
+    def _sync_channel_drivers(self, xo):
+        """Keep the channels in step with the project's drivers: drop removed drivers, and put drivers added after
+        the crossover was made into a channel (tweeters into 'High', created when needed; others into the low
+        channel). Otherwise a driver added later would be silently left out of the speaker."""
+        p = self.doc.project
+        ids = [d.id for d in p.drivers]
+        for ch in xo["channels"]:
+            ch["drivers"] = [i for i in ch.get("drivers", []) if i in ids]
+        assigned = {i for ch in xo["channels"] for i in ch.get("drivers", [])}
+        new = [d for d in p.drivers if d.id not in assigned]
+        if not new:
+            return
+
+        def kind(inst):
+            try:
+                return self.lib.get(inst.driver_id).kind
+            except Exception:  # noqa: BLE001
+                return "woofer"
+        for d in new:
+            high = kind(d) in ("tweeter", "compression")
+            role = "high" if high else "low"
+            ch = next((c for c in xo["channels"] if c.get("role") == role), None)
+            if ch is None and not high:
+                ch = next((c for c in xo["channels"] if c.get("role") != "high"), None) or xo["channels"][0]
+            if ch is None:   # first tweeter added to a woofer-only crossover: a new High channel
+                try:
+                    fc = float(xo.get("fc") or self._suggested_fc() or 2500.0)
+                except Exception:  # noqa: BLE001 - roles not complete yet
+                    fc = float(xo.get("fc") or 2500.0)
+                ch = {"name": "High", "role": "high", "drivers": [], "wiring": "parallel", "hp": ["lr", 4, fc],
+                      "lp": None, "gain_db": 0.0, "delay_s": 0.0, "polarity": 1}
+                xo["channels"].append(ch)
+                for lo in xo["channels"]:
+                    if lo is not ch and lo.get("role", "low") == "low" and not lo.get("lp"):
+                        lo["lp"] = ["lr", 4, fc]
+            ch.setdefault("drivers", []).append(d.id)
 
     def _is_high(self, ch):
         for did in ch.get("drivers", []):
@@ -516,14 +558,26 @@ class CrossoverWorkspace(QWidget):
 
     # ------------------------------------------------------------------ actions
     def _tpl_preview(self, *_):
+        none = self.tpl.currentData() == "none"
+        self.fc.setEnabled(not none)
+        self.b_apply.setText("Use no crossover" if none else "Apply template")
+        if none:
+            self.tpl_note.setText(NONE_NOTE)
         tp = xd.XO_BY_ID.get(self.tpl.currentData())
         if tp:
             self.tpl_note.setText(tp.summary)
         self.fc_hint.setText(f"Suggested for these drivers: {self._suggested_fc():.0f} Hz" if self.doc else "")
 
     def _apply_template(self):
-        tp = xd.XO_BY_ID[self.tpl.currentData()]
         p = self.doc.project
+        if self.tpl.currentData() == "none":   # changed our mind: no crossover, keep the channels for later
+            p.crossover["enabled"] = False
+            p.crossover["template"] = "none"
+            self.on.blockSignals(True); self.on.setChecked(False); self.on.blockSignals(False)
+            self.changed.emit()
+            self._rebuild_channels()
+            return
+        tp = xd.XO_BY_ID[self.tpl.currentData()]
         models = self._channel_models()
         chans = [{"name": c["name"], "drivers": c.get("drivers", []), "wiring": c.get("wiring", "parallel"),
                   "role": c.get("role", "low")} for c in p.crossover.get("channels", [])]
@@ -591,7 +645,12 @@ class CrossoverWorkspace(QWidget):
     def _enabled_changed(self, on):
         if self._loading or self.doc is None:
             return
-        self.doc.project.crossover["enabled"] = bool(on)
+        xo = self.doc.project.crossover
+        xo["enabled"] = bool(on)
+        if on and xo.get("template") == "none":   # switched back on after choosing None: forget that choice
+            xo.pop("template", None)
+            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(1); self.tpl.blockSignals(False)
+            self._tpl_preview()
         self.changed.emit()
 
     def _source_changed(self, *_):
@@ -639,7 +698,16 @@ class CrossoverWorkspace(QWidget):
         if s is None:
             return None
         f, src = s
-        return xs.evaluate(self.doc.project.crossover, src, f)
+        xo = self.doc.project.crossover
+        if xo.get("template") == "none" and not xo.get("enabled", True):
+            # "None: no crossover" chosen: show the speaker as it is, every driver full range
+            import copy
+            xo = copy.deepcopy(xo)
+            xo["type"] = "active"
+            for ch in xo.get("channels", []):
+                ch.update(hp=None, lp=None, gain_db=0.0, delay_s=0.0, polarity=1)
+                ch.pop("network", None)
+        return xs.evaluate(xo, src, f)
 
     def _recompute(self):
         if self.doc is None or not self.isVisible():
@@ -725,7 +793,9 @@ class CrossoverWorkspace(QWidget):
             fh = self._high_pass_fc(high)
             if fh and fh < 1.8 * tw.Fs:
                 warn.append(f"the tweeter is crossed at {fh:.0f} Hz, close to its resonance ({tw.Fs:.0f} Hz)")
-        if not xo.get("enabled", True):
+        if xo.get("template") == "none" and not xo.get("enabled", True):
+            warn.append("no crossover: every driver plays the full range (pick a template to add one)")
+        elif not xo.get("enabled", True):
             warn.append("this crossover is switched off for Analysis")
         txt = " · ".join(bits)
         if warn:

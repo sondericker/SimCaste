@@ -466,7 +466,8 @@ class SimulatePage(QScrollArea):
                 warns.append(f"Large: this simulation may need up to about {need:.0f} GB of memory. SimCaste checks the "
                              "exact amount before solving and stops with a message if it can't fit. Close other apps "
                              "first.")
-        if len(p.drivers) > 1 and not (p.crossover or {}).get("enabled"):
+        if len(p.drivers) > 1 and not (p.crossover or {}).get("enabled") \
+                and (p.crossover or {}).get("template") != "none":
             warns.append("No crossover yet: every driver will play the full range in the results. Design it on the "
                          "Crossover page first, or afterwards (the 3D simulation doesn't depend on it, so the graphs "
                          "update instantly when you add one).")
