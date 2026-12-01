@@ -1191,8 +1191,9 @@ class DesignWizard(QDialog):
         self.name = QLineEdit()
         form.addRow("Project name", self.name)
         v.addLayout(form)
-        v.addWidget(_dim("After you create the design you set the frequency range and run the simulation on the "
-                         "Simulate page (the step after Design)."))
+        v.addWidget(_dim("After you create the design, the next steps follow the bar at the top: Crossover (when "
+                         "the speaker has more than one driver), then Simulate, where you set the frequency range "
+                         "and run the 3D simulation."))
         from ..explain import tag as _tag
         _tag(self.name, "wiz:project_name")
         v.addSpacing(10)
@@ -1224,11 +1225,13 @@ class DesignWizard(QDialog):
             + ("<p style='color:%s'>Fix these before creating:<br>%s</p><p>Use <b>Back</b> (or click a step on the "
                "left) to change the design; on <b>Shape &amp; size</b>, <b>Make the port fit automatically</b> fixes a "
                "round port that is too long.</p>" % (t.error, "<br>".join(errors)) if errors else
-               ("<p>Next, design the crossover on the <b>Crossover</b> page (templates, active or passive, every "
-                "part adjustable), then the 3D simulation on the Simulate page computes the real acoustic "
-                "behaviour.</p>" if wd.is_two_way(self.c) else
-                "<p>Next, on the Simulate page, the 3D simulation computes the real acoustic behaviour (enclosure "
-                "resonances, baffle and port effects, directivity).</p>")))
+               # same rule as the Setup checklist: more than one driver -> the Crossover step comes next
+               ("<p>Next, set up the crossover on the <b>Crossover</b> page: how the drivers share the frequency "
+                "range (templates, active or passive, every part adjustable). Then the 3D simulation on the "
+                "<b>Simulate</b> page computes the real acoustic behaviour.</p>" if len(self.insts or []) > 1 else
+                "<p>Next, on the <b>Simulate</b> page, the 3D simulation computes the real acoustic behaviour "
+                "(enclosure resonances, baffle and port effects, directivity). A single driver needs no crossover; "
+                "you can still add a low-pass or high-pass filter on the <b>Crossover</b> page.</p>")))
 
     def _create(self):
         insts = [DriverInstance(**i) for i in self.insts]
