@@ -92,6 +92,8 @@ class SimulatePage(QScrollArea):
     sweepRequested = Signal()
     designRequested = Signal()
     changed = Signal(str)          # project setting edited ("sweep" / "mesh")
+    analyzeRequested = Signal(str)  # run id: open it in Results
+    runAction = Signal(str, str)    # (rename | delete | compare, run id)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -197,6 +199,11 @@ class SimulatePage(QScrollArea):
         self.b_design.clicked.connect(self.designRequested)
         for b in (self.b_run, self.b_cancel, self.b_sweep, self.b_design):
             rrow.addWidget(b)
+        rrow.addSpacing(10)
+        from .wrapcheck import WrapCheckBox
+        self.gpu_cb = QCheckBox("Use the NVIDIA GPU")
+        self.gpu_cb.toggled.connect(self._gpu_toggled)
+        rrow.addWidget(self.gpu_cb)
         rrow.addStretch(1)
         c3.layout().addLayout(rrow)
         self.bar = QProgressBar(); self.bar.setRange(0, 1000); self.bar.setTextVisible(False)
@@ -228,7 +235,18 @@ class SimulatePage(QScrollArea):
         self.console.setPlaceholderText("Messages from the solver appear here while a simulation runs.")
         c3.layout().addWidget(self.console)
         col.addWidget(c3)
+        # ---- runs: every finished simulation, analysed right here
+        self.c_runs = self._card("Runs")
+        self.runs_note = _label("Finished simulations appear here. Analyze opens one in Results; Compare overlays "
+                                "it with the others.", "dim")
+        self.c_runs.layout().addWidget(self.runs_note)
+        self.runs_box = QVBoxLayout(); self.runs_box.setSpacing(6)
+        self.c_runs.layout().addLayout(self.runs_box)
+        col.addWidget(self.c_runs)
         col.addStretch(1)
+        from .explain import tag as _tg
+        _tg(self.console, "sim:console"); _tg(self.c_title, "sim:console"); _tg(self.c_runs, "sim:runs")
+        _tg(self.gpu_cb, "sim:gpu")
         self.setWidget(host)
 
         self._clock = QTimer(self); self._clock.setInterval(500); self._clock.timeout.connect(self._tick)
@@ -286,6 +304,8 @@ class SimulatePage(QScrollArea):
         self.losses.setChecked(bool(s.boundary_losses))
         self.snaps.setText(", ".join(f"{x:g}" for x in s.snap_freqs))
         self._loading = False
+        self._sync_gpu()
+        self._fill_runs()
         self._update_estimate()
         self._debounce.start()
 
@@ -469,7 +489,7 @@ class SimulatePage(QScrollArea):
         if len(p.drivers) > 1 and not (p.crossover or {}).get("enabled") \
                 and (p.crossover or {}).get("template") != "none":
             warns.append("No crossover yet: every driver will play the full range in the results. Design it on the "
-                         "Crossover page first, or afterwards (the 3D simulation doesn't depend on it, so the graphs "
+                         "crossover editor first, or afterwards (the 3D simulation doesn't depend on it, so the graphs "
                          "update instantly when you add one).")
         if errors:
             self.ready.setText(f'<span style="color:{t.error}">✖ Not ready: </span>' + " ".join(errors))
@@ -487,12 +507,76 @@ class SimulatePage(QScrollArea):
         self.b_run.setVisible(not on)
         self.b_cancel.setVisible(on)
         self.b_sweep.setEnabled(not on)
+        if hasattr(self, "gpu_cb"):
+            self.gpu_cb.setEnabled(not on and self.gpu_cb.text().find("not available") < 0)
         for w in (self.f_min, self.f_max, self.cut, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere,
                   self.losses, self.snaps):
             w.setEnabled(not on)
         self.bar.setVisible(on or self.bar.value() > 0)
         if self.doc is not None:
             self._update_ready()
+
+    # ------------------------------------------------------------------ GPU switch
+    def _sync_gpu(self):
+        """The GPU switch mirrors Settings ▸ Simulation; greyed out (with the reason) without a usable GPU."""
+        from .panels.preferences import gpu_preference
+        try:
+            from speakersim.fem import gpu
+            st = gpu.status()
+        except Exception as e:  # noqa: BLE001
+            st = {"available": False, "reason": str(e)}
+        self.gpu_cb.blockSignals(True)
+        self.gpu_cb.setEnabled(bool(st.get("available")) and not self._running)
+        self.gpu_cb.setChecked(bool(st.get("available")) and gpu_preference())
+        short = str(st.get("device", "")).replace("NVIDIA ", "").replace("GeForce ", "").strip()
+        self.gpu_cb.setText(f"Use the GPU ({short})" if st.get("available") else "Use the GPU (not available)")
+        self.gpu_cb.setToolTip(f"{st.get('device')}: solve the heavy step on the graphics card, same results, "
+                               "often 5-100x faster" if st.get("available") else
+                               f"Not available on this computer: {st.get('reason') or 'no NVIDIA GPU found'}")
+        self.gpu_cb.blockSignals(False)
+
+    def _gpu_toggled(self, on):
+        QSettings(COMPANY, PRODUCT).setValue("sim/gpu", bool(on))
+        self._update_estimate()
+
+    # ------------------------------------------------------------------ runs list
+    def _fill_runs(self):
+        while self.runs_box.count():
+            it = self.runs_box.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)
+            elif it.layout() is not None:
+                lay = it.layout()
+                while lay.count():
+                    sub = lay.takeAt(0).widget()
+                    if sub is not None:
+                        sub.setParent(None)
+        runs = list(self.doc.project.runs) if self.doc else []
+        self.runs_note.setText("Finished simulations appear here. Analyze opens one in Results; Compare overlays "
+                               "it with the others." if runs else "No runs yet: press Run simulation above.")
+        t = theme.current()
+        for r in reversed(runs):
+            tm = r.timings or {}
+            row = QHBoxLayout(); row.setSpacing(8)
+            info = _label(f"<b>{r.name}</b><br><span style='color:{t.text_dim}'>{r.created[:16].replace('T', ' ')}"
+                          f" · {tm.get('ndofs', 0):,} unknowns · {est.fmt_duration(tm.get('wall_s', 0) or 0)}"
+                          f" · {str(tm.get('backend', 'cpu')).upper()}</span>")
+            info.setTextFormat(Qt.RichText)
+            row.addWidget(info, 1)
+            for txt, act, primary in (("Analyze ▸", "analyse", True), ("Compare", "compare", False),
+                                      ("Rename", "rename", False), ("Delete", "delete", False)):
+                b = QPushButton(txt); b.setAutoDefault(False)
+                if primary:
+                    b.setObjectName("primary")
+                if act == "analyse":
+                    b.clicked.connect(lambda _=False, rid=r.id: self.analyzeRequested.emit(rid))
+                else:
+                    b.clicked.connect(lambda _=False, a=act, rid=r.id: self.runAction.emit(a, rid))
+                if act == "compare" and len(runs) < 2:
+                    b.setEnabled(False)
+                row.addWidget(b)
+            self.runs_box.addLayout(row)
 
     def _toggle_console(self):
         vis = not self.console.isVisible()
@@ -566,6 +650,7 @@ class SimulatePage(QScrollArea):
         self.p_time.setText(txt)
 
     def run_finished(self, rec):
+        QTimer.singleShot(0, self._fill_runs)
         tm = rec.timings or {}
         self.console_line("OK", f"finished '{rec.name}' in {est.fmt_duration(tm.get('wall_s', 0) or 0)} "
                                 f"({tm.get('ndofs', 0):,} unknowns, {tm.get('backend', 'cpu').upper()} solver)")

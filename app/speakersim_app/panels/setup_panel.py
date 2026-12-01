@@ -288,12 +288,12 @@ class SetupPanel(QScrollArea):
         if not issues:
             if multi:
                 self.c_pre.set_state("ok", "The design is ready. Next, share the frequencies between the drivers on the "
-                                           "Crossover page" + (" (a starting crossover is already set)" if xo_set else "")
+                                           "crossover editor" + (" (a starting crossover is already set)" if xo_set else "")
                                      + ", then run the simulation on the Simulate page.")
             else:
                 self.c_pre.set_state("ok", "The design is ready. Set the frequencies and run it on the Simulate page. "
                                            "A single driver needs no crossover; add a low-pass or high-pass filter on "
-                                           "the Crossover page if you like.")
+                                           "the crossover editor if you like.")
         else:
             worst = "error" if preflight.blocking(items) else "warn"
             self.c_pre.set_state(worst, "<br>".join(f'<span style="color:{sym[l][0]}">{sym[l][1]}</span> {msg}'

@@ -64,11 +64,9 @@ class MainWindow(QMainWindow):
         welcome_scroll.setWidget(self.welcome)
         self._welcome_page = welcome_scroll
         self.stack.addWidget(welcome_scroll)
-        self.stack.addWidget(self.viewport)
         self.analysis = AnalysisWorkspace()
         self.analysis.driveChanged.connect(self._mark_dirty)
         self.analysis.driveChanged.connect(lambda *_: self.viewport.field.invalidate_drive())
-        self.stack.addWidget(self.analysis)
         from .simulate_page import SimulatePage
         self.simulate = SimulatePage()
         self.simulate.runRequested.connect(self.run_simulation)
@@ -76,12 +74,13 @@ class MainWindow(QMainWindow):
         self.simulate.sweepRequested.connect(self.parameter_sweep)
         self.simulate.designRequested.connect(lambda: (self.set_mode("design"), self.d_setup.raise_()))
         self.simulate.changed.connect(self._sim_settings_changed)
-        self.stack.addWidget(self.simulate)
+        self.simulate.analyzeRequested.connect(lambda rid: self._run_action("analyse", rid))
+        self.simulate.runAction.connect(lambda act, rid: self._run_action(act, rid))
         from .crossover.workspace import CrossoverWorkspace
         self.crossover = CrossoverWorkspace()
         self.crossover.changed.connect(self._crossover_changed)
         self.crossover.navigate.connect(self.set_mode)
-        self.stack.addWidget(self.crossover)
+        self._build_areas()
         self._xo_stale = False
         from .measure.workspace import MeasureWorkspace
         self.measure = MeasureWorkspace()
@@ -89,6 +88,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.measure)
         self.setCentralWidget(self.stack)
         self.mode = "design"
+        self.design_view = "3d"        # Design area: "3d" (the model) or "crossover" (the crossover editor)
+        self.sim_view = "setup"        # Simulate area: "setup" (set up & run) or "results" (analysis)
         self.tree = ProjectTree()
         self.tree.selected.connect(self._on_tree_select)
         self.inspector = Inspector()
@@ -139,9 +140,9 @@ class MainWindow(QMainWindow):
             for w in a.associatedObjects():
                 if isinstance(w, QWidget):
                     tag(w, k)
-        tag(self.mode_btns["design"], "act:design"); tag(self.mode_btns["analysis"], "act:analysis")
+        tag(self.mode_btns["design"], "act:design")
         tag(self.mode_btns["simulate"], "act:simulate"); tag(self.mode_btns["measure"], "act:measure")
-        tag(self.mode_btns["crossover"], "act:crossover")
+        tag(self.sim_btns["setup"], "act:simulate"); tag(self.sim_btns["results"], "act:analysis")
         self.new_document(example=False)
 
     # ------------------------------------------------------------------ layout helpers
@@ -313,10 +314,9 @@ class MainWindow(QMainWindow):
         tb.addWidget(spacer)
         # Design | Simulate | Analyze workspaces (segmented)
         self.mode_btns = {}
-        for key, txt in (("design", "Design"), ("crossover", "Crossover"), ("simulate", "Simulate"),
-                         ("analysis", "Analyze"), ("measure", "Measure")):
+        for key, txt in (("design", "Design"), ("simulate", "Simulate"), ("measure", "Measure")):
             b = QToolButton(); b.setText(txt); b.setCheckable(True); b.setObjectName("segment")
-            b.clicked.connect(lambda _=False, k=key: self.set_mode(k))
+            b.clicked.connect(lambda _=False, k=key: self.set_mode(k, keep=True))
             tb.addWidget(b)
             self.mode_btns[key] = b
         gap = QWidget(); gap.setFixedWidth(18); tb.addWidget(gap)
@@ -912,10 +912,8 @@ class MainWindow(QMainWindow):
         self.simulate.set_document(self.doc)
         self.measure.set_document(self.doc)
         self.crossover.set_document(self.doc)
-        keep = self.mode if self.mode in ("crossover", "simulate", "analysis", "measure") else "design"
-        if keep == "analysis" and not self.doc.project.runs:
-            keep = "design"
-        self.set_mode("welcome" if empty and keep != "measure" else keep)
+        keep = self.mode if self.mode in ("simulate", "measure") else "design"
+        self.set_mode("welcome" if empty and keep != "measure" else keep, keep=True)
         p = self.doc.project
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
@@ -924,38 +922,108 @@ class MainWindow(QMainWindow):
         if self.tree.currentItem() is None:
             self.tree.select("enclosure")
 
-    def set_mode(self, mode):
-        """welcome | design | simulate | analysis | measure"""
-        if mode == "analysis" and not (self.doc and self.doc.project.runs):
-            mode = "design" if not self._is_empty() else "welcome"
-        if mode in ("simulate", "crossover") and self._is_empty():
+    def _build_areas(self):
+        """The Design area (3D model | crossover editor) and the Simulate area (set up & run | results)."""
+        from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+        t = theme.current()
+        self.design_area = QStackedWidget()
+        self.design_area.addWidget(self.viewport)
+        self.design_area.addWidget(self.crossover)
+        self.sim_area = QWidget()
+        sv = QVBoxLayout(self.sim_area); sv.setContentsMargins(0, 0, 0, 0); sv.setSpacing(0)
+        bar = QWidget(); bar.setObjectName("subbar")
+        bar.setStyleSheet(f"QWidget#subbar {{ background: {t.bg}; border-bottom: 1px solid {t.border}; }}"
+                          f"QWidget#subbar QToolButton {{ padding: 7px 18px; font-size: 10.5pt; color: {t.text_dim};"
+                          f" background: {t.panel}; border: 1px solid {t.border}; }}"
+                          f"QWidget#subbar QToolButton:checked {{ color: {t.text}; background: {t.raised};"
+                          f" border-bottom: 2px solid {t.accent}; }}"
+                          f"QWidget#subbar QToolButton:disabled {{ color: {t.border}; }}")
+        bh = QHBoxLayout(bar); bh.setContentsMargins(16, 8, 16, 8); bh.setSpacing(0)
+        self.sim_btns = {}
+        for key, txt in (("setup", "Set up && run"), ("results", "Results")):
+            b = QToolButton(); b.setText(txt); b.setCheckable(True)   # "&&" shows a literal "&"
+            b.clicked.connect(lambda _=False, k=key: self.set_mode("simulate" if k == "setup" else "analysis"))
+            bh.addWidget(b)
+            self.sim_btns[key] = b
+        bh.addStretch(1)
+        sv.addWidget(bar)
+        self.sim_stack = QStackedWidget()
+        self.sim_stack.addWidget(self.simulate)
+        self.sim_stack.addWidget(self.analysis)
+        sv.addWidget(self.sim_stack, 1)
+        self.stack.addWidget(self.design_area)
+        self.stack.addWidget(self.sim_area)
+
+    def set_mode(self, mode, keep=False):
+        """Workspaces: welcome | design | simulate | measure. Sub-views: 'crossover' = Design showing the crossover
+        editor, 'analysis' = Simulate showing the Results. keep=True (the workspace buttons) returns to the
+        sub-view you were last on; the old names ('crossover', 'analysis') still work for shortcuts and links."""
+        dview = sview = None
+        if mode == "crossover":
+            mode, dview = "design", "crossover"
+        elif mode == "design" and not keep:
+            dview = "3d"
+        if mode in ("analysis", "results"):
+            mode, sview = "simulate", "results"
+        elif mode == "simulate" and not keep:
+            sview = "setup"
+        has_runs = bool(self.doc and self.doc.project.runs)
+        if mode in ("simulate", "design") and self._is_empty() and (mode == "simulate" or dview == "crossover"):
             mode = "welcome"
-        if mode == "analysis" and self._xo_stale:     # crossover edited on its page: re-evaluate the results
+        if mode == "measure" and self.doc is None:
+            mode = "welcome"
+        if dview:
+            self.design_view = dview
+        if sview:
+            self.sim_view = sview
+        if self.sim_view == "results" and not has_runs:
+            self.sim_view = "setup"
+        if mode == "simulate" and self.sim_view == "results" and self._xo_stale:  # crossover edited: re-evaluate
             self._xo_stale = False
             self.analysis.drive.set_document(self.doc)
             self.analysis.session.invalidate()
-        if mode == "measure" and self.doc is None:
-            mode = "welcome"
         if mode != "welcome":
             self.mode = mode
-        w = {"welcome": self._welcome_page, "design": self.viewport, "simulate": self.simulate,
-             "analysis": self.analysis, "measure": self.measure, "crossover": self.crossover}[mode]
+        w = {"welcome": self._welcome_page, "design": self.design_area, "simulate": self.sim_area,
+             "measure": self.measure}[mode]
         self.stack.setCurrentWidget(w)
-        self.d_tree.setVisible(mode == "design")
-        self.d_setup.setVisible(mode == "design")
-        self.d_insp.setVisible(mode == "design")
-        self.d_log.setVisible(mode == "design")
+        xo_view = self.design_view == "crossover"
+        self.design_area.setCurrentWidget(self.crossover if xo_view else self.viewport)
+        self.sim_stack.setCurrentWidget(self.analysis if self.sim_view == "results" else self.simulate)
+        n_runs = len(self.doc.project.runs) if self.doc else 0
+        for k, b in self.sim_btns.items():
+            b.setChecked(k == self.sim_view)
+        self.sim_btns["results"].setEnabled(has_runs)
+        self.sim_btns["results"].setText(f"Results ({n_runs})" if has_runs else "Results")
+        for d in (self.d_tree, self.d_setup, self.d_insp):
+            d.setVisible(mode == "design")
+        self.d_log.setVisible(mode == "design" and not xo_view)
         for k, b in self.mode_btns.items():
             b.setChecked(k == mode)
-            b.setEnabled((mode != "welcome" or k == "measure") and (k != "analysis" or bool(self.doc and self.doc.project.runs)))
-        if mode == "simulate":
+            b.setEnabled(mode != "welcome" or k == "measure")
+        if mode == "simulate" and self.sim_view == "setup":
             self.simulate.set_document(self.doc)
         for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip,
                   self.a_add_driver):
-            a.setEnabled(mode == "design")
+            a.setEnabled(mode == "design" and not xo_view)
+        if mode == "design" and self.doc is not None:   # keep the tree's selection in step with the view
+            cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
+            want_xo = xo_view
+            if want_xo and (not cur or cur[0] != "crossover"):
+                self.tree.blockSignals(True); self.tree.select("crossover"); self.tree.blockSignals(False)
+                try:
+                    self.inspector.show_item(self.doc, "crossover", None)
+                except Exception:  # noqa: BLE001
+                    pass
+            elif not want_xo and cur and cur[0] == "crossover":
+                self.tree.blockSignals(True); self.tree.select("enclosure"); self.tree.blockSignals(False)
+                try:
+                    self.inspector.show_item(self.doc, "enclosure", None)
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _crossover_changed(self):
-        """The crossover was edited on the Crossover page: undoable, and the Analysis results follow it."""
+        """The crossover was edited in the crossover editor: undoable, and the Analysis results follow it."""
         self._record_undo()
         self._mark_dirty()
         self._xo_stale = True
@@ -984,6 +1052,11 @@ class MainWindow(QMainWindow):
             log.error("inspector: %s", e)
         if kind == "run":
             self.analysis.set_document(self.doc, key)
+        if kind == "crossover":
+            if not (self.mode == "design" and self.design_view == "crossover"):
+                self.set_mode("crossover")
+        elif self.mode == "design" and self.design_view == "crossover":
+            self.set_mode("design")      # any other item: back to the 3D model
 
     # ------------------------------------------------------------------ simulation
     def run_simulation(self):

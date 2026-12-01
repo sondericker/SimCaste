@@ -4,7 +4,7 @@ Templates give a starting point (active DSP filters or passive networks synthesi
 Every value can then be adjusted: filter types and frequencies, levels, delay and polarity, or each part of a passive
 network. The graphs update instantly, from the instant box model or from a finished 3D simulation.
 
-Edits go to project.crossover, the same crossover the Analysis workspace and the 3D field use.
+Edits go to project.crossover, the same crossover Simulate ▸ Results and the 3D field use.
 """
 from __future__ import annotations
 
@@ -295,7 +295,7 @@ class CrossoverWorkspace(QWidget):
         self.b_std = QPushButton("Standard part values"); self.b_std.clicked.connect(self._standard_values)
         row.addWidget(self.b_match); row.addWidget(self.b_std); row.addStretch(1)
         c.layout().addLayout(row)
-        self.on = QCheckBox("Use this crossover in Analysis and the 3D field")
+        self.on = QCheckBox("Use this crossover in Results and the 3D field")
         self.on.toggled.connect(self._enabled_changed)
         c.layout().addWidget(self.on)
         _tag(self.volt, "drive:voltage"); _tag(self.b_match, "xo:match"); _tag(self.b_std, "xo:standard")
@@ -796,7 +796,7 @@ class CrossoverWorkspace(QWidget):
         if xo.get("template") == "none" and not xo.get("enabled", True):
             warn.append("no crossover: every driver plays the full range (pick a template to add one)")
         elif not xo.get("enabled", True):
-            warn.append("this crossover is switched off for Analysis")
+            warn.append("this crossover is switched off for Results")
         txt = " · ".join(bits)
         if warn:
             txt += f"<br><span style='color:{t.warn if hasattr(t, 'warn') else t.error}'>Check: " + "; ".join(warn) \

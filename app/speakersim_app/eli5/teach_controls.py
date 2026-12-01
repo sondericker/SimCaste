@@ -520,7 +520,7 @@ deep("sweep:param", """
 2. Pick a value to vary: a line length, box depth, port tuning, wall distance or driver position.
 3. Set **From**, **To** and the number of [[sweep:steps|Steps]].
 4. The dialog checks which steps fit geometrically and estimates the total time.
-5. Run. The results open overlaid in Analysis, ready to compare (try [[view:diff|difference mode]]).
+5. Run. The results open overlaid in Results, ready to compare (try [[view:diff|difference mode]]).
 
 ## Example
 Sweep a para-flex long-line length from 2.2 to 2.8 m in 4 steps: watch the low tuning move down and the ripple pattern shift.

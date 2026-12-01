@@ -92,7 +92,7 @@ A real driver is not a perfect piston: the air pushes back on it, and that chang
 ## Step 5: store, then analyse instantly
 The run stores compact "transfer" data: how each source makes pressure at every listening point, and how the air loads every cone. Then, when you change the [[drive:voltage|drive voltage]], [[drive:gain|gain]], [[drive:delay|delay]], [[drive:polarity|polarity]] or [[drive:hp|crossover filters]], every graph updates **instantly**, with no new simulation.
 
-From the stored data SimCaste derives everything in the Analysis workspace: on-axis response, polars and spinorama, impedance, excursion, port air speed, max SPL, impulse and step responses, waterfalls and the 3D pressure field. See [[guide:reading]].
+From the stored data SimCaste derives everything in Simulate ▸ Results: on-axis response, polars and spinorama, impedance, excursion, port air speed, max SPL, impulse and step responses, waterfalls and the 3D pressure field. See [[guide:reading]].
 
 ## What the sound outside looks like
 Pressure at 1 m, 2 m or on a polar arc is computed from the sphere's surface with the **Kirchhoff-Helmholtz integral**: if you know the pressure and air movement on a closed surface, you can calculate the sound anywhere outside it. Room boundaries (floor, wall, corner) are added with **mirror images**: each hard surface acts like a mirror, so a second, mirrored speaker is added behind it. See [[setup:placement]].

@@ -42,11 +42,13 @@ PAGES = [
      "Drag to orbit, scroll to zoom, right-drag to pan. Keys <b>0 1 3 7</b> jump to the iso, front, side and "
      "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
     ("topbar", "STEP 3 · SIMULATE", "Open Simulate and press Run",
-     "<b>Design → Simulate → Analyze</b> (top right). On the Simulate page set the frequency range, check the "
-     "estimated size and time, and press <b>Run simulation</b> (F5). Progress and the time left show there; "
-     "simple enclosures take seconds, big folded designs a minute or two."),
+     "<b>Design → Simulate → Measure</b> (top right). The crossover is part of the design: select "
+     "<b>Crossover</b> in the project tree. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, check the "
+     "estimated size and time, choose CPU or GPU and press <b>Run simulation</b> (F5). The console shows every "
+     "step; simple enclosures take seconds, big folded designs a minute or two."),
     ("analysis", "STEP 4 · ANALYSE", "Dive into the results",
-     "The <b>Analysis</b> workspace has more than 35 graphs: response, phase, impedance, excursion, port air "
+     "<b>Simulate ▸ Results</b> (or <b>Analyze</b> on a run) has more than 35 graphs: response, phase, impedance, "
+     "excursion, port air "
      "speed, polar maps, spinorama, waterfall and more. Every graph has cursors, peak finding and band "
      "statistics. Change levels, delays and crossovers and the graphs update instantly, with no re-simulation."),
     ("field", "STEP 5 · SEE IT", "Watch the air move",

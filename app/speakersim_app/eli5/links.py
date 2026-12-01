@@ -68,8 +68,8 @@ Everything in your project, as a list: the enclosure, the drivers, the listening
 
 ## How to use it
 - **Click an item** to see and edit its details in the [[panel:properties|Properties]] panel (and to highlight it in 3D).
-- **Click a run** to open it in Analysis.
-- **Right-click a run** for: Open in Analysis, Compare with all other runs, Rename… and Delete….
+- **Click a run** to open it in Results.
+- **Right-click a run** for: Open in Results, Compare with all other runs, Rename… and Delete….
 
 ## The items
 [[item:enclosure]] · [[item:driver]] · [[item:axis]] · [[item:probes]] · [[item:run]]
@@ -161,7 +161,7 @@ for key, body, rel in (
 - Change the driver model (swap a 10" for a 12" in the same place).
 - Rename it (its label, such as "Woofer").
 - Change which way it fires.
-- Its **drive** settings (level, delay, polarity, filters) are in Analysis, because changing them needs no new simulation.
+- Its **drive** settings (level, delay, polarity, filters) are in Results, because changing them needs no new simulation.
 """, ("setup:drivers", "act:add_driver", "drive:voltage", "panel:driver_library")),
     ("item:axis", """
 ## What you can do
@@ -181,8 +181,8 @@ On the [[panel:simulate|Simulate page]]: the [[sweep:range|frequency range]], [[
 """, ("setup:simulation", "sweep:range", "sweep:density")),
     ("item:run", """
 ## What you can do
-- **Click** it to open it in Analysis.
-- **Right-click** it for **Open in Analysis**, **Compare with all other runs**, **Rename…** (to remember what you changed, such as "port +5 cm") and **Delete…** (to keep the project file small).
+- **Click** it to open it in Results.
+- **Right-click** it for **Open in Results**, **Compare with all other runs**, **Rename…** (to remember what you changed, such as "port +5 cm") and **Delete…** (to keep the project file small).
 """, ("view:run", "view:compare", "act:run")),
 ):
     more(key, body)

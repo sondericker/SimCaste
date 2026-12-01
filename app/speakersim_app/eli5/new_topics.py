@@ -1,12 +1,12 @@
 """Topics for controls that had no explanation of their own: the Analysis bar (layout, presets, run and
-compare, markers, units, graph menu), the 3D view controls in Analysis, the field-bar extras, the
+compare, markers, units, graph menu), the 3D view controls in Results, the field-bar extras, the
 driver library window and the remaining design-wizard controls."""
 from ..explain_kb import T, _t
 from . import add, img, related
 
 NEW = [
     # key, title, plain words
-    ("view:layout", "Graph layout", "How many graph tiles the Analysis workspace shows at once, and how they are arranged."),
+    ("view:layout", "Graph layout", "How many graph tiles Simulate ▸ Results shows at once, and how they are arranged."),
     ("view:preset", "Graph presets", "Ready-made sets of graphs for a common question: overview, directivity, ports and limits, time domain and more."),
     ("view:run", "Run selector", "Which simulation run is the main one shown in every graph."),
     ("view:compare", "Compare with", "Other runs to overlay on the main run, so you can see what a change did."),
@@ -217,7 +217,7 @@ At a resonance, pause at the moment the colours are strongest to see the standin
 """)
 related("field:play", "field:show", "field:freq")
 
-# ------------------------------------------------------------------ 3D views in Analysis
+# ------------------------------------------------------------------ 3D views in Results
 add("field:qty", "Pressure (animated), SPL (loudness, dB) or phase (timing) on the section.", """
 ## The choices
 - **Pressure (animated)**: the real pressure swinging through one cycle. Pink is compression, blue is suction. The most intuitive view.

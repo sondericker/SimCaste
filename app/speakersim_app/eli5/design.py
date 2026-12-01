@@ -472,7 +472,7 @@ Without them, narrow ports and long lines show unrealistically sharp resonances.
 """)
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is
-A parameter sweep: pick a design value (a line length, box depth, port tuning, wall distance), a range and a number of steps. SimCaste simulates each variant in turn and opens the results overlaid in Analysis.
+A parameter sweep: pick a design value (a line length, box depth, port tuning, wall distance), a range and a number of steps. SimCaste simulates each variant in turn and opens the results overlaid in Results.
 
 ## Why you should care
 It answers "what if it were a bit longer?" without guessing, and shows the sensitivity of the design: if a 5 % change in a dimension moves the response a lot, build carefully.

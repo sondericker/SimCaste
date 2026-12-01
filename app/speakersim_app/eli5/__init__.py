@@ -133,3 +133,4 @@ def to_html(text: str, accent: str, dim: str, img_width: int = 640, tip_bg: str 
 # content modules register themselves through add(); later modules refine earlier ones
 from . import design, graphs, params, ui  # noqa: E402,F401
 from . import theory, teach_graphs, teach_params, teach_controls, new_topics, multiway, simulate, measure, crossover, links  # noqa: E402,F401
+from . import sim_guide  # noqa: E402,F401  (workflow pages; loaded last so it refines the others)

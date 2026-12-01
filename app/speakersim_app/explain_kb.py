@@ -312,7 +312,7 @@ _t("panel:viewport", "3D view", "Your speaker in 3D. Drag to rotate, scroll to z
 _t("panel:tree", "Project", "Everything in your design, in one list. Select an item to see and edit it.", "", "")
 _t("panel:properties", "Properties", "Details of the selected item. Most values can be edited here.", "", "")
 _t("panel:log", "Log", "Messages from SimCaste: what it did and anything that went wrong.", "", "")
-_t("panel:analysis", "Analysis workspace", "Graphs of your simulation results. Pick graphs on the left, tools on each graph.", "", "")
+_t("panel:analysis", "Results view", "Graphs of your simulation results. Pick graphs on the left, tools on each graph.", "", "")
 _t("panel:catalog", "Graph catalogue", "All the graph types. Click one to show it in the selected panel.", "", "")
 _t("panel:driver_table", "Driver list", "Every driver in the library. Click a column title to sort.", "", "")
 _t("item:enclosure", "Enclosure", "The box: its type, size and volume.", "", "")
@@ -478,7 +478,7 @@ SHORT.update({"wiz:f_htr": "Short line (HTR) tuning", "wiz:pf_fold": "How the lo
 _t("sweep:param", "Parameter sweep",
    "Instead of guessing, let SimCaste try several versions: pick one value (a line length, the box depth, "
    "a port tuning), a range and how many steps. It simulates each version and lays the results on top of "
-   "each other in Analysis, so you see exactly what that value changes.",
+   "each other in Results, so you see exactly what that value changes.",
    "It answers 'what if it were a bit longer?' without building anything.",
    "Each step is a full simulation, so 4 steps take about 4 times as long as one run.")
 _t("sweep:steps", "Steps", "How many versions to simulate, evenly spaced from 'From' to 'To'.", "",

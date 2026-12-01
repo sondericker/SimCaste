@@ -7,9 +7,9 @@ NEW = [
     ("guide:crossover", "How crossovers work",
      "Why a speaker with several drivers needs a crossover, active versus passive, filter alignments, and how to "
      "design one in SimCaste."),
-    ("act:crossover", "Crossover", "Opens the Crossover workspace: design the filters between the drivers and see "
+    ("act:crossover", "Crossover", "Opens the crossover editor (Design: select Crossover in the project tree): design the filters between the drivers and see "
                                    "the whole speaker's response."),
-    ("panel:crossover", "Crossover workspace", "Templates, filters or passive parts for each way, and the whole "
+    ("panel:crossover", "Crossover editor", "Templates, filters or passive parts for each way, and the whole "
                                                "speaker's response, phase, impedance and filter curves."),
     ("xo:source", "Response from", "Which responses the crossover is judged on: the instant box model, or a "
                                    "finished 3D simulation."),
@@ -66,11 +66,11 @@ No single driver plays everything well. A woofer moves the air bass needs but be
 On the left: where the responses come from, the template, the amplifier and tools, and one card per **way** (woofer, tweeter) with its filter or passive network. On the right: the [[xo:g_spl|whole speaker's response]], [[xo:g_phase|phase]], the [[xo:g_z|impedance the amplifier sees]] and the [[xo:g_filter|filter curves]].
 
 ## Where it fits
-Design builds the enclosure and places the drivers, **Crossover** shares the range between them, Simulate runs the 3D physics, Analyze explores the results. You can come back to the Crossover page any time: after a simulation it can use the 3D results. See [[guide:crossover]].
+Design builds the enclosure and places the drivers, **Crossover** shares the range between them, Simulate runs the 3D physics, Analyze explores the results. You can come back to the crossover editor any time: after a simulation it can use the 3D results. See [[guide:crossover]].
 """),
-    "act:crossover": ("Opens the Crossover workspace (Ctrl+2).", """
+    "act:crossover": ("Opens the crossover editor (Design: select Crossover in the project tree) (Ctrl+2).", """
 ## What it does
-Switches to the Crossover page, where you design the filters between the drivers and see the whole speaker's response. See [[panel:crossover]].
+Switches to the crossover editor, where you design the filters between the drivers and see the whole speaker's response. See [[panel:crossover]].
 """),
     "xo:source": ("Box model (instant) or a finished 3D simulation.", """
 ## Box model
@@ -172,7 +172,7 @@ The gain from the amplifier to each driver's terminals, in dB. For an active cro
 Designs whose numbers come from the source, not from SimCaste: the enclosures that B&C Speakers, Eighteen Sound and Dayton Audio recommend for their drivers, and the SB Acoustics Tifa 6 bookshelf kit. Each one links to the page it came from.
 
 ## What the wizard does with one
-It sets the enclosure type, the drivers, the published volume and tuning, and opens the **Tune** step: change anything from there. Where the source leaves something out (a port size, a crossover), SimCaste fills it in and says so: ports are sized to reach the tuning and fit the box, and a kit's crossover starts from SimCaste's suggestion (design your own on the [[panel:crossover|Crossover page]]).
+It sets the enclosure type, the drivers, the published volume and tuning, and opens the **Tune** step: change anything from there. Where the source leaves something out (a port size, a crossover), SimCaste fills it in and says so: ports are sized to reach the tuning and fit the box, and a kit's crossover starts from SimCaste's suggestion (design your own on the [[panel:crossover|crossover editor]]).
 
 > Manufacturers' recommended boxes are usually aimed at pro use with plenty of power: the wizard's checks may warn about excursion or port air speed at full power. That is normal: use a high-pass filter, or less power.
 """),

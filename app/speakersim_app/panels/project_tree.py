@@ -44,6 +44,17 @@ class ProjectTree(QTreeWidget):
         pr.setData(0, ROLE, ("probes", None))
         for k, x in enumerate(p.sweep.probes):
             it = QTreeWidgetItem(pr, [f"{x.get('name', 'Probe')}  ·  {x.get('kind')}"]); it.setData(0, ROLE, ("probe", k))
+        xo = p.crossover or {}
+        if len(p.drivers) < 2 and not xo.get("enabled"):
+            xtxt = "Crossover · optional (one driver)"
+        elif not xo.get("channels"):
+            xtxt = "Crossover · not set up yet"
+        elif not xo.get("enabled"):
+            xtxt = "Crossover · none" if xo.get("template") == "none" else "Crossover · switched off"
+        else:
+            xtxt = (f"Crossover · {len(xo['channels'])} channel{'s' if len(xo['channels']) != 1 else ''}, "
+                    f"{'passive' if xo.get('type') == 'passive' else 'active'}")
+        xi = QTreeWidgetItem(root, [xtxt]); xi.setData(0, ROLE, ("crossover", None))
         runs = QTreeWidgetItem(root, [f"Results ({len(p.runs)})"]); runs.setIcon(0, icon("chart", t.text_dim))
         runs.setData(0, ROLE, ("runs", None))
         for r in p.runs:

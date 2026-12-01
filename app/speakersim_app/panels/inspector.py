@@ -93,10 +93,28 @@ class Inspector(QScrollArea):
             self._mesh(p)
         elif kind == "sweep":
             self._sweep(p)
+        elif kind == "crossover":
+            xo = p.crossover or {}
+            lay, form = self._page("Crossover", "The crossover editor is open in the main area: pick a template "
+                                                "(or None), then adjust filters, levels, delay and polarity.")
+            state = ("not set up yet" if not xo.get("channels") else
+                     ("none (every driver full range)" if xo.get("template") == "none" else "switched off")
+                     if not xo.get("enabled") else ("passive" if xo.get("type") == "passive" else "active"))
+            self._ro(form, "State", state)
+            for ch in xo.get("channels", []):
+                filt = []
+                for side in ("hp", "lp"):
+                    f = ch.get(side)
+                    if f:
+                        filt.append(f"{'high-pass' if side == 'hp' else 'low-pass'} {f[2]:.0f} Hz")
+                names = [d.label for d in p.drivers if d.id in ch.get("drivers", [])]
+                self._ro(form, ch.get("name", "Channel"), (", ".join(names) or "no drivers")
+                         + (" · " + ", ".join(filt) if filt and xo.get("enabled") else ""))
+            lay.addStretch(1)
         elif kind == "run":
             r = next(x for x in p.runs if x.id == key)
             ms, tm = r.mesh_summary, r.timings
-            lay, form = self._page(r.name, "Stored results. Open the Analysis workspace to explore them.")
+            lay, form = self._page(r.name, "Stored results. Simulate ▸ Results explores them.")
             self._ro(form, "Created", r.created.replace("T", " "))
             self._ro(form, "Unknowns (DOFs)", f"{tm.get('ndofs', 0):,}")
             self._ro(form, "Mesh", f"{ms.get('nodes', 0):,} nodes · {ms.get('tets', 0):,} tets")

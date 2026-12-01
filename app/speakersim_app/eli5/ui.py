@@ -42,12 +42,12 @@ Asks for a driver from the library, then waits for a click on a panel in the 3D 
 - Clicking inside an existing hole of an imported model centres the driver exactly in it.
 - Select the driver in the Project tree afterwards to move it numerically, change the model or flip it.
 """)
-add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; results open in Analysis.", """
+add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; results open in Results.", """
 ## What it does
 Builds the mesh, solves the coupled driver and air model at every frequency, and stores the results as a run in the project.
 
 ## What to expect
-Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress shows in the Log. When finished, the Analysis workspace opens and the Show pressure bar becomes available in Design.
+Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress shows in the Log. When finished, Simulate ▸ Results opens and the Show pressure bar becomes available in Design.
 """)
 add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the cancelled run is kept.")
 add("act:explain", "Explains whatever you last clicked or focused (F1). Flashes when an explanation exists.", """
@@ -58,7 +58,7 @@ Opens the ELI5 card for the thing you picked: a field, a graph, a button, a pane
 F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Shift+F1 opens the quick-start guide; Help ▸ Welcome tour replays the tour.
 """)
 add("act:design", "Design workspace: the 3D model, setup checklist and properties.", "## What it is\nWhere you build and set up the speaker, and watch the pressure field after a run.")
-add("act:analysis", "Analysis workspace: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
+add("act:analysis", "Results view: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
 add("act:examples", "Open ready-made projects with 3D models and finished results.", "## What it does\nOpens the examples gallery. Each example is a complete project you can modify and re-run; the 3D models (STEP/STL) are included.")
 add("act:report", "Export a PDF report of the selected run: key numbers and the main graphs.", "## What it does\nWrites a multi-page PDF with the project summary, metrics and graphs, ready to share.")
 add("act:import", "Load your own enclosure from STEP (exact) or STL (auto-repaired).", """
@@ -79,7 +79,7 @@ for key, tip, text in (
     ("panel:viewport", "The 3D view of your design. Drag to orbit, scroll to zoom, click to pick.",
      "## What it is\nThe interactive 3D scene: the enclosure, drivers, listening axis, probes and boundary planes. After a run, Show pressure animates the field here.\n\n## Controls\nLeft-drag orbit, scroll zoom, right-drag pan; keys 0/1/3/7 for views, X see-through, C section."),
     ("panel:tree", "Everything in the project: enclosure, drivers, axis, probes, mesh, sweep and runs.",
-     "## What it is\nThe project structure. Select an item to edit it in Properties; select a run to open it in Analysis."),
+     "## What it is\nThe project structure. Select an item to edit it in Properties; select a run to open it in Results."),
     ("panel:properties", "Editable details of what is selected in the Project tree.",
      "## What it is\nThe inspector: numbers and options for the selected item, in your display units."),
     ("panel:log", "Progress and messages from simulations and actions.",
@@ -93,7 +93,7 @@ for key, tip, text in (
     ("item:enclosure", "The box: wizard parameters or imported CAD with units and orientation.",
      "## What it is\nThe enclosure item. For wizard boxes, Properties shows dimensions, volumes and tunings; for imports, the units, orientation and file."),
     ("item:driver", "A mounted driver: model, position, direction and drive settings.",
-     "## What it is\nOne driver instance. Its position and direction can be edited numerically; its drive settings (level, delay, polarity, filters) live in Analysis."),
+     "## What it is\nOne driver instance. Its position and direction can be edited numerically; its drive settings (level, delay, polarity, filters) live in Results."),
     ("item:axis", "The listening axis (pink arrow): reference point and direction for on-axis results.",
      "## What it is\nThe on-axis definition used by SPL, polar plots and the spinorama."),
     ("item:probes", "Measurement probes in ports, lines and inside the box.",
@@ -102,7 +102,7 @@ for key, tip, text in (
      "## What it is\nControls the accuracy and size of the simulation mesh."),
     ("item:sweep", "Simulation settings: frequency range, resolution, far-field sphere, losses, placement.",
      "## What it is\nEverything about which frequencies are solved and what is computed."),
-    ("item:run", "A finished simulation. Open it in Analysis; several runs can be compared.",
+    ("item:run", "A finished simulation. Open it in Results; several runs can be compared.",
      "## What it is\nA stored result with a snapshot of the design at the time it was run, so old runs stay meaningful after you change the design."),
 ):
     add(key, tip, text)

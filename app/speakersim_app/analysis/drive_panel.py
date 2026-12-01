@@ -200,11 +200,11 @@ class CrossoverBox(QFrame):
                 owner[did] = c
         for c, ch in enumerate(xo["channels"][:MAX_CHANNELS]):
             w = _Channel(c, ch, project.drivers, owner)
-            if xo.get("type") == "passive":    # a passive network: its parts live on the Crossover page
+            if xo.get("type") == "passive":    # a passive network: its parts live in the crossover editor
                 for x in (w.gain, w.hp_type, w.hp_f, w.lp_type, w.lp_f):
                     x.setEnabled(False)
                 n = len([q for q in ch.get("network") or [] if q.get("on", True)])
-                note = QLabel(f"Passive network ({n} part{'s' if n != 1 else ''}): edit it on the Crossover page.")
+                note = QLabel(f"Passive network ({n} part{'s' if n != 1 else ''}): edit it in the crossover editor.")
                 note.setObjectName("dim"); note.setWordWrap(True)
                 w.layout().addWidget(note)
             w.changed.connect(self.changed)
