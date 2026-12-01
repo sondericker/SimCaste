@@ -10,6 +10,7 @@ AppId={{6E2C1B57-3F0A-4C8E-9A3B-5B9D2E7F1C40}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#Company}
+AppComments=The loudspeaker design, simulation and measurement suite
 DefaultDirName={autopf}\{#Company}\{#AppName}
 DefaultGroupName={#Company}
 OutputDir=..\dist\installer

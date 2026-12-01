@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "simcaste"
 version = "0.1.0"
-description = "SimCaste by Subcaste Sound: loudspeaker enclosure design and acoustic FEM analysis"
+description = "SimCaste by Subcaste Sound: the loudspeaker design, simulation and measurement suite"
 requires-python = ">=3.11"
 # exact pins live in requirements.txt
 

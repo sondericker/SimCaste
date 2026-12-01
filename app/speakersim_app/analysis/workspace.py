@@ -138,11 +138,12 @@ class AnalysisWorkspace(QWidget):
         from PySide6.QtWidgets import QSizePolicy
         for fld in (self.smooth, self.norm, self.norm_f, self.range):   # shrink with the panel instead of clipping
             fld.setMinimumWidth(50); fld.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.c_contrib = QCheckBox("Show each source (cone, ports)"); self.c_contrib.setChecked(True)
+        from ..wrapcheck import WrapCheckBox
+        self.c_contrib = WrapCheckBox("Show each source (cone, ports)"); self.c_contrib.setChecked(True)
         self.c_contrib.setVisible(self.SHOW_CONTRIBUTIONS)
         self.c_contrib.toggled.connect(lambda v: self.session.set_view(show_contributions=v))
         tv.addWidget(self.c_contrib)
-        self.c_diff = QCheckBox("Show overlays as differences")
+        self.c_diff = WrapCheckBox("Show overlays as differences")
         self.c_diff.toggled.connect(lambda v: self.session.set_view(difference=v))
         tv.addWidget(self.c_diff)
 

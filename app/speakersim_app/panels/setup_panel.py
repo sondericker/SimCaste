@@ -25,6 +25,7 @@ class _Card(QFrame):
         top = QHBoxLayout()
         self.badge = QLabel(str(n)); self.badge.setFixedSize(24, 24); self.badge.setAlignment(Qt.AlignCenter)
         t = QLabel(title); f = t.font(); f.setBold(True); f.setPointSizeF(10.5); t.setFont(f)
+        t.setWordWrap(True)  # long titles wrap instead of forcing the dock wider (Windows fonts are wider)
         top.addWidget(self.badge); top.addWidget(t, 1)
         v.addLayout(top)
         self.body = QLabel(""); self.body.setWordWrap(True); self.body.setTextFormat(Qt.RichText)

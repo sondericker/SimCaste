@@ -719,7 +719,7 @@ class GraphPanel(QFrame):
             card.setStyleSheet(f"QFrame#metric {{ background: {t.raised}; border: none; border-left: 3px solid "
                                f"{t.accent}; border-radius: 4px; }}")
             v = QVBoxLayout(card); v.setContentsMargins(14, 10, 14, 10); v.setSpacing(2)
-            a = QLabel(title.upper()); a.setObjectName("eyebrow")
+            a = QLabel(title.upper()); a.setObjectName("eyebrow"); a.setWordWrap(True)
             b = QLabel(f'<span style="font-family:{theme.SERIF};font-size:17pt;color:{t.text}">{value}</span>'
                        f'<span style="color:{t.text_dim};font-size:10pt"> {unit}</span>')
             b.setTextFormat(Qt.RichText)

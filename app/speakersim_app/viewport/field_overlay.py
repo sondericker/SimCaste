@@ -100,6 +100,14 @@ class FieldBar(QWidget):
         h.addWidget(self.pos)
         self.scale = QComboBox(); self.scale.addItems(["Inside scale", "Radiated scale"])
         h.addWidget(self.scale)
+        # narrow Design views (small screens, wide side docks): the drop-downs and the cut slider give way,
+        # never the buttons
+        for cb in (self.run, self.mode, self.scale):
+            cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(6)
+            cb.setMinimumWidth(60)
+            cb.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.pos.setFixedWidth(16777215); self.pos.setMinimumWidth(50); self.pos.setMaximumWidth(90)
         h.addStretch(1)
         # row 2: fine frequency
         h = row()

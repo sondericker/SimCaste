@@ -179,7 +179,8 @@ class CrossoverBox(QFrame):
         self.project = project
         xo = project.crossover or {}
         v = QVBoxLayout(self); v.setContentsMargins(0, 0, 0, 8)
-        self.on = QCheckBox("Use a crossover (channels of drivers)")
+        from ..wrapcheck import WrapCheckBox
+        self.on = WrapCheckBox("Use a crossover (channels of drivers)")
         self.on.setChecked(bool(xo.get("enabled") and xo.get("channels")))
         v.addWidget(self.on)
         from ..explain import tag

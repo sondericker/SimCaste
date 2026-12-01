@@ -105,7 +105,7 @@ class MainWindow(QMainWindow):
         self.d_setup = self._dock("Setup", self.setup, Qt.LeftDockWidgetArea)
         self.tabifyDockWidget(self.d_tree, self.d_setup)
         self.tree.setMinimumWidth(240)
-        self.setup.setMinimumWidth(280)
+        self.setup.setMinimumWidth(340)  # Windows fonts: "Mark a port opening" needs ~285 px + card margins
         self.inspector.setMinimumWidth(270)
         self.tree.runAction.connect(self._run_action)
         self.resizeDocks([self.d_tree, self.d_insp], [350, 360], Qt.Horizontal)

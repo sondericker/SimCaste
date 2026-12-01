@@ -19,7 +19,7 @@ SETTING = "tour/hide"
 # (image, eyebrow, title, body html)
 PAGES = [
     ("__logo__", "WELCOME", "Welcome to SimCaste",
-     "SimCaste designs loudspeaker enclosures and then <b>simulates the real acoustics</b>: the air inside and around "
+     "SimCaste is a loudspeaker <b>design, simulation and measurement</b> suite. It designs enclosures, then <b>simulates the real acoustics</b>: the air inside and around "
      "the enclosure is solved in 3D, so ports, folded quarter-wave lines, para-flex designs, baffle edges and "
      "directivity all come out of the physics. No guessing.<br><br>"
      "This tour takes about a minute. You can open it again any time from <b>Help ▸ Welcome tour</b>."),

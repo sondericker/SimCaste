@@ -1,6 +1,6 @@
 # SimCaste
 
-Loudspeaker design and acoustic simulation by **Subcaste Sound**.
+The loudspeaker design, simulation and measurement suite by **Subcaste Sound**.
 
 ## Run it
 ```
