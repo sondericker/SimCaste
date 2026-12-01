@@ -112,6 +112,7 @@ The Results view of the Simulate workspace (the old Analyze tab). It shows one r
 - **Pick graphs** from the catalog: response, phase, group delay, spinorama, polar maps, impedance, excursion, port air speed, maximum SPL, impulse, waterfall and more. Every graph has its own explanation (click it, press F1).
 - **Compare runs**: tick other runs under "Compare with"; "overlays as differences" shows exactly what changed.
 - **Use the tools** on each graph: A|B cursors, peak finding, band statistics, a reference line, markers.
+- **Hide a trace** by clicking its entry in a graph's legend: it disappears from every graph (a driver or port everywhere it appears, a compared run as a whole) and from the readouts and tools. Click the greyed entry to bring it back.
 - **Change the drive live**: levels, delay, polarity and filters per driver, or the crossover. The graphs update instantly; no new simulation is needed because SimCaste stores what each driver does per volt.
 - **Export** graphs, curves (FRD/ZMA for crossover tools) or a PDF report.
 

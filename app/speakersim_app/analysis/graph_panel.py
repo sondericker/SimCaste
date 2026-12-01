@@ -314,6 +314,13 @@ class GraphPanel(QFrame):
                 vb2.setYRange(*spec.yrange_right, padding=0.02)
         X = (lambda x: np.log10(x)) if spec.xlog else (lambda x: x)  # noqa: E731
         self._curves = []
+        self._tokens = None
+        hidden = self.session.hidden
+        hidden_curves = []   # still used for the axis ranges when every curve of the graph is hidden
+        try:   # a click on a legend entry hides/shows that trace on every graph (and in the readouts)
+            pi.legend.sigSampleClicked.connect(self._legend_clicked)
+        except Exception:  # noqa: BLE001
+            pass
         primary = dsets[0]
         prim_main = None
         diff = self.session.view.difference and len(dsets) > 1
@@ -333,6 +340,7 @@ class GraphPanel(QFrame):
                         name = f"Δ {c.name} · {ds.label} − primary"
                 col = color if isinstance(color, str) else pk.series_color(color)
                 p = pk.pen(color=col, width=width, style=style)
+                key = self._trace_key(c.name, ds)
                 if c.right and vb2 is not None:
                     item = pg.PlotDataItem(X(np.asarray(c.x)), y, pen=p, name=name)
                     vb2.addItem(item)
@@ -343,7 +351,14 @@ class GraphPanel(QFrame):
                         qc = QColor(col); qc.setAlpha(16)
                         kw = dict(fillLevel=float(np.nanmin(y)) - 40, brush=pg.mkBrush(qc))
                     item = pi.plot(np.asarray(c.x), y, pen=p, name=name, **kw)
+                item._trace_key = key
+                if key in hidden:   # hidden on another graph (or here): stays in the legend, greyed out
+                    item.setVisible(False)
+                    hidden_curves.append((Curve(name, np.asarray(c.x), y, col, db=c.db, main=c.main), c.right))
+                    continue        # ...and out of the readouts and tools
                 self._curves.append((Curve(name, np.asarray(c.x), y, col, db=c.db, main=c.main), c.right))
+        ranging = self._curves or hidden_curves   # axes keep their range when every curve is hidden
+        _keep, self._curves = self._curves, ranging
         # decorations
         for (yv, lab, col) in spec.hlines:
             pk.add_xmax_line(pi, yv, lab, col or t.text_dim)
@@ -378,6 +393,16 @@ class GraphPanel(QFrame):
         if spec.equal_aspect:
             pi.getViewBox().setAspectLocked(True)
         self._install_tools(pi, X, prim_main)
+        self._curves = _keep   # readouts and tools see only the visible curves
+        if not _keep and ranging:   # every curve hidden: pyqtgraph's auto-range ignores hidden items
+            xs = [np.asarray(c.x, float) for c, _ in ranging if len(c.x)]
+            if xs:
+                pi.setXRange(X(float(min(x.min() for x in xs))), X(float(max(x.max() for x in xs))), padding=0.02)
+            ys = [np.asarray(c.y, float).ravel() for c, right in ranging if not right]
+            ys = np.concatenate(ys) if ys else np.zeros(0)
+            ys = ys[np.isfinite(ys)]
+            if ys.size and not spec.yrange:
+                pi.setYRange(float(ys.min()), float(ys.max()), padding=0.08)
 
     # ------------------------------------------------------------------ tools
     def _install_tools(self, pi, X, prim_main):
@@ -519,6 +544,34 @@ class GraphPanel(QFrame):
 
     def _fy(self, v, right=False, fmt="{:.2f}"):
         return _with_unit(v, getattr(self, "_yu_r" if right else "_yu", ""), fmt)
+
+    # ------------------------------------------------------------------ hiding traces on all graphs
+    def _trace_key(self, name, ds):
+        """What a legend click hides everywhere: a compared run as a whole; else the source the curve belongs to
+        (a driver or a port/line probe, which appears in SPL, impedance, excursion... under different curve
+        names); else the curve's own name (e.g. 'Total')."""
+        if not ds.primary:
+            return f"run:{ds.label}"
+        if self._tokens is None:
+            toks = []
+            doc = self.session.doc
+            if doc is not None:
+                toks += [d.label for d in doc.project.drivers]
+                try:
+                    from speakersim.project.pipeline import probes_for
+                    toks += [pr.name for pr in probes_for(doc.project)]
+                except Exception:  # noqa: BLE001
+                    pass
+            self._tokens = sorted({t for t in toks if t}, key=len, reverse=True)
+        for tok in self._tokens:
+            if tok in name:
+                return f"src:{tok}"
+        return f"curve:{name}"
+
+    def _legend_clicked(self, item):
+        key = getattr(item, "_trace_key", None)
+        if key:   # pyqtgraph already toggled the item: apply the new state to every graph
+            self.session.set_hidden(key, not item.isVisible())
 
     def _update_readout(self, *_):
         t = theme.current()

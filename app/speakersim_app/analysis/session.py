@@ -49,10 +49,13 @@ class AnalysisSession(QObject):
         self.opts = AnalysisOptions()
         self.view = ViewOptions()
         self.markers: list[dict] = []  # {graph, label, x, y, curve}
+        self.hidden: set[str] = set()  # trace keys hidden on EVERY graph (see GraphPanel._trace_key)
         self._cache: dict = {}
 
     # ------------------------------------------------------------------ setup
     def set_document(self, doc, run_id=None):
+        if doc is not self.doc:
+            self.hidden.clear()      # hidden traces belong to one project
         self.doc = doc
         self._cache.clear()
         runs = [r.id for r in doc.project.runs] if doc else []
@@ -73,6 +76,14 @@ class AnalysisSession(QObject):
     def invalidate(self):
         """Drive settings or analysis options changed."""
         self._cache.clear()
+        self.changed.emit()
+
+    def set_hidden(self, key: str, hidden: bool):
+        """Hide or show one trace (a source, a compared run, or a named curve) on all graphs at once."""
+        if hidden:
+            self.hidden.add(key)
+        else:
+            self.hidden.discard(key)
         self.changed.emit()
 
     def set_view(self, **kw):
