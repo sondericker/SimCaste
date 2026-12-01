@@ -25,6 +25,8 @@ def main(argv=None):
     ap.add_argument("--mode", choices=["design", "crossover", "simulate", "analysis", "measure"], help="start in this mode")
     ap.add_argument("--audio-check", action="store_true",
                     help="list the audio devices measurements can use, then exit (nothing is played)")
+    ap.add_argument("--gpu-check", metavar="OUT.txt",
+                    help="detect the optional NVIDIA GPU add-on, write the result to this file, then exit")
     ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")
     ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
     ap.add_argument("--help-topic", metavar="KEY",
@@ -38,6 +40,13 @@ def main(argv=None):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SubcasteSound.SimCaste")
         except Exception:
             pass
+    if a.gpu_check:  # the frozen app has no console: write the result to a file (used by the build smoke test)
+        from speakersim.fem import gpu
+        st = gpu.status()
+        with open(a.gpu_check, "w", encoding="utf-8") as fh:
+            fh.write(("GPU OK: " if st["available"] else "GPU unavailable: ")
+                     + (f"{st['device']} ({st['memory_gb']:.0f} GB)" if st["available"] else st["reason"]) + "\n")
+        return 0 if st["available"] else 1
     if a.audio_check:
         from speakersim.measure import capture
         try:

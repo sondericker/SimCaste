@@ -185,18 +185,40 @@ def probes_for(project: Project) -> list:
 
 # ------------------------------------------------------------------ run
 def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: int | None = None,
-        lib: DriverLibrary | None = None) -> RunRecord:
-    """Build, mesh, solve and store a run inside the document (not saved to disk)."""
+        lib: DriverLibrary | None = None, solver: str = "cpu") -> RunRecord:
+    """Build, mesh, solve and store a run inside the document (not saved to disk).
+    solver: "cpu", or "gpu" to factorise on an NVIDIA GPU when the optional add-on works (else CPU)."""
+    import logging
+    log = logging.getLogger("speakersim.run")
     from ..fem.simulation import log_frequencies, run_sweep
     from ..fem.solver import FEMModel, Source
 
     t0 = time.time()
     p = doc.project
     placements, drivers = resolve_drivers(p, lib)
+    log.info("simulating '%s': %d driver(s), %s enclosure", p.name, len(placements),
+             p.enclosure.params.get("type", p.enclosure.kind) if p.enclosure.kind == "wizard" else p.enclosure.kind)
+    log.info("meshing the air inside and around the enclosure (up to %.0f Hz)...", p.mesh.f_max)
+    tm = time.time()
     mesh = build_mesh(doc, placements, progress)
+    log.info("mesh ready in %.1f s: %s tetrahedra, %s vertices", time.time() - tm, f"{len(mesh.tets):,}",
+             f"{len(mesh.points):,}")
     progress("assemble", 0.0, "assembling FEM matrices")
+    ta = time.time()
     model = FEMModel(mesh, [Source(pl, d, i) for i, (pl, d) in enumerate(zip(placements, drivers))],
                      order=p.sweep.order, boundary_losses=p.sweep.boundary_losses)
+    log.info("assembled the FEM system in %.1f s: %s unknowns%s", time.time() - ta, f"{model.ndofs:,}",
+             ", with boundary-layer losses" if p.sweep.boundary_losses else "")
+    if solver == "gpu":
+        from ..fem import gpu
+        st = gpu.status()
+        if st["available"]:
+            model.backend = "gpu"
+            log.info("solver: NVIDIA GPU (%s, %.0f GB)", st["device"], st["memory_gb"])
+        else:
+            log.info("solver: CPU (GPU requested, but %s)", st["reason"] or "not available")
+    else:
+        log.info("solver: CPU (SuperLU, threaded)")
     progress("assemble", 1.0, f"{model.ndofs} degrees of freedom")
     freqs = log_frequencies(p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave)
     obs = observation_for(p, placements, mesh)
@@ -215,6 +237,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                       probes=probes_for(p))
     if hybrid:
         sweep = _add_analytic(sweep, freqs, cut, placements, obs, mesh)
+    log.info("storing results")
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")
     sweep.save(doc.results_dir(rec.id))

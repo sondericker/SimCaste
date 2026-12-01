@@ -31,16 +31,16 @@ class JobRunner(QObject):
     def running(self) -> bool:
         return self.job is not None and self.job.running
 
-    def start(self, doc, name=None, workers=None):
-        self.job = SimulationJob(doc, name=name, workers=workers)
+    def start(self, doc, name=None, workers=None, solver="cpu"):
+        self.job = SimulationJob(doc, name=name, workers=workers, solver=solver)
         self.job.start()
         self._t0 = time.time()
         self._solve_t0 = None
         self.timer.start()
         self.progress.emit(0.0, "starting simulation process")
 
-    def start_sweep(self, doc, path, vals, names, workers=None):
-        self.job = ParamSweepJob(doc, path, vals, names, workers=workers)
+    def start_sweep(self, doc, path, vals, names, workers=None, solver="cpu"):
+        self.job = ParamSweepJob(doc, path, vals, names, workers=workers, solver=solver)
         self.job.start()
         self._t0 = time.time()
         self._solve_t0 = None

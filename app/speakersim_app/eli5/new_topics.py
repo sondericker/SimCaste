@@ -424,3 +424,27 @@ add("field:play", "Pause or play the pressure animation (dragging the cone-cycle
 The animation steps 2° at a time, about 6 seconds per cycle, so you can follow the waves move. Dragging the cycle slider pauses it automatically.
 """)
 related("field:play", "field:phase", "field:show", "field:sweep")
+
+
+add("sim:gpu", "Run the solver's heavy step on an NVIDIA graphics card: often 5-100x faster, same accuracy.", """
+## What it does
+Every frequency group of a simulation needs one big sparse factorisation (a way of preparing the huge equation
+system so it can be solved quickly). With the GPU switch on, that step runs on the NVIDIA card using NVIDIA's cuDSS
+solver; the rest (assembling the equations, the iterative refinement at each frequency, the far field) stays on
+the processor. Everything is computed in full double precision, so the results are the same as on the CPU.
+
+## How much faster
+On the para-flex sub example (23,000 unknowns) one factorisation takes about 35 s on the CPU and 0.3 s on an
+RTX 4070 Ti; the whole run drops from about 63 s to about 19 s (meshing and saving don't change). The bigger the
+mesh, the bigger the gain.
+
+## What you need
+- An NVIDIA graphics card (GeForce RTX or similar) with an up-to-date driver.
+- The "NVIDIA GPU acceleration" option in the SimCaste installer (ticked by default). It contains NVIDIA's CUDA
+  and cuDSS libraries, about 1 GB; on a computer without an NVIDIA card you can untick it to save the space.
+
+## Good to know
+- If the card runs out of memory on a very large mesh, SimCaste finishes the run on the CPU automatically and
+  says so in the console.
+- macOS and computers without an NVIDIA card simply use the CPU.
+""")

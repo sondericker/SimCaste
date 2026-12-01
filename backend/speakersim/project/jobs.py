@@ -51,12 +51,14 @@ def _exit_worker(q, code=0):
         os._exit(code)
 
 
-def _child(workdir: str, name: str | None, workers: int | None, q):
+def _child(workdir: str, name: str | None, workers: int | None, q, solver: str = "cpu"):
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
     root = logging.getLogger()
     root.addHandler(h)
     root.setLevel(logging.INFO)
+    for noisy in ("skfem", "matplotlib", "nvmath"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         from . import pipeline
         wd = Path(workdir)
@@ -64,7 +66,7 @@ def _child(workdir: str, name: str | None, workers: int | None, q):
         doc.workdir, doc.path = wd, None
         doc.project = Project.from_dict(json.loads((wd / PROJECT_JSON).read_text(encoding="utf-8")))
         doc.close = lambda: None  # never delete the parent's folder from the child
-        rec = pipeline.run(doc, name=name, workers=workers,
+        rec = pipeline.run(doc, name=name, workers=workers, solver=solver,
                            progress=lambda s, f, t: q.put(("progress", s, float(f), t)))
         q.put(("done", rec.__dict__))
     except BaseException as e:  # noqa: BLE001 - report everything to the parent
@@ -72,13 +74,15 @@ def _child(workdir: str, name: str | None, workers: int | None, q):
     _exit_worker(q)
 
 
-def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int | None, q):
+def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int | None, q, solver: str = "cpu"):
     """One worker process runs every step of a parameter sweep in turn."""
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
     root = logging.getLogger()
     root.addHandler(h)
     root.setLevel(logging.INFO)
+    for noisy in ("skfem", "matplotlib", "nvmath"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         from . import param_sweep, pipeline
         wd = Path(workdir)
@@ -91,7 +95,7 @@ def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int 
             doc.project = param_sweep.variant(base, path, v)
             q.put(("step", i, n, name))
             try:
-                rec = pipeline.run(doc, name=name, workers=workers,
+                rec = pipeline.run(doc, name=name, workers=workers, solver=solver,
                                    progress=lambda s, f, t, i=i: q.put(("progress", s, float(f), f"[{i + 1}/{n}] {t}")))
             except Exception as e:  # noqa: BLE001 - an impossible step (e.g. port too long) is skipped
                 q.put(("log", "WARNING", f"{name}: skipped ({e})"))
@@ -106,10 +110,12 @@ def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int 
 class SimulationJob:
     """Start with .start(); poll() returns new messages (non-blocking)."""
 
-    def __init__(self, doc: ProjectDocument, name: str | None = None, workers: int | None = None):
+    def __init__(self, doc: ProjectDocument, name: str | None = None, workers: int | None = None,
+                 solver: str = "cpu"):
         self.doc = doc
         self.name = name
         self.workers = workers
+        self.solver = solver
         self._ctx = mp.get_context("spawn")
         self.q = self._ctx.Queue()
         self.proc = None
@@ -121,8 +127,8 @@ class SimulationJob:
     def start(self):
         (self.doc.workdir / PROJECT_JSON).write_text(json.dumps(self.doc.project.to_dict(), indent=2),
                                                      encoding="utf-8")
-        self.proc = self._ctx.Process(target=_child, args=(str(self.doc.workdir), self.name, self.workers, self.q),
-                                      daemon=True)
+        self.proc = self._ctx.Process(target=_child, args=(str(self.doc.workdir), self.name, self.workers, self.q,
+                                                           self.solver), daemon=True)
         self.proc.start()
 
     @property
@@ -189,8 +195,9 @@ class SimulationJob:
 class ParamSweepJob(SimulationJob):
     """Runs the project once per value of one parameter (see project.param_sweep)."""
 
-    def __init__(self, doc: ProjectDocument, path: str, vals: list, names: list, workers: int | None = None):
-        super().__init__(doc, None, workers)
+    def __init__(self, doc: ProjectDocument, path: str, vals: list, names: list, workers: int | None = None,
+                 solver: str = "cpu"):
+        super().__init__(doc, None, workers, solver)
         self.path, self.vals, self.names = path, list(vals), list(names)
 
     def start(self):
@@ -198,5 +205,5 @@ class ParamSweepJob(SimulationJob):
                                                      encoding="utf-8")
         self.proc = self._ctx.Process(target=_child_sweep,
                                       args=(str(self.doc.workdir), self.path, self.vals, self.names, self.workers,
-                                            self.q), daemon=True)
+                                            self.q, self.solver), daemon=True)
         self.proc.start()

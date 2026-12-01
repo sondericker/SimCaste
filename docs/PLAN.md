@@ -534,3 +534,16 @@ operation for the whole simulation, and how FEM works.
   New drivers from official pages: B&C 21SW152, 21DS115, 18DS115, 18TBW100, 15TBW100; Eighteen Sound 21NLW9601.
   Published designs now 19, incl. double 21SW152 and quad 18NLW9601 / 21DS115 (per-driver published volume x n,
   tuning as published; slot sized from the quiet round-port area). Validation re-run: both pass.
+
+## Session 2026-12-01 (Windows): GPU solver, live console, tagline
+- **GPU solver (NVIDIA, optional).** `fem/gpu.py` runs cuDSS through nvmath-python, complex128; it is a drop-in for SuperLU behind `FEMModel.factor()`, with `FEMModel.backend = "gpu"`.
+  - Benchmark, para-flex sub (23k unknowns, RTX 4070 Ti): 35 s → 0.34 s per factorisation; the whole run 63 s → 19 s; results identical to 2.5e-10 dB.
+  - On the GPU, sweeps use at most 4 threads and GPU calls are serialised by a lock. If a GPU factorisation fails (for example out of memory), the run continues on the CPU.
+  - The solver choice flows from Settings ▸ Simulation ("Use the NVIDIA GPU", default on) → `JobRunner` → `SimulationJob(solver=)` → `pipeline.run(solver=)`. Timings record `backend`, and the Simulate page learns its speed separately for CPU and GPU.
+- **Packaging decision (user, 2026-12-01).** There is one installer. The NVIDIA libraries (about 1 GB) are its optional, default-on component "NVIDIA GPU acceleration", installed to `<app>\gpu`.
+  - `tools/build_gpu_addon.py` assembles them into `dist/SimCaste/gpu` after PyInstaller, and the spec excludes nvmath/cuda/nvidia from the main app.
+  - Pins are in `requirements-gpu.txt`. CLAUDE.md records this as an approved licensing exception.
+  - `SimCaste.exe --gpu-check out.txt` writes the detection result, and the build runs it as a smoke test.
+- **Live console** on the Simulate page. It shows the worker process's log stream: mesh size, assembly, the solver used, each factorisation with its time, GMRES iterations per group, and the finish. skfem/nvmath chatter is muted. The page scrolls to the console when a run starts.
+- **Tagline:** "Loudspeaker Design · Simulation · Measurement" ("the loudspeaker design, simulation and measurement suite").
+- **Windows layout fixes:** `WrapCheckBox` (check boxes whose labels wrap), wrapping setup-card titles, setup dock minimum width 340, shrinkable pressure-bar controls.

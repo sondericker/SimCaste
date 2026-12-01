@@ -25,6 +25,7 @@ Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sou
 
 ## Rules
 - **Licensing:** permissive or LGPL dependencies only. Never GPL (no gmsh, scikit-umfpack, electroacPy). Pin exact versions in `requirements.txt`.
+  - **Approved exception (user decision 2026-12-01):** NVIDIA's redistributable CUDA runtime, cuBLAS/cuBLASLt, nvJitLink and cuDSS (via `nvmath-python`) for optional GPU acceleration. They are never in the main app folder: `tools/build_gpu_addon.py` puts them in `dist/SimCaste/gpu`, the installer offers them as the optional (default-on) "NVIDIA GPU acceleration" component, and the PyInstaller spec excludes them. Pins in `requirements-gpu.txt`. Use is switched in Settings ▸ Simulation; `fem/gpu.py` detects them and falls back to the CPU.
 - **Units:** the engine is SI internally; the UI shows the user's units (default inches).
 - **Drivers:** never invent T/S data and present it as real. Placeholder entries are marked `"generic": true`; real ones cite their datasheet in `source`.
 - **Engine changes:** re-run both validation scripts after any engine change. The sealed fc and ported fb must still match the analytic model (within ~2%).

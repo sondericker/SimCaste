@@ -139,9 +139,21 @@ class FEMModel:
             A = A + B * (1j * k / RHO0)
         return A.tocsc()
 
+    backend = "cpu"  # "gpu": factorise with cuDSS (optional NVIDIA add-on, see fem/gpu.py)
+
     def factor(self, f: float):
         """Sparse LU of the system at f (used directly, or as a preconditioner for nearby f)."""
-        return spla.splu(sp.csc_matrix(self.system(f), dtype=complex), permc_spec="MMD_AT_PLUS_A")
+        A = self.system(f)
+        if self.backend == "gpu":
+            try:
+                from .gpu import GpuLU
+                return GpuLU(A)
+            except Exception as e:  # noqa: BLE001 - e.g. out of GPU memory: finish the run on the CPU
+                import logging
+                logging.getLogger("speakersim.solver").warning(
+                    "GPU factorisation failed (%s: %s); continuing on the CPU", type(e).__name__, e)
+                self.backend = "cpu"
+        return spla.splu(sp.csc_matrix(A, dtype=complex), permc_spec="MMD_AT_PLUS_A")
 
     def rhs(self, f: float):
         w = 2 * np.pi * f
@@ -195,6 +207,12 @@ class FEMModel:
             else:
                 rhs[:, j] = 1j * w * (self.load[f"front_{i}"] - self.load[f"back_{i}"])
         t0 = time.time()
+        if self.backend == "gpu":
+            lu = self.factor(f)
+            P = np.column_stack([lu.solve(rhs[:, j]) for j in range(rhs.shape[1])])
+            if hasattr(lu, "free"):
+                lu.free()
+            return P, time.time() - t0
         P = solve_complex(A, rhs)
         return P, time.time() - t0
 

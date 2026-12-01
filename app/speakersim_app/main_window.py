@@ -39,6 +39,7 @@ class MainWindow(QMainWindow):
         self.runner = JobRunner(self)
         self.runner.progress.connect(self._on_progress)
         self.runner.log.connect(lambda lvl, m: self.log_panel.append(lvl, m))
+        self.runner.log.connect(lambda lvl, m: self.simulate.console_line(lvl, m))
         self.runner.finished.connect(self._on_run_finished)
         self.runner.failed.connect(self._on_run_failed)
         self.runner.sweepFinished.connect(self._on_sweep_finished)
@@ -1001,8 +1002,11 @@ class MainWindow(QMainWindow):
         self.set_mode("simulate")
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
         self.log_panel.append("INFO", f"starting simulation of '{p.name}'")
+        from .panels.preferences import solver_choice
+        solver = solver_choice()
         self.simulate.run_started("Starting the simulation…")
-        self.runner.start(self.doc)
+        self.simulate.console_line("INFO", f"starting '{p.name}' ({'NVIDIA GPU' if solver == 'gpu' else 'CPU'} solver)")
+        self.runner.start(self.doc, solver=solver)
 
     def parameter_sweep(self):
         if self.runner.running:
@@ -1020,9 +1024,13 @@ class MainWindow(QMainWindow):
         path, label, vals, names = dlg.selection()
         self.set_mode("simulate")
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
+        from .panels.preferences import solver_choice
+        solver = solver_choice()
         self.simulate.run_started(f"Starting a sweep of {len(vals)} runs…")
+        self.simulate.console_line("INFO", f"parameter sweep: {label}, {len(vals)} runs "
+                                           f"({'NVIDIA GPU' if solver == 'gpu' else 'CPU'} solver)")
         self.log_panel.append("INFO", f"parameter sweep: {label}, {len(vals)} runs")
-        self.runner.start_sweep(self.doc, path, vals, names)
+        self.runner.start_sweep(self.doc, path, vals, names, solver=solver)
 
     def _on_sweep_finished(self, recs):
         self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)

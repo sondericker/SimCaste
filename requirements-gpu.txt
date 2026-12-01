@@ -1,0 +1,13 @@
+# Optional NVIDIA GPU acceleration (cuDSS sparse solver). Not part of the main app folder: tools/build_windows.ps1
+# copies the needed parts into dist/SimCaste/gpu and the installer offers them as the optional (default-on)
+# "NVIDIA GPU acceleration" component. NVIDIA's CUDA/cuBLAS/cuDSS libraries are free to redistribute but not open
+# source; bundling them was approved by the user (2026-12-01). Install into the venv to develop/test:
+#   .venv/Scripts/python -m pip install -r requirements-gpu.txt
+nvmath-python==1.0.1
+nvidia-cudss-cu12==0.8.0.10
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cuda-runtime-cu12==12.9.79
+nvidia-nvjitlink-cu12==12.9.86
+cuda-bindings==12.9.11
+cuda-core==1.3.1
+cuda-pathfinder==1.9.1

@@ -10,6 +10,8 @@ plus unit pressure fields at mesh vertices for a set of snapshot frequencies
 """
 from __future__ import annotations
 
+import logging
+
 import json
 import os
 import time
@@ -22,6 +24,8 @@ import numpy as np
 from ..constants import C0
 from .solver import FEMModel, Source
 
+
+log = logging.getLogger("speakersim.sweep")
 
 def log_frequencies(f_min: float, f_max: float, ppo: int = 24) -> np.ndarray:
     n = int(np.ceil(np.log2(f_max / f_min) * ppo)) + 1
@@ -217,6 +221,11 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
         return tf
 
     workers = workers or default_workers()
+    gpu = getattr(model, "backend", "cpu") == "gpu"
+    if gpu:
+        # one GPU does all factorisations (they take turns); a few CPU threads keep it busy with
+        # GMRES and far-field work without holding many factors in GPU memory at once
+        workers = min(workers, 4)
     if method == "auto":
         method = "cluster" if len(all_f) >= 8 else "direct"
     clusters = frequency_clusters(all_f, 0.5) if method == "cluster" else [[float(f)] for f in all_f]
@@ -227,6 +236,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
         clusters[big:big] = [c[:len(c) // 2], c[len(c) // 2:]]
     stats = {"factorisations": 0, "gmres_iterations": 0}
     done = [0]
+    log.info("solving %d frequencies (%.1f-%.1f Hz) in %d groups on %s, %d worker threads",
+             len(all_f), all_f[0], all_f[-1], len(clusters), "the GPU" if gpu else "the CPU", workers)
 
     def task(cluster):
         out = []
@@ -236,13 +247,23 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             out.append((cluster[0], tl, post(cluster[0], P)))
             return out
         t0 = time.time()
-        lu = model.factor(float(np.exp(np.mean(np.log(cluster)))))
+        fc = float(np.exp(np.mean(np.log(cluster))))
+        lu = model.factor(fc)
         stats["factorisations"] += 1
         tl0 = time.time() - t0
+        where = "GPU" if type(lu).__name__ == "GpuLU" else "CPU"
+        log.info("factorised at %.1f Hz on the %s in %.2f s; solving %d frequencies %.1f-%.1f Hz",
+                 fc, where, tl0, len(cluster), cluster[0], cluster[-1])
+        its = []
         for f in cluster:
             P, tl, it = model.solve_unit_fields_precond(f, lu)
             stats["gmres_iterations"] += it
+            its.append(it)
             out.append((f, tl + tl0 / len(cluster), post(f, P)))
+        if hasattr(lu, "free"):
+            lu.free()
+        log.info("group %.1f-%.1f Hz done: GMRES %s iterations", cluster[0], cluster[-1],
+                 "/".join(str(i) for i in its))
         return out
 
     t_lu = t_ff = 0.0  # summed over threads (CPU-ish seconds)
@@ -256,6 +277,9 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
                 if progress:
                     progress(done[0], len(all_f), f)
     timings = {"setup_s": model.setup_time, "lu_s": t_lu, "farfield_s": t_ff, "total_s": time.time() - t0,
-               "ndofs": int(model.ndofs), "workers": workers, "method": method, **stats}
+               "ndofs": int(model.ndofs), "workers": workers, "method": method,
+               "backend": getattr(model, "backend", "cpu"), **stats}
+    log.info("sweep finished in %.1f s (%d factorisations, %d GMRES iterations)", timings["total_s"],
+             stats["factorisations"], stats["gmres_iterations"])
     return SweepResult(freqs, [s.placement.label for s in srcs], [s.driver.kind for s in srcs], Za, D, H, obs,
                        snap_freqs, snaps, timings, model.mesh.summary(), probe_meta, G)

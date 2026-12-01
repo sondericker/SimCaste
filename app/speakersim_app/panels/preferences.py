@@ -19,6 +19,23 @@ def fem_fmax_default() -> float:
         return DEFAULT_FEM_FMAX
 
 
+def gpu_preference() -> bool:
+    """The user's GPU switch (default on: used whenever the GPU libraries and a card are present)."""
+    v = QSettings(COMPANY, PRODUCT).value("sim/gpu", True)
+    return v is True or str(v).lower() in ("true", "1", "yes")
+
+
+def solver_choice() -> str:
+    """'gpu' when the user allows it AND the GPU libraries work on this computer, else 'cpu'."""
+    if not gpu_preference():
+        return "cpu"
+    try:
+        from speakersim.fem import gpu
+        return "gpu" if gpu.status()["available"] else "cpu"
+    except Exception:  # noqa: BLE001
+        return "cpu"
+
+
 class PreferencesDialog(QDialog):
     def __init__(self, parent=None, project=None):
         super().__init__(parent)
@@ -51,6 +68,24 @@ class PreferencesDialog(QDialog):
             "but the run time and memory grow roughly with the frequency cubed: a 20 kHz 3D run can take hours.")
         note.setWordWrap(True); note.setStyleSheet(f"color:{theme.current().text_dim}")
         v.addWidget(note)
+        # ---- NVIDIA GPU (optional installer component)
+        from speakersim.fem import gpu
+        st = gpu.status()
+        v.addSpacing(10)
+        gh = QLabel("<b>Graphics card (GPU)</b>"); v.addWidget(gh)
+        self.gpu_cb = QCheckBox("Use the NVIDIA GPU for the 3D solver")
+        self.gpu_cb.setChecked(gpu_preference())
+        self.gpu_cb.setEnabled(st["available"])
+        v.addWidget(self.gpu_cb)
+        if st["available"]:
+            gtxt = (f"Detected: {st['device']} ({st['memory_gb']:.0f} GB). The heavy step of every frequency group "
+                    "(the sparse factorisation) runs on the card, typically 5-100x faster, with the same accuracy. "
+                    "If the card runs out of memory, the run finishes on the CPU automatically.")
+        else:
+            gtxt = (f"Not available: {st['reason'] or 'no NVIDIA GPU found'}. With an NVIDIA graphics card, run the "
+                    "SimCaste installer again and keep 'NVIDIA GPU acceleration' ticked, then restart SimCaste.")
+        gnote = QLabel(gtxt); gnote.setWordWrap(True); gnote.setStyleSheet(f"color:{theme.current().text_dim}")
+        v.addWidget(gnote)
         self.apply_cur = QCheckBox("Also apply to the open project")
         self.apply_cur.setVisible(project is not None)
         self.apply_cur.setChecked(project is not None)
@@ -61,10 +96,13 @@ class PreferencesDialog(QDialog):
         outer.addWidget(bb)
         from ..explain import tag
         tag(self.cut, "sweep:fem_fmax")
+        tag(self.gpu_cb, "sim:gpu")
 
     def _ok(self):
         val = float(self.cut.value())
         QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax", val)
+        if self.gpu_cb.isEnabled():
+            QSettings(COMPANY, PRODUCT).setValue("sim/gpu", self.gpu_cb.isChecked())
         self.audio.save()
         if self.project is not None and self.apply_cur.isChecked():
             self.project.sweep.fem_fmax = val

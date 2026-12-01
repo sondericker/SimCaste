@@ -512,3 +512,10 @@ _t("field:sweep", "Sweep",
 SHORT.update({"field:show": "Animate the pressure from the last run", "field:freq": "Pitch to look at",
               "field:mode": "Slice through the air or paint the walls", "field:scale": "What counts as full colour",
               "field:sweep": "Step through the frequencies"})
+
+
+_t("sim:gpu", "Use the NVIDIA GPU",
+   "A graphics card is a chip with thousands of tiny calculators. The hardest step of the simulation (solving a "
+   "huge set of equations at each group of frequencies) can run on it much faster than on the main processor.",
+   "On a typical para-flex run the solving step drops from about a minute to about ten seconds, with identical results.",
+   "Needs an NVIDIA card and the installer's 'NVIDIA GPU acceleration' option.")

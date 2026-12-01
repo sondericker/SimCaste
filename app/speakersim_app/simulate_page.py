@@ -36,10 +36,16 @@ def _hz(lo, hi, dec=0, step=None):
     return s
 
 
-def machine_speed() -> float:
-    """measured / predicted run time on this computer (learned from finished runs; 1 = the calibration machine)."""
+def _speed_key(backend: str) -> str:
+    return "sim/speed_gpu" if backend == "gpu" else "sim/speed"
+
+
+def machine_speed(backend: str = "cpu") -> float:
+    """measured / predicted run time on this computer (learned from finished runs; 1 = the calibration machine).
+    Learned separately for CPU and GPU runs (the GPU is many times faster)."""
     try:
-        return float(QSettings(COMPANY, PRODUCT).value("sim/speed", 1.0))
+        default = 1.0 if backend == "cpu" else 0.3
+        return float(QSettings(COMPANY, PRODUCT).value(_speed_key(backend), default))
     except (TypeError, ValueError):
         return 1.0
 
@@ -52,10 +58,12 @@ def learn_speed(timings: dict) -> None:
         if nd <= 0 or nf <= 0 or wall <= 0:
             return
         pred = est.seconds(nd, nf, float(timings.get("analytic_freqs") or 0), 1.0)[0]
-        ratio = min(max(wall / pred, 0.1), 10.0)
+        ratio = min(max(wall / pred, 0.02), 10.0)
+        backend = timings.get("backend", "cpu")
+        key = _speed_key(backend)
         s = QSettings(COMPANY, PRODUCT)
-        old = machine_speed()
-        s.setValue("sim/speed", 0.5 * old + 0.5 * ratio if s.contains("sim/speed") else ratio)
+        old = machine_speed(backend)
+        s.setValue(key, 0.5 * old + 0.5 * ratio if s.contains(key) else ratio)
     except Exception:  # noqa: BLE001
         pass
 
@@ -202,6 +210,23 @@ class SimulatePage(QScrollArea):
         c3.layout().addLayout(prow)
         self.p_last = _label("", "dim")
         c3.layout().addWidget(self.p_last)
+        # live console: what the solver is doing right now (meshing, each factorisation, GMRES, far field)
+        from PySide6.QtGui import QFont, QFontDatabase
+        from PySide6.QtWidgets import QPlainTextEdit
+        chead = QHBoxLayout()
+        self.c_title = _label("Console", "eyebrow", False)
+        self.c_toggle = QPushButton("Hide"); self.c_toggle.setAutoDefault(False); self.c_toggle.setFlat(True)
+        self.c_toggle.clicked.connect(self._toggle_console)
+        chead.addWidget(self.c_title); chead.addStretch(1); chead.addWidget(self.c_toggle)
+        c3.layout().addLayout(chead)
+        self.console = QPlainTextEdit(); self.console.setReadOnly(True)
+        self.console.setMaximumBlockCount(3000)
+        self.console.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        mono = QFontDatabase.systemFont(QFontDatabase.FixedFont); mono.setPointSizeF(9.0)
+        self.console.setFont(mono)
+        self.console.setMinimumHeight(180)
+        self.console.setPlaceholderText("Messages from the solver appear here while a simulation runs.")
+        c3.layout().addWidget(self.console)
         col.addWidget(c3)
         col.addStretch(1)
         self.setWidget(host)
@@ -377,7 +402,9 @@ class SimulatePage(QScrollArea):
             nd = None
             self.e_mesh.setText(f"measuring… · cells up to {fmt_len(h, p.units)}")
         if nd:
-            speed = machine_speed()
+            from .panels.preferences import solver_choice
+            backend = solver_choice()
+            speed = machine_speed(backend)
             e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed)
             self._est_total = e
             self.e_time.setText(f"<b>about {est.fmt_duration(e)}</b> <span style='color:{t.text_dim}'>"
@@ -387,9 +414,11 @@ class SimulatePage(QScrollArea):
             lab, lvl = est.complexity(e)
             col = {"ok": t.ok, "warn": t.warn, "error": t.error}[lvl]
             self.e_cplx.setText(f'<span style="color:{col}">●</span> {lab}')
-            learned = QSettings(COMPANY, PRODUCT).contains("sim/speed")
-            self.e_note.setText(("Estimates are tuned to this computer from your earlier runs." if learned else
-                                 "Estimates improve after your first run on this computer.")
+            learned = QSettings(COMPANY, PRODUCT).contains(_speed_key(backend))
+            on = "the NVIDIA GPU" if backend == "gpu" else "the CPU"
+            self.e_note.setText((f"Solving on {on}. " + ("Estimates are tuned to this computer from your earlier runs."
+                                                         if learned else
+                                                         "Estimates improve after your first run on this computer."))
                                 + (" Large: close other apps first." if mem > 6 else ""))
         else:
             self._est_total = None
@@ -438,7 +467,41 @@ class SimulatePage(QScrollArea):
         if self.doc is not None:
             self._update_ready()
 
+    def _toggle_console(self):
+        vis = not self.console.isVisible()
+        self.console.setVisible(vis)
+        self.c_toggle.setText("Hide" if vis else "Show")
+
+    QUIET = ("skfem", "matplotlib", "PIL", "numba", "nvmath")
+
+    def _show_console(self):
+        """Scroll the page down so the progress bar and console are on screen."""
+        sb = self.verticalScrollBar()
+        sb.setValue(sb.maximum())
+        self._scrolled = True
+
+    def console_line(self, level, msg):
+        """Append one solver message (also called for the log stream of the worker process)."""
+        if self._running and not getattr(self, "_scrolled", True):
+            self._show_console()
+        name = msg.split(":", 1)[0]
+        if name.startswith(self.QUIET):
+            return
+        text = msg.split(": ", 1)[1] if msg.startswith("speakersim.") and ": " in msg else msg
+        t = theme.current()
+        col = {"WARNING": t.warn, "ERROR": t.error, "OK": t.ok}.get(level, t.text)
+        stamp = time.strftime("%H:%M:%S")
+        el = f"+{time.time() - self._t0:5.1f}s " if getattr(self, "_t0", None) and self._running else ""
+        import html as _h
+        self.console.appendHtml(f'<span style="color:{t.text_dim}">{stamp} {el}</span>'
+                                f'<span style="color:{col}">{_h.escape(text)}</span>')
+
     def run_started(self, label="Starting…"):
+        self.console.clear()
+        self.console.setVisible(True); self.c_toggle.setText("Hide")
+        # bring the progress bar and console into view (they sit below the settings cards)
+        self._scrolled = False
+        QTimer.singleShot(300, self._show_console)
         self._t0 = time.time()
         self._t_solve0 = None
         self.bar.setValue(0)
@@ -476,6 +539,9 @@ class SimulatePage(QScrollArea):
         self.p_time.setText(txt)
 
     def run_finished(self, rec):
+        tm = rec.timings or {}
+        self.console_line("OK", f"finished '{rec.name}' in {est.fmt_duration(tm.get('wall_s', 0) or 0)} "
+                                f"({tm.get('ndofs', 0):,} unknowns, {tm.get('backend', 'cpu').upper()} solver)")
         self._clock.stop()
         self.bar.setValue(1000)
         tm = rec.timings
@@ -485,6 +551,7 @@ class SimulatePage(QScrollArea):
         self._update_estimate()
 
     def run_failed(self, msg):
+        self.console_line("ERROR", msg)
         self._clock.stop()
         self.p_stage.setText(msg)
         self.p_time.setText("")

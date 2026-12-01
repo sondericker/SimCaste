@@ -24,8 +24,22 @@ WizardStyle=modern
 ChangesAssociations=yes
 PrivilegesRequiredOverridesAllowed=dialog
 
+[Types]
+Name: "full"; Description: "SimCaste with NVIDIA GPU acceleration"
+Name: "compact"; Description: "SimCaste only"
+Name: "custom"; Description: "Custom"; Flags: iscustom
+
+[Components]
+Name: "main"; Description: "SimCaste"; Types: full compact custom; Flags: fixed
+#ifexist "..\dist\SimCaste\gpu\NVIDIA-LICENSES.txt"
+Name: "gpu"; Description: "NVIDIA GPU acceleration for the 3D solver (about 1 GB; needs an NVIDIA graphics card, unused otherwise)"; Types: full
+#endif
+
 [Files]
-Source: "..\dist\SimCaste\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\SimCaste\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Excludes: "\gpu\*"; Components: main
+#ifexist "..\dist\SimCaste\gpu\NVIDIA-LICENSES.txt"
+Source: "..\dist\SimCaste\gpu\*"; DestDir: "{app}\gpu"; Flags: recursesubdirs ignoreversion createallsubdirs; Components: gpu
+#endif
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\SimCaste.exe"
@@ -43,3 +57,7 @@ Root: HKA; Subkey: "Software\Classes\SubcasteSound.SimCaste.Project\shell\open\c
 
 [Run]
 Filename: "{app}\SimCaste.exe"; Description: "Launch SimCaste"; Flags: nowait postinstall skipifsilent
+
+[InstallDelete]
+; deselecting the GPU component on an update removes the old copy
+Type: filesandordirs; Name: "{app}\gpu"; Components: not gpu

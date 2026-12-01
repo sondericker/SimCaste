@@ -44,7 +44,8 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hidden,
-    excludes=["tkinter", "pytest", "IPython", "notebook", "PyQt5", "PyQt6"],
+    # the NVIDIA GPU packages ship only in the separate GPU add-on (not open source: never in the main app)
+    excludes=["tkinter", "pytest", "IPython", "notebook", "PyQt5", "PyQt6", "nvmath", "cuda", "nvidia", "cutensor"],
     # all platforms: netgen's metadata-based OCCT loader points outside the frozen app
     # (KeyError 'tkernel'); the bundled libTK* resolve via the app folder / @rpath instead
     runtime_hooks=[os.path.join(SPECPATH, "rthook_netgen.py")],
