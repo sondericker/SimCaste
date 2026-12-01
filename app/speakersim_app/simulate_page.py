@@ -444,6 +444,11 @@ class SimulatePage(QScrollArea):
         items = preflight.checks(self.doc.project, self._lib)
         errors = [m for l, m, _ in items if l == "error"]
         warns = [m for l, m, _ in items if l == "warn"]
+        p = self.doc.project
+        if len(p.drivers) > 1 and not (p.crossover or {}).get("enabled"):
+            warns.append("No crossover yet: every driver will play the full range in the results. Design it on the "
+                         "Crossover page first, or afterwards (the 3D simulation doesn't depend on it, so the graphs "
+                         "update instantly when you add one).")
         if errors:
             self.ready.setText(f'<span style="color:{t.error}">✖ Not ready: </span>' + " ".join(errors))
         elif warns:

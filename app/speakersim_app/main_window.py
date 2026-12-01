@@ -80,6 +80,7 @@ class MainWindow(QMainWindow):
         from .crossover.workspace import CrossoverWorkspace
         self.crossover = CrossoverWorkspace()
         self.crossover.changed.connect(self._crossover_changed)
+        self.crossover.navigate.connect(self.set_mode)
         self.stack.addWidget(self.crossover)
         self._xo_stale = False
         from .measure.workspace import MeasureWorkspace
@@ -677,7 +678,7 @@ class MainWindow(QMainWindow):
                 "param_sweep": self.parameter_sweep,
                 "edit_sweep": lambda: self.set_mode("simulate"), "edit_mesh": lambda: self.set_mode("simulate"),
                 "preview_mesh": self.preview_mesh, "run": lambda: self.set_mode("simulate"),
-                "simulate": lambda: self.set_mode("simulate")}
+                "simulate": lambda: self.set_mode("simulate"), "crossover": lambda: self.set_mode("crossover")}
         fn = acts.get(key)
         if fn:
             fn()

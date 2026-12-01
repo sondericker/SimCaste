@@ -215,6 +215,7 @@ class ChannelEditor(QFrame):
 # ====================================================================== workspace
 class CrossoverWorkspace(QWidget):
     changed = Signal()          # project.crossover edited
+    navigate = Signal(str)      # "design" / "simulate": the step buttons in the header
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -237,8 +238,16 @@ class CrossoverWorkspace(QWidget):
         sc.setWidget(host)
         root.addWidget(sc)
         self.col.addWidget(_label("Crossover", "h1"))
+        head = QHBoxLayout()
+        self.b_back = QPushButton("◂ Design"); self.b_back.setAutoDefault(False)
+        self.b_back.clicked.connect(lambda: self.navigate.emit("design"))
+        self.b_next = QPushButton("Next: Simulate ▸"); self.b_next.setObjectName("primary")
+        self.b_next.setAutoDefault(False)
+        self.b_next.clicked.connect(lambda: self.navigate.emit("simulate"))
+        head.addWidget(self.b_back); head.addWidget(self.b_next); head.addStretch(1)
         self.col.addWidget(_label("Share the frequency range between the drivers. Start from a template, adjust "
                                   "anything, and watch the whole speaker's response.", "dim"))
+        self.col.addLayout(head)   # step buttons on their own row: the left column is narrow
         # source
         c = self._card("Response from")
         self.source = QComboBox()

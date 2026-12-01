@@ -25,6 +25,7 @@ class _Card(QFrame):
         top = QHBoxLayout()
         self.badge = QLabel(str(n)); self.badge.setFixedSize(24, 24); self.badge.setAlignment(Qt.AlignCenter)
         t = QLabel(title); f = t.font(); f.setBold(True); f.setPointSizeF(10.5); t.setFont(f)
+        self.title = t
         t.setWordWrap(True)  # long titles wrap instead of forcing the dock wider (Windows fonts are wider)
         top.addWidget(self.badge); top.addWidget(t, 1)
         v.addLayout(top)
@@ -155,7 +156,11 @@ class SetupPanel(QScrollArea):
         pf.addRow(QLabel("Side wall on the"), self.side_dir)
         self.c_place.layout().addLayout(pf)
         self.c_pre = _Card(6, "Ready to simulate?")
-        self.b_run = self.c_pre.add_button("Next: Simulate ▸", A("simulate"), primary=True)
+        # the next step follows the workspaces: Design -> Crossover -> Simulate (set per design in refresh())
+        self._next_keys = ["simulate", "crossover"]
+        self.b_run = self.c_pre.add_button("Next: Simulate ▸", lambda: self.action.emit(self._next_keys[0]),
+                                           primary=True)
+        self.b_alt = self.c_pre.add_button("Crossover ▸", lambda: self.action.emit(self._next_keys[1]))
         from ..explain import tag
         for c, k in ((self.c_enc, "setup:enclosure"), (self.c_drv, "setup:drivers"), (self.c_axis, "setup:axis"),
                      (self.c_probe, "setup:probes"), (self.c_place, "setup:placement"),
@@ -167,7 +172,7 @@ class SetupPanel(QScrollArea):
         for lay, keys in ((self.c_enc.buttons, None), (self.c_drv.buttons, ["act:add_driver", "act:library"]),
                           (self.c_axis.buttons, ["setup:axis", "setup:axis", "setup:axis"]),
                           (self.c_probe.buttons, ["act:port_probe", "act:point_probe", "act:line_probe"]),
-                          (self.c_pre.buttons, ["act:simulate"])):
+                          (self.c_pre.buttons, ["act:simulate", "act:crossover"])):
             if keys is None:
                 continue
             for i, k in enumerate(keys):
@@ -268,10 +273,30 @@ class SetupPanel(QScrollArea):
                                              ". Mark each port or line mouth to get air speed and port output."))
         sym = {"ok": (t.ok, "✓"), "warn": (t.warn, "!"), "error": (t.error, "✖")}
         issues = [x for x in items if x[0] != "ok"]
+        multi = len(p.drivers) > 1 or bool((p.crossover or {}).get("enabled"))
+        xo_set = bool((p.crossover or {}).get("enabled") and (p.crossover or {}).get("channels"))
+        if multi:
+            self.c_pre.title.setText("Next: the crossover")
+            self._next_keys = ["crossover", "simulate"]
+            self.b_run.setText("Next: Crossover ▸")
+            self.b_alt.setText("Skip to Simulate")
+        else:
+            self.c_pre.title.setText("Ready to simulate?")
+            self._next_keys = ["simulate", "crossover"]
+            self.b_run.setText("Next: Simulate ▸")
+            self.b_alt.setText("Crossover ▸")
         if not issues:
-            self.c_pre.set_state("ok", "The design is ready. Set the frequencies and run it on the Simulate page.")
+            if multi:
+                self.c_pre.set_state("ok", "The design is ready. Next, share the frequencies between the drivers on the "
+                                           "Crossover page" + (" (a starting crossover is already set)" if xo_set else "")
+                                     + ", then run the simulation on the Simulate page.")
+            else:
+                self.c_pre.set_state("ok", "The design is ready. Set the frequencies and run it on the Simulate page. "
+                                           "A single driver needs no crossover; add a low-pass or high-pass filter on "
+                                           "the Crossover page if you like.")
         else:
             worst = "error" if preflight.blocking(items) else "warn"
             self.c_pre.set_state(worst, "<br>".join(f'<span style="color:{sym[l][0]}">{sym[l][1]}</span> {msg}'
                                                     for l, msg, _ in issues))
         self.b_run.setEnabled(not preflight.blocking(items))
+        self.b_alt.setEnabled(not preflight.blocking(items))
