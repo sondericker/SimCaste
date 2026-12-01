@@ -528,9 +528,10 @@ class MainWindow(QMainWindow):
                                                 if snapped else ""))
             self.tree.select("driver", inst.id)
         elif mode == "axis":
-            p.sweep.ref = pos.tolist()
-            p.sweep.forward = normal.tolist()
-            p.sweep.up = [0.0, 1.0, 0.0] if abs(normal[1]) < 0.9 else [0.0, 0.0, 1.0]
+            ref, fwd = self._outside_axis(pos, normal)
+            p.sweep.ref = ref.tolist()
+            p.sweep.forward = fwd.tolist()
+            p.sweep.up = [0.0, 1.0, 0.0] if abs(fwd[1]) < 0.9 else [0.0, 0.0, 1.0]
             self._changed("listening axis set perpendicular to the picked panel")
             self.tree.select("axis")
         elif mode == "port":
@@ -554,6 +555,28 @@ class MainWindow(QMainWindow):
             p.sweep.probes.append({"name": f"Interior {k}", "kind": "point", "role": "box", "center": center})
             self._changed("interior probe added")
             self.tree.select("probes")
+
+    def _outside_axis(self, pos, normal):
+        """(start point, direction) for a listening axis picked on a panel: always on the OUTSIDE of the enclosure,
+        pointing straight out of the panel. A click on an inner wall (X-ray, section, through an opening) or a
+        triangle facing the wrong way still gives the outside panel on that side."""
+        surf = self.viewport.surface
+        if surf is None or not len(surf.points):
+            return pos, normal / (np.linalg.norm(normal) + 1e-30)
+        lo, hi = surf.points.min(axis=0), surf.points.max(axis=0)
+        mid = 0.5 * (lo + hi)
+        n = normal / (np.linalg.norm(normal) + 1e-30)
+        a = int(np.argmax(np.abs(n)))
+        if abs(n[a]) > 0.9:   # a front/back/top/bottom/side panel: exactly perpendicular, on the outer surface
+            side = 1.0 if pos[a] >= mid[a] else -1.0
+            fwd = np.zeros(3); fwd[a] = side
+            ref = np.array(pos, float)
+            ref[a] = hi[a] if side > 0 else lo[a]
+            return ref, fwd
+        # an angled panel (imported CAD): keep its angle, but make it point outward
+        if np.dot(n, pos - mid) < 0:
+            n = -n
+        return np.array(pos, float), n
 
     def axis_from_driver(self):
         from PySide6.QtWidgets import QInputDialog
