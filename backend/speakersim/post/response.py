@@ -189,6 +189,8 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         out["channels"][ch["name"]] = {"voltage": Vch, "current": Ich, "impedance": Zch,
                                        "wiring": ch.get("wiring", "parallel"), "drivers": labs}
     out["fem_fmax"] = sweep.timings.get("fem_fmax") if sweep.timings.get("hybrid") else None
+    on = [d.voltage for d in drives if d.enabled]
+    out["drive_voltage"] = float(max(on)) if on else None   # the amplifier setting, before filters and trims
     out["sphere"] = sweep.obs.sphere(total)  # (n_sphere, nf), normalised to 1 m
     out["solid_angle"] = sweep.obs.solid_angle
     out["planes"] = list(sweep.obs.planes)

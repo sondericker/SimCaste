@@ -139,7 +139,7 @@ def g_spl(ds, o):
     if o.show_contributions and len(F["contributions"]) > 1:
         for i, (k, v) in enumerate(F["contributions"].items()):
             cs.append(Curve(k, _f(ds), v, i + 2, 1.4, db=True, main=False))
-    for i, (k, pt) in enumerate(ds.A["ports"].items()):
+    for i, (k, pt) in enumerate(ds.A["ports"].items()):   # (no data above the 3D range: the line just stops)
         cs.append(Curve(f"{k} (monopole est.)", _f(ds), pt["spl_monopole"], 1, 1.3, "dash", db=True, main=False))
     m = ds.A["metrics"]
     v = [(m[k], k, None) for k in ("F3", "F6", "F10") if m.get(k)]
@@ -468,7 +468,9 @@ def g_dashboard(ds, o):
                       f"at {A['freqs'][int(np.argmax(xm))]:.0f} Hz" + (f", Xmax {d['xmax_mm']:g} mm" if d["xmax_mm"] else "")))
     for k, p in A["ports"].items():
         u = p["velocity_peak_ms"]
-        cards.append((f"{k} max air velocity", *fmt(float(u.max()), "m/s", 2), f"at {A['freqs'][int(np.argmax(u))]:.0f} Hz"))
+        if np.isfinite(u).any():
+            cards.append((f"{k} max air velocity", *fmt(float(np.nanmax(u)), "m/s", 2),
+                          f"at {A['freqs'][int(np.nanargmax(u))]:.0f} Hz"))
     eff = A["acoustic"]["efficiency_pct"]
     cards.append(("Peak efficiency", *fmt(float(np.nanmax(eff)), "%", 2), f"at {A['freqs'][int(np.nanargmax(eff))]:.0f} Hz"))
     return Dashboard(cards)

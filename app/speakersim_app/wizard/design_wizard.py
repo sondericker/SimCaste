@@ -798,7 +798,7 @@ class DesignWizard(QDialog):
         if pr["f3"]:
             self.p_spl.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
                                                label=f"F3 {pr['f3']:.0f} Hz",
-                                               labelOpts={"color": t.text, "position": 0.92, "fill": pg.mkBrush(0, 0, 0, 160)}))
+                                               labelOpts={"color": t.text, "position": 0.92, "fill": pg.mkBrush(0, 0, 0, 55)}))
         self.p_spl.setYRange(pr["ref"] - 30, max(pr["ref"] + 8, float(np.nanmax(pr["spl"])) + 3))
         self.p_x.getPlotItem().clear()
         self.p_x.plot(f, pr["x_mm"], pen=pk.pen(0, 2.4), name=f"At {c.power_w:.0f} W")

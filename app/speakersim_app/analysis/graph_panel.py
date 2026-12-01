@@ -280,7 +280,7 @@ class GraphPanel(QFrame):
             pw = pg.PlotWidget(background=t.plot_bg)
             pk.style_plot(pw.getPlotItem(), None, spec.xlabel, spec.ylabel, spec.yunit)
             leg = pw.getPlotItem().addLegend(offset=(8, -8), labelTextColor=t.text,
-                                            brush=pg.mkBrush(QColor(t.panel).darker(110)))
+                                            brush=pk.legend_brush())
             leg.setLabelTextSize("8pt")
             pw.getPlotItem().getViewBox().setMouseMode(pg.ViewBox.RectMode)
         pi = pw.getPlotItem()
@@ -340,7 +340,7 @@ class GraphPanel(QFrame):
             ln = pg.InfiniteLine(pos=X(xv), angle=90, pen=pg.mkPen(col or t.text_dim, width=1, style=Qt.DotLine),
                                  label=f"{lab} {pk.fmt_hz(xv)}",
                                  labelOpts={"color": t.text, "position": 0.92 - 0.09 * k, "anchors": [(0, 0.5), (0, 0.5)],
-                                            "fill": pg.mkBrush(0, 0, 0, 170)})
+                                            "fill": pg.mkBrush(0, 0, 0, 55)})   # see-through: curves show
             pi.addItem(ln)
         for (x0, x1, lab, col) in spec.shade:
             qc = QColor(col or t.text_dim); qc.setAlpha(10)
@@ -353,6 +353,15 @@ class GraphPanel(QFrame):
         elif self.session.view.db_range and any(c.db for c, _ in self._curves):
             ymax = max(np.nanmax(c.y) for c, _ in self._curves)
             pi.setYRange(ymax - self.session.view.db_range, ymax + 3, padding=0)
+        elif any(c.db for c, _ in self._curves):
+            # Auto: fit the curves, but never more than 60 dB below the top; a filtered or fading line that dives
+            # far down runs off the bottom instead of squashing the useful part into the top few pixels
+            ys = [np.asarray(c.y, float) for c, right in self._curves if c.db and not right]
+            ys = [y[np.isfinite(y)] for y in ys if np.isfinite(y).any()]
+            if ys:
+                ymax = max(float(y.max()) for y in ys)
+                ymin = max(min(float(y.min()) for y in ys), ymax - 60.0)
+                pi.setYRange(ymin - 2, ymax + 3, padding=0)
         if spec.equal_aspect:
             pi.getViewBox().setAspectLocked(True)
         self._install_tools(pi, X, prim_main)
@@ -619,7 +628,7 @@ class GraphPanel(QFrame):
             lab = pg.TextItem(f"{a if a <= 180 else a - 360}°", color=t.text_dim, anchor=(0.5, 0.5))
             lab.setFont(QFont(theme.SANS, 7)); lab.setPos(1.1 * R * np.sin(ar), 1.1 * R * np.cos(ar))
             pi.addItem(lab)
-        leg = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=pg.mkBrush(QColor(t.panel).darker(110)))
+        leg = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=pk.legend_brush())
         leg.setLabelTextSize("8pt")
         for ds in dsets:
             cs = spec.curves if ds.primary else gd.build(ds, o).curves

@@ -79,6 +79,13 @@ def style_plot(pi: pg.PlotItem, title=None, xlabel=None, ylabel=None, yunit=None
     return pi
 
 
+def legend_brush():
+    """See-through legend background: curves passing behind the legend stay visible."""
+    c = QColor(theme.current().panel).darker(110)
+    c.setAlpha(120)
+    return pg.mkBrush(c)
+
+
 def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
     t = theme.current()
     axis = LogFreqAxis(orientation="bottom") if log else LinFreqAxis(orientation="bottom")
@@ -89,7 +96,7 @@ def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
     if log:
         pi.setLabel("bottom", "Frequency (Hz)", color=t.text_dim)
     pi.getViewBox().setMouseMode(pg.ViewBox.RectMode)
-    legend = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=pg.mkBrush(QColor(t.panel).darker(110)))
+    legend = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=legend_brush())
     legend.setLabelTextSize("8pt")
     return pw
 
@@ -112,6 +119,6 @@ def add_xmax_line(pi, value, label, color=None):
     line = pg.InfiniteLine(pos=value, angle=0, pen=pg.mkPen(color or t.error, width=1.2, style=Qt.DashLine),
                            label=label, labelOpts={"color": color or t.error, "position": 0.99,   # right end: legend is lower left
                                                    "anchors": [(1, 1), (1, 1)],     # right-aligned, just above
-                                                   "fill": pg.mkBrush(0, 0, 0, 140)})
+                                                   "fill": pg.mkBrush(0, 0, 0, 55)})
     pi.addItem(line)
     return line

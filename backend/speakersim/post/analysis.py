@@ -360,21 +360,31 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
 
     # ---- ports / probes -------------------------------------------------------
     A["ports"], A["probes"] = {}, {}
+    # probes exist only in the 3D model: above the hybrid switchover they fade to zero (-600 dB), so mark that range
+    # as "no data" (NaN) instead (graphs then stop where the 3D solver stops)
+    cut = res.get("fem_fmax")
+    bad = f > float(cut) / 1.12 if cut else np.zeros(len(f), bool)
+
+    def _nan(x):
+        x = np.array(x, dtype=float if not np.iscomplexobj(x) else complex, copy=True)
+        if bad.any():
+            x[..., bad] = np.nan
+        return x
     for name, pr in res.get("probes", {}).items():
         if pr["kind"] == "disc":
             u_pk = np.abs(pr["u"]) * SQ2
             # far-field SPL of the port alone as a monopole into 4pi at 1 m (rms)
             p_port = 1j * w * RHO0 * pr["Q"] / (4 * np.pi)
-            A["ports"][name] = {"Q": pr["Q"], "velocity_peak_ms": u_pk, "mach": u_pk / C0,
-                                "spl_monopole": spl(p_port), "area_m2": pr["area"], "role": pr["role"]}
+            A["ports"][name] = {"Q": _nan(pr["Q"]), "velocity_peak_ms": _nan(u_pk), "mach": _nan(u_pk / C0),
+                                "spl_monopole": _nan(spl(p_port)), "area_m2": pr["area"], "role": pr["role"]}
         elif pr["kind"] == "point":
-            A["probes"][name] = {"kind": "point", "spl": spl(pr["p"]), "phase_deg": np.degrees(np.angle(pr["p"])),
-                                 "role": pr["role"]}
+            A["probes"][name] = {"kind": "point", "spl": _nan(spl(pr["p"])),
+                                 "phase_deg": _nan(np.degrees(np.angle(pr["p"]))), "role": pr["role"]}
         elif pr["kind"] == "line":
             A["probes"][name] = {"kind": "line", "s": pr["s"], "length": pr["length"], "role": pr["role"],
-                                 "p_spl": spl(pr["p"]),  # (n_s, nf)
-                                 "u_db": 20 * np.log10(np.abs(pr["u"]) * SQ2 + 1e-12),  # dB re 1 m/s peak
-                                 "u_peak_ms": np.abs(pr["u"]) * SQ2}
+                                 "p_spl": _nan(spl(pr["p"])),  # (n_s, nf)
+                                 "u_db": _nan(20 * np.log10(np.abs(pr["u"]) * SQ2 + 1e-12)),  # dB re 1 m/s peak
+                                 "u_peak_ms": _nan(np.abs(pr["u"]) * SQ2)}
 
     # ---- max SPL limits ---------------------------------------------------------
     A["limits"] = max_spl(f, spl_on, res, drivers, labels, A, opts)
@@ -385,10 +395,13 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     # ---- summary metrics --------------------------------------------------------
     band = opts.ref_band or default_ref_band(f, A)
     cf = corner_frequencies(f, spl_on, band)
-    V0 = next(iter(res["drivers"].values()))["voltage"] if res["drivers"] else None
+    # the amplifier level: the largest drive across drivers and frequencies (with a crossover the first driver
+    # may be filtered to ~0 V at the lowest frequency, which used to read "0.00 V")
+    vmax = res.get("drive_voltage") or max((float(np.nanmax(np.abs(d["voltage"]))) for d in res["drivers"].values()),
+                                           default=None)
     A["metrics"] = {**cf, "ref_band": band,
                     "sensitivity_db": cf["reference_db"],
-                    "drive_voltage": float(np.abs(V0[0])) if V0 is not None else None,
+                    "drive_voltage": vmax,
                     "max_spl_db": float(np.nanmax(A["limits"]["spl_max"])) if A["limits"] else None}
     for lab, d in A["drivers"].items():
         peaks = d["impedance_peaks"]
@@ -437,7 +450,9 @@ def max_spl(f, spl_on, res, drivers, labels, A, opts) -> dict:
         limits["thermal"] = v_th
     v_port = np.full(len(f), np.inf)
     for name, pt in A["ports"].items():
-        v_port = np.minimum(v_port, V_ref * opts.port_velocity_limit / np.maximum(pt["velocity_peak_ms"], 1e-9))
+        u = pt["velocity_peak_ms"]
+        lim = np.where(np.isfinite(u), V_ref * opts.port_velocity_limit / np.maximum(np.nan_to_num(u), 1e-9), np.inf)
+        v_port = np.minimum(v_port, lim)
     if A["ports"]:
         limits["port_velocity"] = v_port
     if not limits:
