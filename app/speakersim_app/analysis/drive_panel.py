@@ -86,7 +86,7 @@ class _DriverDrive(QFrame):
         self.changed.emit()
 
 
-WIRINGS = [("Parallel", "parallel"), ("Series", "series")]
+WIRINGS = [("Parallel", "parallel"), ("Series", "series"), ("Series-parallel (2 strings)", "series_parallel")]
 MAX_CHANNELS = 2
 
 
@@ -135,7 +135,7 @@ class _Channel(QFrame):
         self.wiring = QComboBox()
         for t, k in WIRINGS:
             self.wiring.addItem(t, k)
-        self.wiring.setCurrentIndex(1 if ch.get("wiring") == "series" else 0)
+        self.wiring.setCurrentIndex({"series": 1, "series_parallel": 2}.get(ch.get("wiring"), 0))
         form.addRow("Wiring", self.wiring)
         self.gain = _spin(-60, 30, ch.get("gain_db", 0.0), " dB", 1, 0.5)
         self.delay = _spin(0, 100, ch.get("delay_s", 0.0) * 1e3, " ms", 3, 0.01)
@@ -199,6 +199,13 @@ class CrossoverBox(QFrame):
                 owner[did] = c
         for c, ch in enumerate(xo["channels"][:MAX_CHANNELS]):
             w = _Channel(c, ch, project.drivers, owner)
+            if xo.get("type") == "passive":    # a passive network: its parts live on the Crossover page
+                for x in (w.gain, w.hp_type, w.hp_f, w.lp_type, w.lp_f):
+                    x.setEnabled(False)
+                n = len([q for q in ch.get("network") or [] if q.get("on", True)])
+                note = QLabel(f"Passive network ({n} part{'s' if n != 1 else ''}): edit it on the Crossover page.")
+                note.setObjectName("dim"); note.setWordWrap(True)
+                w.layout().addWidget(note)
             w.changed.connect(self.changed)
             w.membership.connect(self._member)
             v.addWidget(w)

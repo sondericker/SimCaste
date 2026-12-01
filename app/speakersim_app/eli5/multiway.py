@@ -3,9 +3,9 @@ from ..explain_kb import T, _t
 from . import add, related
 
 NEW = [
-    ("wiz:n_woofers", "Number of woofers", "How many identical woofers share the box: one, or two working together."),
+    ("wiz:n_woofers", "Number of woofers", "How many identical woofers share the box: one to four, working together."),
     ("wiz:tweeter", "Tweeter", "A small driver for the high notes, so the woofers only have to play the low ones (a 2-way speaker)."),
-    ("wiz:woofer_wiring", "Woofer wiring", "How two woofers connect to the amplifier: side by side (parallel) or one after the other (series)."),
+    ("wiz:woofer_wiring", "Woofer wiring", "How several woofers connect to the amplifier: side by side (parallel) or one after the other (series)."),
     ("wiz:xo_freq", "Crossover frequency", "The pitch where the woofers hand the sound over to the tweeter."),
     ("wiz:xo_type", "Crossover filter", "How steeply each driver is turned down past the crossover point."),
     ("wiz:tweeter_level_db", "Tweeter level", "Turns the tweeter up or down so it is as loud as the woofers."),
@@ -22,13 +22,13 @@ for key, title, plain in NEW:
         _t(key, title, plain, "", "")
 
 PAGES = {
-    "wiz:n_woofers": ("One woofer, or two identical woofers in the same enclosure.", """
+    "wiz:n_woofers": ("One to four identical woofers in the same enclosure.", """
 ## In plain words
-Two woofers move twice the air of one. That gives about **6 dB more output** at the same cone travel, or the same loudness with half the excursion each.
+Two woofers move twice the air of one. That gives about **6 dB more output** at the same cone travel, or the same loudness with half the excursion each. Four give about 12 dB more: the way to a really big subwoofer.
 
 ## What the wizard does
-- It **doubles the box volume**: each woofer needs the same amount of air behind it as it would alone, so the bass shape stays the same.
-- It places them one above the other (or around the tweeter in the **MTM** arrangement) with even spacing.
+- It **scales the box volume** (and the port area) with the count: each woofer needs the same amount of air behind it as it would alone, so the bass shape stays the same.
+- Two woofers sit one above the other (or around the tweeter in the **MTM** arrangement). Three or four woofers in a subwoofer (no tweeter) sit **two abreast**, so the box stays a sensible shape.
 - On the Tune step you choose the **wiring** (parallel or series), which sets the impedance the amplifier sees.
 
 ## Tip
@@ -54,6 +54,7 @@ Entries marked *(placeholder)* use typical values for a 1" dome, not a real prod
 ## In plain words
 - **Parallel**: both woofers connect straight to the amplifier terminals. Two 8 Ω woofers look like **4 Ω**. The amplifier delivers more current, so you get more output.
 - **Series**: the current flows through one woofer and then the other. Two 8 Ω woofers look like **16 Ω**, so you get less output from the same amplifier.
+- **Series-parallel** (four woofers): two series pairs, connected in parallel. Four 8 Ω woofers look like **8 Ω**, the same as one: the usual way to wire four subwoofer drivers to one amplifier channel.
 
 ## How to choose
 Pick the wiring that lands nearest the impedance your amplifier is rated for. Most home amplifiers are happy at 4-8 Ω. Below about 3.2 Ω many will run hot or shut down, and the wizard warns you about that.

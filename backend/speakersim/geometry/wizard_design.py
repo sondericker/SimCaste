@@ -45,9 +45,9 @@ class Choice:
     power_w: float = 100.0
     checks: list = field(default_factory=list)
     # multi-driver / 2-way (sealed and ported boxes)
-    n_woofers: int = 1                 # 1 or 2 identical woofers sharing the box
+    n_woofers: int = 1                 # 1 to MAX_WOOFERS identical woofers sharing the box
     tweeter_id: str | None = None      # a tweeter on the baffle makes it a 2-way
-    woofer_wiring: str = "parallel"    # "parallel" | "series" (two woofers on the low channel)
+    woofer_wiring: str = "parallel"    # "parallel" | "series" | "series_parallel" (4 woofers: 2 strings of 2)
     xo_freq: float = 2500.0            # crossover frequency (Hz)
     xo_type: str = "lr4"               # bw1..bw4 | lr2 | lr4 | lr8
     tweeter_level_db: float = 0.0      # tweeter channel trim (usually negative: tweeters are more sensitive)
@@ -66,6 +66,19 @@ def seal_radius(drv: Driver) -> float:
 
 
 MULTI_KINDS = ("sealed", "ported")
+MAX_WOOFERS = 4
+WIRING_NAMES = {"parallel": "parallel", "series": "series", "series_parallel": "series-parallel"}
+
+
+def wiring_factor(nw: int, wiring: str) -> tuple[float, float]:
+    """(voltage per woofer / amplifier voltage, combined impedance / one woofer's) for nw identical woofers."""
+    if nw <= 1:
+        return 1.0, 1.0
+    if wiring == "series":
+        return 1.0 / nw, float(nw)
+    if wiring == "series_parallel" and nw >= 4 and nw % 2 == 0:
+        return 2.0 / nw, (nw / 2) / 2      # two strings of nw/2 in parallel
+    return 1.0, 1.0 / nw
 XO_TYPES = {"bw1": ("bw", 1), "bw2": ("bw", 2), "bw3": ("bw", 3), "bw4": ("bw", 4), "lr2": ("lr", 2),
             "lr4": ("lr", 4), "lr8": ("lr", 8)}
 XO_NAMES = {"bw1": "Butterworth 1st (6 dB/oct)", "bw2": "Butterworth 2nd (12 dB/oct)",
@@ -101,7 +114,7 @@ def recommended_xo(woofer: Driver, tweeter: Driver) -> float:
 def scale_for_woofers(c: Choice, n_new: int) -> None:
     """Keep the alignment when the woofer count changes: box volume and port area scale with the count."""
     n_old = max(1, int(c.n_woofers))
-    n_new = max(1, min(2, int(n_new)))
+    n_new = max(1, min(MAX_WOOFERS, int(n_new)))
     if n_new == n_old:
         return
     k = n_new / n_old
@@ -260,7 +273,7 @@ def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: 
     p = preview_params(c, drv, inner_w)
     if c.kind == "paraflex" and info and "ltr_length" in info:
         p.update(_pf_targets(c, drv, info))
-    nw = max(1, min(2, int(c.n_woofers))) if supports_multi(c.kind) else 1
+    nw = max(1, min(MAX_WOOFERS, int(c.n_woofers))) if supports_multi(c.kind) else 1
     two = is_two_way(c) and tw is not None
     f = np.geomspace(10, 20000, 720) if two else pv.FREQS
     p1 = dict(p)
@@ -268,14 +281,14 @@ def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: 
         p1["volume"] = p["volume"] / nw
         if "port_area" in p1:
             p1["port_area"] = p["port_area"] / nw
-    series = nw > 1 and c.woofer_wiring == "series"
-    r = pv.predict(c.kind, drv, p1, V=2.83 / (nw if series else 1), f=f)
+    kv, kz = wiring_factor(nw, c.woofer_wiring)
+    r = pv.predict(c.kind, drv, p1, V=2.83 * kv, f=f)
     pw = _complex_p(r) * nw
     Znom_w = drv.nominal_impedance or drv.Re * 1.25
-    Zcomb = Znom_w * nw if series else Znom_w / nw
+    Zcomb = Znom_w * kz
     Vp = float(np.sqrt(c.power_w * Zcomb))
-    rp = pv.predict(c.kind, drv, p1, V=Vp / (nw if series else 1), f=f)
-    Zw = r["Z"] * nw if series else r["Z"] / nw
+    rp = pv.predict(c.kind, drv, p1, V=Vp * kv, f=f)
+    Zw = r["Z"] * kz
     out = {"f": f, "Z": Zw, "x_mm": rp["x_peak_mm"], "port_v": rp["port_v_peak"], "voltage": Vp, "params": p,
            "two_way": two, "n_woofers": nw}
     if two:
@@ -323,9 +336,10 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
     nw = pred.get("n_woofers", 1)
     if nw > 1:
         zn = drv.nominal_impedance or drv.Re * 1.25
-        z = zn * nw if c.woofer_wiring == "series" else zn / nw
+        z = zn * wiring_factor(nw, c.woofer_wiring)[1]
         out.append(("ok" if z >= 3.2 else "warn",
-                    f"{nw} woofers in {c.woofer_wiring}: the amplifier sees about {z:.0f} Ω on the low channel"
+                    f"{nw} woofers in {WIRING_NAMES.get(c.woofer_wiring, c.woofer_wiring)}: the amplifier sees about "
+                    f"{z:.0f} Ω on the low channel"
                     + ("" if z >= 3.2 else " (too low for many amplifiers: consider series wiring)") + "."))
     if pred.get("two_way") and tw is not None:
         if c.xo_freq < 2.0 * tw.Fs:
@@ -402,7 +416,7 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
 def layout_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float | None = None):
     """[(key, hole radius, label)] in the default top-to-bottom order of the chosen arrangement. "P" = round port on
     the front (absent for slot or rear ports)."""
-    nw = max(1, min(2, int(c.n_woofers))) if supports_multi(c.kind) else 1
+    nw = max(1, min(MAX_WOOFERS, int(c.n_woofers))) if supports_multi(c.kind) else 1
     W = [(f"W{k + 1}", seal_radius(drv), "Woofer" if nw == 1 else f"Woofer {k + 1}") for k in range(nw)]
     T = [("T1", seal_radius(tw), "Tweeter")] if (tw is not None and is_two_way(c)) else []
     if c.arrangement == "mtm" and T and nw == 2:
@@ -414,24 +428,59 @@ def layout_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float
     return items
 
 
+def layout_rows(items) -> list:
+    """Rows of holes, top to bottom. One centred column, except three or more woofers without a tweeter (a
+    subwoofer), which sit two abreast so a big multi-woofer box stays a sensible shape."""
+    woofers = [it for it in items if it[0].startswith("W")]
+    if len(woofers) >= 3 and not any(it[0] == "T1" for it in items):
+        rows = [woofers[i:i + 2] for i in range(0, len(woofers), 2)]
+        return rows + [[it] for it in items if not it[0].startswith("W")]
+    return [[it] for it in items]
+
+
+def _row_h(row):
+    return max(2 * r for _, r, _ in row)
+
+
+def _row_w(row):
+    return sum(2 * r for _, r, _ in row) + GAP * (len(row) - 1)
+
+
 def stack_height(items) -> float:
-    return sum(2 * r for _, r, _ in items) + GAP * max(len(items) - 1, 0)
+    rows = layout_rows(items)
+    return sum(_row_h(rw) for rw in rows) + GAP * max(len(rows) - 1, 0)
+
+
+def stack_width(items) -> float:
+    return max(_row_w(rw) for rw in layout_rows(items))
 
 
 def default_positions(items, W: float, H: float, t: float, bottom_reserved: float = 0.0) -> dict:
-    """Centred column, top to bottom, spread evenly over the free baffle height (outer coordinates)."""
+    """Rows top to bottom, spread evenly over the free baffle height; the holes of a row spread evenly across the
+    width (outer coordinates). A single column is centred."""
     free_lo, free_hi = t + bottom_reserved + EDGE, H - t - EDGE
-    n = len(items)
-    diam = sum(2 * r for _, r, _ in items)
+    rows = layout_rows(items)
+    n = len(rows)
+    diam = sum(_row_h(rw) for rw in rows)
     room = free_hi - free_lo - diam
-    gap = max(GAP, room / (n + 1)) if n > 1 else 0.0          # between holes
+    gap = max(GAP, room / (n + 1)) if n > 1 else 0.0          # between rows
     margin = max(0.0, (room - gap * (n - 1)) / 2)             # equal room above the first and below the last
     y = free_hi - margin
     pos = {}
-    for key, r, _ in items:
-        y -= r
-        pos[key] = [W / 2, y]
-        y -= r + gap
+    for rw in rows:
+        h = _row_h(rw)
+        yc = y - h / 2
+        if len(rw) == 1:
+            pos[rw[0][0]] = [W / 2, yc]
+        else:
+            inner_lo, inner_hi = t + EDGE, W - t - EDGE
+            spare = max(0.0, inner_hi - inner_lo - _row_w(rw))
+            g = GAP + spare / (len(rw) + 1)
+            x = inner_lo + spare / (len(rw) + 1)
+            for key, r, _ in rw:
+                pos[key] = [x + r, yc]
+                x += 2 * r + g
+        y -= h + gap
     return pos
 
 
@@ -555,7 +604,7 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
     items = layout_items(c, drv, tw if is_two_way(c) else None, port_r)
     slot_res = (port["slot_height"] + t) if port and port.get("shape") == "slot" else 0.0
     need_h = stack_height(items) + 2 * EDGE + slot_res
-    need_w = max(2 * r for _, r, _ in items) + 2 * EDGE
+    need_w = stack_width(items) + 2 * EDGE
     for _ in range(40):   # tall/wide enough for the drivers, volume kept in depth, deep enough for the port
         w, h, d = p["inner"]
         changed = False
@@ -600,7 +649,7 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
             bx, by = (c.layout or {}).get("P", [W / 2, H - t - EDGE - port_r - 0.02])
             port["x"], port["y"] = float(bx), float(by)
     info = dict(wizard.describe(p))
-    info["driver_fits"] = all(2 * r + 2 * EDGE <= p["inner"][0] + 1e-6 for _, r, _ in items)
+    info["driver_fits"] = stack_width(items) + 2 * EDGE <= p["inner"][0] + 1e-6
     probs = layout_problems(items, pos, W, H, t, slot_res)
     if port_r and c.port_face == "back":
         bx, by = port["x"], port["y"]

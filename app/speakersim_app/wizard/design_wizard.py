@@ -291,8 +291,45 @@ class DesignWizard(QDialog):
             if k == self.kind:
                 card.setChecked(True)
         v.addLayout(g)
+        v.addSpacing(16)
+        pub = QHBoxLayout()
+        b_pub = QPushButton("Start from a published design…"); b_pub.setAutoDefault(False)
+        b_pub.clicked.connect(self._published)
+        pub.addWidget(b_pub)
+        pub.addWidget(_dim("Manufacturer-recommended enclosures and published kits (B&C, Eighteen Sound, Dayton "
+                           "Audio, SB Acoustics), with their sources."), 1)
+        v.addLayout(pub)
+        from ..explain import tag as _tp
+        _tp(b_pub, "wiz:published")
         v.addStretch(1)
         self.pages.addWidget(_scroll(w))
+
+    def _published(self):
+        """Load a published design: type, drivers, volume and tuning as published; continue on the Tune step."""
+        import copy
+        from speakersim.project import published as pb
+        from .published_dialog import PublishedDialog
+        dlg = PublishedDialog(self.lib, self)
+        if not dlg.exec() or dlg.chosen is None:
+            return
+        d = dlg.chosen
+        self.kind = d.kind
+        for b in self.type_group.buttons():
+            b.setChecked(getattr(b, "kind", None) == d.kind)
+        self.drv = self.lib.get(d.driver_id)
+        self._tweeter_id = d.tweeter_id
+        self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(0); self.n_woof.blockSignals(False)
+        self._multi_changed()
+        self.c = pb.choice_for(d, self.lib)
+        multi = wd.supports_multi(self.kind)
+        self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
+        self.rec = copy.deepcopy(self.c)
+        self.rec_pred = wd.predict(self.rec, self.drv, tw=self.tw)
+        self.name.setText(d.title)
+        self._published_note = d
+        self._update_driver_verdict()
+        self._fill_drivers()
+        self._goto(2)
 
     def _pick_type(self, k):
         self.kind = k
@@ -346,7 +383,7 @@ class DesignWizard(QDialog):
         bf.addWidget(QLabel("Woofer"), 0, 0)
         self.woof_name = QLabel("—"); self.woof_name.setWordWrap(True)
         bf.addWidget(self.woof_name, 0, 1)
-        self.n_woof = QComboBox(); self.n_woof.addItems(["× 1", "× 2"])
+        self.n_woof = QComboBox(); self.n_woof.addItems([f"× {k}" for k in range(1, wd.MAX_WOOFERS + 1)])
         self.n_woof.setToolTip("How many of this woofer (identical)")
         bf.addWidget(self.n_woof, 0, 2)
         self.tw_label = QLabel("Tweeter")
@@ -715,10 +752,16 @@ class DesignWizard(QDialog):
                                                              decimals=2), "Line width vs cone area")
         add("power_w", "Power", ValueSlider(1, 5000, c.power_w, " W", 1, decimals=0),
             "Amplifier power for the checks")
-        if wd.supports_multi(c.kind) and c.n_woofers == 2:
-            wir = QComboBox(); wir.addItems(["Parallel (impedance halves)", "Series (impedance doubles)"])
-            wir.setCurrentIndex(1 if c.woofer_wiring == "series" else 0)
-            wir.currentIndexChanged.connect(lambda i: self._ctl_changed("woofer_wiring", ("parallel", "series")[i]))
+        if wd.supports_multi(c.kind) and c.n_woofers >= 2:
+            n = c.n_woofers
+            opts = [("parallel", f"Parallel (impedance ÷ {n})"), ("series", f"Series (impedance × {n})")]
+            if n >= 4 and n % 2 == 0:
+                opts.append(("series_parallel", "Series-parallel (about one woofer's impedance)"))
+            if c.woofer_wiring not in [k for k, _ in opts]:
+                c.woofer_wiring = "parallel"
+            wir = QComboBox(); wir.addItems([t for _, t in opts])
+            wir.setCurrentIndex([k for k, _ in opts].index(c.woofer_wiring))
+            wir.currentIndexChanged.connect(lambda i, o=opts: self._ctl_changed("woofer_wiring", o[i][0]))
             lab = QLabel("Woofer wiring"); f.addRow(lab, wir)
             from ..explain import tag as _t4
             _t4(wir, "wiz:woofer_wiring"); _t4(lab, "wiz:woofer_wiring")
@@ -1181,8 +1224,11 @@ class DesignWizard(QDialog):
             + ("<p style='color:%s'>Fix these before creating:<br>%s</p><p>Use <b>Back</b> (or click a step on the "
                "left) to change the design; on <b>Shape &amp; size</b>, <b>Make the port fit automatically</b> fixes a "
                "round port that is too long.</p>" % (t.error, "<br>".join(errors)) if errors else
-               "<p>Next, on the Simulate page, the 3D simulation computes the real acoustic behaviour (enclosure "
-               "resonances, baffle and port effects, directivity).</p>"))
+               ("<p>Next, design the crossover on the <b>Crossover</b> page (templates, active or passive, every "
+                "part adjustable), then the 3D simulation on the Simulate page computes the real acoustic "
+                "behaviour.</p>" if wd.is_two_way(self.c) else
+                "<p>Next, on the Simulate page, the 3D simulation computes the real acoustic behaviour (enclosure "
+                "resonances, baffle and port effects, directivity).</p>")))
 
     def _create(self):
         insts = [DriverInstance(**i) for i in self.insts]
@@ -1211,6 +1257,9 @@ class DesignWizard(QDialog):
         p.mesh.elements_per_wavelength = sg["elements_per_wavelength"]
         p.mesh.f_max = fem_top(p)
         p.notes = f"Created with the design wizard ({TYPE_TEXT[self.kind][0]})."
+        pubd = getattr(self, "_published_note", None)
+        if pubd is not None and pubd.driver_id == self.drv.id and pubd.kind == self.kind:
+            p.notes += f" Started from a published design: {pubd.published} Source: {pubd.source}"
         self.project = p
         self.accept()
 

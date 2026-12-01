@@ -22,7 +22,7 @@ def main(argv=None):
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
-    ap.add_argument("--mode", choices=["design", "simulate", "analysis", "measure"], help="start in this mode")
+    ap.add_argument("--mode", choices=["design", "crossover", "simulate", "analysis", "measure"], help="start in this mode")
     ap.add_argument("--audio-check", action="store_true",
                     help="list the audio devices measurements can use, then exit (nothing is played)")
     ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")

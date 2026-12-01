@@ -176,6 +176,7 @@ def predict(kind: str, drv: Driver, p: dict, V: float = 2.83, f=FREQS) -> dict:
     out["spl"] = 20 * np.log10(np.abs(pr) / P_REF + 1e-30)
     out["phase"] = np.degrees(np.angle(pr))
     out["Z"] = np.abs(Z)
+    out["Zc"] = np.asarray(Z, complex) * np.ones(len(f))
     out["x_peak_mm"] = np.abs(u / (1j * w)) * np.sqrt(2) * 1e3
     return out
 

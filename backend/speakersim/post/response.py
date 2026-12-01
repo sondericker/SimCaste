@@ -23,6 +23,7 @@ class Drive:
     hp: tuple | None = None  # (type, order, fc): type 'bw' (Butterworth) or 'lr' (Linkwitz-Riley)
     lp: tuple | None = None
     enabled: bool = True
+    tf: object = None  # optional complex transfer per frequency (a passive crossover network), multiplied in
 
     def complex_voltage(self, f):
         s = 1j * f
@@ -32,6 +33,8 @@ class Drive:
             v = v * _filter(self.hp, f, high=True)
         if self.lp:
             v = v * _filter(self.lp, f, high=False)
+        if self.tf is not None:
+            v = v * np.asarray(self.tf, complex)
         return v if self.enabled else 0 * v
 
 
@@ -56,7 +59,8 @@ def _filter(spec, f, high):
 def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], channels=None) -> dict:
     """drivers/drives are in source order (same as sweep.source_labels).
 
-    channels: optional crossover channels [{"name", "members": [source indices], "wiring": "parallel"|"series"}].
+    channels: optional crossover channels [{"name", "members": [source indices], "wiring": "parallel"|"series"|
+    "series_parallel"}] (series_parallel: the members split into two series strings wired in parallel).
     Parallel drivers each get the channel voltage. Series drivers share ONE current, and the channel voltage splits
     between them according to their (coupled) impedances. Members of a series group must have identical drives."""
     f = sweep.freqs
@@ -79,8 +83,14 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     Ze = np.array([drivers[j].Ze(w) for j in widx])
     Bl = np.array([drivers[j].Bl for j in widx])
     pos = {j: k for k, j in enumerate(widx)}
-    series = [[pos[j] for j in ch["members"] if j in pos] for ch in (channels or [])
-              if ch.get("wiring") == "series" and len([j for j in ch["members"] if j in pos]) > 1]
+    series = []
+    for ch in channels or []:
+        mem = [pos[j] for j in ch["members"] if j in pos]
+        if ch.get("wiring") == "series" and len(mem) > 1:
+            series.append(mem)
+        elif ch.get("wiring") == "series_parallel" and len(mem) > 3:   # two series strings in parallel
+            h = len(mem) // 2
+            series += [mem[:h], mem[h:]]
     in_series = {k: g for g, grp in enumerate(series) for k in grp}
     ns = len(series)
     # impedance "cases": each crossover channel (or lone driver) driven alone at 1 V unfiltered, every other driver
@@ -180,10 +190,17 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
             continue
         labs = [sweep.source_labels[j] for j in mem]
         Vch = V[mem[0]]
-        ser = ch.get("wiring") == "series" and len(mem) > 1
-        Ich = out["drivers"][labs[0]]["current"] if ser else sum(out["drivers"][lb]["current"] for lb in labs)
         ks = [pos[j] for j in mem]   # load impedance: the channel alone at 1 V, the others shorted
-        I_1 = unit_current(ks[0])[0] if ser else sum(unit_current(k)[0] for k in ks)
+        # one current per series string (a plain series channel is one string, series-parallel two)
+        firsts, seen = [], set()
+        for k, lb in zip(ks, labs):
+            g = in_series.get(k)
+            if g is None or g not in seen:
+                firsts.append((k, lb))
+                if g is not None:
+                    seen.add(g)
+        Ich = sum(out["drivers"][lb]["current"] for _, lb in firsts)
+        I_1 = sum(unit_current(k)[0] for k, _ in firsts)
         with np.errstate(divide="ignore", invalid="ignore"):
             Zch = np.where(np.abs(I_1) > 0, 1.0 / I_1, np.nan)
         out["channels"][ch["name"]] = {"voltage": Vch, "current": Ich, "impedance": Zch,

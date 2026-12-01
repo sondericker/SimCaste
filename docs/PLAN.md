@@ -504,3 +504,33 @@ operation for the whole simulation, and how FEM works.
 - Combining (`measure/combine.py`, workspace Combine ▾): RMS (power) and vector (onset-aligned) averages, near/far
   merge (level-match over 1/3 oct, raised-cosine cross-fade); magnitude-only results get a minimum-phase IR (real
   cepstrum), meta.derived / meta.min_phase. Graph m_thd; preset "Distortion (sweep)".
+
+## Session 2026-12-01 (later): Crossover workspace + published designs
+- New workspace **Crossover** between Design and Simulate (Design | Crossover | Simulate | Analyze | Measure;
+  Ctrl+2; Drivers ▸ Crossover designer). `app/speakersim_app/crossover/workspace.py`.
+- Engine `backend/speakersim/crossover/`: `network.py` (passive ladder parts: series/shunt L, C, R, L-pad, Zobel,
+  baffle-step L||R, resonance notch; ABCD chain matrices; H = ZL/(A ZL + B), Zin; E12/E24/coil-step rounding),
+  `design.py` (exact ladder synthesis by matching the target denominator for BW1-4 / LR2/4/8 in a normalised
+  prototype, HP by s -> 1/s; verified to 1e-6 dB / rad and against Dickason's tables; helpers zobel/notch/lpad/bsc;
+  10 templates: active LR4/LR2/BW3/LR8, passive 1st, LR2, BW2, BW3, LR4, "hi-fi 2-way complete"),
+  `system.py` (sources = per-channel complex p per volt + Z; from the box model (lumped, baffle step, phase
+  referenced at 1 m) or from a 3D run (each channel driven alone at 1 V, others shorted); evaluate, summary,
+  match_level).
+- Project.crossover gains "type": "active" | "passive", per-channel "role" and "network", plus "template"/"fc".
+  `pipeline.crossover_setup` drops ideal filters/gain for passive; `pipeline.apply_networks` evaluates twice (first
+  pass: channel impedance as measured; network transfer -> `Drive.tf`), channel impedance = network Zin,
+  out["amp_impedance"] = all passive channels in parallel. Analysis drive panel greys filters for passive channels.
+- Published designs (`project/published.py`, wizard Type step ▸ "Start from a published design…"): B&C
+  18SW115/15SW115/12NDL76/8NDL51 recommended vented boxes, Eighteen Sound 18NLW9601/15NLW9300/10NMB420 (recommended
+  enclosure + tuning) and 6ND410 (volume only -> sealed), Dayton RSS390HF-4 sealed 2.88 ft³ (F3 37 Hz published,
+  35 predicted), SB Acoustics Tifa 6 kit (16.1 L, port Ø46 x 160 mm -> 40 Hz computed; drawing's 180 mm baffle is
+  narrower than the wizard allows, so the box is wider at the published volume). New drivers SB16PFCR25-4
+  (datasheet marked preliminary) and SB26ST-C000-5. Celestion pages publish no recommended boxes (checked).
+- Help: guide:crossover, panel:crossover, xo:*, wiz:published; Help Center section "Crossover".
+  Tests: test_crossover.py.
+- Big subwoofers: wizard takes up to 4 woofers (`wd.MAX_WOOFERS`); 3-4 woofers without a tweeter sit two abreast
+  (`wd.layout_rows`, row-aware `default_positions`, baffle editor Centre/Space evenly); wiring parallel | series |
+  series_parallel (`wd.wiring_factor`; the solver splits a series_parallel channel into two series strings).
+  New drivers from official pages: B&C 21SW152, 21DS115, 18DS115, 18TBW100, 15TBW100; Eighteen Sound 21NLW9601.
+  Published designs now 19, incl. double 21SW152 and quad 18NLW9601 / 21DS115 (per-driver published volume x n,
+  tuning as published; slot sized from the quiet round-port area). Validation re-run: both pass.

@@ -10,6 +10,7 @@ Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sou
   - `drivers/`: T/S driver model + library (built-in JSON + `%APPDATA%/SimCaste/drivers.json`)
   - `geometry/`: `occ_builder.py` (STEP + generated boxes, exact), `stl_builder.py` (voxel repair for messy STLs), `scene.py` (placements, mesh settings)
   - `mesh/`, `materials/` (porous foam), `post/` (drive evaluation, SPL, impulse), `lumped/` (analytic references for validation)
+  - `crossover/`: passive networks (`network.py`), synthesis + templates (`design.py`), whole-speaker response through the crossover (`system.py`)
   - `project/`: Project model, `.ssim` I/O, pipeline, worker-process jobs, preflight. `geometry/wizard.py` + `wizard_design.py`: parametric boxes and the wizard's solver; `geometry/orient.py`: CAD orientation; `lumped/preview.py`: instant wizard predictions; `post/analysis.py`: all scientific analysis; `post/report.py`: PDF report; `cli.py`: command line
 - `app/speakersim_app/`: PySide6 + PyVista GUI (main_window, viewport/, panels/ incl. setup checklist, import, driver library, inspector; analysis/ workspace + graphs + 3D field; wizard/; theme/). It is the only layer allowed to import Qt/VTK.
 - `packaging/` + `tools/build_windows.ps1`: PyInstaller one-folder build, smoke test, Inno Setup installer.

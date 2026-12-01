@@ -31,6 +31,7 @@ SECTIONS = [
     ("cap", "Measurement"),
     ("tool", "Graph tools"),
     ("drive", "Drive & crossover"),
+    ("xo", "Crossover"),
     ("metric", "Key metrics"),
     ("field", "3D pressure field"),
     ("balloon", "3D pressure field"),
@@ -45,7 +46,7 @@ SECTIONS = [
     ("item", "Project tree"),
 ]
 GUIDE_ORDER = ["guide:start", "guide:quickstart", "guide:acoustics", "guide:drivers", "guide:enclosures",
-               "guide:reading", "guide:theory", "guide:fem", "guide:accuracy", "guide:mls", "guide:glossary"]
+               "guide:reading", "guide:theory", "guide:fem", "guide:accuracy", "guide:crossover", "guide:mls", "guide:glossary"]
 PARAM_ORDER = ["Fs_Hz", "Qts", "Qes", "Qms", "Vas_L", "Re_ohm", "Le_mH", "Bl_Tm", "Sd_cm2", "Mms_g", "Mmd_g",
                "Cms_mm_per_N", "Rms_kg_s", "Xmax_mm", "Xmech_mm", "EBP", "sensitivity_dB", "power_aes_W",
                "nominal_impedance_ohm"]

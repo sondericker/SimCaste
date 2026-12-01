@@ -272,13 +272,31 @@ class BaffleEditor(QWidget):
     def _front_keys(self):
         return [k for k, _, _ in self.items]
 
+    def _rows(self):
+        from speakersim.geometry.wizard_design import layout_rows
+        return layout_rows([tuple(it) for it in self.items])
+
     def _centre(self):
+        if self.face == "front" and any(len(rw) > 1 for rw in self._rows()):
+            for rw in self._rows():         # a grid: centre each row as a whole, keeping its spacing
+                mid = np.mean([self.pos[k][0] for k, _, _ in rw])
+                for k, _, _ in rw:
+                    self.pos[k][0] += self.W / 2 - mid
+            self._draw(); self._commit()
+            return
         for k in (self._front_keys() if self.face == "front" else ([self.rear[0]] if self.rear else [])):
             self.pos[k][0] = self.W / 2
         self._draw(); self._commit()
 
     def _space(self):
         if self.face != "front" or len(self.items) < 2:
+            return
+        if any(len(rw) > 1 for rw in self._rows()):     # a grid (big subwoofer): the default rows, evenly spread
+            from speakersim.geometry.wizard_design import default_positions
+            new = default_positions([tuple(it) for it in self.items], self.W, self.H, self.t)
+            for k, xy in new.items():
+                self.pos[k] = list(xy)
+            self._draw(); self._commit()
             return
         order = sorted(self.items, key=lambda it: -self.pos[it[0]][1])
         lo, hi = self.t + EDGE, self.H - self.t - EDGE

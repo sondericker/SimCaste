@@ -252,16 +252,61 @@ def crossover_setup(project: Project, insts):
             drives.append(live.drive)
             continue
         ch = xo["channels"][c]
+        passive = xo.get("type") == "passive"     # a passive network replaces the ideal filters and the gain stage
         drives.append(DriveSpec(voltage=float(xo.get("voltage", 2.83)), polarity=int(ch.get("polarity", 1)),
-                                gain_db=float(ch.get("gain_db", 0.0)), delay_s=float(ch.get("delay_s", 0.0)),
-                                hp=ch.get("hp"), lp=ch.get("lp"), enabled=live.drive.enabled))
+                                gain_db=0.0 if passive else float(ch.get("gain_db", 0.0)),
+                                delay_s=float(ch.get("delay_s", 0.0)),
+                                hp=None if passive else ch.get("hp"), lp=None if passive else ch.get("lp"),
+                                enabled=live.drive.enabled))
     for c, ch in enumerate(xo["channels"]):
         mem = [j for j, inst in enumerate(insts) if member_of.get(inst.id) == c or
                member_of.get((current.get(inst.id) or by_label.get(inst.label) or inst).id) == c]
         if mem:
-            chans.append({"name": ch.get("name", f"Channel {c + 1}"), "members": mem,
-                          "wiring": ch.get("wiring", "parallel")})
+            e = {"name": ch.get("name", f"Channel {c + 1}"), "members": mem, "wiring": ch.get("wiring", "parallel")}
+            if xo.get("type") == "passive":
+                e["network"] = list(ch.get("network") or [])
+            chans.append(e)
     return drives, chans
+
+
+def apply_networks(sweep, drv, drives, channels, evaluate):
+    """Evaluate with passive crossover networks. Each network is loaded by its channel's real impedance (the
+    channel driven alone, the others shorted: what an impedance meter sees, independent of the drive), which a
+    first pass provides; the network's transfer then multiplies the members' drive. The amplifier sees the
+    network's input impedance, and all passive channels share one amplifier."""
+    import copy
+    from ..crossover import network
+    f = sweep.freqs
+    first = evaluate(sweep, drv, drives, channels)
+    drives = [copy.copy(d) for d in drives]
+    Yamp = np.zeros(len(f), complex)
+    sols = {}
+    for ch in channels:
+        Zl = first["channels"].get(ch["name"], {}).get("impedance")
+        if Zl is None:
+            continue
+        Zl = np.where(np.isfinite(Zl), Zl, 1e6)
+        sol = network.solve(ch["network"], f, Zl)
+        sols[ch["name"]] = (sol, Zl)
+        for j in ch["members"]:
+            drives[j].tf = sol["H"]
+        Yamp = Yamp + sol["I_in"]
+    out = evaluate(sweep, drv, drives, channels)
+    for ch in channels:
+        if ch["name"] not in sols or ch["name"] not in out["channels"]:
+            continue
+        sol, Zl = sols[ch["name"]]
+        c = out["channels"][ch["name"]]
+        d = copy.copy(drives[ch["members"][0]])
+        d.tf = None
+        Vamp = d.complex_voltage(f)              # the amplifier's output for this channel (before the network)
+        c["impedance_load"] = Zl                 # the drivers alone
+        c["impedance"] = sol["Zin"]              # what the amplifier sees
+        c["current"] = Vamp * sol["I_in"]
+        c["voltage"] = Vamp
+    out["amp_impedance"] = 1.0 / Yamp if sols else None
+    out["passive"] = True
+    return out
 
 
 def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = None, drives=None) -> dict:
@@ -281,7 +326,10 @@ def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = 
         drives, channels = crossover_setup(doc.project, insts)
         if drives is None:
             drives = [(current.get(i.label) or i).drive for i in insts]
-    return evaluate(sweep, drv, [d.to_drive() for d in drives], channels)
+    dr = [d.to_drive() for d in drives]
+    if channels and any("network" in ch for ch in channels):
+        return apply_networks(sweep, drv, dr, channels, evaluate)
+    return evaluate(sweep, drv, dr, channels)
 
 
 def _add_analytic(sweep, freqs, cut, placements, obs, mesh):

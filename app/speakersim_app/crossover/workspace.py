@@ -1,0 +1,732 @@
+"""Crossover workspace: design the crossover between the drivers and see the whole speaker's response through it.
+
+Templates give a starting point (active DSP filters or passive networks synthesised for the drivers' impedance).
+Every value can then be adjusted: filter types and frequencies, levels, delay and polarity, or each part of a passive
+network. The graphs update instantly, from the instant box model or from a finished 3D simulation.
+
+Edits go to project.crossover, the same crossover the Analysis workspace and the 3D field use.
+"""
+from __future__ import annotations
+
+import json
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
+                               QWidget)
+
+from speakersim.crossover import design as xd, network as xn, system as xs
+
+from .. import theme
+from ..analysis import plotkit as pk
+
+FILTERS = [("None", None)] + [(name, list(k)) for k, name in xd.FILTER_NAMES.items()]
+CH_COLORS = (4, 5, 6, 7, 3)    # theme series indices for the channels (0 = brand pink is the whole speaker)
+ADDABLE = ["series_L", "series_C", "series_R", "shunt_C", "shunt_L", "shunt_R", "lpad", "zobel", "bsc", "notch"]
+
+
+def _label(text, name=None):
+    lab = QLabel(text)
+    if name:
+        lab.setObjectName(name)
+    lab.setWordWrap(True)
+    return lab
+
+
+def _spin(lo, hi, val, suffix, dec=2, step=0.1, width=96):
+    s = QDoubleSpinBox()
+    s.setRange(lo, hi); s.setDecimals(dec); s.setSingleStep(step); s.setSuffix(suffix)
+    s.setValue(val); s.setKeyboardTracking(False); s.setMinimumWidth(width)
+    s.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    return s
+
+
+def _tag(w, key):
+    from ..explain import tag
+    tag(w, key)
+
+
+# ====================================================================== one channel
+class ChannelEditor(QFrame):
+    edited = Signal()          # values changed: recompute
+    structure = Signal()       # parts added / removed: rebuild the editor
+
+    def __init__(self, xo, ch, labels, ctx, parent=None):
+        super().__init__(parent)
+        self.setObjectName("xocard")
+        self.xo, self.ch, self.ctx = xo, ch, ctx
+        passive = xs.is_passive(xo)
+        v = QVBoxLayout(self); v.setContentsMargins(16, 12, 16, 14); v.setSpacing(8)
+        role = {"low": "low-pass way", "high": "high-pass way"}.get(ch.get("role"), "channel")
+        v.addWidget(_label(f"<b>{ch['name']}</b>", "h2"))
+        v.addWidget(_label(f"{', '.join(labels) or 'no drivers'} · {role} · "
+                           f"{ctx.get('R', 8):.1f} Ω nominal", "dim"))
+        f = QFormLayout(); f.setHorizontalSpacing(12); f.setVerticalSpacing(6)
+        if not passive:
+            self.hp = self._filter_row(f, "High-pass", ch.get("hp"))
+            self.lp = self._filter_row(f, "Low-pass", ch.get("lp"))
+            self.gain = _spin(-40, 20, float(ch.get("gain_db", 0.0)), " dB", 1, 0.5)
+            self.gain.valueChanged.connect(self._emit)
+            f.addRow("Level", self.gain)
+            _tag(self.gain, "drive:gain")
+        self.delay = _spin(0, 20, float(ch.get("delay_s", 0.0)) * 1e3, " ms", 3, 0.01)
+        self.pol = QCheckBox("Invert polarity (swap + and −)")
+        self.pol.setChecked(int(ch.get("polarity", 1)) < 0)
+        self.delay.valueChanged.connect(self._emit); self.pol.toggled.connect(self._emit)
+        f.addRow("Delay", self.delay)
+        f.addRow("", self.pol)
+        _tag(self.delay, "drive:delay"); _tag(self.pol, "drive:polarity")
+        v.addLayout(f)
+        if passive:
+            v.addWidget(_label("Network, from the amplifier (top) to the driver (bottom):", "dim"))
+            self.rows = QVBoxLayout(); self.rows.setSpacing(6)
+            for i, p in enumerate(ch.get("network") or []):
+                self.rows.addWidget(self._part_row(i, p))
+            if not ch.get("network"):
+                self.rows.addWidget(_label("No parts: the driver is wired straight to the amplifier.", "dim"))
+            v.addLayout(self.rows)
+            add = QToolButton(); add.setText("Add part ▾"); add.setPopupMode(QToolButton.InstantPopup)
+            m = QMenu(add)
+            for t in ADDABLE:
+                m.addAction(xn.PARTS[t][0], lambda t=t: self._add(t))
+            add.setMenu(m)
+            _tag(add, "xo:parts")
+            v.addWidget(add, 0, Qt.AlignLeft)
+        _tag(self, "xo:channel")
+
+    # ---------------------------------------------------------------- active filters
+    def _filter_row(self, form, label, spec):
+        row = QWidget(); h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
+        combo = QComboBox()
+        for txt, val in FILTERS:
+            combo.addItem(txt, val)
+        if spec:
+            for i, (_, val) in enumerate(FILTERS):
+                if val and val[0] == spec[0] and int(val[1]) == int(spec[1]):
+                    combo.setCurrentIndex(i)
+        fc = _spin(10, 30000, float(spec[2]) if spec else self.ctx.get("fc", 2500.0), " Hz", 0, 10, 90)
+        fc.setEnabled(bool(spec))
+        combo.currentIndexChanged.connect(lambda *_: (fc.setEnabled(combo.currentData() is not None), self._emit()))
+        fc.valueChanged.connect(self._emit)
+        h.addWidget(combo, 1); h.addWidget(fc)
+        form.addRow(label, row)
+        _tag(combo, "drive:hp" if label.startswith("High") else "drive:lp")
+        return combo, fc
+
+    # ---------------------------------------------------------------- passive parts
+    def _part_row(self, i, p):
+        t = p["type"]
+        name, _, vals = xn.PARTS[t]
+        box = QFrame(); box.setObjectName("xopart")
+        g = QGridLayout(box); g.setContentsMargins(10, 6, 6, 6); g.setHorizontalSpacing(8); g.setVerticalSpacing(4)
+        on = QCheckBox(f"{i + 1}. {name}"); on.setChecked(p.get("on", True))
+        on.setToolTip("Untick to bypass this part")
+        on.toggled.connect(lambda v, p=p: (p.__setitem__("on", bool(v)), self.edited.emit()))
+        g.addWidget(on, 0, 0, 1, 3)
+        rm = QToolButton(); rm.setText("✕"); rm.setToolTip("Remove this part")
+        rm.clicked.connect(lambda _=False, i=i: self._remove(i))
+        up = QToolButton(); up.setText("▲"); up.setToolTip("Move towards the amplifier")
+        up.setEnabled(i > 0)
+        up.clicked.connect(lambda _=False, i=i: self._move(i, -1))
+        g.addWidget(up, 0, 3); g.addWidget(rm, 0, 4)
+        r, col = 1, 0
+        if t == "lpad":
+            att = _spin(0, 30, float(p.get("atten_db", self._pad_db(p))), " dB", 1, 0.5, 80)
+            info = _label(self._pad_text(p), "dim")
+
+            def pad(v, p=p, info=info):
+                q = xd.lpad_for(v, self.ctx.get("R", 8.0))
+                p.update(Rs=q["Rs"], Rp=q["Rp"], atten_db=float(v))
+                info.setText(self._pad_text(p))
+                self.edited.emit()
+            att.valueChanged.connect(pad)
+            g.addWidget(QLabel("Cut"), 1, 0); g.addWidget(att, 1, 1); g.addWidget(info, 1, 2, 1, 3)
+            _tag(att, "xo:lpad")
+            return box
+        for key, (lab, unit, k) in vals.items():
+            hi = {"mH": 200.0, "µF": 3000.0, "Ω": 1e6}[unit]
+            dec = {"mH": 3, "µF": 2, "Ω": 2}[unit]
+            step = {"mH": 0.05, "µF": 0.5, "Ω": 0.1}[unit]
+            s = _spin(0.0, hi, float(p.get(key, 0.0)) * k, f" {unit}", dec, step, 80)
+            s.valueChanged.connect(lambda v, p=p, key=key, k=k: (p.__setitem__(key, float(v) / k), self.edited.emit()))
+            g.addWidget(QLabel(lab), r, col * 2); g.addWidget(s, r, col * 2 + 1)
+            col += 1
+            if col == 2:
+                r, col = r + 1, 0
+        _tag(box, "xo:parts")
+        return box
+
+    @staticmethod
+    def _pad_db(p):
+        Rs, Rp = float(p.get("Rs", 0.0)), float(p.get("Rp", 1e6))
+        R = 8.0
+        load = Rp * R / (Rp + R)
+        return float(-20 * np.log10(load / (Rs + load)))
+
+    @staticmethod
+    def _pad_text(p):
+        Rs, Rp = float(p.get("Rs", 0.0)), float(p.get("Rp", 1e6))
+        if Rs <= 0.001:
+            return "no attenuation"
+        return f"series {Rs:.2f} Ω · parallel {Rp:.2f} Ω"
+
+    def _add(self, t):
+        part = xd.new_part(t, self.ctx.get("driver"), self.ctx.get("R", 8.0), self.ctx.get("fc", 2500.0),
+                           self.ctx.get("baffle_w", 0.25))
+        if t == "lpad":
+            part["atten_db"] = 3.0
+        net = self.ch.setdefault("network", [])
+        if t in ("zobel", "notch", "lpad"):      # these belong next to the driver
+            net.append(part)
+        elif t == "bsc":
+            net.insert(0, part)
+        else:
+            k = len(net)
+            while k > 0 and net[k - 1]["type"] in ("zobel", "notch", "lpad"):
+                k -= 1
+            net.insert(k, part)
+        self.structure.emit()
+
+    def _remove(self, i):
+        self.ch["network"].pop(i)
+        self.structure.emit()
+
+    def _move(self, i, d):
+        net = self.ch["network"]
+        j = i + d
+        if 0 <= j < len(net):
+            net[i], net[j] = net[j], net[i]
+            self.structure.emit()
+
+    def _emit(self, *_):
+        ch = self.ch
+        ch["delay_s"] = self.delay.value() / 1e3
+        ch["polarity"] = -1 if self.pol.isChecked() else 1
+        if not xs.is_passive(self.xo):
+            for key, (combo, fc) in (("hp", self.hp), ("lp", self.lp)):
+                val = combo.currentData()
+                ch[key] = [val[0], int(val[1]), float(fc.value())] if val else None
+            ch["gain_db"] = self.gain.value()
+        self.edited.emit()
+
+
+# ====================================================================== workspace
+class CrossoverWorkspace(QWidget):
+    changed = Signal()          # project.crossover edited
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.doc = None
+        self._lib = None
+        self._src_cache = {}
+        self._loading = False
+        t = theme.current()
+        self.setStyleSheet(f"QFrame#xocard {{ background: {t.raised}; border: 1px solid {t.border}; "
+                           f"border-radius: 10px; }}"
+                           f"QFrame#xopart {{ background: {t.panel}; border: 1px solid {t.border}; "
+                           f"border-radius: 6px; }}")
+        root = QHBoxLayout(self); root.setContentsMargins(0, 0, 0, 0); root.setSpacing(0)
+        # ---- left: controls
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        sc.setFixedWidth(430)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        host = QWidget(); self.col = QVBoxLayout(host); self.col.setContentsMargins(18, 16, 14, 16)
+        self.col.setSpacing(12)
+        sc.setWidget(host)
+        root.addWidget(sc)
+        self.col.addWidget(_label("Crossover", "h1"))
+        self.col.addWidget(_label("Share the frequency range between the drivers. Start from a template, adjust "
+                                  "anything, and watch the whole speaker's response.", "dim"))
+        # source
+        c = self._card("Response from")
+        self.source = QComboBox()
+        self.source.currentIndexChanged.connect(self._source_changed)
+        c.layout().addWidget(self.source)
+        self.source_note = _label("", "dim")
+        c.layout().addWidget(self.source_note)
+        _tag(self.source, "xo:source")
+        self.col.addWidget(c)
+        # template
+        c = self._card("Template")
+        self.tpl = QComboBox()
+        for tp in xd.XO_TEMPLATES:
+            self.tpl.addItem(tp.title, tp.id)
+        self.tpl.currentIndexChanged.connect(self._tpl_preview)
+        self.tpl_note = _label("", "dim")
+        f = QFormLayout(); f.setHorizontalSpacing(12)
+        self.fc = _spin(40, 20000, 2500, " Hz", 0, 50, 110)
+        self.fc_hint = _label("", "dim")
+        f.addRow("Crossover at", self.fc)
+        c.layout().addWidget(self.tpl)
+        c.layout().addWidget(self.tpl_note)
+        c.layout().addLayout(f)
+        c.layout().addWidget(self.fc_hint)
+        row = QHBoxLayout()
+        self.b_apply = QPushButton("Apply template"); self.b_apply.setObjectName("primary")
+        self.b_apply.clicked.connect(self._apply_template)
+        row.addWidget(self.b_apply); row.addStretch(1)
+        c.layout().addLayout(row)
+        _tag(self.tpl, "xo:template"); _tag(self.fc, "xo:fc"); _tag(self.b_apply, "xo:template")
+        self.col.addWidget(c)
+        # amplifier / tools
+        c = self._card("Amplifier and tools")
+        f = QFormLayout(); f.setHorizontalSpacing(12)
+        self.mode_lab = _label("", "dim")
+        self.volt = _spin(0.1, 200, 2.83, " V rms", 2, 0.5, 110)
+        self.volt.valueChanged.connect(self._volt_changed)
+        f.addRow("Drive", self.volt)
+        c.layout().addLayout(f)
+        c.layout().addWidget(self.mode_lab)
+        row = QHBoxLayout()
+        self.b_match = QPushButton("Match levels"); self.b_match.clicked.connect(self._match_levels)
+        self.b_std = QPushButton("Standard part values"); self.b_std.clicked.connect(self._standard_values)
+        row.addWidget(self.b_match); row.addWidget(self.b_std); row.addStretch(1)
+        c.layout().addLayout(row)
+        self.on = QCheckBox("Use this crossover in Analysis and the 3D field")
+        self.on.toggled.connect(self._enabled_changed)
+        c.layout().addWidget(self.on)
+        _tag(self.volt, "drive:voltage"); _tag(self.b_match, "xo:match"); _tag(self.b_std, "xo:standard")
+        _tag(self.on, "xo:crossover")
+        self.col.addWidget(c)
+        # channels
+        self.ch_host = QVBoxLayout(); self.ch_host.setSpacing(12)
+        self.col.addLayout(self.ch_host)
+        # parts list
+        self.parts_card = self._card("Parts list")
+        self.parts = _label("", None)
+        self.parts.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.parts_card.layout().addWidget(self.parts)
+        cp = QPushButton("Copy parts list"); cp.clicked.connect(self._copy_parts)
+        self.parts_card.layout().addWidget(cp, 0, Qt.AlignLeft)
+        _tag(self.parts_card, "xo:partslist")
+        self.col.addWidget(self.parts_card)
+        self.col.addStretch(1)
+        # ---- right: summary + graphs
+        right = QVBoxLayout(); right.setContentsMargins(12, 14, 16, 12); right.setSpacing(8)
+        self.summary = _label("", None)
+        self.summary.setTextFormat(Qt.RichText)
+        right.addWidget(self.summary)
+        g = QGridLayout(); g.setSpacing(10)
+        self.p_spl = pk.freq_plot("Speaker response (SPL at 1 m)", "SPL", "dB")
+        self.p_phase = pk.freq_plot("Phase", "Phase", "°")
+        self.p_z = pk.freq_plot("Impedance the amplifier sees", "|Z|", "Ω")
+        self.p_h = pk.freq_plot("Filter (voltage at each driver)", "Gain", "dB")
+        for i, (w, key) in enumerate(((self.p_spl, "xo:g_spl"), (self.p_phase, "xo:g_phase"), (self.p_z, "xo:g_z"),
+                                      (self.p_h, "xo:g_filter"))):
+            g.addWidget(w, i // 2, i % 2)
+            _tag(w, key)
+        g.setRowStretch(0, 3); g.setRowStretch(1, 2)
+        right.addLayout(g, 1)
+        root.addLayout(right, 1)
+        self._timer = QTimer(self); self._timer.setSingleShot(True); self._timer.setInterval(40)
+        self._timer.timeout.connect(self._recompute)
+        self.setProperty("eli5", "panel:crossover")
+
+    def _card(self, title):
+        c = QFrame(); c.setObjectName("xocard")
+        v = QVBoxLayout(c); v.setContentsMargins(16, 12, 16, 14); v.setSpacing(8)
+        v.addWidget(_label(title, "h2"))
+        return c
+
+    # ------------------------------------------------------------------ document
+    @property
+    def lib(self):
+        if self._lib is None:
+            from speakersim.drivers import DriverLibrary
+            self._lib = DriverLibrary()
+        return self._lib
+
+    def set_document(self, doc):
+        self.doc = doc
+        self._src_cache = {}
+        self.refresh()
+
+    def refresh(self):
+        if self.doc is None:
+            return
+        self._loading = True
+        p = self.doc.project
+        self._ensure_channels()
+        xo = p.crossover
+        keep = self.source.currentData()
+        self.source.blockSignals(True)
+        self.source.clear()
+        self.source.addItem("Box model (instant)", None)
+        for r in reversed(p.runs):
+            self.source.addItem(f"3D simulation: {r.name}", r.id)
+        i = self.source.findData(keep)
+        self.source.setCurrentIndex(i if i >= 0 else (1 if p.runs else 0))
+        self.source.blockSignals(False)
+        self._source_note()
+        tid = xo.get("template")
+        if tid:
+            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData(tid), 0))
+            self.tpl.blockSignals(False)
+        self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc()))
+        self.volt.setValue(float(xo.get("voltage", 2.83)))
+        self.on.setChecked(bool(xo.get("enabled", True)))
+        self._tpl_preview()
+        self._loading = False
+        self._rebuild_channels()
+
+    def _ensure_channels(self):
+        """Give the project a crossover with Low / High channels when it has none (or label the roles)."""
+        p = self.doc.project
+        xo = p.crossover or {}
+        if not xo.get("channels"):
+            from ..analysis.drive_panel import default_crossover
+            xo = default_crossover(p, self.lib)
+            xo["enabled"] = len(xo["channels"]) > 1
+        for ch in xo["channels"]:
+            if "role" not in ch:
+                ch["role"] = "high" if self._is_high(ch) else "low"
+        xo.setdefault("type", "active")
+        p.crossover = xo
+
+    def _is_high(self, ch):
+        for did in ch.get("drivers", []):
+            inst = next((i for i in self.doc.project.drivers if i.id == did), None)
+            try:
+                if inst and self.lib.get(inst.driver_id).kind in ("tweeter", "compression"):
+                    return True
+            except Exception:   # noqa: BLE001
+                pass
+        return False
+
+    def _channel_models(self):
+        """{name: (Driver of the first member, nominal ohms of the channel, member labels)}."""
+        out = {}
+        insts = {i.id: i for i in self.doc.project.drivers}
+        for ch in self.doc.project.crossover.get("channels", []):
+            mem = [insts[d] for d in ch.get("drivers", []) if d in insts]
+            drv = None
+            zs = []
+            for m in mem:
+                try:
+                    d = self.lib.get(m.driver_id)
+                except Exception:   # noqa: BLE001
+                    continue
+                drv = drv or d
+                zs.append(d.nominal_impedance or d.Re * 1.25)
+            if not zs:
+                R = 8.0
+            elif ch.get("wiring") == "series":
+                R = float(sum(zs))
+            elif ch.get("wiring") == "series_parallel" and len(zs) > 3:
+                h = len(zs) // 2
+                a, b = sum(zs[:h]), sum(zs[h:])
+                R = float(a * b / (a + b))
+            else:
+                R = float(1.0 / sum(1.0 / z for z in zs))
+            out[ch["name"]] = (drv, R, [m.label for m in mem])
+        return out
+
+    def _roles(self):
+        chans = self.doc.project.crossover.get("channels", [])
+        low = next((c["name"] for c in chans if c.get("role") == "low"), None)
+        high = next((c["name"] for c in chans if c.get("role") == "high"), None)
+        return low, high
+
+    def _suggested_fc(self):
+        from speakersim.geometry import wizard_design as wd
+        low, high = self._roles()
+        m = self._channel_models()
+        if low and high and m.get(low, (None,))[0] and m.get(high, (None,))[0]:
+            return wd.recommended_xo(m[low][0], m[high][0])
+        return 2500.0
+
+    def _xo_fc(self):
+        for ch in self.doc.project.crossover.get("channels", []):
+            for k in ("lp", "hp"):
+                if ch.get(k):
+                    return float(ch[k][2])
+        return None
+
+    # ------------------------------------------------------------------ channels UI
+    def _rebuild_channels(self):
+        while self.ch_host.count():
+            w = self.ch_host.takeAt(0).widget()
+            if w:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        xo = self.doc.project.crossover
+        models = self._channel_models()
+        bw = xs.baffle_width(self.doc.project)
+        for ch in xo.get("channels", []):
+            drv, R, labels = models.get(ch["name"], (None, 8.0, []))
+            ctx = {"driver": drv, "R": R, "fc": self.fc.value(), "baffle_w": bw}
+            ed = ChannelEditor(xo, ch, labels, ctx)
+            ed.edited.connect(self._edited)
+            ed.structure.connect(self._structure)
+            self.ch_host.addWidget(ed)
+        if len(xo.get("channels", [])) < 2:
+            self.ch_host.addWidget(_label("This project has one group of drivers. Add a tweeter (or another "
+                                          "driver) on the Design page to split the range between them; a single "
+                                          "channel can still be high- or low-passed here.", "dim"))
+        passive = xs.is_passive(xo)
+        self.mode_lab.setText("Passive: one amplifier channel drives the whole speaker; the networks split the "
+                              "signal." if passive else
+                              "Active: one amplifier channel per way, with the filters in a DSP or active "
+                              "crossover before the amplifiers.")
+        self.b_std.setEnabled(passive)
+        self.parts_card.setVisible(passive)
+        self._update_parts()
+        self._schedule()
+
+    def _structure(self):
+        self.changed.emit()
+        QTimer.singleShot(0, self._rebuild_channels)
+
+    def _edited(self):
+        self._update_parts()
+        self.changed.emit()
+        self._schedule()
+
+    def _update_parts(self):
+        xo = self.doc.project.crossover if self.doc else {}
+        if not xs.is_passive(xo):
+            self.parts.setText("")
+            return
+        lines = []
+        for ch in xo.get("channels", []):
+            lines.append(f"<b>{ch['name']}</b>")
+            for i, p in enumerate(ch.get("network") or []):
+                if p.get("on", True):
+                    lines.append(f"&nbsp;&nbsp;{i + 1}. {xn.describe(p)}")
+            if int(ch.get("polarity", 1)) < 0:
+                lines.append("&nbsp;&nbsp;driver wired with inverted polarity")
+        self.parts.setText("<br>".join(lines))
+
+    def _copy_parts(self):
+        import re
+        txt = re.sub(r"<[^>]+>", "", self.parts.text().replace("<br>", "\n")).replace("&nbsp;", " ")
+        QGuiApplication.clipboard().setText(txt)
+
+    # ------------------------------------------------------------------ actions
+    def _tpl_preview(self, *_):
+        tp = xd.XO_BY_ID.get(self.tpl.currentData())
+        if tp:
+            self.tpl_note.setText(tp.summary)
+        self.fc_hint.setText(f"Suggested for these drivers: {self._suggested_fc():.0f} Hz" if self.doc else "")
+
+    def _apply_template(self):
+        tp = xd.XO_BY_ID[self.tpl.currentData()]
+        p = self.doc.project
+        models = self._channel_models()
+        chans = [{"name": c["name"], "drivers": c.get("drivers", []), "wiring": c.get("wiring", "parallel"),
+                  "role": c.get("role", "low")} for c in p.crossover.get("channels", [])]
+        xo = xd.apply_template(tp, self.fc.value(), chans, {k: v[0] for k, v in models.items()},
+                               {k: v[1] for k, v in models.items()}, xs.baffle_width(p), self.volt.value())
+        xo["enabled"] = True
+        p.crossover = xo
+        self.on.blockSignals(True); self.on.setChecked(True); self.on.blockSignals(False)
+        self._match_levels(rebuild=False)
+        self.changed.emit()
+        self._rebuild_channels()
+
+    def _match_levels(self, *_, rebuild=True):
+        low, high = self._roles()
+        if not (low and high):
+            return
+        xo = self.doc.project.crossover
+        for _ in range(4):      # an L-pad change also shifts the network's response: converge in a few passes
+            if not self._match_once(xo, low, high):
+                break
+        if rebuild:
+            self.changed.emit()
+            self._rebuild_channels()
+
+    def _match_once(self, xo, low, high) -> bool:
+        res = self._evaluate()
+        if res is None:
+            return False
+        fc = float(xo.get("fc") or self.fc.value())
+        d = xs.match_level(res, low, high, fc)       # dB to add to the high way
+        if abs(d) < 0.25:
+            return False
+        ch = next(c for c in xo["channels"] if c["name"] == high)
+        if xs.is_passive(xo):
+            net = ch.setdefault("network", [])
+            pad = next((q for q in net if q["type"] == "lpad"), None)
+            cur = float(pad.get("atten_db", 0.0)) if pad else 0.0
+            new = float(np.clip(round((cur - d) * 2) / 2, 0.0, 30.0))
+            R = self._channel_models().get(high, (None, 8.0))[1]
+            q = xd.lpad_for(new, R)
+            q["atten_db"] = new
+            if pad:
+                pad.update(q)
+            elif new > 0:
+                net.append(q)
+            return new > 0 or d < 0
+        ch["gain_db"] = float(np.clip(round((float(ch.get("gain_db", 0.0)) + d) * 2) / 2, -40, 20))
+        return True
+
+    def _standard_values(self):
+        xo = self.doc.project.crossover
+        for ch in xo.get("channels", []):
+            if ch.get("network"):
+                ch["network"] = xn.round_to_standard(ch["network"])
+        self.changed.emit()
+        self._rebuild_channels()
+
+    def _volt_changed(self, v):
+        if self._loading or self.doc is None:
+            return
+        self.doc.project.crossover["voltage"] = float(v)
+        self.changed.emit()
+        self._schedule()
+
+    def _enabled_changed(self, on):
+        if self._loading or self.doc is None:
+            return
+        self.doc.project.crossover["enabled"] = bool(on)
+        self.changed.emit()
+
+    def _source_changed(self, *_):
+        self._source_note()
+        self._schedule()
+
+    def _source_note(self):
+        rid = self.source.currentData()
+        if rid is None:
+            self.source_note.setText("Each driver in its enclosure (lumped model) on a baffle of this width. "
+                                     "Instant, but it does not know the drivers' positions, cone break-up or "
+                                     "diffraction. Run a 3D simulation for the real thing.")
+        else:
+            self.source_note.setText("The 3D simulation of this design: each way's real on-axis response and "
+                                     "impedance, including baffle diffraction and the drivers' positions. The "
+                                     "dashed curve is the sum 30° off axis.")
+
+    # ------------------------------------------------------------------ evaluation
+    def _schedule(self):
+        self._timer.start()
+
+    def _sources(self):
+        p = self.doc.project
+        rid = self.source.currentData()
+        sig = json.dumps([[c["name"], c.get("drivers"), c.get("wiring")] for c in p.crossover.get("channels", [])]
+                         + [rid, json.dumps(p.enclosure.params, sort_keys=True, default=str) if rid is None else ""],
+                         default=str)
+        if sig in self._src_cache:
+            return self._src_cache[sig]
+        try:
+            if rid is None:
+                f = xs.F_DEFAULT
+                src = xs.sources_box_model(p, self.lib, f)
+            else:
+                f, src = xs.sources_from_run(self.doc, rid, self.lib)
+        except Exception as e:   # noqa: BLE001
+            self.summary.setText(f"<span style='color:{theme.current().error}'>Could not compute the response: "
+                                 f"{e}</span>")
+            return None
+        self._src_cache = {sig: (f, src)}
+        return f, src
+
+    def _evaluate(self):
+        s = self._sources()
+        if s is None:
+            return None
+        f, src = s
+        return xs.evaluate(self.doc.project.crossover, src, f)
+
+    def _recompute(self):
+        if self.doc is None or not self.isVisible():
+            return
+        res = self._evaluate()
+        if res is None:
+            return
+        self._plot(res)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._schedule()
+
+    def _plot(self, res):
+        t = theme.current()
+        f = res["f"]
+        xo = self.doc.project.crossover
+        for pw in (self.p_spl, self.p_phase, self.p_z, self.p_h):
+            pw.getPlotItem().clear()
+            leg = pw.getPlotItem().legend
+            if leg is not None:
+                leg.clear()
+        lf = f                       # the plots are in log-x mode: pass Hz
+        spl = self.p_spl.getPlotItem()
+        names = list(res["channels"])
+        for i, n in enumerate(names):
+            c = res["channels"][n]
+            spl.plot(lf, xs.spl(c["p_raw"]), pen=pk.pen(CH_COLORS[i % 5], 1.0, "dot", alpha=150), name=f"{n}, no filter")
+            spl.plot(lf, c["spl"], pen=pk.pen(CH_COLORS[i % 5], 1.8), name=n)
+        for deg, po in sorted(res["off"].items())[:1]:
+            spl.plot(lf, xs.spl(po), pen=pk.pen(0, 1.4, "dash", color=t.text_dim), name=f"Sum {deg}° off axis")
+        spl.plot(lf, res["spl"], pen=pk.pen(0, 2.6, color=theme.BRAND_RED), name="Whole speaker")
+        top = float(np.nanmax(res["spl"][(f > 100) & (f < 15000)])) if np.any((f > 100) & (f < 15000)) else 100
+        spl.setYRange(top - 45, top + 6, padding=0)
+        ph = self.p_phase.getPlotItem()
+        for i, n in enumerate(names):
+            ph.plot(lf, np.degrees(np.angle(res["channels"][n]["p"])), pen=pk.pen(CH_COLORS[i % 5], 1.5), name=n)
+        ph.plot(lf, np.degrees(np.angle(res["total"])), pen=pk.pen(0, 2.2, color=theme.BRAND_RED),
+                name="Whole speaker")
+        ph.setYRange(-185, 185, padding=0)
+        zp = self.p_z.getPlotItem()
+        zmax = 4.0
+        for i, n in enumerate(names):
+            c = res["channels"][n]
+            za = np.abs(c["Zamp"])
+            zp.plot(lf, za, pen=pk.pen(CH_COLORS[i % 5], 1.6), name=n + (" (with network)" if xs.is_passive(xo) else ""))
+            if xs.is_passive(xo):
+                zp.plot(lf, np.abs(c["Zload"]), pen=pk.pen(CH_COLORS[i % 5], 1.0, "dot", alpha=150), name=f"{n} drivers alone")
+            zmax = max(zmax, float(np.nanpercentile(za, 95)))
+        if res.get("Zamp") is not None:
+            za = np.abs(res["Zamp"])
+            zp.plot(lf, za, pen=pk.pen(0, 2.4, color=theme.BRAND_RED), name="Amplifier load")
+        rnom = max([v[1] for v in self._channel_models().values()] or [8.0])
+        zp.setYRange(0, max(min(zmax * 1.25, 5 * rnom), 16), padding=0)   # keep the 3-10 ohm region readable
+        hp = self.p_h.getPlotItem()
+        for i, n in enumerate(names):
+            hp.plot(lf, 20 * np.log10(np.abs(res["channels"][n]["H"]) + 1e-12), pen=pk.pen(CH_COLORS[i % 5], 1.8), name=n)
+        hp.setYRange(-48, 8, padding=0)
+        for pw in (self.p_spl, self.p_phase, self.p_z, self.p_h):
+            pw.getPlotItem().setXRange(np.log10(max(f[0], 20)), np.log10(min(f[-1], 20000)), padding=0)
+        self._summary(res)
+
+    def _summary(self, res):
+        t = theme.current()
+        sm = xs.summary(res)
+        xo = self.doc.project.crossover
+        bits = []
+        if "dev_db" in sm:
+            lo, hi = sm["dev_db"]
+            bits.append(f"Whole speaker within <b>{lo:+.1f} / {hi:+.1f} dB</b> from 200 Hz to 15 kHz "
+                        f"(about {sm['ref_db']:.0f} dB at {xo.get('voltage', 2.83):g} V, 1 m)")
+        warn = []
+        if sm.get("zmin"):
+            z, fz = sm["zmin"]
+            col = t.error if z < 3.2 else t.text
+            bits.append(f"amplifier load minimum <b style='color:{col}'>{z:.1f} Ω</b> at {pk.fmt_hz(fz)}")
+            if z < 3.2:
+                warn.append("the load dips below 3.2 Ω, too low for many amplifiers")
+        low, high = self._roles()
+        m = self._channel_models()
+        if high and m.get(high, (None,))[0] is not None:
+            tw = m[high][0]
+            fh = self._high_pass_fc(high)
+            if fh and fh < 1.8 * tw.Fs:
+                warn.append(f"the tweeter is crossed at {fh:.0f} Hz, close to its resonance ({tw.Fs:.0f} Hz)")
+        if not xo.get("enabled", True):
+            warn.append("this crossover is switched off for Analysis")
+        txt = " · ".join(bits)
+        if warn:
+            txt += f"<br><span style='color:{t.warn if hasattr(t, 'warn') else t.error}'>Check: " + "; ".join(warn) \
+                + ".</span>"
+        self.summary.setText(txt)
+
+    def _high_pass_fc(self, name):
+        xo = self.doc.project.crossover
+        if not xs.is_passive(xo):
+            ch = next((c for c in xo["channels"] if c["name"] == name), {})
+            return float(ch["hp"][2]) if ch.get("hp") else None
+        return float(xo.get("fc")) if xo.get("fc") else None

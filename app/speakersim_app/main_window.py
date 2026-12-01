@@ -76,6 +76,11 @@ class MainWindow(QMainWindow):
         self.simulate.designRequested.connect(lambda: (self.set_mode("design"), self.d_setup.raise_()))
         self.simulate.changed.connect(self._sim_settings_changed)
         self.stack.addWidget(self.simulate)
+        from .crossover.workspace import CrossoverWorkspace
+        self.crossover = CrossoverWorkspace()
+        self.crossover.changed.connect(self._crossover_changed)
+        self.stack.addWidget(self.crossover)
+        self._xo_stale = False
         from .measure.workspace import MeasureWorkspace
         self.measure = MeasureWorkspace()
         self.measure.changedProject.connect(lambda *_: self._mark_dirty())
@@ -134,6 +139,7 @@ class MainWindow(QMainWindow):
                     tag(w, k)
         tag(self.mode_btns["design"], "act:design"); tag(self.mode_btns["analysis"], "act:analysis")
         tag(self.mode_btns["simulate"], "act:simulate"); tag(self.mode_btns["measure"], "act:measure")
+        tag(self.mode_btns["crossover"], "act:crossover")
         self.new_document(example=False)
 
     # ------------------------------------------------------------------ layout helpers
@@ -188,6 +194,7 @@ class MainWindow(QMainWindow):
         self.a_fem = A("How the FEM simulation works", lambda: self.help_center("guide:fem"))
         self.a_glossary = A("Glossary of terms", lambda: self.help_center("guide:glossary"))
         self.a_mls_help = A("How MLS and sweep measurement works", lambda: self.help_center("guide:mls"))
+        self.a_xo_help = A("How crossovers work", lambda: self.help_center("guide:crossover"))
         self.a_graphs_help = A("How to read the graphs", lambda: self.help_center("guide:reading"))
         self.a_tour = A("Welcome tour", lambda: self.show_tour(force=True))
         self.a_plans = A("Export &build plans (PDF)…", self.export_plans, "Ctrl+Shift+B",
@@ -236,6 +243,9 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Drivers")
         m.addAction(self.a_add_driver)
         m.addAction(self.a_drivers)
+        self.a_xopage = self._act("Crossover designer", lambda: self.set_mode("crossover"), "Ctrl+2")
+        m.addSeparator()
+        m.addAction(self.a_xopage)
         m = mb.addMenu("&Simulation")
         self.a_simpage = self._act("Simulation settings && progress", lambda: self.set_mode("simulate"), "Ctrl+3")
         m.addAction(self.a_simpage)
@@ -258,7 +268,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Help")
         m.addAction(self.a_help)
         m.addSeparator()
-        m.addActions([self.a_guide, self.a_graphs_help, self.a_theory, self.a_fem, self.a_mls_help, self.a_glossary])
+        m.addActions([self.a_guide, self.a_graphs_help, self.a_theory, self.a_fem, self.a_xo_help, self.a_mls_help, self.a_glossary])
         m.addSeparator()
         m.addAction(self.a_tour)
         m.addAction(self.a_about)
@@ -301,7 +311,8 @@ class MainWindow(QMainWindow):
         tb.addWidget(spacer)
         # Design | Simulate | Analyze workspaces (segmented)
         self.mode_btns = {}
-        for key, txt in (("design", "Design"), ("simulate", "Simulate"), ("analysis", "Analyze"), ("measure", "Measure")):
+        for key, txt in (("design", "Design"), ("crossover", "Crossover"), ("simulate", "Simulate"),
+                         ("analysis", "Analyze"), ("measure", "Measure")):
             b = QToolButton(); b.setText(txt); b.setCheckable(True); b.setObjectName("segment")
             b.clicked.connect(lambda _=False, k=key: self.set_mode(k))
             tb.addWidget(b)
@@ -898,7 +909,8 @@ class MainWindow(QMainWindow):
         self.analysis.set_document(self.doc)
         self.simulate.set_document(self.doc)
         self.measure.set_document(self.doc)
-        keep = self.mode if self.mode in ("simulate", "analysis", "measure") else "design"
+        self.crossover.set_document(self.doc)
+        keep = self.mode if self.mode in ("crossover", "simulate", "analysis", "measure") else "design"
         if keep == "analysis" and not self.doc.project.runs:
             keep = "design"
         self.set_mode("welcome" if empty and keep != "measure" else keep)
@@ -914,14 +926,18 @@ class MainWindow(QMainWindow):
         """welcome | design | simulate | analysis | measure"""
         if mode == "analysis" and not (self.doc and self.doc.project.runs):
             mode = "design" if not self._is_empty() else "welcome"
-        if mode == "simulate" and self._is_empty():
+        if mode in ("simulate", "crossover") and self._is_empty():
             mode = "welcome"
+        if mode == "analysis" and self._xo_stale:     # crossover edited on its page: re-evaluate the results
+            self._xo_stale = False
+            self.analysis.drive.set_document(self.doc)
+            self.analysis.session.invalidate()
         if mode == "measure" and self.doc is None:
             mode = "welcome"
         if mode != "welcome":
             self.mode = mode
         w = {"welcome": self._welcome_page, "design": self.viewport, "simulate": self.simulate,
-             "analysis": self.analysis, "measure": self.measure}[mode]
+             "analysis": self.analysis, "measure": self.measure, "crossover": self.crossover}[mode]
         self.stack.setCurrentWidget(w)
         self.d_tree.setVisible(mode == "design")
         self.d_setup.setVisible(mode == "design")
@@ -935,6 +951,13 @@ class MainWindow(QMainWindow):
         for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip,
                   self.a_add_driver):
             a.setEnabled(mode == "design")
+
+    def _crossover_changed(self):
+        """The crossover was edited on the Crossover page: undoable, and the Analysis results follow it."""
+        self._record_undo()
+        self._mark_dirty()
+        self._xo_stale = True
+        self.viewport.field.invalidate_drive()
 
     def _new_measurement(self):
         self.set_mode("measure")
