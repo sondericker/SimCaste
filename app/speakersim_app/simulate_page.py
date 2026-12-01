@@ -1,0 +1,492 @@
+"""Simulate workspace: the simulation's settings, its size and estimated time, and Run / Cancel with live progress.
+
+Design builds the speaker, Simulate runs the physics, Analyze explores the results. Nothing here changes the
+geometry; edits go to project.sweep / project.mesh and are undoable like any other change.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
+                               QVBoxLayout, QWidget)
+
+from speakersim.project import estimate as est
+
+from . import theme
+from .theme import COMPANY, PRODUCT
+
+
+def _label(text, name=None, wrap=True):
+    lab = QLabel(text)
+    if name:
+        lab.setObjectName(name)
+    lab.setWordWrap(wrap)
+    return lab
+
+
+def _hz(lo, hi, dec=0, step=None):
+    s = QDoubleSpinBox()
+    s.setRange(lo, hi); s.setDecimals(dec); s.setSuffix(" Hz"); s.setKeyboardTracking(False)
+    s.setMinimumWidth(130)
+    if step:
+        s.setSingleStep(step)
+    return s
+
+
+def machine_speed() -> float:
+    """measured / predicted run time on this computer (learned from finished runs; 1 = the calibration machine)."""
+    try:
+        return float(QSettings(COMPANY, PRODUCT).value("sim/speed", 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def learn_speed(timings: dict) -> None:
+    """Update the machine speed factor from a finished run's timings."""
+    try:
+        nd, nf = float(timings.get("ndofs") or 0), float(timings.get("fem_freqs") or 0)
+        wall = float(timings.get("wall_s") or timings.get("total_s") or 0)
+        if nd <= 0 or nf <= 0 or wall <= 0:
+            return
+        pred = est.seconds(nd, nf, float(timings.get("analytic_freqs") or 0), 1.0)[0]
+        ratio = min(max(wall / pred, 0.1), 10.0)
+        s = QSettings(COMPANY, PRODUCT)
+        old = machine_speed()
+        s.setValue("sim/speed", 0.5 * old + 0.5 * ratio if s.contains("sim/speed") else ratio)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class _MeshSizer(QThread):
+    """Builds the mesh in the background (1-3 s) to count the unknowns exactly."""
+    done = Signal(object, object, str)   # key, ndofs or None, error
+
+    def __init__(self, doc, key, parent=None):
+        super().__init__(parent)
+        self.doc, self.key = doc, key
+
+    def run(self):
+        try:
+            from speakersim.project.pipeline import build_mesh, resolve_drivers
+            pl, _ = resolve_drivers(self.doc.project)
+            mesh = build_mesh(self.doc, pl)
+            self.done.emit(self.key, est.mesh_ndofs(mesh, self.doc.project.sweep.order), "")
+        except Exception as e:  # noqa: BLE001
+            self.done.emit(self.key, None, str(e))
+
+
+class SimulatePage(QScrollArea):
+    runRequested = Signal()
+    cancelRequested = Signal()
+    sweepRequested = Signal()
+    designRequested = Signal()
+    changed = Signal(str)          # project setting edited ("sweep" / "mesh")
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.doc = None
+        self._lib = None
+        self._loading = False
+        self._running = False
+        self._ndofs = {}            # mesh key -> unknowns
+        self._sizer = None
+        self._pending_key = None
+        self._t0 = None
+        self._t_solve0 = None
+        self._est_total = None
+        t = theme.current()
+        host = QWidget()
+        host.setStyleSheet(f"QFrame#simcard {{ background: {t.raised}; border: 1px solid {t.border}; "
+                           f"border-radius: 10px; }}")
+        outer = QHBoxLayout(host); outer.setContentsMargins(24, 18, 24, 18)
+        col = QVBoxLayout(); col.setSpacing(14)
+        outer.addStretch(1); outer.addLayout(col, 8); outer.addStretch(1)
+        col.addWidget(_label("Simulate", "h1"))
+        col.addWidget(_label("Choose the frequencies to simulate, check how big the job is, then run it. The design "
+                             "itself is set up on the Design page.", "dim"))
+        grid = QGridLayout(); grid.setHorizontalSpacing(14); grid.setVerticalSpacing(14)
+        col.addLayout(grid)
+
+        # ---- settings card
+        c1 = self._card("Frequencies")
+        f = QFormLayout(); f.setHorizontalSpacing(14); f.setVerticalSpacing(10)
+        self.f_min = _hz(1, 20000, 1)
+        self.f_max = _hz(20, 40000, 0)
+        self.cut = _hz(0, 20000, 0, 250)
+        self.cut.setSpecialValueText("everything in 3D (slow)")
+        self.ppo = QSpinBox(); self.ppo.setRange(2, 96); self.ppo.setSuffix(" per octave"); self.ppo.setMinimumWidth(130)
+        self.quality = QComboBox(); self.quality.addItems(list(est.QUALITY))
+        f.addRow("Start", self.f_min)
+        f.addRow("End", self.f_max)
+        f.addRow("3D solver up to", self.cut)
+        f.addRow("Points", self.ppo)
+        f.addRow("Mesh quality", self.quality)
+        c1.layout().addLayout(f)
+        self.cut_note = _label("", "dim")
+        c1.layout().addWidget(self.cut_note)
+        row = QHBoxLayout()
+        self.b_reset = QPushButton("Reset to suggested"); self.b_reset.setAutoDefault(False)
+        self.b_reset.clicked.connect(self._reset)
+        self.b_full = QPushButton("Full range"); self.b_full.setAutoDefault(False)
+        self.b_full.setToolTip("20 Hz to 20 kHz")
+        self.b_full.clicked.connect(lambda: self._apply({"f_min": 20.0, "f_max": 20000.0}))
+        row.addWidget(self.b_reset); row.addWidget(self.b_full); row.addStretch(1)
+        c1.layout().addLayout(row)
+        # advanced
+        self.adv_toggle = QPushButton("More options ▸"); self.adv_toggle.setObjectName("link")
+        self.adv_toggle.setFlat(True); self.adv_toggle.setAutoDefault(False)
+        self.adv_toggle.clicked.connect(self._toggle_adv)
+        c1.layout().addWidget(self.adv_toggle, 0, Qt.AlignLeft)
+        self.adv = QWidget(); af = QFormLayout(self.adv); af.setContentsMargins(0, 0, 0, 0); af.setHorizontalSpacing(14)
+        self.sphere = QSpinBox(); self.sphere.setRange(0, 2000); self.sphere.setSingleStep(64)
+        self.sphere.setSpecialValueText("off"); self.sphere.setToolTip("For sound power, DI and the balloon")
+        self.losses = QCheckBox("Air friction and heat loss at the walls")
+        self.snaps = QLineEdit(); self.snaps.setPlaceholderText("automatic (8 across the 3D range)")
+        self.snaps.setToolTip("Hz, comma separated")
+        af.addRow("Full-sphere points", self.sphere)
+        af.addRow("", self.losses)
+        af.addRow("3D field at", self.snaps)
+        self.adv.setVisible(False)
+        c1.layout().addWidget(self.adv)
+        c1.layout().addStretch(1)
+        grid.addWidget(c1, 0, 0)
+
+        # ---- size / estimate card
+        c2 = self._card("This simulation")
+        self.est_grid = QFormLayout(); self.est_grid.setHorizontalSpacing(14); self.est_grid.setVerticalSpacing(8)
+        self.e_freqs, self.e_mesh, self.e_time, self.e_mem, self.e_cplx = (_label("") for _ in range(5))
+        for k, w in (("Frequencies", self.e_freqs), ("Mesh", self.e_mesh), ("Estimated time", self.e_time),
+                     ("Memory", self.e_mem), ("Complexity", self.e_cplx)):
+            w.setTextFormat(Qt.RichText)
+            self.est_grid.addRow(_label(k, "dim", False), w)
+        c2.layout().addLayout(self.est_grid)
+        self.e_note = _label("", "dim")
+        c2.layout().addWidget(self.e_note)
+        c2.layout().addStretch(1)
+        grid.addWidget(c2, 0, 1)
+        grid.setColumnStretch(0, 1); grid.setColumnStretch(1, 1)
+
+        # ---- run card
+        c3 = self._card("Run")
+        self.ready = _label("")
+        self.ready.setTextFormat(Qt.RichText)
+        c3.layout().addWidget(self.ready)
+        rrow = QHBoxLayout()
+        self.b_run = QPushButton("Run simulation"); self.b_run.setObjectName("primary"); self.b_run.setAutoDefault(False)
+        self.b_run.setMinimumHeight(38); self.b_run.setMinimumWidth(190)
+        self.b_run.clicked.connect(self.runRequested)
+        self.b_cancel = QPushButton("Cancel"); self.b_cancel.setAutoDefault(False); self.b_cancel.setMinimumHeight(38)
+        self.b_cancel.clicked.connect(self.cancelRequested)
+        self.b_sweep = QPushButton("Parameter sweep…"); self.b_sweep.setAutoDefault(False)
+        self.b_sweep.setMinimumHeight(38)
+        self.b_sweep.clicked.connect(self.sweepRequested)
+        self.b_design = QPushButton("Fix in Design"); self.b_design.setAutoDefault(False); self.b_design.setMinimumHeight(38)
+        self.b_design.clicked.connect(self.designRequested)
+        for b in (self.b_run, self.b_cancel, self.b_sweep, self.b_design):
+            rrow.addWidget(b)
+        rrow.addStretch(1)
+        c3.layout().addLayout(rrow)
+        self.bar = QProgressBar(); self.bar.setRange(0, 1000); self.bar.setTextVisible(False)
+        self.bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        c3.layout().addWidget(self.bar)
+        prow = QHBoxLayout()
+        self.p_stage = _label("", None, True)
+        self.p_time = _label("", "dim", False)
+        self.p_time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        prow.addWidget(self.p_stage, 1); prow.addWidget(self.p_time)
+        c3.layout().addLayout(prow)
+        self.p_last = _label("", "dim")
+        c3.layout().addWidget(self.p_last)
+        col.addWidget(c3)
+        col.addStretch(1)
+        self.setWidget(host)
+
+        self._clock = QTimer(self); self._clock.setInterval(500); self._clock.timeout.connect(self._tick)
+        self._debounce = QTimer(self); self._debounce.setSingleShot(True); self._debounce.setInterval(600)
+        self._debounce.timeout.connect(self._measure)
+        for w in (self.f_min, self.f_max, self.cut):
+            w.valueChanged.connect(self._edited)
+        self.ppo.valueChanged.connect(self._edited)
+        self.quality.currentIndexChanged.connect(self._edited)
+        self.sphere.valueChanged.connect(self._edited)
+        self.losses.toggled.connect(self._edited)
+        self.snaps.editingFinished.connect(self._edited)
+        self._set_running(False)
+        from .explain import tag
+        self.setProperty("eli5", "panel:simulate")
+        for w, k in ((self.f_min, "sweep:range"), (self.f_max, "sweep:range"), (self.cut, "sweep:fem_fmax"),
+                     (self.ppo, "sweep:density"), (self.quality, "mesh:quality"), (self.b_reset, "sim:reset"),
+                     (self.b_full, "sim:reset"), (self.sphere, "sweep:sphere"), (self.losses, "sweep:losses"),
+                     (self.snaps, "sim:snaps"), (c2, "sim:estimate"), (self.b_run, "act:run"),
+                     (self.b_cancel, "act:cancel"), (self.b_sweep, "sweep:param"), (self.bar, "sim:progress"),
+                     (self.p_stage, "sim:progress"), (self.p_time, "sim:progress"), (self.b_design, "setup:preflight"),
+                     (self.ready, "setup:preflight")):
+            tag(w, k)
+
+    # ------------------------------------------------------------------ building blocks
+    def _card(self, title):
+        c = QFrame(); c.setObjectName("simcard")
+        v = QVBoxLayout(c); v.setContentsMargins(18, 14, 18, 16); v.setSpacing(10)
+        v.addWidget(_label(title, "h2"))
+        return c
+
+    def _toggle_adv(self):
+        on = not self.adv.isVisible()
+        self.adv.setVisible(on)
+        self.adv_toggle.setText("Fewer options ▾" if on else "More options ▸")
+
+    # ------------------------------------------------------------------ document
+    def set_document(self, doc):
+        self.doc = doc
+        self.refresh()
+
+    def refresh(self):
+        """Load the project's settings into the fields and update the estimate."""
+        if self.doc is None:
+            return
+        p = self.doc.project
+        s, m = p.sweep, p.mesh
+        self._loading = True
+        self.f_min.setValue(s.f_min); self.f_max.setValue(s.f_max)
+        self.cut.setValue(float(getattr(s, "fem_fmax", 0) or 0))
+        self.ppo.setValue(int(s.points_per_octave))
+        q = min(est.QUALITY, key=lambda k: abs(est.QUALITY[k] - m.elements_per_wavelength))
+        self.quality.setCurrentText(q)
+        self.sphere.setValue(int(s.sphere_points))
+        self.losses.setChecked(bool(s.boundary_losses))
+        self.snaps.setText(", ".join(f"{x:g}" for x in s.snap_freqs))
+        self._loading = False
+        self._update_estimate()
+        self._debounce.start()
+
+    def _edited(self, *_):
+        if self._loading or self.doc is None:
+            return
+        p = self.doc.project
+        s, m = p.sweep, p.mesh
+        s.f_min, s.f_max = float(self.f_min.value()), float(self.f_max.value())
+        s.fem_fmax = float(self.cut.value())
+        s.points_per_octave = int(self.ppo.value())
+        m.elements_per_wavelength = est.QUALITY[self.quality.currentText()]
+        s.sphere_points = int(self.sphere.value())
+        s.boundary_losses = bool(self.losses.isChecked())
+        try:
+            s.snap_freqs = [float(x) for x in self.snaps.text().replace(";", ",").split(",") if x.strip()]
+        except ValueError:
+            pass
+        self._sync_mesh()
+        self.changed.emit("sweep")
+        self._update_estimate()
+        self._debounce.start()
+
+    def _sync_mesh(self):
+        from speakersim.project.pipeline import fem_top
+        self.doc.project.mesh.f_max = fem_top(self.doc.project)
+
+    def _apply(self, vals: dict):
+        p = self.doc.project
+        for k, v in vals.items():
+            if k == "elements_per_wavelength":
+                p.mesh.elements_per_wavelength = v
+            else:
+                setattr(p.sweep, k, v)
+        self._sync_mesh()
+        self.changed.emit("sweep")
+        self.refresh()
+
+    def _reset(self):
+        from .panels.preferences import fem_fmax_default
+        from speakersim.drivers import DriverLibrary
+        self._lib = self._lib or DriverLibrary()
+        self._apply(est.suggested(self.doc.project, self._lib, fem_fmax_default()))
+
+    # ------------------------------------------------------------------ estimate
+    def _mesh_key(self):
+        p = self.doc.project
+        from dataclasses import asdict
+        geo = {"enc": asdict(p.enclosure),
+               "drv": [(d.driver_id, list(d.center), list(d.axis), d.drive.enabled) for d in p.drivers]}
+        from speakersim.project.pipeline import fem_top
+        return json.dumps([geo, round(fem_top(p), 1), p.mesh.elements_per_wavelength, p.sweep.order],
+                          sort_keys=True, default=str)
+
+    def _measure(self):
+        if self.doc is None or self._running or not self.isVisible():
+            return
+        key = self._mesh_key()
+        if key in self._ndofs:
+            self._update_estimate()
+            return
+        if self._sizer is not None and self._sizer.isRunning():
+            self._pending_key = key
+            return
+        self._sizer = _MeshSizer(self.doc, key, self)
+        self._sizer.done.connect(self._measured)
+        self._sizer.start()
+        self._update_estimate()
+
+    def _measured(self, key, ndofs, err):
+        self._ndofs[key] = ndofs if ndofs else (None, err)
+        if self._pending_key and self._pending_key != key:
+            self._pending_key = None
+            QTimer.singleShot(0, self._measure)
+        self._update_estimate()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.doc is not None:
+            self.refresh()
+
+    def _update_estimate(self):
+        if self.doc is None:
+            return
+        t = theme.current()
+        p = self.doc.project
+        s = p.sweep
+        if s.f_min >= s.f_max:
+            self.e_freqs.setText(f'<span style="color:{t.error}">The start must be below the end.</span>')
+            for w in (self.e_mesh, self.e_time, self.e_mem, self.e_cplx):
+                w.setText("—")
+            self._update_ready()
+            return
+        pl = est.plan(s.f_min, s.f_max, s.points_per_octave, float(getattr(s, "fem_fmax", 0) or 0))
+        if pl["hybrid"]:
+            self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
+                                 f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} with the fast analytic model")
+            self.cut_note.setText(f"Hybrid: the full 3D simulation up to {s.fem_fmax:.0f} Hz, the fast analytic model "
+                                  "above it, blended across the switchover.")
+        else:
+            self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {pl['fem_top']:.0f} Hz)")
+            self.cut_note.setText("Everything runs in the full 3D simulation." if not s.fem_fmax else
+                                  "The whole range is below the switchover: everything runs in 3D.")
+        h = est.cell_size(pl["fem_top"], p.mesh.elements_per_wavelength)
+        from .units import fmt_len
+        got = self._ndofs.get(self._mesh_key()) if self.doc else None
+        if isinstance(got, int):
+            nd = got
+            self.e_mesh.setText(f"<b>{nd:,}</b> unknowns · cells up to {fmt_len(h, p.units)}")
+        elif isinstance(got, tuple):
+            nd = None
+            self.e_mesh.setText(f'<span style="color:{t.warn}">Can\'t build the mesh yet: {got[1]}</span>')
+        else:
+            nd = None
+            self.e_mesh.setText(f"measuring… · cells up to {fmt_len(h, p.units)}")
+        if nd:
+            speed = machine_speed()
+            e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed)
+            self._est_total = e
+            self.e_time.setText(f"<b>about {est.fmt_duration(e)}</b> <span style='color:{t.text_dim}'>"
+                                f"(likely {est.fmt_range(lo, hi)})</span>")
+            mem = est.memory_gb(nd) * 1.2
+            self.e_mem.setText(f"about {mem:.1f} GB" if mem >= 1 else "under 1 GB")
+            lab, lvl = est.complexity(e)
+            col = {"ok": t.ok, "warn": t.warn, "error": t.error}[lvl]
+            self.e_cplx.setText(f'<span style="color:{col}">●</span> {lab}')
+            learned = QSettings(COMPANY, PRODUCT).contains("sim/speed")
+            self.e_note.setText(("Estimates are tuned to this computer from your earlier runs." if learned else
+                                 "Estimates improve after your first run on this computer.")
+                                + (" Large: close other apps first." if mem > 6 else ""))
+        else:
+            self._est_total = None
+            for w in (self.e_time, self.e_mem, self.e_cplx):
+                w.setText("…")
+            self.e_note.setText("")
+        if p.runs:
+            r = p.runs[-1]
+            tm = r.timings
+            self.p_last.setText(f"Last run: {r.name} · {est.fmt_duration(tm.get('wall_s', 0) or 0)} · "
+                                f"{tm.get('ndofs', 0):,} unknowns" if tm.get("wall_s") else f"Last run: {r.name}")
+        else:
+            self.p_last.setText("")
+        self._update_ready()
+
+    def _update_ready(self):
+        if self.doc is None:
+            return
+        from speakersim.drivers import DriverLibrary
+        from speakersim.project import preflight
+        t = theme.current()
+        self._lib = self._lib or DriverLibrary()
+        items = preflight.checks(self.doc.project, self._lib)
+        errors = [m for l, m, _ in items if l == "error"]
+        warns = [m for l, m, _ in items if l == "warn"]
+        if errors:
+            self.ready.setText(f'<span style="color:{t.error}">✖ Not ready: </span>' + " ".join(errors))
+        elif warns:
+            self.ready.setText(f'<span style="color:{t.warn}">!</span> ' + " ".join(warns))
+        else:
+            self.ready.setText(f'<span style="color:{t.ok}">✓</span> Ready to run.')
+        self._blocked = bool(errors)
+        self.b_design.setVisible(bool(errors) and not self._running)
+        self.b_run.setEnabled(not errors and not self._running)
+
+    # ------------------------------------------------------------------ running
+    def _set_running(self, on):
+        self._running = on
+        self.b_run.setVisible(not on)
+        self.b_cancel.setVisible(on)
+        self.b_sweep.setEnabled(not on)
+        for w in (self.f_min, self.f_max, self.cut, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere,
+                  self.losses, self.snaps):
+            w.setEnabled(not on)
+        self.bar.setVisible(on or self.bar.value() > 0)
+        if self.doc is not None:
+            self._update_ready()
+
+    def run_started(self, label="Starting…"):
+        self._t0 = time.time()
+        self._t_solve0 = None
+        self.bar.setValue(0)
+        self._set_running(True)
+        self.bar.setVisible(True)
+        self.p_stage.setText(label)
+        self.p_time.setText("")
+        self._clock.start()
+
+    def progress(self, frac, msg):
+        if not self._running:
+            return
+        self.bar.setValue(int(max(0.0, min(1.0, frac)) * 1000))
+        self.p_stage.setText(msg.split(" · about")[0])
+        if frac >= 0.15 and self._t_solve0 is None:
+            self._t_solve0 = (time.time(), frac)
+        self._frac = frac
+        self._tick()
+
+    def _tick(self):
+        if not self._running or self._t0 is None:
+            return
+        el = time.time() - self._t0
+        frac = getattr(self, "_frac", 0.0)
+        left = None
+        if self._t_solve0 is not None and frac > self._t_solve0[1] + 0.03:
+            t_s, f_s = self._t_solve0
+            rate = (frac - f_s) / max(time.time() - t_s, 1e-3)
+            left = (1.0 - frac) / max(rate, 1e-6)
+        elif self._est_total:
+            left = max(self._est_total - el, 0)
+        txt = f"{est.fmt_duration(el)} elapsed"
+        if left is not None:
+            txt += f" · about {est.fmt_duration(left)} left" if left > 2 else " · finishing"
+        self.p_time.setText(txt)
+
+    def run_finished(self, rec):
+        self._clock.stop()
+        self.bar.setValue(1000)
+        tm = rec.timings
+        self.p_stage.setText(f"Finished: {rec.name}")
+        self.p_time.setText(f"{est.fmt_duration(tm.get('wall_s', time.time() - (self._t0 or time.time())))}")
+        self._set_running(False)
+        self._update_estimate()
+
+    def run_failed(self, msg):
+        self._clock.stop()
+        self.p_stage.setText(msg)
+        self.p_time.setText("")
+        self.bar.setValue(0)
+        self._set_running(False)

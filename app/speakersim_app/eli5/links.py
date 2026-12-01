@@ -64,7 +64,7 @@ related("panel:viewport", "act:iso", "act:xray", "act:section", "field:show", "a
 
 deep("panel:tree", """
 ## In plain words
-Everything in your project, as a list: the enclosure, the drivers, the listening axis, probes, mesh and sweep settings, and every simulation run.
+Everything in your project, as a list: the enclosure, the drivers, the listening axis, probes and every simulation run.
 
 ## How to use it
 - **Click an item** to see and edit its details in the [[panel:properties|Properties]] panel (and to highlight it in 3D).
@@ -72,7 +72,9 @@ Everything in your project, as a list: the enclosure, the drivers, the listening
 - **Right-click a run** for: Open in Analysis, Compare with all other runs, Rename… and Delete….
 
 ## The items
-[[item:enclosure]] · [[item:driver]] · [[item:axis]] · [[item:probes]] · [[item:mesh]] · [[item:sweep]] · [[item:run]]
+[[item:enclosure]] · [[item:driver]] · [[item:axis]] · [[item:probes]] · [[item:run]]
+
+The simulation settings (frequencies, mesh) are on the [[panel:simulate|Simulate page]].
 """)
 related("panel:tree", "panel:properties", "item:run", "setup:enclosure")
 
@@ -84,7 +86,6 @@ The details of whatever you selected in the Project tree (or clicked in 3D), sho
 - **Enclosure**: inside and outside dimensions, wall thickness, net volume, port length and tuning (wizard boxes); file, units and orientation (imports).
 - **Driver**: its label, the driver model, and which way it fires (with presets, or a custom direction picked from a face).
 - **Axis, probes**: positions and directions.
-- **Mesh / Sweep**: the simulation settings ([[mesh:quality]], [[sweep:range]], [[sweep:density]], [[sweep:sphere]], [[sweep:losses]]).
 
 Every field has its own ELI5 page: click it and press F1.
 """)
@@ -172,11 +173,11 @@ See and edit all probes: port and line-mouth discs (air speed), interior points 
 """, ("setup:probes", "act:port_probe", "act:point_probe", "act:line_probe")),
     ("item:mesh", """
 ## What you can do
-Set [[mesh:quality]] and [[mesh:f_max]]. Press **Preview mesh** (M) to see the result and its size before running.
+Mesh settings are on the [[panel:simulate|Simulate page]]: [[mesh:quality]] (the top frequency follows the 3D range automatically). **Design ▸ Preview mesh** (M) shows the mesh in 3D.
 """, ("mesh:quality", "mesh:f_max", "act:preview_mesh", "guide:fem")),
     ("item:sweep", """
 ## What you can do
-Set the [[sweep:range|frequency range]], [[sweep:density|density]], [[sweep:sphere|far-field sphere]], [[sweep:losses|wall losses]] and [[sweep:snap|3D field frequencies]].
+On the [[panel:simulate|Simulate page]]: the [[sweep:range|frequency range]], [[sweep:density|density]], [[sweep:sphere|far-field sphere]], [[sweep:losses|wall losses]] and [[sim:snaps|3D field frequencies]].
 """, ("setup:simulation", "sweep:range", "sweep:density")),
     ("item:run", """
 ## What you can do
@@ -194,10 +195,10 @@ for key, body, rel in (
 A [[setup:preflight|preflight check]] lists anything missing or doubtful. Red items must be fixed; yellow ones are warnings.
 
 ## What happens
-Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. Progress shows in the top bar and the Log.
+Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. Run it from the [[panel:simulate|Simulate page]], which shows the progress and the time left.
 
 @img concept_pipeline | The stages of a run.
-""", ("guide:theory", "setup:preflight", "act:cancel", "setup:simulation")),
+""", ("guide:theory", "setup:preflight", "act:cancel", "panel:simulate", "sim:progress")),
     ("act:xray", "## Tip\nCombine with the side view (key 3) to see folded lines from the side.", ("act:section", "act:side", "panel:viewport")),
     ("act:section", "## Tip\nUse it before placing interior probes or tracing a line, so you can click on the inside walls.", ("act:xray", "act:point_probe", "act:line_probe")),
     ("act:design", "## Also here\nThe Setup checklist, Project tree, Properties and, after a run, the animated pressure field.", ("act:analysis", "panel:viewport", "setup:enclosure")),

@@ -48,7 +48,7 @@ related("graph:gd", "graph:phase", "graph:step", "graph:impulse", "type:ported")
 more("graph:spin", """
 @img concept_polar | How directivity changes with frequency: wide in the bass, narrower in the treble.
 
-> **Try this:** spinorama curves need the full far-field sphere. Turn on **Full-sphere far field** in Simulation settings before running. For a subwoofer they all lie on top of each other (it radiates the same in all directions); for a midrange you will see sound power fall below on-axis as frequency rises.
+> **Try this:** spinorama curves need the full far-field sphere. Turn on **Full-sphere points** (Simulate page ▸ More options) before running. For a subwoofer they all lie on top of each other (it radiates the same in all directions); for a midrange you will see sound power fall below on-axis as frequency rises.
 """)
 related("graph:spin", "graph:er", "graph:di", "graph:power", "graph:beam", "sweep:sphere")
 

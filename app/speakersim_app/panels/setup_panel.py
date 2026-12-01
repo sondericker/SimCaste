@@ -153,17 +153,12 @@ class SetupPanel(QScrollArea):
         pf.addRow(self.lab_side, self.sp_side)
         pf.addRow(QLabel("Side wall on the"), self.side_dir)
         self.c_place.layout().addLayout(pf)
-        self.c_sim = _Card(6, "Simulation settings")
-        self.c_sim.add_button("Frequency range…", A("edit_sweep"))
-        self.c_sim.add_button("Mesh quality…", A("edit_mesh"))
-        self.c_sim.add_button("Preview mesh", A("preview_mesh"), tip="Show the mesh and its size")
-        self.c_sim.add_button("Parameter sweep…", A("param_sweep"), tip="Step one value over several runs")
-        self.c_pre = _Card(7, "Preflight")
-        self.b_run = self.c_pre.add_button("Run simulation", A("run"), primary=True)
+        self.c_pre = _Card(6, "Ready to simulate?")
+        self.b_run = self.c_pre.add_button("Next: Simulate ▸", A("simulate"), primary=True)
         from ..explain import tag
         for c, k in ((self.c_enc, "setup:enclosure"), (self.c_drv, "setup:drivers"), (self.c_axis, "setup:axis"),
                      (self.c_probe, "setup:probes"), (self.c_place, "setup:placement"),
-                     (self.c_sim, "setup:simulation"), (self.c_pre, "setup:preflight")):
+                     (self.c_pre, "setup:preflight")):
             tag(c, k)
         for key, *_ in PRESETS:
             tag(getattr(self, f"b_place_{key}"), f"place:{key}")
@@ -171,8 +166,7 @@ class SetupPanel(QScrollArea):
         for lay, keys in ((self.c_enc.buttons, None), (self.c_drv.buttons, ["act:add_driver", "act:library"]),
                           (self.c_axis.buttons, ["setup:axis", "setup:axis", "setup:axis"]),
                           (self.c_probe.buttons, ["act:port_probe", "act:point_probe", "act:line_probe"]),
-                          (self.c_sim.buttons, ["sweep:range", "mesh:quality", "act:preview_mesh", "sweep:param"]),
-                          (self.c_pre.buttons, ["act:run"])):
+                          (self.c_pre.buttons, ["act:simulate"])):
             if keys is None:
                 continue
             for i, k in enumerate(keys):
@@ -181,7 +175,7 @@ class SetupPanel(QScrollArea):
                     tag(it.widget(), k)
         for b, k in ((self.b_orient, "act:orient"), (self.b_newenc, "act:wizard"), (self.b_import, "act:import")):
             tag(b, k)
-        for c in (self.c_enc, self.c_drv, self.c_axis, self.c_probe, self.c_place, self.c_sim, self.c_pre):
+        for c in (self.c_enc, self.c_drv, self.c_axis, self.c_probe, self.c_place, self.c_pre):
             v.addWidget(c)
         v.addStretch(1)
         self.setWidget(host)
@@ -271,15 +265,12 @@ class SetupPanel(QScrollArea):
             txt += " (added automatically by the wizard)"
         self.c_probe.set_state(state, txt + ("." if n_port or not imported else
                                              ". Mark each port or line mouth to get air speed and port output."))
-        s, m = p.sweep, p.mesh
-        self.c_sim.set_state("ok" if m.f_max >= s.f_max * 0.999 else "warn",
-                             f"{s.f_min:g}–{s.f_max:g} Hz, {s.points_per_octave}/octave · mesh up to {m.f_max:.0f} Hz")
         sym = {"ok": (t.ok, "✓"), "warn": (t.warn, "!"), "error": (t.error, "✖")}
         issues = [x for x in items if x[0] != "ok"]
         if not issues:
-            self.c_pre.set_state("ok", "Everything is ready.")
+            self.c_pre.set_state("ok", "The design is ready. Set the frequencies and run it on the Simulate page.")
         else:
             worst = "error" if preflight.blocking(items) else "warn"
             self.c_pre.set_state(worst, "<br>".join(f'<span style="color:{sym[l][0]}">{sym[l][1]}</span> {msg}'
                                                     for l, msg, _ in issues))
-        self.b_run.setEnabled(not preflight.blocking(items) and not running)
+        self.b_run.setEnabled(not preflight.blocking(items))

@@ -44,8 +44,6 @@ class ProjectTree(QTreeWidget):
         pr.setData(0, ROLE, ("probes", None))
         for k, x in enumerate(p.sweep.probes):
             it = QTreeWidgetItem(pr, [f"{x.get('name', 'Probe')}  ·  {x.get('kind')}"]); it.setData(0, ROLE, ("probe", k))
-        m = QTreeWidgetItem(root, [f"Mesh · up to {p.mesh.f_max:.0f} Hz"]); m.setData(0, ROLE, ("mesh", None))
-        s = QTreeWidgetItem(root, [f"Sweep · {p.sweep.f_min:g}–{p.sweep.f_max:g} Hz"]); s.setData(0, ROLE, ("sweep", None))
         runs = QTreeWidgetItem(root, [f"Results ({len(p.runs)})"]); runs.setIcon(0, icon("chart", t.text_dim))
         runs.setData(0, ROLE, ("runs", None))
         for r in p.runs:

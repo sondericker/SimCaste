@@ -424,8 +424,8 @@ deep("mesh:f_max", """
 ## In plain words
 The highest frequency the mesh is built to handle. The element size is chosen so waves at this frequency are drawn by enough points.
 
-## How it relates to the sweep
-It must be **at least** the top of the [[sweep:range|frequency range]]. Above it, results become unreliable: resonances shift and fake wiggles appear. The [[setup:preflight|preflight check]] warns if the sweep goes higher than the mesh supports.
+## How it is set
+Automatically: SimCaste builds the mesh for the top of the **3D** range, that is the [[sweep:fem_fmax|3D solver switchover]] (or the end of the sweep if that is lower). The fast analytic model above the switchover needs no mesh. [[mesh:quality|Mesh quality]] decides how fine the mesh is at that frequency.
 
 ## The cost
 Wavelength shrinks as frequency rises, so elements must shrink too. In 3D, doubling f max means elements half the size, which is about 8 times as many elements and much longer solves. Simulate only as high as you need: for a subwoofer 200-300 Hz is plenty; for a midrange, a little above its crossover.
@@ -516,7 +516,7 @@ deep("sweep:param", """
 "What if it were a bit longer?" A parameter sweep answers that for you: it simulates the same design several times, changing one value step by step, and shows all the results overlaid.
 
 ## How to use it
-1. Open **Design ▸ Parameter sweep…** (Ctrl+Shift+P), or the button in the Setup tab's Simulation card.
+1. Open **Simulation ▸ Parameter sweep…** (Ctrl+Shift+P), or the **Parameter sweep…** button on the Simulate page.
 2. Pick a value to vary: a line length, box depth, port tuning, wall distance or driver position.
 3. Set **From**, **To** and the number of [[sweep:steps|Steps]].
 4. The dialog checks which steps fit geometrically and estimates the total time.

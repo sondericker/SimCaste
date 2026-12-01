@@ -100,7 +100,7 @@ The spinorama is the industry-standard family of curves (ANSI/CTA-2034) that des
 Research (Toole, Olive) shows these curves predict listener preference far better than on-axis alone. For subwoofers it is less important (bass is nearly omnidirectional); for full-range and mid-bass designs it is central.
 
 ## Watch out for
-The spinorama needs the far-field sphere (Sweep settings ▸ sphere points). At low frequencies all curves converge because everything radiates in all directions.
+The spinorama needs the far-field sphere (Simulate page ▸ More options ▸ Full-sphere points). At low frequencies all curves converge because everything radiates in all directions.
 """)
 
 add("graph:er", "Average of the floor, ceiling and wall bounce directions: what the room hears just after the direct sound.", """

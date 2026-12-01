@@ -69,9 +69,6 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
     s = p.sweep
     if s.f_min >= s.f_max:
         out.append(("error", "Sweep start must be below its end.", "edit_sweep"))
-    if p.mesh.f_max < s.f_max * 0.999:
-        out.append(("warn", f"The mesh resolves up to {p.mesh.f_max:.0f} Hz but the sweep goes to {s.f_max:.0f} Hz.",
-                    "edit_mesh"))
     if p.drivers:
         try:
             fs = min(lib.get(d.driver_id).Fs for d in p.drivers)

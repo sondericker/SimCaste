@@ -29,7 +29,6 @@ from .sketch import EXAMPLES, SectionView
 
 log = logging.getLogger("speakersim.app.wizard")
 
-DEFAULT_TOP = 20000   # default top of the simulated range (the 3D solver stops at the Settings cut-over)
 KIND_NAMES = {"subwoofer": "Subwoofer", "woofer": "Woofer", "midbass": "Mid/bass", "midrange": "Midrange",
               "tweeter": "Tweeter", "fullrange": "Full range"}
 
@@ -185,7 +184,6 @@ class DesignWizard(QDialog):
         self.multi = {"n": 1, "tweeter": None}   # drivers in the box (sealed / ported)
         self._sig = None
         self.project = None
-        self.run_now = True
         t = theme.current()
         self.setStyleSheet(f"""
             QPushButton#typecard {{ background: {t.panel}; border: 1px solid {t.border}; border-radius: 10px;
@@ -245,6 +243,9 @@ class DesignWizard(QDialog):
     # ================================================================ navigation
     def _goto(self, i):
         i = max(0, min(i, len(STEPS) - 1))
+        # Next is only ever blocked on the Review step (by errors there); re-check every time a step is shown,
+        # so fixing a problem on an earlier step and coming back unblocks it
+        self.b_next.setEnabled(True)
         if i >= 1 and self.kind is None:
             return
         if i >= 2 and self.drv is None:
@@ -574,8 +575,14 @@ class DesignWizard(QDialog):
         self.checks = QLabel(""); self.checks.setWordWrap(True); self.checks.setTextFormat(Qt.RichText)
         left.addWidget(self.checks)
         left.addStretch(1)
-        lw = QWidget(); lw.setLayout(left); lw.setMaximumWidth(470)
-        h.addWidget(lw)
+        lw = QWidget(); lw.setLayout(left)
+        # the controls and checks scroll on their own, so the page always fits the window and the graphs on the
+        # right use exactly the visible height (a long 2-way list used to push the graph off the bottom)
+        from PySide6.QtWidgets import QScrollArea
+        lsa = QScrollArea(); lsa.setWidgetResizable(True); lsa.setFrameShape(QScrollArea.NoFrame)
+        lsa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lsa.setWidget(lw); lsa.setMaximumWidth(490); lsa.setMinimumWidth(380)
+        h.addWidget(lsa)
         self.tune_tabs = QTabWidget()
         self.p_spl = pk.freq_plot(None, "SPL", "dB")
         self.p_x = pk.freq_plot(None, "Cone excursion (peak)", "mm")
@@ -595,17 +602,19 @@ class DesignWizard(QDialog):
         pv = QVBoxLayout(); pv.setSpacing(2)
         pv.addWidget(_dim("Live preview · side cut, front on the right"))
         self.tune_section = SectionView(compact=True)
-        self.tune_section.setFixedSize(300, 230)
+        self.tune_section.setFixedSize(260, 190)
         pv.addWidget(self.tune_section)
         self.tune_size = QLabel(""); self.tune_size.setObjectName("dim")
+        self.tune_size.setWordWrap(True); self.tune_size.setMaximumWidth(260)
         pv.addWidget(self.tune_size)
         top.addLayout(pv)
         rv.addLayout(top)
+        self.tune_tabs.setMinimumHeight(260)
         rv.addWidget(self.tune_tabs, 1)
         from ..explain import tag as _tag2
         _tag2(self.tune_section, "wiz:preview")
         h.addLayout(rv, 1)
-        self.pages.addWidget(_scroll(w))
+        self.pages.addWidget(w)   # not wrapped in a scroll area: the left column scrolls, the graphs always fit
 
     def _enter_tune(self):
         multi = wd.supports_multi(self.kind)
@@ -747,14 +756,25 @@ class DesignWizard(QDialog):
         self._build_tune_controls()
         self._update_tune()
 
+    def _sketch_drivers(self, insts):
+        """Every driver at its real position for the side-section sketch."""
+        out = []
+        for i in insts or []:
+            try:
+                d = self.lib.get(i["driver_id"])
+            except Exception:  # noqa: BLE001
+                continue
+            out.append((i["center"], i["axis"], d.piston_radius, d.kind == "tweeter"))
+        return out or None
+
     def _update_tune_preview(self):
         """Redraw the live side-cut preview for the current slider values."""
         try:
-            params, _inst, info = wd.build(self.c, self.drv, self.tw)
+            params, insts, info = wd.build(self.c, self.drv, self.tw)
         except Exception as e:  # noqa: BLE001  (the design doesn't fit yet: say so, keep the last drawing)
             self.tune_size.setText(f"Can't draw this yet: {e}")
             return
-        self.tune_section.set(params, self.drv.piston_radius, None)
+        self.tune_section.set(params, self.drv.piston_radius, None, self._sketch_drivers(insts))
         fr = wizard.frame(params)
         self.tune_size.setText("Outside " + " × ".join(fmt_len(x, self.units) for x in fr["outer"])
                                + f" · net {fmt_vol(info['net_volume'], self.units)}")
@@ -778,7 +798,7 @@ class DesignWizard(QDialog):
         if pr["f3"]:
             self.p_spl.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
                                                label=f"F3 {pr['f3']:.0f} Hz",
-                                               labelOpts={"color": t.text, "position": 0.12, "fill": pg.mkBrush(0, 0, 0, 160)}))
+                                               labelOpts={"color": t.text, "position": 0.92, "fill": pg.mkBrush(0, 0, 0, 160)}))
         self.p_spl.setYRange(pr["ref"] - 30, max(pr["ref"] + 8, float(np.nanmax(pr["spl"])) + 3))
         self.p_x.getPlotItem().clear()
         self.p_x.plot(f, pr["x_mm"], pen=pk.pen(0, 2.4), name=f"At {c.power_w:.0f} W")
@@ -971,8 +991,9 @@ class DesignWizard(QDialog):
                 ("Inside (W × H × D)", " × ".join(fmt_len(x, u) for x in p["inner"])),
                 ("Net volume", fmt_vol(info["net_volume"], u))]
         if "port_length" in info:
-            rows.append(("Port length", fmt_len(info["port_length"], u)))
-            rows.append(("Tuning", f"{info['fb']:.1f} Hz"))
+            ok = np.isfinite(info["port_length"]) and np.isfinite(info["fb"])
+            rows.append(("Port length", fmt_len(info["port_length"], u) if ok else "too big for the box"))
+            rows.append(("Tuning", f"{info['fb']:.1f} Hz" if ok else "—"))
         if p["type"] == "tl":
             rows += [("Line length", fmt_len(info["line_length"], u)), ("Line folds", str(p["tl"]["folds"])),
                      ("Quarter-wave", f"{info['f_quarter']:.0f} Hz"), ("Mouth", info["mouth"])]
@@ -989,7 +1010,7 @@ class DesignWizard(QDialog):
         items = [x for x in wd.checks(self.c, self.drv, pred, info, self.tw) if x[0] != "ok" or "Bass" in x[1]]
         self._show_checks_into(self.shape_checks, items)
         self.fix_btn.setVisible(info.get("port_fits") is False and self.c.port_shape == "round")
-        self.section.set(p, self.drv.piston_radius, u)
+        self.section.set(p, self.drv.piston_radius, u, self._sketch_drivers(self.insts))
         self._update_baffle(p, info)
         self._update_3d()
 
@@ -1068,33 +1089,11 @@ class DesignWizard(QDialog):
         form = QFormLayout()
         self.name = QLineEdit()
         form.addRow("Project name", self.name)
-        self.quality = QComboBox()
-        self.quality.addItems(["Quick preview (fast, coarser mesh)", "Standard", "Fine (slow, most accurate)"])
-        self.quality.setCurrentIndex(1)
-        form.addRow("Simulation quality", self.quality)
-        rrow = QHBoxLayout()
-        self.f_from = QDoubleSpinBox(); self.f_from.setRange(5, 20000); self.f_from.setDecimals(0)
-        self.f_to = QDoubleSpinBox(); self.f_to.setRange(20, 40000); self.f_to.setDecimals(0)
-        for sp in (self.f_from, self.f_to):
-            sp.setSuffix(" Hz"); sp.setKeyboardTracking(False); sp.setMinimumWidth(110)
-            sp.valueChanged.connect(self._range_edited)
-        rrow.addWidget(self.f_from); rrow.addWidget(QLabel("to")); rrow.addWidget(self.f_to)
-        self.range_full = QPushButton("Full range (20 Hz – 20 kHz)"); self.range_full.setAutoDefault(False)
-        self.range_full.clicked.connect(lambda: (self.f_from.setValue(20), self.f_to.setValue(20000)))
-        rrow.addWidget(self.range_full); rrow.addStretch(1)
-        lab_r = QLabel("Simulate from")
-        form.addRow(lab_r, rrow)
-        self.range_note = _dim("")
-        form.addRow("", self.range_note)
         v.addLayout(form)
-        self._range_user = False
-        self.run_cb = QCheckBox("Run the full 3D simulation as soon as the design is created")
-        self.run_cb.setChecked(True)
-        v.addWidget(self.run_cb)
+        v.addWidget(_dim("After you create the design you set the frequency range and run the simulation on the "
+                         "Simulate page (the step after Design)."))
         from ..explain import tag as _tag
-        _tag(self.name, "wiz:project_name"); _tag(self.quality, "wiz:quality"); _tag(self.run_cb, "wiz:run_now")
-        for wdg in (self.f_from, self.f_to, self.range_full, lab_r):
-            _tag(wdg, "wiz:freq_range")
+        _tag(self.name, "wiz:project_name")
         v.addSpacing(10)
         self.summary = QLabel(""); self.summary.setTextFormat(Qt.RichText); self.summary.setWordWrap(True)
         v.addWidget(self.summary)
@@ -1108,40 +1107,8 @@ class DesignWizard(QDialog):
             txt += f" + {self.tw.manufacturer} {self.tw.model} tweeter"
         return txt
 
-    def _default_range(self):
-        f3 = (self.pred or {}).get("f3") or self.drv.Fs
-        lo = max(10.0, round(0.4 * f3))
-        hi = 20000.0 if wd.is_two_way(self.c) else float(DEFAULT_TOP)
-        return lo, hi
-
-    def _range_edited(self, *_):
-        if getattr(self, "_range_setting", False):
-            return
-        self._range_user = True
-        self._range_note()
-
-    def _range_note(self):
-        from ..panels.preferences import fem_fmax_default
-        cut = fem_fmax_default()
-        hi = self.f_to.value()
-        if cut and hi > cut:
-            txt = (f"Full 3D simulation up to {cut:.0f} Hz, the fast analytic model above it (change the cut-over in "
-                   "Settings…).")
-        else:
-            txt = "All of it with the full 3D simulation."
-        self.range_note.setText(txt + " You can change the range later in the project's Sweep settings.")
-
     def _enter_review(self):
         self._update_shape()
-        sig = (self._sig, wd.is_two_way(self.c))
-        if not self._range_user or getattr(self, "_range_sig", None) != sig:
-            lo, hi = self._default_range()
-            self._range_setting = True
-            self.f_from.setValue(lo); self.f_to.setValue(hi)
-            self._range_setting = False
-            self._range_user = False
-            self._range_sig = sig
-        self._range_note()
         t = theme.current()
         if not self.name.text():
             self.name.setText(f"{TYPE_TEXT[self.kind][0]} · {self.drv.model}")
@@ -1153,21 +1120,17 @@ class DesignWizard(QDialog):
         self.summary.setText(
             f"<p><b>{TYPE_TEXT[self.kind][0]}</b> with <b>{self._drivers_text()}</b>.</p>"
             + self.dims.text()
-            + ("<p style='color:%s'>Fix these before creating:<br>%s</p>" % (t.error, "<br>".join(errors)) if errors else
-               "<p>The 3D simulation computes the real acoustic behaviour (box resonances, baffle and port effects, "
-               "directivity) and opens the analysis workspace when it is done.</p>"))
+            + ("<p style='color:%s'>Fix these before creating:<br>%s</p><p>Use <b>Back</b> (or click a step on the "
+               "left) to change the design; on <b>Shape &amp; size</b>, <b>Make the port fit automatically</b> fixes a "
+               "round port that is too long.</p>" % (t.error, "<br>".join(errors)) if errors else
+               "<p>Next, on the Simulate page, the 3D simulation computes the real acoustic behaviour (enclosure "
+               "resonances, baffle and port effects, directivity).</p>"))
 
     def _create(self):
-        q = self.quality.currentIndex()
-        f_lo, f_hi = float(self.f_from.value()), float(self.f_to.value())
-        if f_hi <= f_lo * 1.5:
-            f_hi = f_lo * 4
         insts = [DriverInstance(**i) for i in self.insts]
         p = Project(name=self.name.text() or "New design", units=self.units,
                     enclosure=EnclosureSpec(kind="wizard", params=self.params), drivers=insts)
         two = wd.is_two_way(self.c)
-        from ..panels.preferences import fem_fmax_default
-        p.sweep.fem_fmax = fem_fmax_default()
         woofers = [i for i in insts if self.lib.get(i.driver_id).kind != "tweeter"]
         tweets = [i for i in insts if self.lib.get(i.driver_id).kind == "tweeter"]
         if two or len(woofers) > 1:
@@ -1180,14 +1143,17 @@ class DesignWizard(QDialog):
                               "hp": wd.xo_spec(self.c, True), "lp": None, "gain_db": float(self.c.tweeter_level_db),
                               "delay_s": 0.0, "polarity": int(self.c.tweeter_polarity)})
             p.crossover = {"enabled": True, "voltage": 2.83, "channels": chans}
-        p.sweep.f_min, p.sweep.f_max = f_lo, f_hi
-        p.sweep.points_per_octave = (8, 12, 24)[q]
-        top = min(f_hi, p.sweep.fem_fmax * 1.12) if p.sweep.fem_fmax > 0 else f_hi
-        p.mesh.f_max = top * (1.0, 1.0, 1.4)[q]
-        p.mesh.elements_per_wavelength = (4.0, 5.0, 6.0)[q]
+        # simulation settings: the suggested ones (the Simulate page edits them)
+        from speakersim.project import estimate
+        from speakersim.project.pipeline import fem_top
+        from ..panels.preferences import fem_fmax_default
+        sg = estimate.suggested(p, self.lib, fem_fmax_default())
+        p.sweep.f_min, p.sweep.f_max, p.sweep.fem_fmax = sg["f_min"], sg["f_max"], sg["fem_fmax"]
+        p.sweep.points_per_octave = sg["points_per_octave"]
+        p.mesh.elements_per_wavelength = sg["elements_per_wavelength"]
+        p.mesh.f_max = fem_top(p)
         p.notes = f"Created with the design wizard ({TYPE_TEXT[self.kind][0]})."
         self.project = p
-        self.run_now = self.run_cb.isChecked()
         self.accept()
 
     def closeEvent(self, e):

@@ -37,13 +37,14 @@ PAGES = [
     ("setup", "STEP 2 · SET IT UP", "Follow the Setup checklist",
      "The <b>Setup</b> tab walks you through what a simulation needs: the enclosure, drivers (click a panel to "
      "mount one), the listening axis (the pink arrow), port and line probes, room placement (floor, wall, "
-     "corner) and simulation settings. Green ticks mean ready."),
+     "corner). Green ticks mean ready."),
     ("design", "STEP 2 · SET IT UP", "Look around in 3D",
      "Drag to orbit, scroll to zoom, right-drag to pan. Keys <b>0 1 3 7</b> jump to the iso, front, side and "
      "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
-    ("topbar", "STEP 3 · RUN", "Press Run simulation (F5)",
-     "A preflight check lists anything missing, then the simulation runs in the background while you keep "
-     "working. Simple enclosures take seconds; big folded designs take a minute or two."),
+    ("topbar", "STEP 3 · SIMULATE", "Open Simulate and press Run",
+     "<b>Design → Simulate → Analyze</b> (top right). On the Simulate page set the frequency range, check the "
+     "estimated size and time, and press <b>Run simulation</b> (F5). Progress and the time left show there; "
+     "simple enclosures take seconds, big folded designs a minute or two."),
     ("analysis", "STEP 4 · ANALYSE", "Dive into the results",
      "The <b>Analysis</b> workspace has more than 35 graphs: response, phase, impedance, excursion, port air "
      "speed, polar maps, spinorama, waterfall and more. Every graph has cursors, peak finding and band "

@@ -89,7 +89,7 @@ def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
     if log:
         pi.setLabel("bottom", "Frequency (Hz)", color=t.text_dim)
     pi.getViewBox().setMouseMode(pg.ViewBox.RectMode)
-    legend = pi.addLegend(offset=(-8, 8), labelTextColor=t.text, brush=pg.mkBrush(QColor(t.panel).darker(110)))
+    legend = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=pg.mkBrush(QColor(t.panel).darker(110)))
     legend.setLabelTextSize("8pt")
     return pw
 
@@ -110,7 +110,8 @@ def colormap(name="brand") -> pg.ColorMap:
 def add_xmax_line(pi, value, label, color=None):
     t = theme.current()
     line = pg.InfiniteLine(pos=value, angle=0, pen=pg.mkPen(color or t.error, width=1.2, style=Qt.DashLine),
-                           label=label, labelOpts={"color": color or t.error, "position": 0.06,
+                           label=label, labelOpts={"color": color or t.error, "position": 0.99,   # right end: legend is lower left
+                                                   "anchors": [(1, 1), (1, 1)],     # right-aligned, just above
                                                    "fill": pg.mkBrush(0, 0, 0, 140)})
     pi.addItem(line)
     return line

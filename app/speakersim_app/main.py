@@ -1,6 +1,6 @@
 """Application entry point.
 
-    python -m speakersim_app [project.ssim] [--example] [--screenshot out.png] [--theme light]
+    python -m speakersim_app [project.ssim] [--example] [--screenshot out.png]
 
 --screenshot renders the window once loaded, saves a PNG and exits (used for
 visual checks and docs).
@@ -22,7 +22,6 @@ def main(argv=None):
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
-    ap.add_argument("--theme", choices=["dark", "light"])
     ap.add_argument("--mode", choices=["design", "analysis"], help="start in this mode")
     ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")
     ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
@@ -47,7 +46,7 @@ def main(argv=None):
     QApplication.setApplicationDisplayName(PRODUCT)
     app = QApplication(sys.argv[:1])
     from . import theme
-    theme.apply(app, a.theme or QSettings(COMPANY, PRODUCT).value("theme", "dark"))
+    theme.apply(app, "dark")   # SimCaste is dark-only
     app.setWindowIcon(QIcon(brand_path("app.ico" if sys.platform == "win32" else "app_icon.png")))
     from .brand_ui import Splash
     splash = Splash()
@@ -92,7 +91,29 @@ def main(argv=None):
         QTimer.singleShot(500, w.run_simulation)
     elif not a.help_topic:
         QTimer.singleShot(700, w.show_tour)  # welcome tour (until "Don't show this again")
-    return app.exec()
+    code = app.exec()
+    _finish(code)
+    return code
+
+
+def _finish(code: int) -> None:
+    """End the process without Python's interpreter teardown.
+
+    By now the main window's closeEvent has saved the settings and closed the project. Letting Python finalise would
+    run PySide6's shutdown clean-up, which on macOS can delete Qt widgets a second time and segfault ("Python quit
+    unexpectedly" on Cmd-Q). Flush what matters, stop any worker processes, then exit directly."""
+    import logging
+    import multiprocessing
+    from PySide6.QtCore import QSettings
+    try:
+        QSettings().sync()
+        for ch in multiprocessing.active_children():   # simulation workers
+            ch.terminate()
+            ch.join(2)
+        logging.shutdown()
+        sys.stdout.flush(); sys.stderr.flush()
+    finally:
+        os._exit(code)
 
 
 if __name__ == "__main__":

@@ -413,10 +413,10 @@ for key, tip, text in (
      "## What it is\nVirtual microphones and flow meters placed in the air: disc probes in ports and mouths measure volume flow and air speed; point probes record pressure; line probes record pressure along a channel.\n\n## Why you should care\nWithout a probe in a port, SimCaste can't report port air speed or port noise limits. Wizard boxes add probes automatically; imported models need you to mark each opening (and optionally trace lines)."),
     ("setup:placement", "Room boundaries for the simulation: free space, floor, floor + wall, or corner, with distances.",
      "## What it is\nRigid planes (floor, back wall, side wall) added to the far-field calculation by the image method.\n\n## Why you should care\nReal speakers sit on floors and near walls; each boundary adds bass and creates interference dips. Comparing presets shows how placement changes the bass you will actually hear."),
-    ("setup:simulation", "Frequency range, resolution and mesh fineness: accuracy vs computing time.",
-     "## What it is\nThe frequencies to solve and how finely the air is meshed.\n\n## Why you should care\nThe mesh must be fine enough for the highest frequency (about 5-6 elements per wavelength). Finer meshes and more frequencies take longer. Preview mesh shows the element count before you run."),
+    ("setup:simulation", "Simulation settings live on the Simulate page: frequencies, switchover and mesh quality.",
+     "## Where they are\nOn the [[panel:simulate|Simulate page]] (the step between Design and Analyze): the frequency range, where the 3D solver hands over to the fast model, points per octave, mesh quality and more.\n\n## Why you should care\nThey decide what is calculated and how long it takes. The Simulate page shows the size and estimated time before you run."),
     ("setup:preflight", "The final check before running. Red items block the run; yellow ones are warnings.",
-     "## What it is\nAn automatic list of problems: missing drivers, a mesh too coarse for the frequency range, unknown driver ids, probes outside the air, and so on.\n\n## Why you should care\nIt catches mistakes before you wait minutes for a simulation that can't be right."),
+     "## What it is\nAn automatic list of problems: missing drivers, unknown driver ids, probes outside the air, and so on.\n\n## Why you should care\nIt catches mistakes before you wait minutes for a simulation that can't be right."),
 ):
     add(key, tip, text)
 

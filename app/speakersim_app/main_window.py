@@ -68,6 +68,14 @@ class MainWindow(QMainWindow):
         self.analysis.driveChanged.connect(self._mark_dirty)
         self.analysis.driveChanged.connect(lambda *_: self.viewport.field.invalidate_drive())
         self.stack.addWidget(self.analysis)
+        from .simulate_page import SimulatePage
+        self.simulate = SimulatePage()
+        self.simulate.runRequested.connect(self.run_simulation)
+        self.simulate.cancelRequested.connect(self.cancel_simulation)
+        self.simulate.sweepRequested.connect(self.parameter_sweep)
+        self.simulate.designRequested.connect(lambda: (self.set_mode("design"), self.d_setup.raise_()))
+        self.simulate.changed.connect(self._sim_settings_changed)
+        self.stack.addWidget(self.simulate)
         self.setCentralWidget(self.stack)
         self.mode = "design"
         self.tree = ProjectTree()
@@ -121,6 +129,7 @@ class MainWindow(QMainWindow):
                 if isinstance(w, QWidget):
                     tag(w, k)
         tag(self.mode_btns["design"], "act:design"); tag(self.mode_btns["analysis"], "act:analysis")
+        tag(self.mode_btns["simulate"], "act:simulate")
         self.new_document(example=False)
 
     # ------------------------------------------------------------------ layout helpers
@@ -168,8 +177,6 @@ class MainWindow(QMainWindow):
         self.a_clip = A("Section", lambda on: self.viewport.set_clip(on, self.doc), "C", "clip", checkable=True,
                         tip="Cut-away view")
         self.a_reset_layout = A("Reset window layout", self._reset_layout)
-        self.a_dark = A("Dark theme", lambda: self._set_theme("dark"), checkable=True)
-        self.a_light = A("Light theme", lambda: self._set_theme("light"), checkable=True)
         self.a_about = A(f"About {PRODUCT}", self._about)
         self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
         self.a_help = A("Help Center (ELI5)…", lambda: self.help_center("guide:start"))
@@ -221,12 +228,15 @@ class MainWindow(QMainWindow):
         m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
         m.addSeparator()
         m.addAction(self.a_mesh)
-        m.addAction(self.a_sweep)
         m = mb.addMenu("&Drivers")
         m.addAction(self.a_add_driver)
         m.addAction(self.a_drivers)
         m = mb.addMenu("&Simulation")
+        self.a_simpage = self._act("Simulation settings && progress", lambda: self.set_mode("simulate"), "Ctrl+3")
+        m.addAction(self.a_simpage)
+        m.addSeparator()
         m.addActions([self.a_run, self.a_cancel])
+        m.addAction(self.a_sweep)
         m = mb.addMenu("&View")
         m.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
         m.addSeparator()
@@ -235,8 +245,6 @@ class MainWindow(QMainWindow):
         for d in (self.d_tree, self.d_setup, self.d_insp, self.d_log):
             m.addAction(d.toggleViewAction())
         m.addAction(self.a_reset_layout)
-        m.addSeparator()
-        m.addActions([self.a_dark, self.a_light])
         m = mb.addMenu("&Help")
         m.addAction(self.a_help)
         m.addSeparator()
@@ -249,7 +257,8 @@ class MainWindow(QMainWindow):
         from .panels.preferences import PreferencesDialog
         dlg = PreferencesDialog(self, self.doc.project if getattr(self, "doc", None) else None)
         if dlg.exec() and dlg.applied_to_project:
-            self._inspector_changed("sweep")
+            self._sim_settings_changed("sweep")
+            self.simulate.refresh()
 
     def _build_toolbar(self):
         tb = self.addToolBar("Main")
@@ -280,9 +289,9 @@ class MainWindow(QMainWindow):
         tb.addAction(self.a_add_driver)
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
-        # Design | Analysis mode switch (segmented)
+        # Design | Simulate | Analyze workspaces (segmented)
         self.mode_btns = {}
-        for key, txt in (("design", "Design"), ("analysis", "Analysis")):
+        for key, txt in (("design", "Design"), ("simulate", "Simulate"), ("analysis", "Analyze")):
             b = QToolButton(); b.setText(txt); b.setCheckable(True); b.setObjectName("segment")
             b.clicked.connect(lambda _=False, k=key: self.set_mode(k))
             tb.addWidget(b)
@@ -291,12 +300,6 @@ class MainWindow(QMainWindow):
         self.eli5_btn = QToolButton(); self.eli5_btn.setText("ELI5")
         self.eli5_btn.setToolTip("Explain the selected thing in plain words (F1)")
         tb.addWidget(self.eli5_btn)
-        gap2 = QWidget(); gap2.setFixedWidth(10); tb.addWidget(gap2)
-        run_btn = QToolButton(); run_btn.setDefaultAction(self.a_run); run_btn.setObjectName("primary")
-        run_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.a_run.setIcon(icon("run", theme.current().accent_text))
-        tb.addWidget(run_btn)
-        tb.addAction(self.a_cancel)
 
     def _build_statusbar(self):
         sb = self.statusBar()
@@ -317,19 +320,9 @@ class MainWindow(QMainWindow):
         s = self.settings.value("windowState")
         if isinstance(s, QByteArray):
             self.restoreState(s, LAYOUT_VERSION)
-        th = self.settings.value("theme", "dark")
-        self.a_dark.setChecked(th == "dark"); self.a_light.setChecked(th == "light")
 
     def _reset_layout(self):
         self.restoreState(self._default_state)
-
-    def _set_theme(self, name):
-        from PySide6.QtWidgets import QApplication
-        theme.apply(QApplication.instance(), name)
-        self.settings.setValue("theme", name)
-        self.a_dark.setChecked(name == "dark"); self.a_light.setChecked(name == "light")
-        self.viewport.apply_theme()
-        self._refresh_all(reset_camera=False)
 
     def _set_units(self, u):
         if self.doc and self.doc.project.units != u:
@@ -400,8 +393,6 @@ class MainWindow(QMainWindow):
         if dlg.exec() and dlg.project is not None:
             self._set_document(ProjectDocument(dlg.project), dirty=True)
             log.info("created '%s' with the design wizard", dlg.project.name)
-            if dlg.run_now:
-                QTimer.singleShot(300, self.run_simulation)
 
     # ------------------------------------------------------------------ design editing
     def _inspector_changed(self, kind):
@@ -639,8 +630,9 @@ class MainWindow(QMainWindow):
                 "port_probe": lambda: self._start_pick("port"), "point_probe": lambda: self._start_pick("point"),
                 "line_probe": lambda: self._start_pick("line"),
                 "param_sweep": self.parameter_sweep,
-                "edit_sweep": lambda: self.tree.select("sweep"), "edit_mesh": lambda: self.tree.select("mesh"),
-                "preview_mesh": self.preview_mesh, "run": self.run_simulation}
+                "edit_sweep": lambda: self.set_mode("simulate"), "edit_mesh": lambda: self.set_mode("simulate"),
+                "preview_mesh": self.preview_mesh, "run": lambda: self.set_mode("simulate"),
+                "simulate": lambda: self.set_mode("simulate")}
         fn = acts.get(key)
         if fn:
             fn()
@@ -869,8 +861,11 @@ class MainWindow(QMainWindow):
         self.viewport.show_document(self.doc, reset_camera=reset_camera)
         self.viewport.field.set_document(self.doc)
         self.analysis.set_document(self.doc)
-        self.set_mode("welcome" if empty else ("analysis" if self.mode == "analysis" and self.doc.project.runs
-                                               else "design"))
+        self.simulate.set_document(self.doc)
+        keep = self.mode if self.mode in ("simulate", "analysis") else "design"
+        if keep == "analysis" and not self.doc.project.runs:
+            keep = "design"
+        self.set_mode("welcome" if empty else keep)
         p = self.doc.project
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
@@ -880,12 +875,15 @@ class MainWindow(QMainWindow):
             self.tree.select("enclosure")
 
     def set_mode(self, mode):
-        """welcome | design | analysis"""
+        """welcome | design | simulate | analysis"""
         if mode == "analysis" and not (self.doc and self.doc.project.runs):
             mode = "design" if not self._is_empty() else "welcome"
+        if mode == "simulate" and self._is_empty():
+            mode = "welcome"
         if mode != "welcome":
             self.mode = mode
-        w = {"welcome": self._welcome_page, "design": self.viewport, "analysis": self.analysis}[mode]
+        w = {"welcome": self._welcome_page, "design": self.viewport, "simulate": self.simulate,
+             "analysis": self.analysis}[mode]
         self.stack.setCurrentWidget(w)
         self.d_tree.setVisible(mode == "design")
         self.d_setup.setVisible(mode == "design")
@@ -894,9 +892,17 @@ class MainWindow(QMainWindow):
         for k, b in self.mode_btns.items():
             b.setChecked(k == mode)
             b.setEnabled(mode != "welcome" and (k != "analysis" or bool(self.doc and self.doc.project.runs)))
+        if mode == "simulate":
+            self.simulate.set_document(self.doc)
         for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip,
                   self.a_add_driver):
             a.setEnabled(mode == "design")
+
+    def _sim_settings_changed(self, kind):
+        """A setting edited on the Simulate page: undoable and saved like any other change."""
+        self._record_undo()
+        self._mark_dirty()
+        self.setup.refresh(self.doc, self.runner.running)
 
     def _on_tree_select(self, kind, key):
         if self.doc is None:
@@ -921,9 +927,12 @@ class MainWindow(QMainWindow):
             self.set_mode("design")
             self.d_setup.raise_()
             return
+        from speakersim.project.pipeline import fem_top
+        p.mesh.f_max = fem_top(p)
+        self.set_mode("simulate")
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
-        self.d_log.raise_()
         self.log_panel.append("INFO", f"starting simulation of '{p.name}'")
+        self.simulate.run_started("Starting the simulation…")
         self.runner.start(self.doc)
 
     def parameter_sweep(self):
@@ -940,13 +949,18 @@ class MainWindow(QMainWindow):
         if not dlg.exec():
             return
         path, label, vals, names = dlg.selection()
+        self.set_mode("simulate")
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
-        self.d_log.raise_()
+        self.simulate.run_started(f"Starting a sweep of {len(vals)} runs…")
         self.log_panel.append("INFO", f"parameter sweep: {label}, {len(vals)} runs")
         self.runner.start_sweep(self.doc, path, vals, names)
 
     def _on_sweep_finished(self, recs):
         self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)
+        if recs:
+            self.simulate.run_finished(recs[-1])
+        else:
+            self.simulate.run_failed("The sweep produced no runs")
         self._mark_dirty()
         self.tree.populate(self.doc)
         if not recs:
@@ -967,9 +981,13 @@ class MainWindow(QMainWindow):
 
     def _on_progress(self, frac, msg):
         self.log_panel.set_progress(frac, msg)
+        self.simulate.progress(frac, msg)
 
     def _on_run_finished(self, rec):
         self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)
+        from .simulate_page import learn_speed
+        learn_speed(rec.timings)
+        self.simulate.run_finished(rec)
         self.log_panel.set_progress(None, f"{rec.name} finished · {rec.timings.get('wall_s', 0):.0f} s · "
                                           f"{rec.timings.get('ndofs', 0):,} unknowns")
         self.log_panel.append("OK", f"{rec.name} finished")
@@ -984,6 +1002,7 @@ class MainWindow(QMainWindow):
 
     def _on_run_failed(self, msg, tb):
         self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)
+        self.simulate.run_failed(msg)
         self.log_panel.set_progress(None, msg)
         self.log_panel.append("ERROR", msg)
         if tb:

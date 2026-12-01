@@ -27,7 +27,9 @@ EXAMPLES = {
 
 
 def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float | None = None,
-                 dims_units: str | None = None, compact=False):
+                 dims_units: str | None = None, compact=False, drivers=None):
+    """drivers: [(center xyz, axis xyz, piston radius, is_tweeter)] at their real positions (wizard designs); without
+    it the generic mount position is used (the small example sketches)."""
     t_ = theme.current()
     par = params
     w, h, d = par["inner"]
@@ -122,29 +124,17 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
         # airflow hint
         yy = (port["y"] if port.get("shape", "round") == "round" else t + port["slot_height"] / 2)
         _arrow(p, P(D - L * 0.4, yy), P(D + 0.05, yy), accent, dashed=True)
-    # driver
-    try:
-        m = wizard.mounts(par)[0]
-        zc, yc = m["center"][2], m["center"][1]
-        if abs(m["axis"][2]) < 0.5:  # driver on a horizontal panel (fires up/down)
-            rr = driver_radius or min(m["max_radius"], 0.12)
-            sgn = 1 if m["axis"][1] > 0 else -1
-            cone = QPolygonF([P(zc - rr, yc + sgn * 0.004), P(zc + rr, yc + sgn * 0.004),
-                              P(zc + rr * 0.35, yc - sgn * rr * 0.55), P(zc - rr * 0.35, yc - sgn * rr * 0.55)])
-            p.setBrush(accent); p.setPen(Qt.NoPen); p.drawPolygon(cone)
-            p.setBrush(QColor("#1b1b1e"))
-            p.drawRect(R(zc - rr * 0.3, yc - sgn * rr * 0.95, zc + rr * 0.3, yc - sgn * rr * 0.55))
-            raise StopIteration
-        rr = driver_radius or min(m["max_radius"], 0.12)
-        cone = QPolygonF([P(zc + 0.004, yc - rr), P(zc + 0.004, yc + rr), P(zc - rr * 0.55, yc + rr * 0.35),
-                          P(zc - rr * 0.55, yc - rr * 0.35)])
-        p.setBrush(accent)
-        p.setPen(Qt.NoPen)
-        p.drawPolygon(cone)
-        p.setBrush(QColor("#1b1b1e"))
-        p.drawRect(R(zc - rr * 0.95, yc - rr * 0.3, zc - rr * 0.55, yc + rr * 0.3))  # magnet
-    except Exception:  # includes StopIteration from the horizontal-driver branch
-        pass
+    # drivers
+    if drivers:
+        for c, ax, rr, dome in drivers:
+            _draw_driver(p, P, R, c[2], c[1], ax, rr, accent, dome)
+    else:
+        try:
+            m = wizard.mounts(par)[0]
+            _draw_driver(p, P, R, m["center"][2], m["center"][1], m["axis"],
+                         driver_radius or min(m["max_radius"], 0.12), accent, False)
+        except Exception:  # noqa: BLE001
+            pass
     if dims_units:
         from ..units import fmt_len
         p.setPen(QColor(t_.text_dim))
@@ -159,6 +149,31 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
         p.drawText(QRectF(-H * sc / 2, -12, H * sc, 14), Qt.AlignCenter, f"height {fmt_len(H, dims_units)}")
         p.restore()
         p.drawText(QRectF(P(D, H).x() - 80, P(D, H).y() - 18, 80, 14), Qt.AlignRight, "front ▸")
+
+
+def _draw_driver(p, P, R, zc, yc, axis, rr, accent, dome=False):
+    """A driver seen from the side: cone (or a small dome for a tweeter) plus magnet, at its real height."""
+    p.setPen(Qt.NoPen)
+    if abs(axis[2]) < 0.5:  # driver on a horizontal panel (fires up/down)
+        sgn = 1 if axis[1] > 0 else -1
+        cone = QPolygonF([P(zc - rr, yc + sgn * 0.004), P(zc + rr, yc + sgn * 0.004),
+                          P(zc + rr * 0.35, yc - sgn * rr * 0.55), P(zc - rr * 0.35, yc - sgn * rr * 0.55)])
+        p.setBrush(accent); p.drawPolygon(cone)
+        p.setBrush(QColor("#1b1b1e"))
+        p.drawRect(R(zc - rr * 0.3, yc - sgn * rr * 0.95, zc + rr * 0.3, yc - sgn * rr * 0.55))
+        return
+    if dome:   # tweeter: faceplate + dome, sealed back
+        p.setBrush(accent)
+        p.drawRect(R(zc - 0.004, yc - rr * 1.6, zc + 0.004, yc + rr * 1.6))
+        p.setBrush(QColor("#1b1b1e"))
+        p.drawRect(R(zc - rr * 1.4, yc - rr * 0.9, zc - 0.004, yc + rr * 0.9))
+        return
+    cone = QPolygonF([P(zc + 0.004, yc - rr), P(zc + 0.004, yc + rr), P(zc - rr * 0.55, yc + rr * 0.35),
+                      P(zc - rr * 0.55, yc - rr * 0.35)])
+    p.setBrush(accent)
+    p.drawPolygon(cone)
+    p.setBrush(QColor("#1b1b1e"))
+    p.drawRect(R(zc - rr * 0.95, yc - rr * 0.3, zc - rr * 0.55, yc + rr * 0.3))  # magnet
 
 
 def _arrow(p, a: QPointF, b: QPointF, color, dashed=False):
@@ -184,17 +199,19 @@ class SectionView(QWidget):
         self.units = None
         self.compact = compact
         self.message = ""
+        self.drivers = None
         self.setMinimumSize(120, 110)
 
-    def set(self, params, driver_radius=None, units=None):
-        self.params, self.driver_radius, self.units = params, driver_radius, units
+    def set(self, params, driver_radius=None, units=None, drivers=None):
+        self.params, self.driver_radius, self.units, self.drivers = params, driver_radius, units, drivers
         self.update()
 
     def paintEvent(self, e):
         p = QPainter(self)
         if self.params:
             try:
-                draw_section(p, QRectF(self.rect()), self.params, self.driver_radius, self.units, self.compact)
+                draw_section(p, QRectF(self.rect()), self.params, self.driver_radius, self.units, self.compact,
+                             self.drivers)
             except Exception as ex:  # noqa: BLE001
                 p.setPen(QColor(theme.current().text_dim))
                 p.drawText(self.rect(), Qt.AlignCenter, f"(cannot draw: {ex})")

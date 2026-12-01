@@ -27,13 +27,13 @@ Select a driver in the Project tree to move it, change the model or flip its dir
 spinorama results refer to it.</li>
 <li><b>Ports & probes</b>: click a port or line mouth to measure its air speed and output; add interior probes to
 record pressure inside.</li>
-<li><b>Simulation settings</b>: frequency range and mesh quality. <i>Preview mesh</i> shows the mesh and estimates
-the solve time.</li>
+
 </ul>
 
-<h3 style="color:{accent}">3 · Run</h3>
-<p>Press <b>Run simulation</b> (F5). The preflight check lists anything missing. The solve runs in the background;
-you can keep working.</p>
+<h3 style="color:{accent}">3 · Simulate</h3>
+<p>Click <b>Simulate</b> at the top right. Set the frequency range (or press <b>Reset to suggested</b>), check the
+estimated size and time, and press <b>Run simulation</b> (F5). The page shows the progress and the time left; when it
+finishes the results open in Analyze.</p>
 
 <h3 style="color:{accent}">4 · Analyse</h3>
 <ul>

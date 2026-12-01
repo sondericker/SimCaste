@@ -348,8 +348,12 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
                                     "Lower the high tuning or use a smaller driver."))
     if info:
         if info.get("port_fits") is False:
-            out.append(("error", f"The port ({info['port_length'] * 1e3:.0f} mm) is longer than the box is deep. "
-                                 "Use a smaller port, a deeper box or a slot port."))
+            if np.isfinite(info.get("port_length", np.inf)) and info.get("net_volume", 1) > 0:
+                out.append(("error", f"The port ({info['port_length'] * 1e3:.0f} mm) is longer than the box is deep. "
+                                     "Use a smaller port, a deeper box or a slot port."))
+            else:
+                out.append(("error", "The port is too big for this box: its tube would take up all the air inside. "
+                                     "Use a smaller port diameter or a bigger box."))
         if info.get("driver_fits") is False:
             out.append(("error", "The driver does not fit on the baffle. Choose wider proportions or a larger box."))
     return out
@@ -468,7 +472,8 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
                 # driver low on the baffle, port above it
                 p["port"]["y"] = t + h_ - max(r + 0.025, 0.0)
             net = wizard.describe(p)["net_volume"]
-            k = (c.volume / net) ** (1 / 3)
+            # a port bigger than the box leaves no net air: grow the box and try again
+            k = (c.volume / net) ** (1 / 3) if net > 0 else 1.26
             p["inner"] = [p["inner"][0] * k, p["inner"][1] * k, p["inner"][2] * k]
             p["inner"][0] = max(p["inner"][0], 2 * sr + 0.03)
     if supports_multi(c.kind):
@@ -507,7 +512,10 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
             p["inner"][0] = max(need_w, w * 0.94)   # trade width for depth so the port tube fits
             changed = True
         net = wizard.describe(p)["net_volume"]
-        if abs(net / c.volume - 1) > 0.002:
+        if net <= 0:
+            p["inner"][2] *= 2.0     # the port tube fills the box: deepen it and try again
+            changed = True
+        elif abs(net / c.volume - 1) > 0.002:
             p["inner"][2] *= c.volume / net
             changed = True
         if not changed:

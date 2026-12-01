@@ -148,7 +148,7 @@ class FieldView(_Base):
         self.snaps = snapshot_pressures(self.sweep, ds.res)
         if not self.snaps:
             self._interp = None
-            self.info.setText("No 3D snapshots stored for this run (set snapshot frequencies in Sweep settings).")
+            self.info.setText("No 3D snapshots stored for this run (set them on the Simulate page ▸ More options ▸ 3D field at).")
             return
         self._interp = FieldInterpolator(self.sweep, ds.res)
         if first:

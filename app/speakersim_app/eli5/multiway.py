@@ -15,7 +15,6 @@ NEW = [
     ("xo:crossover", "Crossover", "Splits the music into a low part for the woofers and a high part for the tweeter."),
     ("xo:drivers", "Channel drivers", "Which drivers belong to this crossover channel."),
     ("xo:wiring", "Channel wiring", "How the drivers in one channel connect: parallel or series."),
-    ("wiz:freq_range", "Simulated frequency range", "The lowest and highest frequency the simulation calculates, and so the range every graph shows."),
     ("sweep:fem_fmax", "3D solver up to", "The highest frequency the full 3D simulation covers. A fast analytic model takes over above it."),
 ]
 for key, title, plain in NEW:
@@ -163,20 +162,6 @@ With more than one driver in a channel, this sets how they connect to that ampli
 
 The impedance graph shows the channel's total as a thicker line: that is what the amplifier has to drive.
 """),
-    "wiz:freq_range": ("From / to: the frequencies to simulate. Graphs show this range.", """
-## In plain words
-The simulation calculates the speaker's behaviour at many frequencies between **From** and **To**. Every graph in the Analysis view covers exactly this range.
-
-## Defaults
-- **From**: a bit below where the bass rolls off, so you see the whole low end.
-- **To**: 20 kHz, the top of human hearing. **Full range** sets 20 Hz – 20 kHz.
-
-## Does a wide range make it slow?
-Not much. The slow part is the full 3D simulation, and it only runs up to the **cut-over** set in **Settings…** (1 kHz by default). Above that, the fast analytic model fills in the rest in seconds. So simulating to 20 kHz costs about the same as stopping at 1 kHz, unless you raise the cut-over.
-
-## Later
-Change it any time in the project's **Sweep** settings (click *Sweep* in the project tree), then run again.
-"""),
     "sweep:fem_fmax": ("Highest frequency for the full 3D solver; a fast analytic model covers the rest.", """
 ## In plain words
 The full 3D simulation (FEM) is very accurate, but the work grows roughly with the **cube of the frequency**: doubling the top frequency means about 8× the mesh and time. Running a tweeter's range to 20 kHz in 3D can take hours and lots of memory.
@@ -184,7 +169,7 @@ The full 3D simulation (FEM) is very accurate, but the work grows roughly with t
 So SimCaste is a **hybrid**:
 - **Below the cut-over**, the full 3D solver does the work. It captures everything: box modes, ports, lines, the room.
 - **Above it**, each driver is modelled as a **piston on its baffle**, plus **edge diffraction** from the box outline (the baffle step and the familiar ripples), the drivers' radiation loading, and coupling between drivers. That takes seconds.
-- Around the cut-over the two are **blended smoothly**, and the graphs mark the point **3D | analytic**.
+- Around the cut-over the two are **blended smoothly**.
 
 ## Choosing a value
 - **1000 Hz** (default): covers the bass, the port and the box's main resonances. A 2-way bookshelf runs in a minute or two.
@@ -192,7 +177,7 @@ So SimCaste is a **hybrid**:
 - **Higher (4-8 kHz)**: slower again, and needs a lot of memory for big boxes.
 - **0 = everything**: 3D all the way to the top of the sweep. Accurate but long: the "long painful sim".
 
-Set the default for new projects in **Settings**; change it per project in the Sweep settings.
+Set the default for new projects in **Settings…**; change it per project on the **Simulate** page.
 
 ## What the analytic part leaves out
 Above the cut-over it ignores the box's other faces, internal resonances and port output. These matter mostly in the bass, where the 3D solver is used.
@@ -213,5 +198,4 @@ related("wiz:port_face", "wiz:layout", "wiz:fb")
 related("xo:crossover", "xo:drivers", "xo:wiring", "drive:hp", "drive:lp", "wiz:xo_type")
 related("xo:drivers", "xo:crossover")
 related("xo:wiring", "xo:crossover", "wiz:woofer_wiring")
-related("wiz:freq_range", "sweep:fem_fmax", "sweep:range", "wiz:quality")
 related("sweep:fem_fmax", "guide:fem", "guide:accuracy", "sweep:range")

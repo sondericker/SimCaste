@@ -68,8 +68,14 @@ def main():
             save(w.grab(), "design")
             sp = w.setup
             save(sp.grab(), "setup", QRect(0, 0, sp.width(), min(sp.height(), 900)))
-            # 4 run button / progress area (top bar)
-            save(w.grab(), "topbar", QRect(w.width() - 640, 0, 640, 80))
+            # 4 the Simulate page (frequencies, size and time, Run)
+            w.set_mode("simulate")
+            for _ in range(100):                           # until the background mesh measurement is shown
+                QTest.qWait(200)
+                if "unknowns" in w.simulate.e_mesh.text():
+                    break
+            print("simulate page mesh:", w.simulate.e_mesh.text()[:50])
+            save(w.grab(), "topbar")
             # 5 analysis workspace
             w.set_mode("analysis"); QTest.qWait(1500)
             save(w.grab(), "analysis")

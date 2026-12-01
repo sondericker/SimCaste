@@ -201,7 +201,7 @@ class GraphPanel(QFrame):
             self._show_message("No results yet. Run a simulation to analyse it here.")
             return
         if not available(gd, dsets[0]):
-            need = {"sphere": "a full-sphere far field (enable sphere points in Sweep settings)",
+            need = {"sphere": "a full-sphere far field (Simulate page ▸ More options ▸ Full-sphere points)",
                     "port": "a port probe (ported wizard enclosures add one automatically)",
                     "line": "a line probe along the enclosure path", "point": "an interior point probe"}
             self._show_message(f"{gd.title} needs {need.get(gd.needs, gd.needs)}.")
@@ -216,11 +216,6 @@ class GraphPanel(QFrame):
             log.exception("graph %s failed", gd.id)
             self._show_message(f"{gd.title} failed: {e}")
             return
-        cut = dsets[0].A.get("fem_fmax") if hasattr(dsets[0], "A") else None
-        if cut and isinstance(spec, XY) and spec.xlog and spec.xlabel.startswith("Frequency"):
-            fr = dsets[0].A["freqs"]
-            if fr[0] < cut < fr[-1] and not any(lab == "3D | analytic" for _, lab, _ in spec.vlines):
-                spec.vlines = list(spec.vlines) + [(cut, "3D | analytic", None)]
         self._spec = spec
         self.note.setText(getattr(spec, "note", ""))
         if isinstance(spec, XY):
@@ -284,7 +279,7 @@ class GraphPanel(QFrame):
         else:
             pw = pg.PlotWidget(background=t.plot_bg)
             pk.style_plot(pw.getPlotItem(), None, spec.xlabel, spec.ylabel, spec.yunit)
-            leg = pw.getPlotItem().addLegend(offset=(-8, 8), labelTextColor=t.text,
+            leg = pw.getPlotItem().addLegend(offset=(8, -8), labelTextColor=t.text,
                                             brush=pg.mkBrush(QColor(t.panel).darker(110)))
             leg.setLabelTextSize("8pt")
             pw.getPlotItem().getViewBox().setMouseMode(pg.ViewBox.RectMode)
@@ -344,7 +339,7 @@ class GraphPanel(QFrame):
         for k, (xv, lab, col) in enumerate(spec.vlines):
             ln = pg.InfiniteLine(pos=X(xv), angle=90, pen=pg.mkPen(col or t.text_dim, width=1, style=Qt.DotLine),
                                  label=f"{lab} {pk.fmt_hz(xv)}",
-                                 labelOpts={"color": t.text, "position": 0.10 + 0.09 * k, "anchors": [(0, 0.5), (0, 0.5)],
+                                 labelOpts={"color": t.text, "position": 0.92 - 0.09 * k, "anchors": [(0, 0.5), (0, 0.5)],
                                             "fill": pg.mkBrush(0, 0, 0, 170)})
             pi.addItem(ln)
         for (x0, x1, lab, col) in spec.shade:
@@ -624,7 +619,7 @@ class GraphPanel(QFrame):
             lab = pg.TextItem(f"{a if a <= 180 else a - 360}°", color=t.text_dim, anchor=(0.5, 0.5))
             lab.setFont(QFont(theme.SANS, 7)); lab.setPos(1.1 * R * np.sin(ar), 1.1 * R * np.cos(ar))
             pi.addItem(lab)
-        leg = pi.addLegend(offset=(-8, 8), labelTextColor=t.text, brush=pg.mkBrush(QColor(t.panel).darker(110)))
+        leg = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=pg.mkBrush(QColor(t.panel).darker(110)))
         leg.setLabelTextSize("8pt")
         for ds in dsets:
             cs = spec.curves if ds.primary else gd.build(ds, o).curves

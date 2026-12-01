@@ -44,8 +44,6 @@ NEW = [
     ("wiz:port_shape", "Port shape", "Round tube or a slot along the bottom of the box."),
     ("wiz:reset", "Reset to the recommended design", "Throw away your slider changes and go back to the wizard's suggested design."),
     ("wiz:project_name", "Project name", "The name of the project the wizard creates (and its default file name)."),
-    ("wiz:quality", "Simulation quality", "How fine the mesh is for the first simulation: quick, standard or fine."),
-    ("wiz:run_now", "Run immediately", "Start the full 3D simulation as soon as the wizard creates the design."),
 ]
 for key, title, plain in NEW:
     if key not in T:
@@ -375,21 +373,6 @@ The project's name, shown in the title bar and the Project tree, and suggested w
 """)
 related("wiz:project_name", "act:save")
 
-add("wiz:quality", "Mesh fineness for the first run: quick preview, standard or fine.", """
-## The choices
-- **Quick preview**: a coarser mesh, fast. Good for checking that everything works.
-- **Standard**: accurate for most designs (recommended).
-- **Fine**: slower, most accurate. Use it before building.
-
-You can change it later in the Setup tab's Simulation settings ([[mesh:quality]]).
-""")
-related("wiz:quality", "mesh:quality", "setup:simulation")
-
-add("wiz:run_now", "Start the full 3D simulation as soon as the design is created.", """
-## In plain words
-Ticked, SimCaste builds the 3D model and starts the FEM simulation right away; results appear in Analysis when it finishes. Unticked, you can look at the model and change settings first, then press Run (F5).
-""")
-related("wiz:run_now", "act:run", "setup:simulation")
 
 # ------------------------------------------------------------------ wizard live preview (Tune step)
 _t("wiz:preview", "Live preview", "A to-scale side cut of your design that redraws as you move the sliders.", "", "")

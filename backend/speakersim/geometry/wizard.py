@@ -99,8 +99,12 @@ def _solve_port(port, inner_w, gross, t):
         L = 0.2
         for _ in range(40):
             net = gross - _port_volume(port, inner_w, L, t)
+            if net <= 0:     # the port tube alone fills the box: no length works (port_fits -> False)
+                return float("inf"), net, float("nan")
             L = max(C0 ** 2 * A / ((2 * np.pi * port["fb"]) ** 2 * net) - ec, t + 0.005)
     net = gross - _port_volume(port, inner_w, L, t)
+    if net <= 0:
+        return float("inf") if port.get("length") is None else L, net, float("nan")
     fb = C0 / (2 * np.pi) * np.sqrt(A / (net * (L + ec)))
     return L, net, fb
 

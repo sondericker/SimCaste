@@ -94,12 +94,8 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     p = doc.project
     enc = p.enclosure
     settings = replace(p.mesh)
-    top = fem_top(p)
-    if settings.f_max < top:
-        log.warning("mesh f_max (%.0f Hz) is below the 3D solver's top frequency (%.0f Hz); results above it "
-                    "are unreliable", settings.f_max, top)
-    elif settings.f_max > top * 1.05:   # no need to resolve frequencies the 3D solver won't be asked for
-        settings.f_max = top
+    # the mesh resolves exactly the frequencies the 3D solver is asked for (fineness = elements per wavelength)
+    settings.f_max = fem_top(p)
     progress("geometry", 0.0, f"building {enc.kind} geometry")
     kind, geo = enclosure_geometry(doc, placements)
     if kind == "none":
@@ -224,7 +220,8 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     sweep.save(doc.results_dir(rec.id))
     mesh.save(doc.results_dir(rec.id) / "mesh.npz")
     rec.mesh_summary = _jsonable(mesh.summary())
-    rec.timings = _jsonable({**sweep.timings, "wall_s": time.time() - t0})
+    rec.timings = _jsonable({"fem_freqs": len(f_fem), "analytic_freqs": 0,   # (hybrid runs overwrite these)
+                             **sweep.timings, "wall_s": time.time() - t0})
     snap = p.to_dict()
     snap.pop("runs", None)
     rec.snapshot = snap

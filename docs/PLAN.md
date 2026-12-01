@@ -72,7 +72,7 @@ Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
 - [x] `project/` model + `.ssim` save/load (`project/model.py`, `project/io.py`)
 - [x] Headless pipeline + CLI: `python -m speakersim example|run|info|export` (`project/pipeline.py`, `cli.py`)
 - [x] Worker-process job runner (progress, cancel, logs): `project/jobs.py` + Qt wrapper `app/speakersim_app/jobs.py`
-- [x] App shell: dock layout (Project | 3D | Properties | Results/Log), menus, toolbar, dark/light theme, recent files, unit toggle (default in), unsaved-changes prompts, `--screenshot` flag for visual checks
+- [x] App shell: dock layout (Project | 3D | Properties | Results/Log), menus, toolbar, dark theme (light theme removed 2026-11-30 at the user's request: dark only), recent files, unit toggle (default in), unsaved-changes prompts, `--screenshot` flag for visual checks
 - [x] pytest suite: `backend/tests/test_{project,validation,pipeline}.py`, 9 tests, ~1.5 min (`-m "not slow"` for quick runs)
 - [x] Subcaste Sound branding: palette/QSS (`theme/__init__.py`), brand assets + icon, splash, welcome page, About (`brand_ui.py`), branded 3D look (charcoal cabinet, dark cones with red surrounds) and plots (red primary series)
 - Also done early: minimal wizard (`geometry/wizard.py`: sealed + ported round port), display tessellation (`geometry/tessellate.py`), quick results dock (SPL/impedance/excursion; Xmax line; log axis 20/50/100…)
@@ -441,7 +441,7 @@ operation for the whole simulation, and how FEM works.
 - **Hybrid solver**: `SweepSettings.fem_fmax` (default 1000 Hz: a 2-way 2×6.5" ported run takes ~80 s at 1 kHz, the 2.24 kHz mesh is ~10× bigger (>6 GB, minutes before the first solve); Settings… dialog stores the default in QSettings
   `sim/fem_fmax`, the Sweep inspector page edits it per project, 0 = 3D everywhere). FEM runs up to cut×1.12; above
   it `fem/analytic.py` (baffled piston + −½-weighted edge diffraction, Struve radiation load, mutual coupling,
-  image planes); blended in log-f over cut/1.12…cut×1.12. Graphs mark "3D | analytic". Mesh f_max capped at fem_top.
+  image planes); blended in log-f over cut/1.12…cut×1.12. (No marker on the graphs: the user asked for it to be left out.) Mesh f_max capped at fem_top.
 - **Crossover**: `Project.crossover` = {enabled, voltage, channels[{name, drivers, wiring, hp, lp, gain_db,
   delay_s, polarity}]}, max 2 channels, ideal filters. `pipeline.crossover_setup` → drives + channels; series wiring
   solved exactly in `post/response.evaluate` (shared current unknown). Analysis ▸ Drive & crossover has the channel
@@ -458,3 +458,17 @@ operation for the whole simulation, and how FEM works.
 - Follow-up (same night): tweeters moved into the wizard's main driver table (Type column + filter; click a tweeter to add it,
   Remove on the "Drivers in this box" card); Review step has "Simulate from / to" (default to 20 kHz; was capped at
   10·Fs ≤ 600 Hz) and lists all drivers; skipping steps via the sidebar re-runs the Tune setup.
+
+## Session 2026-11-30 (Mac, evening): Design → Simulate → Analyze
+- Top bar: three workspaces Design | Simulate | Analyze; the toolbar Run/Cancel buttons are gone (Simulation menu
+  and F5 / Shift+F5 remain and open the Simulate page). Light theme removed (dark only). Cmd-Q exits via `os._exit`
+  after closeEvent to avoid a PySide6 teardown segfault on macOS.
+- `app/speakersim_app/simulate_page.py`: frequency start/end, "3D solver up to" (fem_fmax), points/octave, mesh
+  quality, Reset to suggested, Full range, More options (sphere points, wall losses, 3D field frequencies); the
+  job's size (exact unknowns from a background mesh build, 1-3 s), estimated time range, memory, complexity; Run /
+  Cancel / Parameter sweep with progress bar, stage, elapsed and time left (estimate first, then measured rate).
+- `backend/speakersim/project/estimate.py`: suggested settings, frequency plan, time model calibrated on four runs
+  (≈1.06 s × (N/17 300)^2 per 3D frequency, ±2×), corrected per machine (QSettings `sim/speed`, learned after runs).
+- The mesh always resolves exactly the 3D top frequency (`pipeline.build_mesh`: mesh.f_max = fem_top); the preflight
+  mesh warning and the Design view's Simulation-settings card, Mesh/Sweep tree items and Run button were removed.
+  The wizard no longer sets up or starts a simulation; it uses `estimate.suggested`.
