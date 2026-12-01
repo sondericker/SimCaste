@@ -21,7 +21,25 @@ import numpy as np
 import scipy.sparse as sp
 
 log = logging.getLogger("speakersim.gpu")
-LOCK = threading.Lock()  # one GPU: factorisations and solves from the sweep threads take turns
+LOCK = threading.Lock()  # kept for callers that want to serialise their own GPU work
+_GPU_POOL = None
+_POOL_LOCK = threading.Lock()
+
+
+def on_gpu_thread(fn, *args):
+    """Run fn on SimCaste's single GPU thread and return its result (exceptions propagate).
+
+    All nvmath/cuDSS calls go through one thread: the card is one device anyway, and nvmath keeps per-thread
+    state (reading a plan's memory estimates from another thread fails), so the sweep's worker threads hand
+    their GPU work to this thread instead of calling cuDSS themselves."""
+    global _GPU_POOL
+    if threading.current_thread().name.startswith("simcaste-gpu"):
+        return fn(*args)
+    with _POOL_LOCK:
+        if _GPU_POOL is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _GPU_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="simcaste-gpu")
+    return _GPU_POOL.submit(fn, *args).result()
 _STATUS: dict | None = None
 
 
@@ -78,10 +96,17 @@ def _preload_dlls(site: Path):
 
 
 def status(refresh: bool = False) -> dict:
-    """Detect the GPU libraries and a CUDA device, and prove they work with a tiny solve (cached)."""
+    """Detect the GPU libraries and a CUDA device, and prove they work with a tiny solve (cached).
+    Runs on the GPU thread: nvmath sets up per-thread state when it is first imported, so it must be imported
+    (and always used) on that one thread."""
     global _STATUS
     if _STATUS is not None and not refresh:
         return _STATUS
+    return on_gpu_thread(_status_impl)
+
+
+def _status_impl() -> dict:
+    global _STATUS
     st = {"available": False, "device": "", "memory_gb": 0.0, "reason": ""}
     try:
         _activate_addon()
@@ -130,33 +155,96 @@ def _quiet_options():
     return DirectSolverOptions(logger=q)
 
 
+class GpuMemoryError(MemoryError):
+    """The factorisation does not fit on this computer (graphics card + RAM). Carries a plain-language message."""
+
+
+def too_big_message(need_gb: float, gpu_gb: float, ram_free_gb: float) -> str:
+    return (f"This simulation is too big for this computer: one frequency group needs about {need_gb:.0f} GB for the "
+            f"3D solver, and this PC has {gpu_gb:.0f} GB on the graphics card and {ram_free_gb:.0f} GB of free RAM. "
+            "Lower '3D solver up to' on the Simulate page (the fast analytic model covers the higher frequencies) "
+            "or choose a coarser mesh quality, then run it again.")
+
+
 class GpuLU:
-    """Sparse LU on the GPU (cuDSS, complex128). Same .solve(b) as scipy's SuperLU."""
+    """Sparse LU on the GPU (cuDSS, complex128). Same .solve(b) as scipy's SuperLU.
+
+    Memory: cuDSS's plan step reports what the factorisation will need before anything big is allocated.
+    If it fits the card's free memory it runs normally; if not but card + free RAM can hold it, cuDSS's hybrid
+    memory mode keeps the overflow in RAM (still computed on the card); if neither, GpuMemoryError is raised
+    with a plain-language message instead of failing deep inside native code."""
+
+    DEVICE_SHARE = 0.85   # of the card's free memory
+    RAM_SHARE = 0.80      # of the free RAM
 
     def __init__(self, A):
-        from nvmath.sparse.advanced import DirectSolver
         self._A = sp.csr_matrix(A, dtype=np.complex128)
         self._A.sort_indices()
+        self._solver = None
+        self.hybrid = False
+        self.need_gb = 0.0
+        on_gpu_thread(self._build)
+
+    def _build(self):
+        """Plan, choose normal or hybrid memory, factorise. Runs on the GPU thread."""
+        from nvmath.sparse.advanced import DirectSolver, ExecutionCUDA, HybridMemoryModeOptions
+        from .. import sysinfo
         b0 = np.zeros(self._A.shape[0], dtype=np.complex128)
-        with LOCK:
-            self._solver = DirectSolver(self._A, b0, options=_quiet_options())
-            self._solver.plan()
-            self._solver.factorize()
+        solver = DirectSolver(self._A, b0, options=_quiet_options(), execution=ExecutionCUDA())
+        try:
+            solver.plan()
+            me = solver.plan_info.memory_estimates
+            peak_dev = float(np.asarray(me["peak_device_memory"]).ravel()[0]) / 2 ** 30
+            total = float(np.asarray(me["hybrid_max_device_memory"]).ravel()[0]) / 2 ** 30
+            min_dev = float(np.asarray(me["hybrid_min_device_memory"]).ravel()[0]) / 2 ** 30
+            dev_total, dev_free = sysinfo.gpu_gb()
+            _, ram_free = sysinfo.ram_gb()
+            self.need_gb = max(peak_dev, total)
+            if dev_free and peak_dev > self.DEVICE_SHARE * dev_free:
+                limit = self.DEVICE_SHARE * dev_free
+                overflow = max(total - limit, 0.0)
+                if min_dev > limit or (ram_free and overflow > self.RAM_SHARE * ram_free):
+                    raise GpuMemoryError(too_big_message(self.need_gb, dev_total, ram_free))
+                solver.free()
+                solver = None
+                log.info("factorisation needs %.1f GB: using the card's %.1f GB plus %.1f GB of RAM (hybrid mode)",
+                         self.need_gb, limit, overflow)
+                hm = HybridMemoryModeOptions(hybrid_memory_mode=True, hybrid_device_memory_limit=int(limit * 2 ** 30),
+                                             register_cuda_memory=False)  # don't pin tens of GB of RAM
+                solver = DirectSolver(self._A, b0, options=_quiet_options(),
+                                      execution=ExecutionCUDA(hybrid_memory_mode_options=hm))
+                solver.plan()
+                self.hybrid = True
+            solver.factorize()
+        except BaseException:
+            if solver is not None:   # never leave a half-built cuDSS solver behind (native crash on cleanup)
+                try:
+                    solver.free()
+                except Exception:  # noqa: BLE001
+                    pass
+            raise
+        self._solver = solver
 
     def solve(self, b):
         b = np.ascontiguousarray(b, dtype=np.complex128)
-        with LOCK:
+
+        def run():
             self._solver.reset_operands(b=b)
             return np.array(self._solver.solve(), dtype=np.complex128)
+        return on_gpu_thread(run)
 
     def free(self):
         s, self._solver = getattr(self, "_solver", None), None
         if s is not None:
-            with LOCK:
+            def run():
                 try:
                     s.free()
                 except Exception:  # noqa: BLE001
                     pass
+            try:
+                on_gpu_thread(run)
+            except Exception:  # noqa: BLE001 - interpreter shutting down
+                pass
 
     def __del__(self):
         self.free()

@@ -70,7 +70,8 @@ def _child(workdir: str, name: str | None, workers: int | None, q, solver: str =
                            progress=lambda s, f, t: q.put(("progress", s, float(f), t)))
         q.put(("done", rec.__dict__))
     except BaseException as e:  # noqa: BLE001 - report everything to the parent
-        q.put(("error", f"{type(e).__name__}: {e}", traceback.format_exc()))
+        msg = str(e) if isinstance(e, MemoryError) and str(e) else f"{type(e).__name__}: {e}"  # plain-language memory stops
+        q.put(("error", msg, traceback.format_exc()))
     _exit_worker(q)
 
 
@@ -103,7 +104,8 @@ def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int 
             q.put(("run_done", rec.__dict__))
         q.put(("done", None))
     except BaseException as e:  # noqa: BLE001
-        q.put(("error", f"{type(e).__name__}: {e}", traceback.format_exc()))
+        msg = str(e) if isinstance(e, MemoryError) and str(e) else f"{type(e).__name__}: {e}"  # plain-language memory stops
+        q.put(("error", msg, traceback.format_exc()))
     _exit_worker(q)
 
 

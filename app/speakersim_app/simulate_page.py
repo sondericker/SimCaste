@@ -410,6 +410,7 @@ class SimulatePage(QScrollArea):
             self.e_time.setText(f"<b>about {est.fmt_duration(e)}</b> <span style='color:{t.text_dim}'>"
                                 f"(likely {est.fmt_range(lo, hi)})</span>")
             mem = est.memory_gb(nd) * 1.2
+            self._mem_need = mem
             self.e_mem.setText(f"about {mem:.1f} GB" if mem >= 1 else "under 1 GB")
             lab, lvl = est.complexity(e)
             col = {"ok": t.ok, "warn": t.warn, "error": t.error}[lvl]
@@ -422,6 +423,7 @@ class SimulatePage(QScrollArea):
                                 + (" Large: close other apps first." if mem > 6 else ""))
         else:
             self._est_total = None
+            self._mem_need = None
             for w in (self.e_time, self.e_mem, self.e_cplx):
                 w.setText("…")
             self.e_note.setText("")
@@ -445,6 +447,25 @@ class SimulatePage(QScrollArea):
         errors = [m for l, m, _ in items if l == "error"]
         warns = [m for l, m, _ in items if l == "warn"]
         p = self.doc.project
+        need = getattr(self, "_mem_need", None)
+        if need:
+            from speakersim.sysinfo import ram_gb
+            from .panels.preferences import solver_choice
+            ram_total, ram_free = ram_gb()
+            card = 0.0
+            if solver_choice() == "gpu":
+                from speakersim.fem import gpu
+                card = float(gpu.status().get("memory_gb") or 0.0)
+            if ram_total and need > 1.6 * (ram_total + card):
+                errors.append(f"Too big for this computer: this simulation needs roughly {need:.0f} GB of memory and "
+                              f"this PC has {ram_total:.0f} GB of RAM" + (f" plus {card:.0f} GB on the graphics card"
+                                                                          if card else "")
+                              + ". Lower '3D solver up to' (the fast analytic model covers the higher frequencies) "
+                                "or choose a coarser mesh quality.")
+            elif ram_free and need > ram_free + card:
+                warns.append(f"Large: this simulation may need up to about {need:.0f} GB of memory. SimCaste checks the "
+                             "exact amount before solving and stops with a message if it can't fit. Close other apps "
+                             "first.")
         if len(p.drivers) > 1 and not (p.crossover or {}).get("enabled"):
             warns.append("No crossover yet: every driver will play the full range in the results. Design it on the "
                          "Crossover page first, or afterwards (the 3D simulation doesn't depend on it, so the graphs "

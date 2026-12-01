@@ -43,5 +43,27 @@ def test_model_factor_falls_back_to_cpu(monkeypatch):
     m.backend = "gpu"
     A = (sp.eye(5) * 2.0).tocsc().astype(complex)
     m.system = lambda f: A
+    m.ndofs = 5
     lu = m.factor(50.0)
     assert m.backend == "cpu" and np.allclose(lu.solve(np.ones(5)), 0.5)
+
+
+@needs_gpu
+def test_too_big_stops_cleanly(monkeypatch):
+    """When neither the card nor card + RAM can hold the factorisation: a clear GpuMemoryError, no crash,
+    and FEMModel.factor does NOT fall back to the CPU (which would need even more memory)."""
+    from speakersim import sysinfo
+    from speakersim.fem.solver import FEMModel
+    monkeypatch.setattr(sysinfo, "gpu_gb", lambda: (12.0, 1e-6))
+    monkeypatch.setattr(sysinfo, "ram_gb", lambda: (32.0, 1e-6))
+    n = 300
+    A = (sp.random(n, n, density=0.02, random_state=4) + sp.eye(n) * 6.0).tocsc().astype(complex)
+    with pytest.raises(gpu.GpuMemoryError, match="too big for this computer"):
+        gpu.GpuLU(A)
+    m = FEMModel.__new__(FEMModel)
+    m.backend = "gpu"
+    m.system = lambda f: A
+    m.ndofs = n
+    with pytest.raises(gpu.GpuMemoryError):
+        m.factor(50.0)
+    assert m.backend == "gpu"

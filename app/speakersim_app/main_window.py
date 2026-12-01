@@ -1001,6 +1001,9 @@ class MainWindow(QMainWindow):
         from speakersim.project.pipeline import fem_top
         p.mesh.f_max = fem_top(p)
         self.set_mode("simulate")
+        self.simulate._update_ready()
+        if getattr(self.simulate, "_blocked", False):   # e.g. too big for this computer's memory: the page says why
+            return
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
         self.log_panel.append("INFO", f"starting simulation of '{p.name}'")
         from .panels.preferences import solver_choice

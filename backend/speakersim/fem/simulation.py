@@ -225,7 +225,9 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     if gpu:
         # one GPU does all factorisations (they take turns); a few CPU threads keep it busy with
         # GMRES and far-field work without holding many factors in GPU memory at once
-        workers = min(workers, 4)
+        workers = min(workers, 4 if model.ndofs <= 250_000 else 1)  # big systems: one factor in GPU memory at a time
+    elif model.ndofs > 150_000:
+        workers = 1   # each live CPU factorisation of a big mesh takes many GB of RAM
     if method == "auto":
         method = "cluster" if len(all_f) >= 8 else "direct"
     clusters = frequency_clusters(all_f, 0.5) if method == "cluster" else [[float(f)] for f in all_f]
@@ -270,7 +272,13 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(task, c) for c in clusters]
         for fut in as_completed(futs):
-            for f, tl, tf in fut.result():
+            try:
+                res = fut.result()
+            except BaseException:
+                for other in futs:   # stop promptly: don't start the remaining groups after a failure
+                    other.cancel()
+                raise
+            for f, tl, tf in res:
                 t_lu += tl
                 t_ff += tf
                 done[0] += 1

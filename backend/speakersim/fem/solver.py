@@ -33,6 +33,12 @@ from ..geometry.scene import DriverPlacement
 from ..materials.porous import PorousMaterial
 from ..mesh.acoustic_mesh import AcousticMesh
 
+import contextlib as _contextlib
+import threading as _threading
+
+_CPU_LU_LOCK = _threading.Lock()          # serialises large CPU factorisations (see FEMModel.factor)
+_NO_LOCK = _contextlib.nullcontext()
+
 
 @dataclass
 class Source:
@@ -145,15 +151,28 @@ class FEMModel:
         """Sparse LU of the system at f (used directly, or as a preconditioner for nearby f)."""
         A = self.system(f)
         if self.backend == "gpu":
+            from .gpu import GpuLU, GpuMemoryError
             try:
-                from .gpu import GpuLU
                 return GpuLU(A)
-            except Exception as e:  # noqa: BLE001 - e.g. out of GPU memory: finish the run on the CPU
+            except GpuMemoryError:
+                raise   # doesn't fit card + RAM: the CPU solver (more fill-in) would need even more and crash
+            except Exception as e:  # noqa: BLE001 - another GPU failure: the CPU can take over if the job is small
                 import logging
+                if self.ndofs > self.CPU_FALLBACK_MAX:
+                    raise RuntimeError(
+                        f"The GPU solver failed ({type(e).__name__}: {e}) and this {self.ndofs:,}-unknown simulation "
+                        "is too big to finish safely on the CPU. Lower '3D solver up to' or the mesh quality on the "
+                        "Simulate page and run it again.") from e
                 logging.getLogger("speakersim.solver").warning(
                     "GPU factorisation failed (%s: %s); continuing on the CPU", type(e).__name__, e)
                 self.backend = "cpu"
-        return spla.splu(sp.csc_matrix(A, dtype=complex), permc_spec="MMD_AT_PLUS_A")
+        with _CPU_LU_LOCK if self.ndofs > self.CPU_PARALLEL_MAX else _NO_LOCK:
+            # big systems factorise one at a time: several concurrent SuperLU factorisations of a large mesh
+            # exhaust the RAM, and SuperLU crashes the process when an allocation fails
+            return spla.splu(sp.csc_matrix(A, dtype=complex), permc_spec="MMD_AT_PLUS_A")
+
+    CPU_FALLBACK_MAX = 300_000   # unknowns: above this a failed GPU run is not retried on the CPU
+    CPU_PARALLEL_MAX = 150_000   # unknowns: above this CPU factorisations take turns
 
     def rhs(self, f: float):
         w = 2 * np.pi * f
