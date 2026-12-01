@@ -55,13 +55,25 @@ def _with_unit(v, unit, fmt="{:.2f}"):
     return txt + ("" if unit in ("°", "%") else " ") + unit
 
 
+def catalog_layout(catalog) -> list:
+    """[(category, [ids])] in catalogue order."""
+    out = []
+    for g in catalog:
+        if not out or out[-1][0] != g.category:
+            out.append((g.category, []))
+        out[-1][1].append(g.id)
+    return out
+
+
 class GraphPanel(QFrame):
     focused = Signal(object)
 
-    def __init__(self, session, graph_id="spl", parent=None):
+    def __init__(self, session, graph_id="spl", parent=None, layout=None):
+        """layout: [(category, [graph ids])] offered in the graph menu (default: the simulation catalogue)."""
         super().__init__(parent)
         self.setObjectName("card")
         self.session = session
+        self.layout_spec = layout or catalog_layout(CATALOG)
         self.graph_id = graph_id
         self._curves = []  # drawn (Curve, axis) for readouts: list of (Curve(processed), on_right)
         self._spec = None
@@ -132,14 +144,13 @@ class GraphPanel(QFrame):
     def _fill_combo(self):
         self.combo.blockSignals(True)
         self.combo.clear()
-        cat = None
-        for g in CATALOG:
-            if g.category != cat:
-                cat = g.category
-                self.combo.addItem(f"— {cat} —")
-                idx = self.combo.count() - 1
-                self.combo.model().item(idx).setEnabled(False)
-            self.combo.addItem("   " + g.title, g.id)
+        for cat, ids in self.layout_spec:
+            self.combo.addItem(f"— {cat} —")
+            idx = self.combo.count() - 1
+            self.combo.model().item(idx).setEnabled(False)
+            for gid in ids:
+                g = BY_ID[gid]
+                self.combo.addItem("   " + g.title, g.id)
             from ..eli5 import TIP
             from ..explain_kb import brief
             self.combo.setItemData(self.combo.count() - 1, TIP.get(f"graph:{g.id}") or brief(f"graph:{g.id}"),
@@ -336,9 +347,11 @@ class GraphPanel(QFrame):
         # decorations
         for (yv, lab, col) in spec.hlines:
             pk.add_xmax_line(pi, yv, lab, col or t.text_dim)
+        xunit = spec.xlabel[spec.xlabel.find("(") + 1:spec.xlabel.rfind(")")] if "(" in spec.xlabel else ""
         for k, (xv, lab, col) in enumerate(spec.vlines):
+            val = pk.fmt_hz(xv) if xunit == "Hz" else f"{xv:.3g} {xunit}".strip()
             ln = pg.InfiniteLine(pos=X(xv), angle=90, pen=pg.mkPen(col or t.text_dim, width=1, style=Qt.DotLine),
-                                 label=f"{lab} {pk.fmt_hz(xv)}",
+                                 label=f"{lab} {val}",
                                  labelOpts={"color": t.text, "position": 0.92 - 0.09 * k, "anchors": [(0, 0.5), (0, 0.5)],
                                             "fill": pg.mkBrush(0, 0, 0, 55)})   # see-through: curves show
             pi.addItem(ln)

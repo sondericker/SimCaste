@@ -659,8 +659,23 @@ class DesignWizard(QDialog):
                 widget.valueChanged.connect(lambda v, k=key: self._ctl_changed(k, v))
 
         if c.kind in ("sealed", "ported"):
-            add("volume", "Enclosure size", ValueSlider(max(c.volume / 8, 0.002), max(c.volume * 10, 1.0), c.volume, " L", 1e-3),
+            add("volume", "Enclosure size", ValueSlider(max(c.volume / 8, 0.002), max(c.volume * 10, 8.0), c.volume, " L", 1e-3),
                 "Internal air volume")
+            # the box's own outside dimensions: moving one changes the volume (and so the tuning port)
+            self.dim_ctl = {}
+            try:
+                dims = wd.outer_dims(c, self.drv, self.tw)
+            except Exception:  # noqa: BLE001
+                dims = None
+            if dims:
+                from ..explain import tag as _tg
+                for key, label, val in (("w", "Width", dims[0]), ("h", "Height", dims[1]), ("d", "Depth", dims[2])):
+                    sl = ValueSlider(0.10, 2.5, val, f" {lu}", ls, decimals=2 if self.units == "in" else 1)
+                    lab = QLabel(label); f.addRow(lab, sl)
+                    lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
+                    _tg(sl, "wiz:dims"); _tg(lab, "wiz:dims")
+                    sl.valueChanged.connect(self._dims_changed)
+                    self.dim_ctl[key] = sl
         if c.kind == "ported":
             add("fb", "Tuning", ValueSlider(10, 150, c.fb, " Hz", 1, decimals=1),
                 "Port tuning frequency")
@@ -744,8 +759,34 @@ class DesignWizard(QDialog):
                 self.ctl[key].setVisible(show)
                 self.tune_form.labelForField(self.ctl[key]).setVisible(show)
 
+    def _dims_changed(self, *_):
+        """Width / height / depth moved: the box becomes exactly that size; volume (and port) follow."""
+        outer = tuple(self.dim_ctl[k].value() for k in ("w", "h", "d"))
+        try:
+            wd.set_outer_dims(self.c, self.drv, self.tw, outer)
+        except Exception as e:  # noqa: BLE001
+            self.checks.setText(f"<span style='color:{theme.current().error}'>{e}</span>")
+            return
+        if "volume" in self.ctl:
+            self.ctl["volume"].set_value(self.c.volume)
+        self._update_tune()
+        self._refresh_dims()
+
+    def _refresh_dims(self):
+        """Show the dimensions the box really has (a driver or port may need more room than asked for)."""
+        if not getattr(self, "dim_ctl", None):
+            return
+        try:
+            dims = wd.outer_dims(self.c, self.drv, self.tw)
+        except Exception:  # noqa: BLE001
+            return
+        for k, v in zip(("w", "h", "d"), dims):
+            self.dim_ctl[k].set_value(v)
+
     def _ctl_changed(self, key, value):
         setattr(self.c, key, value)
+        if key == "volume":
+            QTimer.singleShot(0, self._refresh_dims)      # the dimensions scale with the volume
         if key == "port_shape":
             wd.fit_port(self.c, self.drv)        # the new port style must fit too
             QTimer.singleShot(0, self._build_tune_controls)   # sliders show the fitted size
@@ -948,6 +989,10 @@ class DesignWizard(QDialog):
     def _shape_changed(self, key, value):
         if self.c is None:
             return
+        if key == "proportions":
+            if value.startswith("Custom"):
+                return
+            self.c.fixed_dims = False          # a preset: back to automatic sizing
         setattr(self.c, key, value)
         self._debounce.start()
 
@@ -963,6 +1008,18 @@ class DesignWizard(QDialog):
         lines = self.c.kind in ("tl", "paraflex")
         self.prop.setVisible(not lines)
         self._shape_form.labelForField(self.prop).setVisible(not lines)
+        custom = "Custom (your width / height / depth)"
+        self.prop.blockSignals(True)
+        if isinstance(self.c.proportions, (list, tuple)):
+            if self.prop.findText(custom) < 0:
+                self.prop.addItem(custom)
+            self.prop.setCurrentText(custom)
+        else:
+            i = self.prop.findText(custom)
+            if i >= 0:
+                self.prop.removeItem(i)
+            self.prop.setCurrentText(self.c.proportions)
+        self.prop.blockSignals(False)
         self.folds.setVisible(lines)
         self.folds_label.setVisible(lines)
         pf = self.c.kind == "paraflex"

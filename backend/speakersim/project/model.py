@@ -115,6 +115,19 @@ class RunRecord:
 
 
 @dataclass
+class MeasurementRecord:
+    """An acoustic measurement (MLS capture or imported impulse response), data under measurements/<id>/."""
+    id: str
+    name: str
+    created: str
+    fs: int = 48000
+    source: str = "capture"          # capture | import
+    meta: dict = field(default_factory=dict)    # settings, devices, peak level, clipping, latency, ...
+    gate: dict = field(default_factory=dict)    # measure.analysis.Gate fields; empty = defaults
+    notes: str = ""
+
+
+@dataclass
 class Project:
     name: str = "Untitled"
     units: str = "in"
@@ -123,11 +136,15 @@ class Project:
     mesh: MeshSettings = field(default_factory=lambda: MeshSettings(f_max=300.0))
     sweep: SweepSettings = field(default_factory=SweepSettings)
     runs: list = field(default_factory=list)  # [RunRecord]
+    measurements: list = field(default_factory=list)  # [MeasurementRecord]
     notes: str = ""
     # crossover (ideal filters, like an active/DSP crossover). Empty = off: each driver uses its own DriveSpec.
     # {"enabled": bool, "voltage": V rms, "channels": [{"name", "drivers": [instance ids], "wiring": "parallel"|
     #   "series", "hp": [type, order, fc] | None, "lp": [...] | None, "gain_db", "delay_s", "polarity"}]}
     crossover: dict = field(default_factory=dict)
+    # measurement settings shared by all measurements: {"mic_cal": [[f, dB], ...], "mic_cal_name": str,
+    #   "level_offset_db": float}
+    measure_settings: dict = field(default_factory=dict)
     version: int = FORMAT_VERSION
 
     # ------------------------------------------------------------ JSON
@@ -147,8 +164,10 @@ class Project:
             mesh=_build(MeshSettings, d.get("mesh", {})),
             sweep=_build(SweepSettings, d.get("sweep", {})),
             runs=[_build(RunRecord, x) for x in d.get("runs", [])],
+            measurements=[_build(MeasurementRecord, x) for x in d.get("measurements", [])],
             notes=d.get("notes", ""),
             crossover=dict(d.get("crossover") or {}),
+            measure_settings=dict(d.get("measure_settings") or {}),
             version=FORMAT_VERSION,
         )
 
@@ -156,6 +175,11 @@ class Project:
         n = len(self.runs) + 1
         return RunRecord(id=_new_id(), name=name or f"Run {n}",
                          created=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    def new_measurement(self, name: str | None = None, **kw) -> MeasurementRecord:
+        n = len(self.measurements) + 1
+        return MeasurementRecord(id=_new_id(), name=name or f"Measurement {n}",
+                                 created=datetime.now(timezone.utc).isoformat(timespec="seconds"), **kw)
 
     def driver(self, instance_id: str) -> DriverInstance:
         for d in self.drivers:

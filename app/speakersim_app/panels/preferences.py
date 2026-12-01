@@ -26,8 +26,16 @@ class PreferencesDialog(QDialog):
         self.setProperty("eli5", "sweep:fem_fmax")
         self.project = project
         self.applied_to_project = False
-        v = QVBoxLayout(self)
-        h = QLabel("Simulation"); h.setObjectName("h2"); v.addWidget(h)
+        self.setMinimumWidth(620)
+        outer = QVBoxLayout(self)
+        from PySide6.QtWidgets import QTabWidget, QWidget
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs)
+        sim = QWidget(); v = QVBoxLayout(sim)
+        self.tabs.addTab(sim, "Simulation")
+        from ..measure.audio_settings import AudioSettings
+        self.audio = AudioSettings()
+        self.tabs.addTab(self.audio, "Audio interface")
         form = QFormLayout()
         self.cut = QDoubleSpinBox(); self.cut.setRange(0, 20000); self.cut.setDecimals(0); self.cut.setSingleStep(250)
         self.cut.setSuffix(" Hz"); self.cut.setSpecialValueText("everything (slow)")
@@ -47,15 +55,17 @@ class PreferencesDialog(QDialog):
         self.apply_cur.setVisible(project is not None)
         self.apply_cur.setChecked(project is not None)
         v.addWidget(self.apply_cur)
+        v.addStretch(1)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
-        v.addWidget(bb)
+        outer.addWidget(bb)
         from ..explain import tag
         tag(self.cut, "sweep:fem_fmax")
 
     def _ok(self):
         val = float(self.cut.value())
         QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax", val)
+        self.audio.save()
         if self.project is not None and self.apply_cur.isChecked():
             self.project.sweep.fem_fmax = val
             self.applied_to_project = True

@@ -22,7 +22,9 @@ def main(argv=None):
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
-    ap.add_argument("--mode", choices=["design", "analysis"], help="start in this mode")
+    ap.add_argument("--mode", choices=["design", "simulate", "analysis", "measure"], help="start in this mode")
+    ap.add_argument("--audio-check", action="store_true",
+                    help="list the audio devices measurements can use, then exit (nothing is played)")
     ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")
     ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
     ap.add_argument("--help-topic", metavar="KEY",
@@ -36,6 +38,19 @@ def main(argv=None):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SubcasteSound.SimCaste")
         except Exception:
             pass
+    if a.audio_check:
+        from speakersim.measure import capture
+        try:
+            d = capture.list_devices()
+            print(f"audio OK: {len(d['inputs'])} input(s), {len(d['outputs'])} output(s)")
+            for x in d["inputs"]:
+                print(f"  in : {x['name']} ({x['channels']} ch, {x['fs']:.0f} Hz)")
+            for x in d["outputs"]:
+                print(f"  out: {x['name']} ({x['channels']} ch, {x['fs']:.0f} Hz)")
+            return 0
+        except capture.CaptureError as e:
+            print(f"audio unavailable: {e}")
+            return 1
     from PySide6.QtCore import QSettings, QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication

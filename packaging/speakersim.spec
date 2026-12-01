@@ -2,6 +2,7 @@
 # libraries, as the LGPL-3.0 requires). Build with:  tools\build_windows.ps1
 # -*- mode: python ; coding: utf-8 -*-
 import os
+import sys
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
@@ -16,6 +17,14 @@ datas += [(os.path.join(ROOT, "LICENSE-THIRD-PARTY.txt"), ".")]
 
 import glob, sys
 binaries = collect_dynamic_libs("netgen")
+# audio I/O for measurements: sounddevice loads the PortAudio library it ships in _sounddevice_data. Bundle only this
+# platform's library, and never the ASIO builds (Steinberg's ASIO SDK licence is not open source).
+import importlib.util as _ilu
+_sdd = os.path.join(os.path.dirname(_ilu.find_spec("_sounddevice_data").origin), "portaudio-binaries")
+_pa = ["libportaudio.dylib"] if sys.platform == "darwin" else (
+    ["libportaudio64bit.dll", "libportaudioarm64.dll"] if sys.platform == "win32" else [])
+binaries += [(os.path.join(_sdd, f), "_sounddevice_data/portaudio-binaries") for f in _pa
+             if os.path.exists(os.path.join(_sdd, f))]
 # OpenCASCADE (netgen-occt) installs its DLLs into <env>/bin, outside site-packages
 if sys.platform == "win32":
     binaries += [(f, ".") for f in glob.glob(os.path.join(sys.prefix, "bin", "TK*.dll"))]
@@ -26,7 +35,8 @@ else:  # macOS / Linux: netgen-occt ships libTK* shared libraries
 hidden = []
 for pkg in ("speakersim", "speakersim_app", "skfem", "netgen", "pyvistaqt", "vtkmodules", "fast_simplification"):
     hidden += collect_submodules(pkg)
-hidden += ["scipy.sparse.linalg", "scipy.spatial", "scipy.signal", "PySide6.QtSvg"]
+hidden += ["scipy.sparse.linalg", "scipy.spatial", "scipy.signal", "scipy.io.wavfile", "PySide6.QtSvg",
+           "sounddevice", "_cffi_backend"]
 
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
@@ -40,6 +50,20 @@ a = Analysis(
     runtime_hooks=[os.path.join(SPECPATH, "rthook_netgen.py")],
     noarchive=False,
 )
+def _portaudio_ok(entry):
+    """Drop PortAudio builds for other platforms and every ASIO build (Steinberg licence); PyInstaller's sounddevice
+    hook collects them all."""
+    name = os.path.basename(str(entry[0])).lower()
+    if "portaudio" not in name:
+        return True
+    if "asio" in name:
+        return False
+    return name.endswith(".dylib") if sys.platform == "darwin" else (
+        name.endswith(".dll") and "32bit" not in name if sys.platform == "win32" else name.endswith(".so"))
+
+
+a.binaries = [e for e in a.binaries if _portaudio_ok(e)]
+a.datas = [e for e in a.datas if _portaudio_ok(e)]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
@@ -58,6 +82,9 @@ if sys.platform == "darwin":
                  bundle_identifier="com.subcastesound.simcaste",
                  info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.1.0",
                              "NSHighResolutionCapable": True,
+                             # measurements record the microphone: without this text macOS silently gives no input
+                             "NSMicrophoneUsageDescription": "SimCaste records your measurement microphone to measure "
+                                                             "loudspeakers (MLS impulse response measurements).",
                              "CFBundleDocumentTypes": [{"CFBundleTypeName": "SimCaste project",
                                                         "CFBundleTypeExtensions": ["ssim"],
                                                         "CFBundleTypeRole": "Editor"}]})

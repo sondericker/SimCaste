@@ -199,3 +199,22 @@ related("xo:crossover", "xo:drivers", "xo:wiring", "drive:hp", "drive:lp", "wiz:
 related("xo:drivers", "xo:crossover")
 related("xo:wiring", "xo:crossover", "wiz:woofer_wiring")
 related("sweep:fem_fmax", "guide:fem", "guide:accuracy", "sweep:range")
+
+if "wiz:dims" not in T:
+    _t("wiz:dims", "Width, height and depth", "The enclosure's outside dimensions. Set them directly and the volume, "
+                                              "port and prediction follow.", "", "")
+add("wiz:dims", "Outside width / height / depth. Moving one changes the volume; the port keeps the tuning.", """
+## In plain words
+Sometimes the box has to fit a space: a shelf, a car trunk, under a desk. Set the **outside** width, height and depth here and SimCaste works out everything else:
+- the **net air volume** inside (walls, port tube and driver displacement subtracted), so the **Enclosure size** slider moves to match;
+- the **port length** for your tuning (a bigger box needs a shorter port for the same tuning);
+- the prediction, the checks and the preview.
+
+Moving **Enclosure size** instead scales all three dimensions together, keeping their proportions.
+
+## Limits
+The box can't be smaller than the drivers (and port) need: if you ask for less, the sliders show the size it really has to be. Once you set dimensions yourself, SimCaste never reshapes the box automatically (for example to make a long port fit); the checks tell you if the port no longer fits. Choosing a **Proportions** preset on the Shape & size step hands control back to automatic sizing.
+
+Available for sealed and ported enclosures; lines, para-flex and bandpass boxes are sized from their acoustic paths.
+""")
+related("wiz:dims", "wiz:volume", "wiz:fb", "wiz:proportions", "wiz:port_diameter")

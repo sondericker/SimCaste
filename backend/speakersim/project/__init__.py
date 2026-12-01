@@ -1,8 +1,8 @@
 from .io import ProjectDocument
-from .model import DriveSpec, DriverInstance, EnclosureSpec, Project, RunRecord, SweepSettings
+from .model import DriveSpec, DriverInstance, EnclosureSpec, MeasurementRecord, Project, RunRecord, SweepSettings
 
 __all__ = ["Project", "ProjectDocument", "EnclosureSpec", "DriverInstance", "DriveSpec", "SweepSettings",
-           "RunRecord", "example_ported_sub"]
+           "RunRecord", "MeasurementRecord", "example_ported_sub"]
 
 
 def example_ported_sub() -> Project:

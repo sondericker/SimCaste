@@ -81,3 +81,23 @@ def test_paraflex_wizard_sizes_both_tunings(fold, orient):
     f, spl = pr["f"], pr["spl"]
     band = (f > 0.7 * c.fb) & (f < 1.5 * c.fb)
     assert spl[band].max() > spl[f < 0.4 * c.fb].max() + 10  # the low line resonance lifts the bass
+
+
+@pytest.mark.parametrize("kind", ["sealed", "ported"])
+def test_outer_dimensions_are_exact_and_keep_the_tuning(kind):
+    import warnings
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry import wizard_design as wd
+    d = DriverLibrary().get("generic-12-woofer")
+    c = wd.recommended(kind, d)
+    fb = c.fb
+    for want in ((0.40, 0.60, 0.45), (0.50, 0.50, 0.50), (0.38, 0.90, 0.40)):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            wd.set_outer_dims(c, d, None, want)
+            got = wd.outer_dims(c, d)
+            _, _, info = wd.build(c, d)
+        assert np.allclose(got, want, atol=5e-4) and c.fixed_dims
+        assert abs(info["net_volume"] - c.volume) / c.volume < 0.01
+        if kind == "ported":
+            assert abs(info["fb"] - fb) < 0.5

@@ -789,7 +789,33 @@ def c_absorbing(plt):
     _save(fig, "concept_absorbing")
 
 
-CONCEPTS = [c_mass_spring, c_enclosures, c_paraflex, c_wavelength, c_decibels, c_log_axis, c_fem_mesh, c_pipeline,
+def c_mls(plt):
+    """MLS: the sequence, its flat spectrum and its spike autocorrelation (from SimCaste's own generator)."""
+    from speakersim.measure import mls
+    seq = mls.sequence(10)
+    L = len(seq)
+    fig = plt.figure(figsize=(7.6, 3.0))
+    a1 = fig.add_axes([0.05, 0.25, 0.27, 0.58]); a2 = fig.add_axes([0.385, 0.25, 0.27, 0.58])
+    a3 = fig.add_axes([0.715, 0.25, 0.27, 0.58])
+    n = 48
+    a1.step(np.arange(n), seq[:n], where="post", color=PINK, lw=1.6)
+    a1.set_ylim(-1.5, 1.5); a1.set_yticks([-1, 1]); a1.set_xlabel("samples")
+    a1.set_title("MLS: +1 / −1 noise", color=TEXT, fontsize=11)
+    S = np.abs(np.fft.rfft(seq)) ** 2 / L
+    a2.plot(np.arange(1, len(S)), 10 * np.log10(S[1:]), color=PINK, lw=1.6)
+    a2.set_ylim(-6, 6); a2.set_xlabel("frequency bin")
+    a2.set_title("Spectrum (dB): perfectly flat", color=TEXT, fontsize=11)
+    R = np.fft.irfft(np.abs(np.fft.rfft(seq)) ** 2, L)
+    k = np.arange(-40, 41)
+    a3.plot(k, np.roll(R, 40)[:81] / L, color=PINK, lw=1.6)
+    a3.set_ylim(-0.15, 1.1); a3.set_xlabel("shift (samples)")
+    a3.set_title("Autocorrelation: one spike", color=TEXT, fontsize=11)
+    for ax in (a1, a2, a3):
+        ax.grid(True, alpha=0.4)
+    _save(fig, "concept_mls")
+
+
+CONCEPTS = [c_mls, c_mass_spring, c_enclosures, c_paraflex, c_wavelength, c_decibels, c_log_axis, c_fem_mesh, c_pipeline,
             c_standing_wave, c_helmholtz, c_phase, c_impedance, c_boundaries, c_polar, c_time_domain, c_q_shapes,
             c_excursion, c_spl_reading, c_crossover, c_absorbing]
 

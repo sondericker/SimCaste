@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBo
 
 from .. import theme
 from .drive_panel import DrivePanel
-from .graph_panel import GraphPanel
+from .graph_panel import GraphPanel, catalog_layout
 from .graphs import CATALOG, available
 from .session import AnalysisSession
 
@@ -33,11 +33,19 @@ def _section(title):
 
 
 class AnalysisWorkspace(QWidget):
+    """Graph catalogue | tiled graph panels | tools. Subclasses (the Measure workspace) swap the session, the graph
+    list, the presets, the left "source" section and the extra tools on the right."""
     driveChanged = Signal()
+    SESSION = AnalysisSession
+    PRESETS = PRESETS
+    LAYOUT = None                     # [(category, [graph ids])]; None = the simulation catalogue
+    DEFAULTS = ["spl", "z", "x", "maxspl"]
+    FIRST_PRESET = "Overview"
+    SHOW_CONTRIBUTIONS = True
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.session = AnalysisSession(self)
+        self.session = self.SESSION(self)
         self.panels: list[GraphPanel] = []
         self.focus: GraphPanel | None = None
 
@@ -50,15 +58,7 @@ class AnalysisWorkspace(QWidget):
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(10, 8, 6, 8)
-        lv.addWidget(_section("Run"))
-        self.run_combo = QComboBox()
-        self.run_combo.currentIndexChanged.connect(self._run_changed)
-        lv.addWidget(self.run_combo)
-        lv.addWidget(_section("Compare with"))
-        self.overlay_list = QListWidget()
-        self.overlay_list.setMaximumHeight(110)
-        self.overlay_list.itemChanged.connect(self._overlays_changed)
-        lv.addWidget(self.overlay_list)
+        self._build_source(lv)
         lv.addWidget(_section("Graphs"))
         self.catalog = QTreeWidget()
         self.catalog.setHeaderHidden(True)
@@ -92,7 +92,7 @@ class AnalysisWorkspace(QWidget):
         lab = QLabel("Preset"); lab.setObjectName("dim")
         bar.addWidget(lab)
         self.preset = QComboBox()
-        self.preset.addItems(list(PRESETS))
+        self.preset.addItems(list(self.PRESETS))
         self.preset.activated.connect(lambda i: self.apply_preset(self.preset.itemText(i)))
         bar.addWidget(self.preset)
         bar.addStretch(1)
@@ -139,16 +139,14 @@ class AnalysisWorkspace(QWidget):
         for fld in (self.smooth, self.norm, self.norm_f, self.range):   # shrink with the panel instead of clipping
             fld.setMinimumWidth(50); fld.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.c_contrib = QCheckBox("Show each source (cone, ports)"); self.c_contrib.setChecked(True)
+        self.c_contrib.setVisible(self.SHOW_CONTRIBUTIONS)
         self.c_contrib.toggled.connect(lambda v: self.session.set_view(show_contributions=v))
         tv.addWidget(self.c_contrib)
         self.c_diff = QCheckBox("Show overlays as differences")
         self.c_diff.toggled.connect(lambda v: self.session.set_view(difference=v))
         tv.addWidget(self.c_diff)
 
-        tv.addWidget(_section("Drive & crossover"))
-        self.drive = DrivePanel()
-        self.drive.changed.connect(self._drive_changed)
-        tv.addWidget(self.drive)
+        self._build_tools(tv)
 
         tv.addWidget(_section("Markers"))
         self.marker_list = QListWidget()
@@ -177,6 +175,7 @@ class AnalysisWorkspace(QWidget):
         for w, k in ((self.preset, "view:preset"), (self.run_combo, "view:run"), (self.overlay_list, "view:compare"),
                      (self.marker_list, "view:markers"), (self.b_clear_markers, "view:markers")):
             tag(w, k)
+        self._tag_source()
         for w, k in ((self.smooth, "view:smoothing"), (self.norm, "view:normalize"), (self.norm_f, "view:normalize_at"),
                      (self.range, "view:range"), (self.c_contrib, "view:contrib"), (self.c_diff, "view:diff"),
                      (self.catalog, "panel:catalog")):
@@ -184,7 +183,33 @@ class AnalysisWorkspace(QWidget):
         self.session.markersChanged.connect(self._refresh_markers)
         self.session.changed.connect(self._refresh_catalog)
         self.set_layout("4")
-        self.apply_preset("Overview")
+        self.apply_preset(self.FIRST_PRESET)
+
+    # ------------------------------------------------------------------ overridable sections
+    def _build_source(self, lv):
+        """Left, above the graph list: what is shown (the run) and what it's compared with."""
+        lv.addWidget(_section("Run"))
+        self.run_combo = QComboBox()
+        self.run_combo.currentIndexChanged.connect(self._run_changed)
+        lv.addWidget(self.run_combo)
+        lv.addWidget(_section("Compare with"))
+        self.overlay_list = QListWidget()
+        self.overlay_list.setMaximumHeight(110)
+        self.overlay_list.itemChanged.connect(self._overlays_changed)
+        lv.addWidget(self.overlay_list)
+
+    def _tag_source(self):
+        pass
+
+    def _build_tools(self, tv):
+        """Right, below the display options."""
+        tv.addWidget(_section("Drive & crossover"))
+        self.drive = DrivePanel()
+        self.drive.changed.connect(self._drive_changed)
+        tv.addWidget(self.drive)
+
+    def graph_layout(self):
+        return self.LAYOUT or catalog_layout(CATALOG)
 
     # ------------------------------------------------------------------ document
     def set_document(self, doc, run_id=None):
@@ -243,10 +268,10 @@ class AnalysisWorkspace(QWidget):
         rows, cols = LAYOUTS[key]
         n = rows * cols
         ids = [p.graph_id for p in self.panels]
-        defaults = ["spl", "z", "x", "maxspl"]
+        defaults = self.DEFAULTS
         while len(self.panels) < n:
             gid = defaults[len(self.panels) % len(defaults)]
-            p = GraphPanel(self.session, gid)
+            p = GraphPanel(self.session, gid, layout=self.graph_layout())
             p.focused.connect(self._set_focus)
             self.panels.append(p)
         for p in self.panels:
@@ -267,7 +292,7 @@ class AnalysisWorkspace(QWidget):
             p.redraw()
 
     def apply_preset(self, name):
-        ids = PRESETS[name]
+        ids = self.PRESETS[name]
         self.set_layout({1: "1", 2: "2", 3: "3", 4: "4"}[len(ids)])
         for p, gid in zip(self.panels, ids):
             p.set_graph(gid)
@@ -288,19 +313,20 @@ class AnalysisWorkspace(QWidget):
         cur = None
         self.catalog.clear()
         t = theme.current()
-        for g in CATALOG:
-            if g.category != cur:
-                cur = g.category
-                cat = QTreeWidgetItem([cur])
-                f = cat.font(0); f.setBold(True); cat.setFont(0, f)
-                cat.setFlags(Qt.ItemIsEnabled)
-                self.catalog.addTopLevelItem(cat)
-            it = QTreeWidgetItem(cat, [g.title])
-            it.setData(0, Qt.UserRole, g.id)
-            from ..explain_kb import brief
-            it.setToolTip(0, brief(f"graph:{g.id}"))
-            if not available(g, ds):
-                it.setForeground(0, Qt.gray)
+        from .graphs import BY_ID
+        for cur, ids in self.graph_layout():
+            cat = QTreeWidgetItem([cur])
+            f = cat.font(0); f.setBold(True); cat.setFont(0, f)
+            cat.setFlags(Qt.ItemIsEnabled)
+            self.catalog.addTopLevelItem(cat)
+            for gid in ids:
+                g = BY_ID[gid]
+                it = QTreeWidgetItem(cat, [g.title])
+                it.setData(0, Qt.UserRole, g.id)
+                from ..explain_kb import brief
+                it.setToolTip(0, brief(f"graph:{g.id}"))
+                if not available(g, ds):
+                    it.setForeground(0, Qt.gray)
         self.catalog.expandAll()
 
     def _refresh_markers(self):

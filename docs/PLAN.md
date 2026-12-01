@@ -472,3 +472,35 @@ operation for the whole simulation, and how FEM works.
 - The mesh always resolves exactly the 3D top frequency (`pipeline.build_mesh`: mesh.f_max = fem_top); the preflight
   mesh warning and the Design view's Simulation-settings card, Mesh/Sweep tree items and Run button were removed.
   The wizard no longer sets up or starts a simulation; it uses `estimate.suggested`.
+
+## Session 2026-12-01: Measure workspace (MLS)
+- Fourth workspace **Measure** (Design | Simulate | Analyze | Measure; Ctrl+4; Measure menu).
+- Engine `backend/speakersim/measure/`: `mls.py` (LFSR sequences, orders 10-20, verified maximal; exact circular
+  deconvolution h = (c + sum c)/(L+1); averaging with a noise estimate), `analysis.py` (onset, automatic gate at the
+  first reflection, gated + in-room response, mic calibration, level offset, impulse/step/ETC/CSD in the shared
+  layout, Schroeder decay with ISO 3382 noise compensation and decay-range rule, RT60 per octave, spectrogram,
+  simulation overlay), `capture.py` (sounddevice/PortAudio full duplex, loopback reference for latency, clipping and
+  silence detection, progress/abort), `fileio.py` (WAV IR in/out, FRD, CSV, mic calibration incl. UMIK sens/serial).
+- Storage: `Project.measurements` (MeasurementRecord: meta incl. the microphone copy, per-measurement gate),
+  `measurements/<id>/ir.npz` in the .ssim; `Project.measure_settings` (level offset). Not in undo snapshots.
+- App: `AnalysisWorkspace` is now a reusable base (session, graph layout, presets, source/tools sections);
+  `measure/workspace.py` (MeasureWorkspace), `measure/session.py`, `measure/capture_dialog.py`, `measure/mics.py`
+  (microphone library in QSettings). Graph panels take a graph layout; measurement graphs in `analysis/mgraphs.py`
+  (not in the simulation CATALOG; registered in BY_ID).
+- Packaging: sounddevice + only this platform's PortAudio (never the ASIO builds), NSMicrophoneUsageDescription.
+- Help: guide:mls (with concept_mls figure), meas:*, cap:*, graph:m_*. Tests: test_measure.py (no audio played).
+- Follow-up (same day): measurement quality checks (`analysis.quality_checks`: time aliasing via a still-decaying
+  tail, distortion spikes before the onset, SNR, input level/clipping, inverted polarity, two clocks) on the
+  summary and in the workspace; calibrated SPL with an acoustic calibrator (`capture.record_level`, K stored per
+  input/channel in QSettings, copied into each capture as meta.spl_k; SPL = 20log|H| + K + stimulus dBFS);
+  Settings ▸ Audio interface tab (`measure/audio_settings.py`, shared keys with the capture dialog); microphone
+  library (`measure/mics.py`, per-measurement copy in meta.mic, UMIK sens/serial parsed).
+- Wizard: Width / Height / Depth sliders (sealed, ported) on Tune: `wd.set_outer_dims` sets custom proportions +
+  the exact net volume, `Choice.fixed_dims` stops automatic reshaping; volume slider scales the dims.
+- Log sine sweep (Farina) as a second method (`measure/sweep.py`): regularised spectral inverse (Kirkeby) of the sweep
+  actually played (clean negative-time region), harmonic IRs k=2..5 cut at dt_k = T ln k / ln(f2/f1), harmonic
+  distortion read at k·f vs the fundamental (validated against a polynomial: H2/H3 within 5-8 % of theory, < 0.05 %
+  false THD on a linear system). Captures store harmonics as npz extras (`save_measurement(..., extras)`).
+- Combining (`measure/combine.py`, workspace Combine ▾): RMS (power) and vector (onset-aligned) averages, near/far
+  merge (level-match over 1/3 oct, raised-cosine cross-fade); magnitude-only results get a minimum-phase IR (real
+  cepstrum), meta.derived / meta.min_phase. Graph m_thd; preset "Distortion (sweep)".

@@ -39,7 +39,8 @@ class Choice:
     f_htr: float = 90.0  # para-flex: short (high tuned) line
     pf_fold: str = "horizontal"  # para-flex: "horizontal" shelves | "vertical" serpentine
     pf_orientation: str = "down"  # para-flex: driver fires "down" (mouth at the bottom) | "up" (mouth at the top)
-    proportions: str = "Golden ratio (0.62 : 1 : 0.62²)"
+    proportions: str | list = "Golden ratio (0.62 : 1 : 0.62²)"   # a preset name, or [w, h, d] inner ratios
+    fixed_dims: bool = False       # the user set width / height / depth: never reshape the box automatically
     wall: float = 0.019
     power_w: float = 100.0
     checks: list = field(default_factory=list)
@@ -130,6 +131,29 @@ def recommended(kind: str, drv: Driver) -> Choice:
     c.power_w = float(drv.power_aes or 50.0)
     c.port_diameter = min_port_diameter(c, drv)
     return c
+
+
+DIMS_KINDS = ("sealed", "ported")
+
+
+def outer_dims(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[float, float, float]:
+    """Outside width, height and depth (m) of the box this choice builds."""
+    p, _, _ = build(c, drv, tw)
+    return tuple(float(x) for x in wizard.frame(p)["outer"])
+
+
+def set_outer_dims(c: Choice, drv: Driver, tw: Driver | None, outer) -> None:
+    """Make the box exactly `outer` = (W, H, D) outside (sealed / ported): the proportions become these dimensions and
+    the volume the net air volume they enclose (port and driver displacement included), so the port is re-sized for
+    the chosen tuning. The box is then never reshaped automatically (fixed_dims)."""
+    t = c.wall
+    inner = [max(float(x) - 2 * t, 0.02) for x in outer]
+    c.proportions = list(inner)
+    c.fixed_dims = True
+    p, _, _ = build(c, drv, tw)                  # params with this choice's port / layout ...
+    p["inner"] = list(inner)                     # ... at exactly the requested size
+    net = wizard.describe(p)["net_volume"]
+    c.volume = float(max(net, 0.001))
 
 
 def fit_port(c: Choice, drv: Driver) -> Choice:
@@ -433,7 +457,8 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
     """(wizard params, [driver instance dicts], info) for a choice; dimensions solved exactly.
     tw: the tweeter (2-way sealed/ported only)."""
     t = c.wall
-    ratios = np.array(PROPORTIONS.get(c.proportions, (0.618, 1.0, 0.618)), float)
+    ratios = (np.array(c.proportions, float) if isinstance(c.proportions, (list, tuple))
+              else np.array(PROPORTIONS.get(c.proportions, (0.618, 1.0, 0.618)), float))
     sr = seal_radius(drv)
     if c.kind == "tl":
         S = c.line_area_ratio * drv.Sd
@@ -539,7 +564,7 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
         if w < need_w:
             p["inner"][0], changed = need_w, True
         info0 = wizard.describe(p)
-        if port_r and info0.get("port_length", 0) + port_r + 0.03 > d:
+        if port_r and not c.fixed_dims and info0.get("port_length", 0) + port_r + 0.03 > d:
             if w > need_w * 1.02:
                 p["inner"][0] = max(need_w, w * 0.94)   # trade width for depth so the port tube fits
                 changed = True
