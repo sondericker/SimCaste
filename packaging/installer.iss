@@ -2,7 +2,7 @@
 ; Built by tools\build_windows.ps1 after PyInstaller has produced dist\SimCaste.
 
 #define AppName "SimCaste"
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 #define Company "Subcaste Sound"
 
 [Setup]
@@ -46,7 +46,7 @@ Name: "{group}\{#AppName}"; Filename: "{app}\SimCaste.exe"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\SimCaste.exe"; Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"
 
 [Registry]
 ; .ssim project files open in SimCaste

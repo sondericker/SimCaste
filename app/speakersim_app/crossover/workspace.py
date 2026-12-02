@@ -833,7 +833,8 @@ class CrossoverWorkspace(QWidget):
         sm = xs.summary(res)
         xo = self.doc.project.crossover
         bits = []
-        if "dev_db" in sm:
+        lone_ch = len(xo.get("channels", [])) == 1
+        if "dev_db" in sm and not lone_ch:          # a flatness figure only means something for a full-range speaker
             lo, hi = sm["dev_db"]
             bits.append(f"Whole speaker within <b>{lo:+.1f} / {hi:+.1f} dB</b> from 200 Hz to 15 kHz "
                         f"(about {sm['ref_db']:.0f} dB at {xo.get('voltage', 2.83):g} V, 1 m)")
@@ -856,6 +857,15 @@ class CrossoverWorkspace(QWidget):
         elif not xo.get("enabled", True):
             warn.append("this crossover is switched off for Results")
         txt = " · ".join(bits)
+        chans = xo.get("channels", [])
+        lone = len(chans) == 1 and not high
+        enc = self.doc.project.enclosure
+        inside = enc.kind == "wizard" and (enc.params or {}).get("type") in ("bandpass4", "paraflex")
+        if lone and not inside and not (xo.get("enabled", True) and chans[0].get("lp")):
+            txt += (f"<br><span style='color:{t.text_dim}'>No low-pass: the woofer plays up to its natural roll-off. "
+                    "The broad hump around 300-600 Hz is real (the baffle step lifts the upper range by up to 6 dB, "
+                    "then the voice-coil inductance rolls it off). For a subwoofer, add a low-pass around "
+                    "80-120 Hz.</span>")
         if warn:
             txt += f"<br><span style='color:{t.warn if hasattr(t, 'warn') else t.error}'>Check: " + "; ".join(warn) \
                 + ".</span>"

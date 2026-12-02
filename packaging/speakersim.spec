@@ -81,7 +81,7 @@ if sys.platform == "darwin":
     app = BUNDLE(coll, name="SimCaste.app",
                  icon=os.path.join(ROOT, "app", "speakersim_app", "theme", "brand", "app.icns"),
                  bundle_identifier="com.subcastesound.simcaste",
-                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.1.0",
+                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.1.1",
                              "NSHighResolutionCapable": True,
                              # measurements record the microphone: without this text macOS silently gives no input
                              "NSMicrophoneUsageDescription": "SimCaste records your measurement microphone to measure "

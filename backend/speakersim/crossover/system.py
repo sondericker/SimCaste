@@ -150,6 +150,31 @@ def sources_box_model(project, lib, f=F_DEFAULT, channels=None) -> dict:
                    "port_length": info.get("port_length")}
         except Exception:   # noqa: BLE001
             box = None
+    # transmission lines, bandpass and para-flex: the wizard's own instant model for the type (the same curves the
+    # wizard showed while designing), from its stored choices (or reconstructed ones for older designs)
+    wiz = None
+    if prm and prm.get("type") in ("tl", "bandpass4", "paraflex"):
+        try:
+            from ..geometry import wizard_design as wd
+            enc = project.enclosure
+            ids = [i.driver_id for i in project.drivers]
+            c = (wd.choice_from_dict(enc.wizard_choice) if getattr(enc, "wizard_choice", None)
+                 else wd.choice_from_design(prm, ids, lib))
+            woofer = next((lib.get(i) for i in ids if lib.get(i).kind not in ("tweeter", "compression")), None)
+            if woofer is not None:
+                pp = wd.preview_params(c, woofer, prm["inner"][0])
+                if prm["type"] == "paraflex":
+                    pp.update(wd._pf_targets(c, woofer, wizard.describe(prm)))
+                else:
+                    info = wizard.describe(prm)
+                    if prm["type"] == "tl":
+                        pp.update(line_length=info["line_length"], line_area=info["line_area"])
+                    else:
+                        pp.update(rear_volume=info["rear_volume"], front_volume=info["front_volume"],
+                                  port_length=info["port_length"])
+                wiz = (prm["type"], pp)
+        except Exception:   # noqa: BLE001 - fall back to the closed-baffle estimate below
+            wiz = None
     bs = _baffle_step(f, baffle_width(project))
     insts = {i.id: i for i in project.drivers}
     models = {}
@@ -165,6 +190,15 @@ def sources_box_model(project, lib, f=F_DEFAULT, channels=None) -> dict:
         d = models[iid]
         if d.kind in ("tweeter", "compression"):
             r = pv.predict("sealed", d, {"volume": 1.0}, V=1.0, f=f)
+        elif wiz is not None:
+            kind, pp = wiz
+            q = dict(pp)
+            if nbox > 1:                       # n woofers share the box: each gets 1/n of its air and openings
+                for k_ in ("volume", "rear_volume", "front_volume", "port_area", "line_area", "htr_area",
+                           "mouth_area"):
+                    if q.get(k_):
+                        q[k_] = q[k_] / nbox
+            r = pv.predict(kind, d, q, V=1.0, f=f)
         elif box and box["kind"] == "ported" and box.get("port_area"):
             r = pv.predict("ported", d, {"volume": box["volume"] / nbox, "port_area": box["port_area"] / nbox,
                                          "port_length": box["port_length"]}, V=1.0, f=f)

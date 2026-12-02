@@ -330,12 +330,8 @@ class MainWindow(QMainWindow):
         tb.addWidget(lock)
         tb.addSeparator()
         tb.addActions([self.a_wizard, self.a_new, self.a_open, self.a_save])
-        tb.addSeparator()
-        tb.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
-        tb.addSeparator()
-        tb.addActions([self.a_xray, self.a_clip])
-        tb.addSeparator()
-        tb.addAction(self.a_add_driver)
+        # the 3D view tools (standard views, see-through, cut, add driver) live in the View / Design menus and on
+        # their keys (0 1 3 7, F, X, C): they only matter in the Design view, so they don't take toolbar space
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
         # Design | Simulate | Analyze workspaces (segmented)

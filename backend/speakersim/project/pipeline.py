@@ -221,7 +221,8 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     from ..fem.exterior import EXTERIORS
     log.info("assembled the FEM system in %.1f s: %s unknowns%s; outside air: %s", time.time() - ta,
              f"{model.ndofs:,}", ", with boundary-layer losses" if p.sweep.boundary_losses else "",
-             EXTERIORS[ext].lower() + (f" (spherical harmonics to order {model.dtn_L})" if ext == "dtn" else ""))
+             EXTERIORS[ext][0].lower() + EXTERIORS[ext][1:]
+             + (f", spherical harmonics to order {model.dtn_L}" if ext == "dtn" else ""))
     if solver == "gpu":
         from ..fem import gpu
         st = gpu.status()
