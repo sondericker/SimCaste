@@ -27,7 +27,7 @@ from .viewport import Viewport
 
 log = logging.getLogger("speakersim.app")
 MAX_RECENT = 8
-LAYOUT_VERSION = 3  # bump when docks change so stale saved layouts are ignored
+LAYOUT_VERSION = 4  # bump when docks change so stale saved layouts are ignored
 
 
 class MainWindow(QMainWindow):
@@ -96,9 +96,21 @@ class MainWindow(QMainWindow):
         self.inspector.changed.connect(self._inspector_changed)
         self.inspector.deleteDriver.connect(self._delete_driver)
         self.inspector.requestAction.connect(lambda a: self._setup_action(a))
+        self.inspector.placementChanged.connect(lambda pl: self._placement_changed(pl))
         self.viewport.facePicked.connect(self._face_picked)
         self.log_panel = LogPanel()
-        self.d_tree = self._dock("Project", self.tree, Qt.LeftDockWidgetArea)
+        from PySide6.QtWidgets import QPushButton as _QPB, QVBoxLayout as _QVB, QWidget as _QW
+        tree_box = _QW(); tv = _QVB(tree_box); tv.setContentsMargins(0, 0, 0, 0); tv.setSpacing(6)
+        tv.addWidget(self.tree, 1)
+        self.b_edit_design = _QPB("Edit design…"); self.b_edit_design.setAutoDefault(False)
+        self.b_edit_design.setToolTip("Reopen the wizard: drivers and box (type fixed)")
+        self.b_edit_design.clicked.connect(lambda: self.edit_design("tune"))
+        self.b_next_sim = _QPB("Next: Simulate ▸"); self.b_next_sim.setObjectName("primary")
+        self.b_next_sim.setAutoDefault(False)
+        self.b_next_sim.clicked.connect(lambda: self.set_mode("simulate"))
+        tv.addWidget(self.b_edit_design); tv.addWidget(self.b_next_sim)
+        self.d_tree = self._dock("Design", tree_box, Qt.LeftDockWidgetArea)
+        self.tree.itemDoubleClicked.connect(self._tree_double_clicked)
         self.d_insp = self._dock("Properties", self.inspector, Qt.RightDockWidgetArea)
         self.d_log = self._dock("Log", self.log_panel, Qt.BottomDockWidgetArea)
         from .panels.setup_panel import SetupPanel
@@ -113,6 +125,7 @@ class MainWindow(QMainWindow):
         self.tree.runAction.connect(self._run_action)
         self.resizeDocks([self.d_tree, self.d_insp], [350, 360], Qt.Horizontal)
         self.resizeDocks([self.d_log], [190], Qt.Vertical)
+        self.d_log.hide()   # the Simulate console shows the solver's progress; View ▸ Log brings this back
         self._default_state = self.saveState()
 
         self._build_actions()
@@ -240,6 +253,9 @@ class MainWindow(QMainWindow):
         self.a_prefs.setMenuRole(QAction.PreferencesRole)   # macOS: SimCaste ▸ Settings…
         m.addAction(self.a_prefs)
         m = mb.addMenu("&Design")
+        self.a_edit_design = self._act("&Edit design (wizard)…", lambda: self.edit_design("tune"), "Ctrl+E")
+        m.addAction(self.a_edit_design)
+        m.addSeparator()
         m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
         m.addSeparator()
         m.addAction(self.a_mesh)
@@ -678,7 +694,8 @@ class MainWindow(QMainWindow):
                 "param_sweep": self.parameter_sweep,
                 "edit_sweep": lambda: self.set_mode("simulate"), "edit_mesh": lambda: self.set_mode("simulate"),
                 "preview_mesh": self.preview_mesh, "run": lambda: self.set_mode("simulate"),
-                "simulate": lambda: self.set_mode("simulate"), "crossover": lambda: self.set_mode("crossover")}
+                "simulate": lambda: self.set_mode("simulate"), "crossover": lambda: self.set_mode("crossover"),
+                "edit_box": lambda: self.edit_design("tune"), "edit_driver": lambda: self.edit_design("driver")}
         fn = acts.get(key)
         if fn:
             fn()
@@ -922,6 +939,58 @@ class MainWindow(QMainWindow):
         if self.tree.currentItem() is None:
             self.tree.select("enclosure")
 
+    def _is_wizard_design(self):
+        p = self.doc.project if self.doc else None
+        return bool(p and p.enclosure.kind == "wizard" and p.enclosure.params)
+
+    def _needs_setup(self):
+        """The Setup checklist is for designs you set up by hand (imported CAD: mount drivers, set the axis, mark
+        ports). A wizard design is complete, so it isn't shown there."""
+        p = self.doc.project if self.doc else None
+        if p is None:
+            return False
+        return p.enclosure.kind in ("step", "stl") or not p.drivers or not self._is_wizard_design()
+
+    def _tree_double_clicked(self, item, _col=0):
+        data = item.data(0, Qt.UserRole) if item is not None else None
+        if not data or not self._is_wizard_design():
+            return
+        if data[0] == "enclosure":
+            self.edit_design("tune")
+        elif data[0] in ("drivers", "driver"):
+            self.edit_design("driver")
+
+    def edit_design(self, start="tune"):
+        """Reopen the design wizard on the open design (same pages as when it was made; box type fixed) and apply
+        the result: drivers and box settings change, the filters/crossover, simulation settings and runs stay."""
+        p = self.doc.project if self.doc else None
+        if not self._is_wizard_design():
+            QMessageBox.information(self, "Edit design", "Edit design works on wizard designs. For an imported "
+                                    "model, change drivers in the Properties panel and the box in your CAD program.")
+            return
+        from speakersim.project import DriverInstance
+        from .wizard.design_wizard import DesignWizard
+        dlg = DesignWizard(units=p.units, parent=self, edit=p, start=start)
+        if not dlg.exec() or not dlg.edit_result:
+            return
+        r = dlg.edit_result
+        p.enclosure.params = r["params"]
+        p.enclosure.wizard_choice = r["choice"]
+        if r.get("name"):
+            p.name = r["name"]
+        new = [DriverInstance(**i) for i in r["insts"]]
+        old = list(p.drivers)
+        for k, ni in enumerate(new):   # keep the existing instances (and so their crossover channels and drive)
+            if k < len(old):
+                o = old[k]
+                for f in ("label", "driver_id", "center", "axis", "seal_radius", "thickness", "cut_hole", "hole_depth"):
+                    if hasattr(ni, f):
+                        setattr(o, f, getattr(ni, f))
+            else:
+                old.append(ni)
+        p.drivers = old[:len(new)]
+        self._changed("design updated with the wizard", reset_camera=True)
+
     def _build_areas(self):
         """The Design area (3D model | crossover editor) and the Simulate area (set up & run | results)."""
         from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
@@ -995,9 +1064,13 @@ class MainWindow(QMainWindow):
             b.setChecked(k == self.sim_view)
         self.sim_btns["results"].setEnabled(has_runs)
         self.sim_btns["results"].setText(f"Results ({n_runs})" if has_runs else "Results")
-        for d in (self.d_tree, self.d_setup, self.d_insp):
+        for d in (self.d_tree, self.d_insp):
             d.setVisible(mode == "design")
-        self.d_log.setVisible(mode == "design" and not xo_view)
+        self.d_setup.setVisible(mode == "design" and self._needs_setup())
+        if mode != "design" or xo_view:
+            self.d_log.hide()
+        if hasattr(self, "b_edit_design"):
+            self.b_edit_design.setVisible(self._is_wizard_design())
         for k, b in self.mode_btns.items():
             b.setChecked(k == mode)
             b.setEnabled(mode != "welcome" or k == "measure")

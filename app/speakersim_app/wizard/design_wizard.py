@@ -169,9 +169,13 @@ class TypeCard(QPushButton):
 
 
 class DesignWizard(QDialog):
-    def __init__(self, units="in", parent=None):
+    def __init__(self, units="in", parent=None, edit=None, start=None):
+        """edit: an existing Project to change (same pages, box type locked, 'Apply changes' at the end);
+        start: the page to open on in edit mode ("driver", "tune" or "shape")."""
         super().__init__(parent)
-        self.setWindowTitle("New design wizard")
+        self.editing = edit
+        self.edit_result = None
+        self.setWindowTitle("Edit design" if edit is not None else "New design wizard")
         from .. import theme as _th
         _th.fit_to_screen(self, 1320, 860)
         self.units = units
@@ -201,7 +205,7 @@ class DesignWizard(QDialog):
         side = QFrame(); side.setFixedWidth(210)
         side.setStyleSheet(f"background: {t.bg}; border-right: 1px solid {t.border};")
         sv = QVBoxLayout(side); sv.setContentsMargins(14, 18, 10, 18)
-        eb = QLabel("NEW DESIGN"); eb.setObjectName("eyebrow"); sv.addWidget(eb)
+        eb = QLabel("EDIT DESIGN" if edit is not None else "NEW DESIGN"); eb.setObjectName("eyebrow"); sv.addWidget(eb)
         self.steps = QListWidget(); self.steps.setObjectName("steps")
         for i, s in enumerate(STEPS):
             self.steps.addItem(f"  {i + 1}   {s}")
@@ -238,11 +242,15 @@ class DesignWizard(QDialog):
         self._build_review_page()
         self._debounce = QTimer(self); self._debounce.setSingleShot(True); self._debounce.setInterval(350)
         self._debounce.timeout.connect(self._update_shape)
+        if self.editing is not None:
+            QTimer.singleShot(0, lambda: self._load_for_edit(start))
         self._goto(0)
 
     # ================================================================ navigation
     def _goto(self, i):
         i = max(0, min(i, len(STEPS) - 1))
+        if self.editing is not None and i == 0:   # the box type is fixed once a design exists
+            i = 1
         # Next is only ever blocked on the Review step (by errors there); re-check every time a step is shown,
         # so fixing a problem on an earlier step and coming back unblocks it
         self.b_next.setEnabled(True)
@@ -259,7 +267,8 @@ class DesignWizard(QDialog):
         self.pages.setCurrentIndex(i)
         self.steps.blockSignals(True); self.steps.setCurrentRow(i); self.steps.blockSignals(False)
         self.b_back.setEnabled(i > 0)
-        self.b_next.setText("Create design" if i == len(STEPS) - 1 else "Next")
+        last = "Apply changes" if self.editing is not None else "Create design"
+        self.b_next.setText(last if i == len(STEPS) - 1 else "Next")
 
     def _needs_tune(self):
         """True when the design doesn't match the type / drivers chosen (e.g. a step was skipped)."""
@@ -546,7 +555,10 @@ class DesignWizard(QDialog):
             QTimer.singleShot(0, self._fill_drivers)
             return
         self.drv = d
-        self.c = None
+        if self.editing is None:
+            self.c = None
+        elif self.c is not None:     # editing: same box, new driver (Reset to recommended re-sizes for it)
+            self.c.driver_id = d.id
         self._multi_changed()
         self._update_driver_verdict()
         QTimer.singleShot(0, self._fill_drivers)
@@ -656,6 +668,25 @@ class DesignWizard(QDialog):
     def _enter_tune(self):
         multi = wd.supports_multi(self.kind)
         sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
+        if self.editing is not None and self.c is not None and sig != self._sig:
+            # editing: keep every box setting, follow the new driver / woofer count / tweeter
+            self.c.driver_id = self.drv.id
+            if multi:
+                self.c.n_woofers = self.multi["n"]
+                new_tw = self.multi["tweeter"]
+                if new_tw and new_tw != self.c.tweeter_id:
+                    tw = self.lib.get(new_tw)
+                    self.c.tweeter_id = tw.id
+                    self.c.xo_freq = wd.recommended_xo(self.drv, tw)
+                    self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
+                elif not new_tw:
+                    self.c.tweeter_id = None
+            import copy
+            self.rec = wd.recommended(self.kind, self.drv)
+            if multi:
+                wd.scale_for_woofers(self.rec, self.multi["n"])
+            self.rec_pred = wd.predict(self.rec, self.drv, tw=self.tw)
+            self._sig = sig
         if self.c is None or sig != self._sig:
             self.c = wd.recommended(self.kind, self.drv)
             tw = None
@@ -1233,7 +1264,55 @@ class DesignWizard(QDialog):
                 "(enclosure resonances, baffle and port effects, directivity). A single driver needs no crossover; "
                 "you can still add a low-pass or high-pass filter on the <b>Crossover</b> page.</p>")))
 
+    def _load_for_edit(self, start):
+        """Open the wizard on an existing design: its choices, drivers and name; the box type locked."""
+        p = self.editing
+        enc = p.enclosure
+        ids = [d.driver_id for d in p.drivers]
+        if enc.wizard_choice:
+            c = wd.choice_from_dict(enc.wizard_choice)
+        else:
+            c = wd.choice_from_design(enc.params, ids, self.lib)
+        self.kind = c.kind
+        for card in self.findChildren(TypeCard):
+            card.setChecked(card.kind == self.kind)
+            card.setEnabled(card.kind == self.kind)
+        it = self.steps.item(0)
+        if it is not None:
+            it.setText("  1   Type (fixed)")
+            it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
+        self.drv = self.lib.get(c.driver_id) if c.driver_id else self.lib.get(ids[0])
+        c.driver_id = self.drv.id
+        self.c = c
+        multi = wd.supports_multi(self.kind)
+        self._tweeter_id = c.tweeter_id if multi else None
+        if hasattr(self, "n_woof"):
+            self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, int(c.n_woofers) - 1))
+            self.n_woof.blockSignals(False)
+        self.multi = {"n": int(c.n_woofers) if multi else 1, "tweeter": self._tweeter_id}
+        self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
+        import copy
+        self.rec = wd.recommended(self.kind, self.drv)
+        if multi:
+            wd.scale_for_woofers(self.rec, self.multi["n"])
+        self.rec_pred = wd.predict(self.rec, self.drv, tw=self.tw)
+        self._fill_drivers()
+        for r in range(self.table.rowCount()):
+            if self.table.item(r, 0).data(Qt.UserRole) == self.drv.id:
+                self.table.blockSignals(True); self.table.selectRow(r); self.table.blockSignals(False)
+                break
+        if hasattr(self, "_sync_multi_ui"):
+            self._sync_multi_ui()
+        self._update_driver_verdict()
+        self.name.setText(p.name)
+        self._goto({"driver": 1, "tune": 2, "shape": 3}.get(start or "tune", 2))
+
     def _create(self):
+        if self.editing is not None:   # apply to the open project instead of making a new one
+            self.edit_result = {"params": self.params, "insts": list(self.insts), "name": self.name.text().strip(),
+                                "choice": wd.choice_to_dict(self.c)}
+            self.accept()
+            return
         insts = [DriverInstance(**i) for i in self.insts]
         p = Project(name=self.name.text() or "New design", units=self.units,
                     enclosure=EnclosureSpec(kind="wizard", params=self.params), drivers=insts)
@@ -1263,6 +1342,7 @@ class DesignWizard(QDialog):
         pubd = getattr(self, "_published_note", None)
         if pubd is not None and pubd.driver_id == self.drv.id and pubd.kind == self.kind:
             p.notes += f" Started from a published design: {pubd.published} Source: {pubd.source}"
+        p.enclosure.wizard_choice = wd.choice_to_dict(self.c)
         self.project = p
         self.accept()
 

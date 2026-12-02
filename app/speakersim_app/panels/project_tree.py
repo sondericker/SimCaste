@@ -45,20 +45,23 @@ class ProjectTree(QTreeWidget):
         for k, x in enumerate(p.sweep.probes):
             it = QTreeWidgetItem(pr, [f"{x.get('name', 'Probe')}  ·  {x.get('kind')}"]); it.setData(0, ROLE, ("probe", k))
         xo = p.crossover or {}
-        if len(p.drivers) < 2 and not xo.get("enabled"):
-            xtxt = "Crossover · optional (one driver)"
-        elif not xo.get("channels"):
-            xtxt = "Crossover · not set up yet"
-        elif not xo.get("enabled"):
-            xtxt = "Crossover · none" if xo.get("template") == "none" else "Crossover · switched off"
-        else:
-            xtxt = (f"Crossover · {len(xo['channels'])} channel{'s' if len(xo['channels']) != 1 else ''}, "
+        if not xo.get("enabled"):
+            xtxt = "Filters & crossover · none"
+        elif len(xo.get("channels", [])) > 1:
+            xtxt = (f"Filters & crossover · {len(xo['channels'])}-way, "
                     f"{'passive' if xo.get('type') == 'passive' else 'active'}")
+        else:
+            xtxt = "Filters & crossover · filters on"
         xi = QTreeWidgetItem(root, [xtxt]); xi.setData(0, ROLE, ("crossover", None))
+        pl = (p.sweep.placement or {}).get("preset", "free")
+        ptxt = {"free": "free space", "floor": "on the floor", "floor_back": "floor + back wall",
+                "corner": "corner"}.get(pl, pl)
+        pi_ = QTreeWidgetItem(root, [f"Room placement · {ptxt}"]); pi_.setData(0, ROLE, ("placement", None))
         runs = QTreeWidgetItem(root, [f"Results ({len(p.runs)})"]); runs.setIcon(0, icon("chart", t.text_dim))
         runs.setData(0, ROLE, ("runs", None))
         for r in p.runs:
             it = QTreeWidgetItem(runs, [f"{r.name}  ·  {r.created[:16].replace('T', ' ')}"]); it.setData(0, ROLE, ("run", r.id))
+        runs.setHidden(True)   # runs live in Simulate (Runs list and Results) now
         self.expandAll()
         self.blockSignals(False)
         if prev:

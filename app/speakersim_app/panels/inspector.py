@@ -26,6 +26,7 @@ class Inspector(QScrollArea):
     changed = Signal(str)
     deleteDriver = Signal(str)
     requestAction = Signal(str)  # setup-panel action ids (axis_pick, axis_driver, port_probe, ...)
+    placementChanged = Signal(dict)  # room placement edited on its page
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -93,6 +94,8 @@ class Inspector(QScrollArea):
             self._mesh(p)
         elif kind == "sweep":
             self._sweep(p)
+        elif kind == "placement":
+            self._placement(p, u)
         elif kind == "crossover":
             xo = p.crossover or {}
             lay, form = self._page("Crossover", "The crossover editor is open in the main area: pick a template "
@@ -130,7 +133,12 @@ class Inspector(QScrollArea):
             from speakersim.geometry.wizard import TYPES, describe, frame
             pr = enc.params
             info = describe(pr)
-            lay, form = self._page("Enclosure", TYPES.get(pr["type"], pr["type"]) + " · created with the wizard")
+            lay, form = self._page("Enclosure", TYPES.get(pr["type"], pr["type"]) + " · the type is fixed for this "
+                                                "design; sizes, port and tuning can be changed")
+            from PySide6.QtWidgets import QPushButton as _QPB
+            eb = _QPB("Edit box…"); eb.setObjectName("primary")
+            eb.clicked.connect(lambda: self.requestAction.emit("edit_box"))
+            lay.addWidget(eb, 0, Qt.AlignLeft)
             self._ro(form, "Inside W × H × D", " × ".join(fmt_len(x, u) for x in pr["inner"]))
             self._ro(form, "Outside", " × ".join(fmt_len(x, u) for x in frame(pr)["outer"]))
             self._ro(form, "Wall", fmt_len(pr.get("wall"), u))
@@ -157,6 +165,35 @@ class Inspector(QScrollArea):
             lay, form = self._page("Enclosure", "No enclosure yet. Use File ▸ New design wizard or File ▸ Import.")
             lay.addStretch(1)
 
+    # ------------------------------------------------------------------ room placement
+    def _placement(self, p, u):
+        from PySide6.QtWidgets import QDoubleSpinBox
+        from ..units import LENGTH
+        lay, form = self._page("Room placement", "Walls and floor near the speaker. They are rigid mirrors in the "
+                                                 "far field and add bass (up to +6 dB per surface).")
+        pl = dict(p.sweep.placement or {"preset": "free"})
+        presets = [("free", "Free space (no walls)"), ("floor", "On the floor"), ("floor_back", "Floor + back wall"),
+                   ("corner", "Corner (floor + back + side wall)")]
+        box = QComboBox()
+        for k, txt in presets:
+            box.addItem(txt, k)
+        box.setCurrentIndex(max(box.findData(pl.get("preset", "free")), 0))
+        form.addRow("Placement", box)
+        s, lab, dec = LENGTH[u]
+        need = {"free": (), "floor": ("floor",), "floor_back": ("floor", "back"), "corner": ("floor", "back", "side")}
+
+        def emit(**kw):
+            pl.update(kw)
+            self.placementChanged.emit(dict(pl))
+        for key, txt in (("floor", "Gap to floor"), ("back", "Gap to back wall"), ("side", "Gap to side wall")):
+            if key in need.get(pl.get("preset", "free"), ()):
+                sp = QDoubleSpinBox(); sp.setDecimals(1); sp.setRange(0, 3.0 / s); sp.setSuffix(f" {lab}")
+                sp.setKeyboardTracking(False); sp.setValue(pl.get(key, 0.0) / s)
+                sp.valueChanged.connect(lambda v, k=key: emit(**{k: v * s}))
+                form.addRow(txt, sp)
+        box.currentIndexChanged.connect(lambda *_: emit(preset=box.currentData()))
+        lay.addStretch(1)
+
     # ------------------------------------------------------------------ driver
     def _driver(self, d):
         t = theme.current()
@@ -164,13 +201,27 @@ class Inspector(QScrollArea):
         name = QLineEdit(d.label)
         name.editingFinished.connect(lambda: self._set_driver(d, label=name.text().strip() or d.label))
         form.addRow("Label", name)
-        model = QComboBox()
-        for rec in self._lib.records():
-            model.addItem(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip(), rec["id"])
-        i = model.findData(d.driver_id)
-        model.setCurrentIndex(max(i, 0))
-        model.currentIndexChanged.connect(lambda: self._set_driver(d, driver_id=model.currentData()))
-        form.addRow("Model", model)
+        enc = self.doc.project.enclosure
+        if enc.kind == "wizard" and enc.params:
+            # a wizard design: drivers change on the wizard's driver page (the same place they were chosen)
+            from PySide6.QtWidgets import QPushButton as _QPB
+            try:
+                rec = self._lib.get(d.driver_id)
+                cur = f"{rec.manufacturer} {rec.model}"
+            except Exception:  # noqa: BLE001
+                cur = d.driver_id
+            self._ro(form, "Model", cur)
+            cb = _QPB("Change driver…"); cb.setObjectName("primary")
+            cb.clicked.connect(lambda: self.requestAction.emit("edit_driver"))
+            form.addRow("", cb)
+        else:
+            model = QComboBox()
+            for rec in self._lib.records():
+                model.addItem(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip(), rec["id"])
+            i = model.findData(d.driver_id)
+            model.setCurrentIndex(max(i, 0))
+            model.currentIndexChanged.connect(lambda: self._set_driver(d, driver_id=model.currentData()))
+            form.addRow("Model", model)
         for k, axis_name in enumerate("XYZ"):
             sp, s = self._len_spin(d.center[k])
             sp.valueChanged.connect(lambda v, k=k, s=s: self._set_center(d, k, v * s))

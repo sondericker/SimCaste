@@ -238,7 +238,7 @@ class CrossoverWorkspace(QWidget):
         self.col.setSpacing(12)
         sc.setWidget(host)
         root.addWidget(sc)
-        self.col.addWidget(_label("Crossover", "h1"))
+        self.col.addWidget(_label("Filters & crossover", "h1"))
         head = QHBoxLayout()
         self.b_back = QPushButton("◂ Design"); self.b_back.setAutoDefault(False)
         self.b_back.clicked.connect(lambda: self.navigate.emit("design"))
@@ -246,8 +246,10 @@ class CrossoverWorkspace(QWidget):
         self.b_next.setAutoDefault(False)
         self.b_next.clicked.connect(lambda: self.navigate.emit("simulate"))
         head.addWidget(self.b_back); head.addWidget(self.b_next); head.addStretch(1)
-        self.col.addWidget(_label("Share the frequency range between the drivers. Start from a template, adjust "
-                                  "anything, and watch the whole speaker's response.", "dim"))
+        self.col.addWidget(_label("Filters shape what each driver plays: a crossover shares the range between "
+                                  "drivers, and even a single driver can have a high-pass (protection below the "
+                                  "box tuning) or a low-pass (a subwoofer). Start from a template or set the "
+                                  "filters per channel below.", "dim"))
         self.col.addLayout(head)   # step buttons on their own row: the left column is narrow
         # source
         c = self._card("Response from")
@@ -261,7 +263,7 @@ class CrossoverWorkspace(QWidget):
         # template
         c = self._card("Template")
         self.tpl = QComboBox()
-        self.tpl.addItem("None: no crossover (every driver plays the full range)", "none")
+        self.tpl.addItem("None: no filters (every driver plays the full range)", "none")
         for tp in xd.XO_TEMPLATES:
             self.tpl.addItem(tp.title, tp.id)
         self.tpl.currentIndexChanged.connect(self._tpl_preview)
@@ -295,7 +297,7 @@ class CrossoverWorkspace(QWidget):
         self.b_std = QPushButton("Standard part values"); self.b_std.clicked.connect(self._standard_values)
         row.addWidget(self.b_match); row.addWidget(self.b_std); row.addStretch(1)
         c.layout().addLayout(row)
-        self.on = QCheckBox("Use this crossover in Results and the 3D field")
+        self.on = QCheckBox("Use these filters in Results and the 3D field")
         self.on.toggled.connect(self._enabled_changed)
         c.layout().addWidget(self.on)
         _tag(self.volt, "drive:voltage"); _tag(self.b_match, "xo:match"); _tag(self.b_std, "xo:standard")
@@ -532,6 +534,12 @@ class CrossoverWorkspace(QWidget):
         QTimer.singleShot(0, self._rebuild_channels)
 
     def _edited(self):
+        xo = self.doc.project.crossover if self.doc else None
+        if xo is not None and not xo.get("enabled"):   # setting a filter means you want filters: switch them on
+            xo["enabled"] = True
+            if xo.get("template") == "none":
+                xo.pop("template", None)
+            self.on.blockSignals(True); self.on.setChecked(True); self.on.blockSignals(False)
         self._update_parts()
         self.changed.emit()
         self._schedule()

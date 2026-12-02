@@ -29,6 +29,9 @@ class EnclosureSpec:
     """
     kind: str = "wizard"
     params: dict = field(default_factory=dict)
+    # the design wizard's choices behind `params` (wizard_design.Choice as a dict): lets "Edit design" reopen the
+    # same wizard pages with this design loaded. Empty for imported CAD and for designs made before it existed.
+    wizard_choice: dict = field(default_factory=dict)
     asset: str = ""
     units: str = "mm"
     # STL voxel route options

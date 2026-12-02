@@ -734,3 +734,57 @@ def _build_paraflex(c: Choice, drv: Driver) -> dict:
     if best is None:
         raise ValueError("could not size a para-flex for these tunings")
     return best
+
+
+def choice_to_dict(c: Choice) -> dict:
+    d = {k: v for k, v in c.__dict__.items() if k != "checks"}
+    return d
+
+
+def choice_from_dict(d: dict) -> Choice:
+    fields = Choice.__dataclass_fields__
+    return Choice(**{k: v for k, v in (d or {}).items() if k in fields})
+
+
+def choice_from_design(params: dict, driver_ids: list, lib) -> Choice:
+    """Wizard choices that reproduce an existing wizard-geometry design as closely as the wizard can (for designs
+    that were not made with the wizard, or before it stored its choices): the recommended alignment for the
+    driver, then the design's own measured values (volume, tuning, port, lines, wall) on top."""
+    kind = params.get("type", "ported")
+    drivers = [lib.get(i) for i in driver_ids]
+    woofers = [d for d in drivers if d.kind != "tweeter"] or drivers
+    tweeters = [d for d in drivers if d.kind == "tweeter"]
+    drv = woofers[0]
+    c = recommended(kind, drv)
+    info = wizard.describe(params)
+    c.wall = float(params.get("wall", c.wall))
+    c.n_woofers = max(1, len(woofers))
+    if tweeters and supports_multi(kind):
+        c.tweeter_id = tweeters[0].id
+    if info.get("net_volume"):
+        c.volume = float(info["net_volume"])
+    port = params.get("port") or (params.get("bandpass") or {}).get("port") or {}
+    if info.get("fb") and kind in ("ported", "bandpass4", "paraflex"):
+        c.fb = float(info["fb"])
+    if port.get("shape") == "slot":
+        c.port_shape, c.slot_height = "slot", float(port.get("slot_height", c.slot_height))
+    elif port.get("radius"):
+        c.port_shape, c.port_diameter = "round", 2.0 * float(port["radius"])
+    if kind == "tl":
+        c.line_length = float(info.get("line_length", c.line_length))
+        if info.get("line_area"):
+            c.line_area_ratio = float(info["line_area"]) / drv.Sd
+        c.folds = int(params.get("tl", {}).get("folds", 0)) or None
+    if kind == "bandpass4":
+        c.front_volume = float(info.get("front_volume", c.front_volume))
+        c.rear_volume = float(info.get("rear_volume", c.rear_volume))
+    if kind == "paraflex":
+        pf = params.get("paraflex", {})
+        c.f_htr = float(info.get("f_quarter", c.f_htr))
+        c.line_length = float(info.get("ltr_length", c.line_length))
+        if info.get("ltr_area"):
+            c.line_area_ratio = float(info["ltr_area"]) / drv.Sd
+        c.pf_fold = pf.get("fold", c.pf_fold)
+        c.pf_orientation = pf.get("orientation", c.pf_orientation)
+        c.folds = int(pf.get("folds", 3))
+    return c
