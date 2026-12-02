@@ -46,6 +46,12 @@ class Inspector(QScrollArea):
             s = QLabel(subtitle); s.setObjectName("dim"); s.setWordWrap(True); lay.addWidget(s)
         form = QFormLayout(); form.setLabelAlignment(Qt.AlignLeft); form.setHorizontalSpacing(14)
         lay.addLayout(form)
+        # never delete the old page immediately: its own control may be the one whose click caused this rebuild
+        # (e.g. picking from a drop-down's popup). setWidget() would delete it on the spot -> access violation.
+        old = self.takeWidget()
+        if old is not None:
+            old.hide()
+            old.deleteLater()
         self.setWidget(w)
         from PySide6.QtCore import QTimer
         from ..explain import tag_form

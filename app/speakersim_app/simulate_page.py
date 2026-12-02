@@ -545,13 +545,13 @@ class SimulatePage(QScrollArea):
             it = self.runs_box.takeAt(0)
             w = it.widget()
             if w is not None:
-                w.setParent(None)
+                w.hide(); w.deleteLater()   # may be the button being clicked: delete after its event
             elif it.layout() is not None:
                 lay = it.layout()
                 while lay.count():
                     sub = lay.takeAt(0).widget()
-                    if sub is not None:
-                        sub.setParent(None)
+                    if sub is not None:   # the run-row buttons: one of them may be the one being clicked
+                        sub.hide(); sub.deleteLater()
         runs = list(self.doc.project.runs) if self.doc else []
         self.runs_note.setText("Finished simulations appear here. Analyze opens one in Results; Compare overlays "
                                "it with the others." if runs else "No runs yet: press Run simulation above.")

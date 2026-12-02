@@ -53,3 +53,30 @@ def test_buttons_fit(size):
     w.dirty = False
     w.close()
     assert not found, found
+
+
+def test_picking_from_a_properties_dropdown_does_not_crash():
+    """Choosing from a Properties drop-down's popup rebuilds the page; the old page (and that drop-down) must
+    be deleted after its event, not during it (that crashed: Room placement -> On the floor)."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QComboBox
+    app = QApplication.instance() or QApplication(sys.argv)
+    from speakersim_app import theme
+    theme.apply(app)
+    from speakersim_app.main_window import MainWindow
+    w = MainWindow()
+    w.show()
+    w.open_path(str(EX), confirm=False)
+    QTest.qWait(300)
+    w.set_mode("design")
+    w.tree.select("placement"); QTest.qWait(200)
+    combo = next(c for c in w.inspector.findChildren(QComboBox) if c.count() == 4)
+    combo.showPopup(); QTest.qWait(200)
+    QTest.keyClick(combo.view(), Qt.Key_Down)
+    QTest.keyClick(combo.view(), Qt.Key_Return)
+    QTest.qWait(300)
+    assert w.doc.project.sweep.placement.get("preset") == "floor"
+    w.dirty = False
+    w.close()
