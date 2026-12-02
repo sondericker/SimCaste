@@ -5,6 +5,7 @@ Weak form (time convention e^{+jwt}), per region with (rho, K):
     sum_r [ (1/rho_r) (grad p, grad q) - w^2/K_r (p, q) ]_r
       + (1/rho0)(jk + 1/R) <p, q>_outer                 (1st-order BGT absorbing BC)
       + (1/rho0) jk <p, q>_throat_c                     (matched CD source impedance)
+      + (j w / Zs(w)) <p, q>_lining                     (lined walls: porous layer, materials/damping)
     = sum_i  jw u_i ( <1,q>_front_i - <1,q>_back_i )    (woofer pistons, velocity u_i)
       + sum_c (1/rho0) jk p_s,c <1,q>_throat_c          (CD generators)
 
@@ -52,7 +53,8 @@ class Source:
 
 
 class FEMModel:
-    def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2, boundary_losses: bool = False):
+    def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2, boundary_losses: bool = False,
+                 lining=None):
         from skfem import Basis, FacetBasis, MeshTet, ElementTetP1, ElementTetP2
 
         self.mesh = mesh
@@ -81,6 +83,11 @@ class FEMModel:
             self.M_wall = _asm_mass(fbw)
         else:
             self.boundary_losses = False
+        # wall lining: (PorousMaterial, thickness) applied as a surface impedance on the 'lining' walls
+        self.lining = None
+        if lining is not None and len(self.mesh.tris_with_tag("lining")):
+            self.lining = lining
+            self.M_lining = _asm_mass(FacetBasis(self.m, self.elem, facets=self._facets_for("lining")))
         self.fb_outer = FacetBasis(self.m, self.elem, facets=self._facets_for("outer"))
         self.B_outer = _asm_mass(self.fb_outer)
         self.load = {}
@@ -141,6 +148,10 @@ class FEMModel:
         A = A + self.B_outer * ((1j * k + 1.0 / self.mesh.domain_radius) / RHO0)
         if self.boundary_losses:
             A = A + boundary_layer_terms(self.S_wall, self.M_wall, w)
+        if self.lining is not None:
+            from ..materials.damping import surface_impedance
+            zs = complex(surface_impedance(self.lining[0], self.lining[1], f))
+            A = A + self.M_lining * (1j * w / zs)
         for B in self.B_throat.values():
             A = A + B * (1j * k / RHO0)
         return A.tocsc()

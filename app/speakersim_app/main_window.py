@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
         self.inspector.deleteDriver.connect(self._delete_driver)
         self.inspector.requestAction.connect(lambda a: self._setup_action(a))
         self.inspector.placementChanged.connect(lambda pl: self._placement_changed(pl))
+        self.inspector.dampingChanged.connect(lambda d: self._damping_changed(d))
         self.viewport.facePicked.connect(self._face_picked)
         self.log_panel = LogPanel()
         from PySide6.QtWidgets import QPushButton as _QPB, QVBoxLayout as _QVB, QWidget as _QW
@@ -705,6 +706,11 @@ class MainWindow(QMainWindow):
         if fn:
             fn()
 
+    def _damping_changed(self, d):
+        from speakersim.materials import damping
+        self.doc.project.sweep.damping = d
+        self._changed(f"box damping: {damping.summary(self.doc.project)}")
+
     def _placement_changed(self, pl):
         self.doc.project.sweep.placement = pl
         names = {"free": "free space", "floor": "on the floor", "floor_back": "floor + back wall", "corner": "corner"}
@@ -1014,7 +1020,7 @@ class MainWindow(QMainWindow):
                           f"QWidget#subbar QToolButton:disabled {{ color: {t.border}; }}")
         bh = QHBoxLayout(bar); bh.setContentsMargins(16, 8, 16, 8); bh.setSpacing(0)
         self.sim_btns = {}
-        for key, txt in (("setup", "Set up && run"), ("results", "Results")):
+        for key, txt in (("setup", "Set up && run"), ("results", "Analyze results")):
             b = QToolButton(); b.setText(txt); b.setCheckable(True)   # "&&" shows a literal "&"
             b.clicked.connect(lambda _=False, k=key: self.set_mode("simulate" if k == "setup" else "analysis"))
             bh.addWidget(b)
@@ -1068,7 +1074,7 @@ class MainWindow(QMainWindow):
         for k, b in self.sim_btns.items():
             b.setChecked(k == self.sim_view)
         self.sim_btns["results"].setEnabled(has_runs)
-        self.sim_btns["results"].setText(f"Results ({n_runs})" if has_runs else "Results")
+        self.sim_btns["results"].setText(f"Analyze results ({n_runs})" if has_runs else "Analyze results")
         for d in (self.d_tree, self.d_insp):
             d.setVisible(mode == "design")
         self.d_setup.setVisible(mode == "design" and self._needs_setup())

@@ -28,6 +28,10 @@ class AcousticMesh:
             return np.zeros((0, 3), dtype=int)
         return self.tris[self.tri_tag == self.tag_names.index(name)]
 
+    def walls(self) -> np.ndarray:
+        """All cabinet wall triangles, lined (tag 'lining', materials/damping) or bare."""
+        return np.vstack([self.tris_with_tag("wall"), self.tris_with_tag("lining")])
+
     def tag_area(self, name: str) -> float:
         t = self.tris_with_tag(name)
         if len(t) == 0:

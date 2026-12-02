@@ -8,7 +8,7 @@ for key, title, plain in (
                                "and how long it took."),
     ("sim:runs", "Runs", "Every finished simulation of this project, with buttons to analyse, compare, rename or "
                          "delete it."),
-    ("sim:results", "Results", "The analysis of a finished run: more than 35 graphs, tools, comparisons and live drive "
+    ("sim:results", "Analyze results", "The analysis of a finished run: more than 35 graphs, tools, comparisons and live drive "
                                "and crossover changes."),
 ):
     if key not in T:
@@ -54,7 +54,7 @@ Next to the Run button, **Use the GPU** runs the heavy step (the factorisation o
 The [[sim:progress|progress bar]] shows the stage and the time left, and the [[sim:console|console]] lists each step as it happens. You can keep working in Design while a simulation runs. **Cancel** stops it; nothing from a cancelled run is kept.
 
 ## After it finishes
-The run appears in the [[sim:runs|Runs]] list and Results opens on it. From the Runs list you can **Analyze** any run again, **Compare** it with the others (overlaid in Results), **Rename** it or **Delete** it. Change the design and run again to build up a set of versions to compare, or use a [[sweep:param|parameter sweep]] to let SimCaste step one value for you.
+The run appears in the [[sim:runs|Runs]] list and Analyze results opens on it. From the Runs list you can **Analyze** any run again, **Compare** it with the others (overlaid in Analyze results), **Rename** it or **Delete** it. Change the design and run again to build up a set of versions to compare, or use a [[sweep:param|parameter sweep]] to let SimCaste step one value for you.
 
 ## When something goes wrong
 - **"Too big for this computer".** Lower "3D solver up to" or the mesh quality. The memory need grows very quickly with the top 3D frequency.
@@ -83,14 +83,14 @@ It tells you the simulation is alive and how it is progressing, and it explains 
 """)
 related("sim:console", "panel:simulate", "sim:gpu", "sim:progress")
 
-add("sim:runs", "Every finished simulation: Analyze opens it in Results, Compare overlays it with the others.", """
+add("sim:runs", "Every finished simulation: Analyze opens it in Analyze results, Compare overlays it with the others.", """
 ## What a run is
 A finished simulation stored in the project, together with a snapshot of the design as it was when you ran it. Old
 runs therefore stay meaningful after you change the design, which is what makes comparisons possible.
 
 ## The buttons
 - **Analyze ▸** opens the run in [[sim:results|Results]].
-- **Compare** opens it in Results with every other run overlaid (switch on "overlays as differences" there to see exactly what changed).
+- **Compare** opens it in Analyze results with every other run overlaid (switch on "overlays as differences" there to see exactly what changed).
 - **Rename** gives it a meaningful name ("longer port", "Fine mesh").
 - **Delete** removes it and its stored results (this can't be undone once the project is saved).
 
@@ -103,10 +103,10 @@ related("sim:runs", "sim:results", "panel:simulate", "sweep:param")
 
 add("sim:results", "The analysis of a run: 35+ graphs, cursors and tools, comparisons, live drive and crossover.", """
 ## What it is
-The Results view of the Simulate workspace (the old Analyze tab). It shows one run, picked at the top left (or with
+The Analyze results tab of the Simulate workspace. It shows one run, picked at the top left (or with
 **Analyze** in the [[sim:runs|Runs]] list), in up to four graph tiles chosen from the catalog on the left.
 
-@img analysis | Results: the run selector and graph catalog on the left, the graphs in the middle, display and drive settings on the right.
+@img analysis | Analyze results: the run selector and graph catalog on the left, the graphs in the middle, display and drive settings on the right.
 
 ## What you can do here
 - **Pick graphs** from the catalog: response, phase, group delay, spinorama, polar maps, impedance, excursion, port air speed, maximum SPL, impulse, waterfall and more. Every graph has its own explanation (click it, press F1).
@@ -121,7 +121,7 @@ This is where you decide whether the design is good: does the bass go deep enoug
 """)
 related("sim:results", "sim:runs", "graph:spl", "graph:z", "graph:x", "graph:port_v", "graph:maxspl")
 
-add("act:analysis", "Results: the analysis of the finished runs (graphs, comparisons, live drive and crossover).", """
+add("act:analysis", "Analyze results: the analysis of the finished runs (graphs, comparisons, live drive and crossover).", """
 ## Where it is now
 Results is part of the Simulate workspace: the **Results** button at the top of Simulate, or **Analyze** on a run in
 the Runs list. See [[sim:results]].
@@ -129,14 +129,14 @@ the Runs list. See [[sim:results]].
 add("act:simulate", "The Simulate workspace: set up and run the simulation, then analyse the runs (Ctrl+3).", """
 ## What it is
 Everything after the design: the frequencies and mesh, the size estimate, Run (on the CPU or the GPU), the live
-console, the list of runs and the Results. See [[panel:simulate]].
+console, the list of runs and Analyze results. See [[panel:simulate]].
 """)
 add("act:crossover", "The crossover editor: in Design, select Crossover in the project tree (Ctrl+2).", """
 ## Where it is now
 The crossover is part of the design, like the enclosure and the drivers: select **Crossover** in the project tree on
 the left of the Design workspace and its editor opens in the main area (where the 3D model is). Setup's
 **Next: Crossover** takes you there too. Templates (or **None**), filters, levels, delay and polarity are all set
-there, and the result follows into the simulation's Results.
+there, and the result follows into the simulation's Analyze results.
 """)
 add("sim:gpu", "Run the solver's heavy step on an NVIDIA card: same results, often 5-100x faster. Switch: next to Run.")
 

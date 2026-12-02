@@ -99,6 +99,9 @@ class SweepSettings:
     # {"preset": "free"|"floor"|"floor_back"|"corner", "floor": gap m, "back": m, "side": m, "side_dir": "left"|"right"}
     placement: dict = field(default_factory=lambda: {"preset": "free", "floor": 0.0, "back": 0.0, "side": 0.0,
                                                      "side_dir": "left"})  # full-sphere far field for sound power / DI / balloon (0 = off)
+    # box damping (materials/damping.py): {"lining": "none"|"foam1"|"foam2"|"fibre1",
+    #   "fill": "none"|"loose"|"medium"|"tight", "fill_extent": 1/3|0.5|1.0 (lines only)}
+    damping: dict = field(default_factory=lambda: {"lining": "none", "fill": "none", "fill_extent": 0.5})
     probes: list = field(default_factory=list)  # user ProbeSpec dicts (fem/probes.py); wizard adds its own
     # hybrid solver: the 3D FEM up to fem_fmax; above it each driver is modelled analytically as a piston on its
     # baffle with edge diffraction (fem/analytic.py). Raise it to run the 3D solver higher (slow).

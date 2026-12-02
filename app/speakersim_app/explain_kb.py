@@ -312,7 +312,7 @@ _t("panel:viewport", "3D view", "Your speaker in 3D. Drag to rotate, scroll to z
 _t("panel:tree", "Project", "Everything in your design, in one list. Select an item to see and edit it.", "", "")
 _t("panel:properties", "Properties", "Details of the selected item. Most values can be edited here.", "", "")
 _t("panel:log", "Log", "Messages from SimCaste: what it did and anything that went wrong.", "", "")
-_t("panel:analysis", "Results view", "Graphs of your simulation results. Pick graphs on the left, tools on each graph.", "", "")
+_t("panel:analysis", "Analyze results", "Graphs of your simulation results. Pick graphs on the left, tools on each graph.", "", "")
 _t("panel:catalog", "Graph catalogue", "All the graph types. Click one to show it in the selected panel.", "", "")
 _t("panel:driver_table", "Driver list", "Every driver in the library. Click a column title to sort.", "", "")
 _t("item:enclosure", "Enclosure", "The box: its type, size and volume.", "", "")
@@ -338,7 +338,8 @@ LABEL_TOPICS = [
     ("z peak", "metric:z peak"), ("max excursion", "metric:max excursion"), ("air velocity", "metric:max air velocity"),
     ("efficiency", "metric:peak efficiency"), ("net volume", "wiz:volume"), ("gross volume", "wiz:volume"),
     ("port length", "wiz:fb"), ("port diameter", "wiz:port_diameter"), ("line length", "wiz:line_length"),
-    ("quarter-wave", "wiz:line_length"), ("wall", "wiz:wall"), ("resolve up to", "mesh:f_max"),
+    ("quarter-wave", "wiz:line_length"), ("lining", "damp:lining"), ("fill", "damp:fill"),
+    ("how much", "damp:extent"), ("wall", "wiz:wall"), ("resolve up to", "mesh:f_max"),
     ("quality", "mesh:quality"), ("density", "sweep:density"), ("sphere", "sweep:sphere"), ("3d field", "sweep:snap"),
     ("from", "sweep:range"), ("to", "sweep:range"), ("model", "param:model"), ("position", "item:driver"),
     ("fires toward", "item:driver"), ("direction", "item:axis"), ("reference", "item:axis"),

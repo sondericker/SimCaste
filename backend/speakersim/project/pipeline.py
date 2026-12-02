@@ -203,10 +203,16 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     mesh = build_mesh(doc, placements, progress)
     log.info("mesh ready in %.1f s: %s tetrahedra, %s vertices", time.time() - tm, f"{len(mesh.tets):,}",
              f"{len(mesh.points):,}")
+    from ..materials import damping
+    if damping.is_active(p):
+        dm = damping.apply(p, mesh)
+        log.info("damping: %s (%.2f m2 of lined wall, %.1f L filled)", damping.summary(p), dm["lining_area"],
+                 dm["fill_volume"] * 1e3)
     progress("assemble", 0.0, "assembling FEM matrices")
     ta = time.time()
     model = FEMModel(mesh, [Source(pl, d, i) for i, (pl, d) in enumerate(zip(placements, drivers))],
-                     order=p.sweep.order, boundary_losses=p.sweep.boundary_losses)
+                     order=p.sweep.order, boundary_losses=p.sweep.boundary_losses,
+                     lining=damping.lining_spec(p))
     log.info("assembled the FEM system in %.1f s: %s unknowns%s", time.time() - ta, f"{model.ndofs:,}",
              ", with boundary-layer losses" if p.sweep.boundary_losses else "")
     if solver == "gpu":

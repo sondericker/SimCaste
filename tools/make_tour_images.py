@@ -66,8 +66,10 @@ def main():
             w.set_mode("design")
             w.d_setup.raise_(); QTest.qWait(500)
             save(w.grab(), "design")
-            sp = w.setup
-            save(sp.grab(), "setup", QRect(0, 0, sp.width(), min(sp.height(), 900)))
+            # the Design panel with Filters & crossover selected: tree + buttons on the left, controls in Properties
+            w.tree.select("crossover"); QTest.qWait(1200)
+            save(w.grab(), "setup")
+            w.tree.select("enclosure"); QTest.qWait(400)
             # 4 the Simulate page (frequencies, size and time, Run)
             w.set_mode("simulate")
             for _ in range(100):                           # until the background mesh measurement is shown

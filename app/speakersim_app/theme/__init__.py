@@ -1,8 +1,8 @@
 """Subcaste Sound visual identity: palette, typography, stylesheet.
 
 Brand: pink / white / black. The accent (#F2449A) started as the logo red (#E60D0B) and was
-shifted toward pink twice at the user's request (less red, more pink); the logo artwork itself
-is unchanged.
+shifted toward pink twice at the user's request (less red, more pink). The logo, monogram and
+app icons are recoloured to the same pink by tools/make_brand_assets.py (the master artwork is red).
 Colours are defined once here and reused by the 3D viewport and the plots so
 the whole app reads as one system. Dark is the primary (brand) theme.
 """

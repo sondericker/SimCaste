@@ -142,7 +142,7 @@ class FieldView(_Base):
             self.grid = pv.UnstructuredGrid(cells, np.full(len(self.mesh.tets), pv.CellType.TETRA), self.mesh.points)
             self.sweep = doc.load_run(ds.run_id)
             self._cone_src = self._cone_meshes(doc)
-            wt = self.mesh.tris_with_tag("wall")
+            wt = self.mesh.walls()
             wp = self.mesh.points[np.unique(wt)] if len(wt) else self.mesh.points
             self._box_size = float(np.max(wp.max(0) - wp.min(0)))
         self.snaps = snapshot_pressures(self.sweep, ds.res)
@@ -226,7 +226,7 @@ class FieldView(_Base):
                                   scalar_bar_args=dict(title="Phase (°)", color=t.text, fmt="%.0f"))
         self._cones = []
         if self.walls.isChecked():
-            tris = self.mesh.tris_with_tag("wall")
+            tris = self.mesh.walls()
             if len(tris):
                 faces = np.hstack([np.full((len(tris), 1), 3), tris]).ravel()
                 from ..viewport.lighting import CABINET
@@ -344,7 +344,7 @@ class BalloonView(_Base):
             if not mpath.exists():
                 return
             mesh = load_mesh(mpath)
-            wall = mesh.tris_with_tag("wall")
+            wall = mesh.walls()
             if not len(wall):
                 return
             wp = mesh.points[np.unique(wall)]

@@ -237,7 +237,7 @@ class SimulatePage(QScrollArea):
         col.addWidget(c3)
         # ---- runs: every finished simulation, analysed right here
         self.c_runs = self._card("Runs")
-        self.runs_note = _label("Finished simulations appear here. Analyze opens one in Results; Compare overlays "
+        self.runs_note = _label("Finished simulations appear here. Analyze opens one in Analyze results; Compare overlays "
                                 "it with the others.", "dim")
         self.c_runs.layout().addWidget(self.runs_note)
         self.runs_box = QVBoxLayout(); self.runs_box.setSpacing(6)
@@ -553,7 +553,7 @@ class SimulatePage(QScrollArea):
                     if sub is not None:   # the run-row buttons: one of them may be the one being clicked
                         sub.hide(); sub.deleteLater()
         runs = list(self.doc.project.runs) if self.doc else []
-        self.runs_note.setText("Finished simulations appear here. Analyze opens one in Results; Compare overlays "
+        self.runs_note.setText("Finished simulations appear here. Analyze opens one in Analyze results; Compare overlays "
                                "it with the others." if runs else "No runs yet: press Run simulation above.")
         t = theme.current()
         for r in reversed(runs):

@@ -58,7 +58,7 @@ Opens the ELI5 card for the thing you picked: a field, a graph, a button, a pane
 F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Shift+F1 opens the quick-start guide; Help ▸ Welcome tour replays the tour.
 """)
 add("act:design", "Design workspace: the 3D model, setup checklist and properties.", "## What it is\nWhere you build and set up the speaker, and watch the pressure field after a run.")
-add("act:analysis", "Results view: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
+add("act:analysis", "Analyze results: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
 add("act:examples", "Open ready-made projects with 3D models and finished results.", "## What it does\nOpens the examples gallery. Each example is a complete project you can modify and re-run; the 3D models (STEP/STL) are included.")
 add("act:report", "Export a PDF report of the selected run: key numbers and the main graphs.", "## What it does\nWrites a multi-page PDF with the project summary, metrics and graphs, ready to share.")
 add("act:import", "Load your own enclosure from STEP (exact) or STL (auto-repaired).", """

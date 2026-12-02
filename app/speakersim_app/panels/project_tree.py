@@ -38,6 +38,8 @@ class ProjectTree(QTreeWidget):
         drv.setData(0, ROLE, ("drivers", None))
         for d in p.drivers:
             it = QTreeWidgetItem(drv, [f"{d.label}  ·  {d.driver_id}"]); it.setData(0, ROLE, ("driver", d.id))
+        from speakersim.materials import damping as _damp
+        dm = QTreeWidgetItem(root, [f"Box damping · {_damp.summary(p)}"]); dm.setData(0, ROLE, ("damping", None))
         ax = QTreeWidgetItem(root, ["Listening axis"]); ax.setData(0, ROLE, ("axis", None))
         pr = QTreeWidgetItem(root, [f"Probes ({len(p.sweep.probes)} + automatic)" if p.enclosure.kind == "wizard"
                                     else f"Probes ({len(p.sweep.probes)})"])
@@ -90,7 +92,8 @@ class ProjectTree(QTreeWidget):
         self.setProperty("eli5", {"enclosure": "item:enclosure", "driver": "item:driver", "drivers": "item:driver",
                                   "axis": "item:axis", "probes": "item:probes", "probe": "item:probes",
                                   "mesh": "item:mesh", "sweep": "item:sweep", "run": "item:run",
-                                  "runs": "item:run"}.get(kind, "panel:tree"))
+                                  "runs": "item:run", "damping": "damp:panel",
+                                  "placement": "setup:placement"}.get(kind, "panel:tree"))
         self.selected.emit(*(k if k else (None, None)))
 
     def contextMenuEvent(self, e):

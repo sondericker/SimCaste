@@ -9,6 +9,7 @@ Source: app/speakersim_app/theme/brand/source/subcaste_logo_black.webp
     monogram.png       interlocking SS monogram, transparent, 512x512
     app_icon.png       monogram on a rounded black tile, 1024x1024
     app.ico            Windows icon (16..256)
+The master artwork is red; every output is recoloured to Subcaste pink (theme.BRAND_RED) by to_pink().
 """
 from __future__ import annotations
 
@@ -24,10 +25,27 @@ BRAND = ROOT / "app" / "speakersim_app" / "theme" / "brand"
 SRC = BRAND / "source" / "subcaste_logo_black.webp"
 
 
+PINK = (242, 68, 154)  # theme.BRAND_RED (Subcaste pink)
+
+
+def to_pink(im: Image.Image) -> Image.Image:
+    """The master logo's red becomes Subcaste pink; whites, greys and the bevel shading keep their brightness.
+
+    Each pixel is split into a grey part (its smallest channel) and a red part (how far red rises above the
+    other two). The red part is redrawn in pink, scaled so that full red (255) maps to full pink.
+    """
+    a = np.asarray(im.convert("RGB")).astype(np.float32)
+    grey = a.min(axis=2, keepdims=True)
+    red = np.clip(a[..., :1] - a[..., 1:].max(axis=2, keepdims=True), 0, None)
+    rest = a - grey - np.concatenate([red, np.zeros_like(red), np.zeros_like(red)], axis=2)
+    out = grey + rest + red * (np.array(PINK, np.float32) / PINK[0])
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+
+
 def key_out_black(im: Image.Image) -> Image.Image:
     """Logo is drawn on pure black: alpha from brightness, colour un-premultiplied."""
     a = np.asarray(im.convert("RGB")).astype(np.float32) / 255.0
-    alpha = np.clip(a.max(axis=2) * 1.6, 0, 1)  # gain keeps the dark-red bevel shading mostly opaque
+    alpha = np.clip(a.max(axis=2) * 1.6, 0, 1)  # gain keeps the dark bevel shading mostly opaque
     rgb = np.where(alpha[..., None] > 1e-3, np.clip(a / np.maximum(alpha[..., None], 1e-3), 0, 1), 0)
     out = np.dstack([rgb, alpha]) * 255
     return Image.fromarray(out.astype(np.uint8), "RGBA")
@@ -59,13 +77,13 @@ def square(im: Image.Image, size: int, fill: float = 0.86) -> Image.Image:
 
 
 def tile(mono: Image.Image, size: int = 1024) -> Image.Image:
-    """Monogram on a rounded black tile with a thin red keyline (app/taskbar icon)."""
+    """Monogram on a rounded black tile with a thin pink keyline (app/taskbar icon)."""
     r = size // 5
     base = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(base)
     d.rounded_rectangle((0, 0, size - 1, size - 1), radius=r, fill=(12, 12, 13, 255))
     k = max(2, size // 128)
-    d.rounded_rectangle((k, k, size - 1 - k, size - 1 - k), radius=r - k, outline=(242, 68, 154, 255), width=k)  # theme.BRAND_RED
+    d.rounded_rectangle((k, k, size - 1 - k, size - 1 - k), radius=r - k, outline=PINK + (255,), width=k)
     glyph = square(mono, size, fill=0.74)
     shadow = Image.new("RGBA", glyph.size, (0, 0, 0, 0))
     shadow.putalpha(glyph.getchannel("A").filter(ImageFilter.GaussianBlur(size // 90)))
@@ -79,7 +97,7 @@ def main(src: Path | None = None):
     if src is not None:
         SRC.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, SRC)
-    rgb = Image.open(SRC).convert("RGB")
+    rgb = to_pink(Image.open(SRC))
     full = trim(key_out_black(rgb), pad=8)
     full.resize((1200, round(full.height * 1200 / full.width)), Image.LANCZOS).save(BRAND / "logo_full.png")
     full.resize((round(full.width * 64 / full.height), 64), Image.LANCZOS).save(BRAND / "logo_toolbar.png")

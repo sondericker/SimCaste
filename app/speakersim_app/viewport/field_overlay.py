@@ -250,7 +250,7 @@ class PressureField:
         cells = np.hstack([np.full((len(mesh.tets), 1), 4), mesh.tets]).ravel()
         full = pv.UnstructuredGrid(cells, np.full(len(mesh.tets), pv.CellType.TETRA), mesh.points)
         full.point_data["vid"] = np.arange(len(mesh.points))
-        wall = mesh.tris_with_tag("wall")
+        wall = mesh.walls()
         wp = mesh.points[np.unique(wall)] if len(wall) else mesh.points
         lo, hi = wp.min(0), wp.max(0)
         self._box = (lo, hi)

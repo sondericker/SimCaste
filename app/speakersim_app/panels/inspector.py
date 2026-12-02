@@ -27,6 +27,7 @@ class Inspector(QScrollArea):
     deleteDriver = Signal(str)
     requestAction = Signal(str)  # setup-panel action ids (axis_pick, axis_driver, port_probe, ...)
     placementChanged = Signal(dict)  # room placement edited on its page
+    dampingChanged = Signal(dict)    # box damping (lining / fill) edited on its page
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -102,6 +103,8 @@ class Inspector(QScrollArea):
             self._sweep(p)
         elif kind == "placement":
             self._placement(p, u)
+        elif kind == "damping":
+            self._damping(p)
         elif kind == "crossover":
             xo = p.crossover or {}
             lay, form = self._page("Crossover", "The crossover editor is open in the main area: pick a template "
@@ -170,6 +173,73 @@ class Inspector(QScrollArea):
         else:
             lay, form = self._page("Enclosure", "No enclosure yet. Use File ▸ New design wizard or File ▸ Import.")
             lay.addStretch(1)
+
+    # ------------------------------------------------------------------ box damping
+    def _damping(self, p):
+        from speakersim.materials import damping as D
+        lay, form = self._page("Box damping", "Lining on the inside walls and fibre fill, the way real cabinets are "
+                                              "damped. It calms the box's internal resonances (the sharp peaks and "
+                                              "notches). Included in the 3D simulation; run again to see it.")
+        s = D.settings(p)
+        kind = p.enclosure.params.get("type") if p.enclosure.kind == "wizard" and p.enclosure.params else None
+
+        def emit(**kw):
+            s.update(kw)
+            self.dampingChanged.emit(dict(s))
+
+        def narrow(c):   # long item names must not widen the Properties panel
+            c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            c.setMinimumContentsLength(10)
+            return c
+
+        lining = narrow(QComboBox())
+        for k, (txt, _m, _d) in D.LININGS.items():
+            lining.addItem(txt, k)
+        lining.setCurrentIndex(max(lining.findData(s["lining"]), 0))
+        lining.setToolTip("Material glued to the inside walls (ports are left bare)")
+        form.addRow("Lining", lining)
+        if s["lining"] != "none":
+            _l, mid, d = D.LININGS[s["lining"]]
+            a = D.absorption(D._material(mid), d, [100.0, 300.0, 1000.0])
+            ab = QLabel(f"This lining soaks up about {a[0]:.0%} of the sound hitting it at 100 Hz, {a[1]:.0%} at "
+                        f"300 Hz and {a[2]:.0%} at 1 kHz.")
+            ab.setObjectName("dim"); ab.setWordWrap(True)
+            form.addRow(ab)
+        lining.currentIndexChanged.connect(lambda *_: emit(lining=lining.currentData()))
+
+        if D.can_fill(p):
+            fill = narrow(QComboBox())
+            for k, (txt, _rho) in D.FILLS.items():
+                fill.addItem(txt, k)
+            fill.setCurrentIndex(max(fill.findData(s["fill"]), 0))
+            fill.setToolTip("Poly-fill packing: 0.5 / 1 / 1.5 lb per cubic foot")
+            form.addRow("Fill", fill)
+            fill.currentIndexChanged.connect(lambda *_: emit(fill=fill.currentData()))
+            if kind in ("tl", "paraflex") and s["fill"] != "none":
+                ext = narrow(QComboBox())
+                for v, txt in D.EXTENTS.items():
+                    ext.addItem(txt, v)
+                ext.setCurrentIndex(min(range(ext.count()), key=lambda i: abs(ext.itemData(i) - s["fill_extent"])))
+                ext.setToolTip("Stuffed from the closed end toward the mouth")
+                form.addRow("How much", ext)
+                ext.currentIndexChanged.connect(lambda *_: emit(fill_extent=float(ext.currentData())))
+            where = {"sealed": "The fill goes in the whole box.",
+                     "ported": "The fill goes in the box; the port is kept clear. Ported boxes are usually only "
+                               "lined, or filled loosely: fill also quietens the port.",
+                     "bandpass4": "The fill goes in the sealed rear chamber; the ported front chamber stays open.",
+                     "tl": "The fill starts at the closed end of the line, behind the driver.",
+                     "paraflex": "The fill starts at the closed end of the long line (LTR), behind the driver; "
+                                 "the short line in front of the cone stays open."}.get(kind, "")
+            if where:
+                n = QLabel(where); n.setObjectName("dim"); n.setWordWrap(True); lay.addWidget(n)
+        else:
+            n = QLabel("Fill is available for wizard designs, where SimCaste knows where the chambers are. "
+                       "Lining works for imported CAD too.")
+            n.setObjectName("dim"); n.setWordWrap(True); lay.addWidget(n)
+        n = QLabel("The instant previews (wizard and crossover box model) don't include damping; the 3D simulation "
+                   "does. Run once without and once with damping and compare the runs to hear the difference.")
+        n.setObjectName("dim"); n.setWordWrap(True); lay.addWidget(n)
+        lay.addStretch(1)
 
     # ------------------------------------------------------------------ room placement
     def _placement(self, p, u):

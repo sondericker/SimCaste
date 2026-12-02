@@ -34,20 +34,21 @@ PAGES = [
      "<b>File ▸ Examples</b> opens ready-made projects, from a simple sealed enclosure to three different "
      "para-flex designs based on the TU Graz thesis, each with 3D models and finished simulations. "
      "You can also <b>import your own CAD</b> (STEP or STL)."),
-    ("setup", "STEP 2 · SET IT UP", "Follow the Setup checklist",
-     "The <b>Setup</b> tab walks you through what a simulation needs: the enclosure, drivers (click a panel to "
-     "mount one), the listening axis (the pink arrow), port and line probes, room placement (floor, wall, "
-     "corner). Green ticks mean ready."),
+    ("setup", "STEP 2 · SET IT UP", "Fine-tune it in the Design panel",
+     "The <b>Design</b> panel on the left lists everything in your speaker. <b>Edit design…</b> reopens the "
+     "wizard pages to change the driver or box sizes; <b>Filters &amp; crossover</b> adds filters (the controls "
+     "appear in Properties on the right); <b>Room placement</b> puts it on the floor, a wall or in a corner. "
+     "When it looks right, press <b>Next: Simulate</b>."),
     ("design", "STEP 2 · SET IT UP", "Look around in 3D",
      "Drag to orbit, scroll to zoom, right-drag to pan. Keys <b>0 1 3 7</b> jump to the iso, front, side and "
      "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
     ("topbar", "STEP 3 · SIMULATE", "Open Simulate and press Run",
      "<b>Design → Simulate → Measure</b> (top right). The crossover is part of the design: select "
-     "<b>Crossover</b> in the project tree. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, check the "
+     "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, check the "
      "estimated size and time, choose CPU or GPU and press <b>Run simulation</b> (F5). The console shows every "
      "step; simple enclosures take seconds, big folded designs a minute or two."),
     ("analysis", "STEP 4 · ANALYSE", "Dive into the results",
-     "<b>Simulate ▸ Results</b> (or <b>Analyze</b> on a run) has more than 35 graphs: response, phase, impedance, "
+     "<b>Simulate ▸ Analyze results</b> (or <b>Analyze</b> on a run) has more than 35 graphs: response, phase, impedance, "
      "excursion, port air "
      "speed, polar maps, spinorama, waterfall and more. Every graph has cursors, peak finding and band "
      "statistics. Change levels, delays and crossovers and the graphs update instantly, with no re-simulation."),
