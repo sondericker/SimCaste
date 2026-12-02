@@ -111,7 +111,12 @@ class MainWindow(QMainWindow):
         tv.addWidget(self.b_edit_design); tv.addWidget(self.b_next_sim)
         self.d_tree = self._dock("Design", tree_box, Qt.LeftDockWidgetArea)
         self.tree.itemDoubleClicked.connect(self._tree_double_clicked)
-        self.d_insp = self._dock("Properties", self.inspector, Qt.RightDockWidgetArea)
+        from PySide6.QtWidgets import QStackedWidget as _QSW
+        self.insp_stack = _QSW()
+        self.insp_stack.addWidget(self.inspector)
+        self.xo_controls = self.crossover.embed_controls()   # Filters & crossover: its inspector lives here
+        self.insp_stack.addWidget(self.xo_controls)
+        self.d_insp = self._dock("Properties", self.insp_stack, Qt.RightDockWidgetArea)
         self.d_log = self._dock("Log", self.log_panel, Qt.BottomDockWidgetArea)
         from .panels.setup_panel import SetupPanel
         self.setup = SetupPanel()
@@ -1067,6 +1072,12 @@ class MainWindow(QMainWindow):
         for d in (self.d_tree, self.d_insp):
             d.setVisible(mode == "design")
         self.d_setup.setVisible(mode == "design" and self._needs_setup())
+        if hasattr(self, "insp_stack"):
+            want = self.xo_controls if xo_view else self.inspector
+            if self.insp_stack.currentWidget() is not want:
+                self.insp_stack.setCurrentWidget(want)
+                if xo_view:   # the filter inspector wants a little more room than the other pages
+                    self.resizeDocks([self.d_insp], [max(self.d_insp.width(), 380)], Qt.Horizontal)
         if mode != "design" or xo_view:
             self.d_log.hide()
         if hasattr(self, "b_edit_design"):

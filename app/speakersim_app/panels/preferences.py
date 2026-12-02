@@ -48,8 +48,19 @@ class PreferencesDialog(QDialog):
         from PySide6.QtWidgets import QTabWidget, QWidget
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs)
+        gen = QWidget(); gv = QVBoxLayout(gen)
+        from ..explain import eli5_flash_enabled
+        self.flash_cb = QCheckBox("Flash the ELI5 button when something you pick can be explained")
+        self.flash_cb.setChecked(eli5_flash_enabled())
+        gv.addWidget(self.flash_cb)
+        fnote = QLabel("Off: the button still lights up quietly, it just doesn't blink. (It only ever blinks during "
+                       "the first minute after SimCaste starts.)")
+        fnote.setWordWrap(True); fnote.setStyleSheet(f"color:{theme.current().text_dim}")
+        gv.addWidget(fnote)
+        gv.addStretch(1)
         sim = QWidget(); v = QVBoxLayout(sim)
         self.tabs.addTab(sim, "Simulation")
+        self.tabs.addTab(gen, "General")
         from ..measure.audio_settings import AudioSettings
         self.audio = AudioSettings()
         self.tabs.addTab(self.audio, "Audio interface")
@@ -101,6 +112,7 @@ class PreferencesDialog(QDialog):
     def _ok(self):
         val = float(self.cut.value())
         QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax", val)
+        QSettings(COMPANY, PRODUCT).setValue("ui/eli5_flash", self.flash_cb.isChecked())
         if self.gpu_cb.isEnabled():
             QSettings(COMPANY, PRODUCT).setValue("sim/gpu", self.gpu_cb.isChecked())
         self.audio.save()

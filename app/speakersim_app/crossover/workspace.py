@@ -107,7 +107,12 @@ class ChannelEditor(QFrame):
             for i, (_, val) in enumerate(FILTERS):
                 if val and val[0] == spec[0] and int(val[1]) == int(spec[1]):
                     combo.setCurrentIndex(i)
-        fc = _spin(10, 30000, float(spec[2]) if spec else self.ctx.get("fc", 2500.0), " Hz", 0, 10, 90)
+        default = self.ctx.get("hp_fc" if label == "High-pass" else "lp_fc", self.ctx.get("fc", 2500.0))
+        fc = _spin(10, 30000, float(spec[2]) if spec else float(default), " Hz", 0, 10, 90)
+        # long filter names must not push the Hz box out of a narrow inspector
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(8)
+        combo.setToolTip("Filter type: steeper slope = faster fade-out")
         fc.setEnabled(bool(spec))
         combo.currentIndexChanged.connect(lambda *_: (fc.setEnabled(combo.currentData() is not None), self._emit()))
         fc.valueChanged.connect(self._emit)
@@ -238,7 +243,9 @@ class CrossoverWorkspace(QWidget):
         self.col.setSpacing(12)
         sc.setWidget(host)
         root.addWidget(sc)
-        self.col.addWidget(_label("Filters & crossover", "h1"))
+        self._root, self.controls = root, sc
+        self._title = _label("Filters & crossover", "h1")
+        self.col.addWidget(self._title)
         head = QHBoxLayout()
         self.b_back = QPushButton("◂ Design"); self.b_back.setAutoDefault(False)
         self.b_back.clicked.connect(lambda: self.navigate.emit("design"))
@@ -246,10 +253,11 @@ class CrossoverWorkspace(QWidget):
         self.b_next.setAutoDefault(False)
         self.b_next.clicked.connect(lambda: self.navigate.emit("simulate"))
         head.addWidget(self.b_back); head.addWidget(self.b_next); head.addStretch(1)
-        self.col.addWidget(_label("Filters shape what each driver plays: a crossover shares the range between "
-                                  "drivers, and even a single driver can have a high-pass (protection below the "
-                                  "box tuning) or a low-pass (a subwoofer). Start from a template or set the "
-                                  "filters per channel below.", "dim"))
+        self._intro = _label("Filters shape what each driver plays: a crossover shares the range between "
+                             "drivers, and even a single driver can have a high-pass (protection below the "
+                             "box tuning) or a low-pass (a subwoofer). Start from a template or set the "
+                             "filters per channel below.", "dim")
+        self.col.addWidget(self._intro)
         self.col.addLayout(head)   # step buttons on their own row: the left column is narrow
         # source
         c = self._card("Response from")
@@ -342,6 +350,32 @@ class CrossoverWorkspace(QWidget):
         v = QVBoxLayout(c); v.setContentsMargins(16, 12, 16, 14); v.setSpacing(8)
         v.addWidget(_label(title, "h2"))
         return c
+
+    def _mirror_notes(self):
+        for lab, ctl in ((self.source_note, self.source), (self.tpl_note, self.tpl), (self.mode_lab, self.volt)):
+            txt = lab.text()
+            if txt:
+                ctl.setToolTip(txt.replace("<br>", " ") + "  ·  F1 for the full story")
+
+    def embed_controls(self):
+        """Hand the settable controls to the Design workspace's Properties panel (a compact inspector on the right);
+        this widget then shows only the graphs. Explanations move to tooltips and F1 (ELI5)."""
+        self._root.removeWidget(self.controls)
+        sc = self.controls
+        sc.setMinimumWidth(0); sc.setMaximumWidth(16777215)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)   # passive part rows can be wide
+        self.col.setContentsMargins(10, 8, 10, 10)
+        self.col.setSpacing(8)
+        self._title.setText("Filters & crossover")
+        self._title.setObjectName("h2")
+        self._title.setToolTip(self._intro.text())
+        for w in (self._intro, self.source_note, self.tpl_note, self.mode_lab, self.b_back, self.b_next):
+            w.setVisible(False)
+        self._embedded = True
+        for card in sc.findChildren(QFrame, "xocard"):
+            card.layout().setContentsMargins(10, 8, 10, 10)
+            card.layout().setSpacing(6)
+        return sc
 
     # ------------------------------------------------------------------ document
     @property
@@ -508,9 +542,24 @@ class CrossoverWorkspace(QWidget):
         xo = self.doc.project.crossover
         models = self._channel_models()
         bw = xs.baffle_width(self.doc.project)
+        n_ch = len(xo.get("channels", []))
+        fb = None
+        try:
+            enc = self.doc.project.enclosure
+            if enc.kind == "wizard" and enc.params:
+                from speakersim.geometry import wizard
+                fb = wizard.describe(enc.params).get("fb")
+        except Exception:  # noqa: BLE001
+            fb = None
         for ch in xo.get("channels", []):
             drv, R, labels = models.get(ch["name"], (None, 8.0, []))
             ctx = {"driver": drv, "R": R, "fc": self.fc.value(), "baffle_w": bw}
+            if ch.get("role", "low") != "high":
+                # a low channel's high-pass protects the driver just below the box tuning; a lone (sub)woofer's
+                # low-pass starts at a typical subwoofer crossover
+                ctx["hp_fc"] = round(0.75 * fb) if fb else (round(0.8 * drv.Fs) if drv is not None else 25.0)
+                if n_ch < 2:
+                    ctx["lp_fc"] = 120.0 if (drv is None or drv.Fs < 50) else self.fc.value()
             ed = ChannelEditor(xo, ch, labels, ctx)
             ed.edited.connect(self._edited)
             ed.structure.connect(self._structure)
@@ -566,6 +615,7 @@ class CrossoverWorkspace(QWidget):
 
     # ------------------------------------------------------------------ actions
     def _tpl_preview(self, *_):
+        QTimer.singleShot(0, self._mirror_notes)
         none = self.tpl.currentData() == "none"
         self.fc.setEnabled(not none)
         self.b_apply.setText("Use no crossover" if none else "Apply template")

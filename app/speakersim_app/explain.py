@@ -19,6 +19,13 @@ from .eli5 import TIP
 PROP = "eli5"
 
 
+def eli5_flash_enabled() -> bool:
+    from PySide6.QtCore import QSettings
+    from .theme import COMPANY, PRODUCT
+    v = QSettings(COMPANY, PRODUCT).value("ui/eli5_flash", True)
+    return v is True or str(v).lower() in ("true", "1", "yes")
+
+
 def tag(widget, key):
     """Attach a topic to a widget (and, implicitly, everything inside it)."""
     if widget is not None and key:
@@ -107,6 +114,8 @@ class ExplainManager(QObject):
         self.window = window
         self.button = button
         self.key = None
+        import time as _time
+        self._started = _time.monotonic()   # the button only flashes during the first minute (then it just lights)
         self._flash_n = 0
         self._flash = QTimer(self); self._flash.setInterval(130); self._flash.timeout.connect(self._flash_step)
         self._hover = QTimer(self); self._hover.setInterval(350); self._hover.timeout.connect(self._poll_hover)
@@ -161,6 +170,11 @@ class ExplainManager(QObject):
         self.key = key
         self.button.setToolTip(f"Explain: {T[key][0]}  (F1)" if key else "Explain the selected thing (F1)")
         self.topicChanged.emit(key)
+        import time as _time
+        if flash and key and _time.monotonic() - self._started > 60:
+            flash = False
+        if flash and not eli5_flash_enabled():   # Settings > General: never flash
+            flash = False
         if flash and key:
             self._flash_n = 6
             self._flash.start()
