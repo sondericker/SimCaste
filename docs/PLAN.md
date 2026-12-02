@@ -1,63 +1,64 @@
-# SimCaste desktop application: plan
+# SimCaste: plan, status and decisions
 
-> **This is the master plan and progress record.** Read it first when resuming work.
-> Update the **Status** checklist and the **Decision log** whenever something is finished or decided.
+> **The master record of the project.** Read it first when resuming work (with `CLAUDE.md`).
+> Keep **Current status** up to date and add every decision to the **Decision log**.
 
-## ▶ START HERE: handoff to the Mac (2026-11-29, end of the Windows session)
-The user is moving to their Mac and will ask Claude to "pick up where we left off". The new session has
-**no chat history and no memory** from the Windows PC: this section, `CLAUDE.md` and the rest of this file
-are the whole context.
+| | |
+|---|---|
+| **Product** | SimCaste, a Subcaste Sound product: loudspeaker design, simulation and measurement suite |
+| **Platforms** | Windows (installer + optional NVIDIA GPU component), macOS (unsigned .dmg) |
+| **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
+| **Installers** | GitHub Releases on the repository |
+| **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
+| **Last updated** | 2026-12-02 |
 
-**How the code gets to the Mac.** The project is on GitHub as a **private** repo owned by the
-user's account: **https://github.com/sondericker/SimCaste**. Work is on branch **`app-phase0`**; `main` is
-older. Clone with `git clone -b app-phase0 https://github.com/sondericker/SimCaste.git SimCaste`. The Mac
-needs a GitHub sign-in first: `brew install gh` (or the installer from cli.github.com), then
-`gh auth login --web` (device code, user approves in the browser), then `gh auth setup-git`.
-Fallback with no network login: the git bundle `SimCaste.bundle` the user may have copied
-(`git clone -b app-phase0 <path>/SimCaste.bundle SimCaste`).
-Commit and push to `origin app-phase0` at the end of each work session so Windows and Mac stay in sync;
-keep the repo private.
+## Working with this user
+- Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
+- Brand: pink #F2449A / white / black through the theme tokens only; the logo and icons are pink too.
+- Works in **inches** (Settings ▸ General ▸ Units).
+- Wants polished, novice-friendly visual UX **and** deep scientific analysis; check every UI change with a screenshot.
+- Leans fast: run time matters, especially on the Mac (no NVIDIA GPU there).
+- Before launching or building, check that no SimCaste instance is already running.
+- Never invent driver T/S data (placeholders carry `"generic": true`); don't work around bot protection.
+- Licences: permissive or LGPL only (approved exception: NVIDIA's CUDA libraries in the optional GPU component).
+- Commit and push at the end of each session so Windows and Mac stay in sync; keep the repo private.
+- Para-flex reference: Hovorka, TU Graz 2023, https://download.spsc.tugraz.at/thesis/BA_Hovorka.pdf
 
-**State: everything below is done, tested and committed on Windows.**
-- 56 tests pass (`pytest -q`, about 1.5 min).
-- Windows app and installer build and pass the smoke test (`tools\build_windows.ps1` → `dist\installer\SimCaste-0.1.0-setup.exe`).
-- Latest features:
-  - ELI5/F1 help that works, with tooltips that add information.
-  - Three different para-flex example topologies.
-  - Para-flex in the design wizard.
-  - Line-path probe tracing for imports.
-  - Parameter sweeps (GUI + CLI).
-  - Windows installer.
-- Details: the session notes at the end of this file.
+## Current status
 
-**First job on the Mac: build `SimCaste.dmg`. Never run before, so expect fixes.**
-1. Install Python **3.12** (python.org installer) if missing; check with `python3.12 --version`.
-2. `bash tools/build_macos.sh`. It does: venv → `pip install -r requirements.txt` (Windows-only pins filtered) → `pip install -e .` → brand assets incl. `app.icns` → quick tests → PyInstaller (`packaging/speakersim.spec`, BUNDLE branch) → smoke test → `hdiutil` dmg.
-3. Likely trouble spots:
-   - **Pins frozen on Windows.** `requirements.txt` may contain versions without macOS wheels: `netgen-mesher`, `netgen_occt`, `PySide6_WebEngine`/`PySide6_Pdf` `.140` builds. Relax only those pins to the nearest version that has macOS wheels, keeping licences permissive/LGPL. Never add GPL (no gmsh, scikit-umfpack).
-   - **OCCT libraries.** On Windows they are collected from `<env>/bin/TK*.dll` and loaded by `rthook_netgen.py` (Windows-only). On macOS check where `netgen_occt` puts its dylibs (`libTK*.dylib`) and make sure the spec collects them (line ~24 globs `sys.prefix` patterns). If the frozen app fails with `'tkernel'`-type import errors, this is why.
-   - **Gatekeeper.** The app is unsigned: first launch = right-click → Open.
-4. Run the app from source to check it: `.venv/bin/python -m speakersim_app --example`. Commands in `CLAUDE.md` use Windows paths (`.venv/Scripts/python`); on macOS use `.venv/bin/python`.
+**Workflow**: Design → Simulate → Measure, with Analyze results inside Simulate.
 
-**Working with this user (carried over from the Windows session).**
-- Company **Subcaste Sound**; product **SimCaste** (internal packages are still `speakersim` and `speakersim_app`).
-- Brand: pink-red #EC2D5E / white / black, through the theme tokens only.
-- Works in **inches**.
-- Wants polished, novice-friendly visual UX **and** deep scientific analysis.
-- Check every UI change visually (`--screenshot`).
-- Before launching the GUI, check no SimCaste instance is already running (they once ended up with three).
-- Never invent driver T/S data: placeholders carry `"generic": true`.
-- Don't work around website bot protection when fetching driver data.
-- Para-flex reference ("the bible"): Hovorka, TU Graz 2023, https://download.spsc.tugraz.at/thesis/BA_Hovorka.pdf
+| Area | State |
+|---|---|
+| Design | Wizard for sealed, ported (round / slot, front / rear), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import with repair and orientation; driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
+| Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **four solver configurations** (Fast / Ports & lines / Full detail / All 3D) with Start, Fast solver from, Stop; 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
+| Analyze | 42 graph types incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
+| Measure | MLS measurements through the audio interface or imported impulse responses; gating, mic calibration, RT60, comparison with simulations |
+| Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
+| Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
+| Tests | 171 tests (`pytest -q`, ~6 min; quick `-m "not slow"` ~45 s); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models |
 
-**Remaining ideas after the Mac build (none requested yet):**
-- Sign/notarise the Mac app if the user gets an Apple developer account.
-- Expose the para-flex mid's "mid-bass" passband more clearly.
-- Sweeps over driver/drive parameters (today: wizard geometry + placement gaps).
+**Solver accuracy (2026-12-02, against full-3D or exact references)**
 
-## Status (update as work progresses)
-Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
+| Engine | Check | Result |
+|---|---|---|
+| Exact outer boundary | oscillating sphere (dipole) on a tight ball | 8 % error vs 31 % for the absorbing sphere (the rest is the coarse source mesh) |
+| Exact outer boundary | real cabinets vs absorbing sphere | within 0.1-0.5 dB; 25-45 % fewer unknowns |
+| PML | sealed box 40 Hz-1.2 kHz | within 0.6 dB of the exact boundary |
+| 1D duct network | sealed compliance / ported tuning / cone load | 0.1 % / within 1.5 % / within 3 % below the depth mode |
+| 1D duct network | port pipe resonances (slot_15, 422-891 Hz) | dip/peak pairs within 1-2 dB of full 3D |
+| 1D duct network | para-flex lines | approximate only (short, wide lines are 3D): automatic 3D range 500 Hz |
+| BEM | pulsating / oscillating sphere incl. the irregular frequency | 1-4 % |
+| Eigenmodes | sealed box vs rigid-box resonances | 0.2-1.3 % |
+| Sweep speed | ported example 30-250 Hz, CPU | 254 s → 29 s |
 
+**Ideas for later** (none requested)
+- Real driver datasheets in the built-in library (only a few verified entries today).
+- Sign / notarise the Mac app (needs an Apple developer account).
+- GitHub Actions matrix build for Windows and macOS.
+- A coupled FEM-BEM on the cabinet surface (beyond the spherical exact boundary).
+
+## Plan by phase (original plan, all phases done)
 **Engine (done before the GUI work started)**
 - [x] Helmholtz FEM solver (scikit-fem P2, BGT absorbing sphere, Kirchhoff-Helmholtz far field), `fem/solver.py`
 - [x] Thiele-Small driver model + library (built-in + user JSON), `drivers/`
@@ -115,7 +116,7 @@ Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
 - Multi-run parameter sweeps (e.g. port length variations) and optimisation
 - Room/half-space boundary (floor) option; listening distance other than 1 m
 
-## Decision log
+## Decision log (oldest first)
 - 2026-11-29: GUI stack = PySide6 + PyVista/VTK + pyqtgraph (pure Python). The user chose it over Electron/Tauri. The machine has only Python (no Node/Rust).
 - 2026-11-29: Licensing rule: permissive or LGPL only, never GPL (no gmsh, no UMFPACK/scikit-umfpack, no electroacPy). MKL/PARDISO is not open source; avoid unless the user agrees.
 - 2026-11-29: Units: the engine is SI internally; the UI displays the user's choice, defaulting to **inches**.
@@ -125,10 +126,6 @@ Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
 - 2026-11-29: PyInstaller is GPL-2.0+ *with the bootloader exception*. It is a build tool only and bundled apps are not affected, so it is allowed. PySide6 is used under LGPL-3.0, which requires a onedir build (no static linking) and shipping licence notices.
 - 2026-11-29: **Branding: SimCaste is a Subcaste Sound product.** Brand colours are red/white/black from the logo. The user called the colour "pink", but the logo red is #E60D0B, and that's what is used (one constant, `theme.BRAND_RED`). Dark theme is primary. Serif display face (Georgia) echoes the logo; Segoe UI for the UI. Assets are generated reproducibly by `tools/make_brand_assets.py` from the master logo in `app/speakersim_app/theme/brand/source/`. Surfaces: splash, toolbar lockup (SS monogram + "SUBCASTE SOUND / SimCaste"), welcome page, About dialog, taskbar icon (AppUserModelID `SubcasteSound.SimCaste`), QSettings org "Subcaste Sound".
 - 2026-11-29: Brand accent shifted toward pink at the user's request: `BRAND_RED` = #EC2D5E (pink-red) with tokens BRAND_DEEP/DARK/HOVER; the logo artwork itself is unchanged.
-- 2026-12-02: **Simpler solver picker** (user feedback: the per-engine Solvers card was confusing). The Frequencies & solver card offers four configurations (`engines.PRESETS`: Fast = 3D + baffled piston (default), Ports & lines = + 1D model, Full detail = + 1D + BEM, All 3D) plus Start / Fast solver from / Stop and a "Find the box's resonances" checkbox; engine tops are automatic; Outside air moved to More options. Reported 500 Hz / 1 kHz SPL peaks on a sub: port pipe resonances from the 1D model; a full-3D reference on slot_15 shows the same dip/peak pairs (422/447 Hz, 842/891 Hz) within 1-2 dB, so they are physical (undamped port); Fast ignores the box above the hand-over. Key metrics cards reflow with the tile and go compact when they don't fit; narrow graph tiles move their tool buttons into the ⋯ menu.
-- 2026-12-02: **Solver engines** (Simulate ▸ Solvers card, `project/engines.py`). (1) **Sweep strategy**: one SuperLU factorisation per 1.5-octave group (was per half octave, split further to feed threads), SuperLU in SymmetricMode (2.7x faster per factorisation), group members solved in parallel by preconditioned GMRES (6-25 iterations), own factorisation if > 60 iterations: ported_12 30-250 Hz from 254 s to 29 s on the CPU. (2) **Outside air** (`fem/exterior.py`): exact spherical-harmonic DtN boundary on a sphere 5 cm clear of the cabinet (modified DtN, low-rank Woodbury around the sparse LU; = BEM on a sphere), default ("auto"): 25-45 % fewer unknowns than the old 0.3 m absorbing sphere on every example, verified on a dipole (8 % vs 31 % error) and against the sphere on real boxes (within 0.1-0.5 dB); PML (element-wise complex stretching, far field on the inner staircase surface) as an option, pays off only for high 3D ranges. (3) **1D box & line model** (`lumped/boxmodel.py`): wizard enclosures as uniform-duct networks (areas from panel spans, Kirchhoff losses, JCA fill, lining admittance, baffled-piston mouth loads, Karal near-field mass), gives cone back/front load, opening volume velocities and probe rows above the 3D range; forced on for bandpass / para-flex (driver inside); auto top 2 kHz sealed/ported/bandpass, first cross-mode for lines. Validated: sealed compliance 0.1 %, fb within 1.5 %, Za vs FEM within 3 % below the depth mode; para-flex only approximate (short wide lines), hence the 500 Hz automatic 3D range. (4) **BEM radiation** (`fem/bem.py`): Burton-Miller collocation, constant triangles, closed-form self terms, threaded assembly, 7 elements per wavelength per half-octave band, capped at 3200 elements; pulsating/oscillating sphere within 1-4 % incl. the irregular frequency. (5) **Eigenmodes** (`fem/modes.py`): shift-invert Arnoldi on the linearised quadratic problem, frozen frequency-dependent parts; sealed box modes within 0.2-1.3 % of the rigid-box values; shown in Analyze results ▸ Box resonances (3D). Estimates re-calibrated (`estimate.fem_seconds`, learned speed key v2). Long-run (> 15 min) warning before starting.
-- 2026-12-01: **Box damping** (Design panel ▸ Box damping, `SweepSettings.damping`, default off). Lining (1/2 in foam, 1 in fibreglass) = locally reacting surface impedance Zs = -j Zc cot(kc d) on the inside walls (wizard: inner-box test minus port zones; imported CAD: 6-direction ray test against the cabinet), tag `lining`, no mesh/run-time cost. Fill (packed loose/medium/tight = 8/16/24 kg/m3 polyester) = JCA equivalent fluid in tet zones: whole box (ported: port kept clear), bandpass rear chamber, TL/para-flex LTR from the closed end (1/3, 1/2, all); flow resistivity from Garai & Pompoli (2005). Wizard designs only for fill. Instant previews ignore damping (stated in the UI). Verified on paraflex_mid 200-600 Hz: undamped ±20 dB peaks/notches become smooth with 2 in lining or medium fill; validation scripts unchanged.
-- 2026-12-01: Logo made pink everywhere at the user's request: `make_brand_assets.py` recolours the master logo's red to `BRAND_RED` (#F2449A) for logo_full/logo_toolbar/monogram/app_icon/app.ico/app.icns (splash, toolbar, welcome, About, taskbar, installer icon). Tour and help screenshots regenerated (they also now show the current top bar).
 - 2026-11-29: The user said "go ahead and finish": treat Phases 4–5 as approved. Priority: extensive scientific analysis with "fancy graphs of all kinds and flavors" plus analysis tools.
 - 2026-11-29: Port flux is measured with a disc probe at mid-duct, not at the mouth: at the mouth plane the flow spreads and the central-difference gradient under-reads by ~18 %.
 - 2026-11-29: Impulse/CSD: linear grid df <= f0/16, low-end slope extrapolation (no brick wall), 1/8-record pre-delay against circular wrap; CSD slices start at the impulse onset, not the peak.
@@ -136,8 +133,16 @@ Last updated: 2026-11-29 (night, Windows session end; see START HERE above)
 - 2026-11-29: Listening axis: `sweep.ref/forward/up`; if unset it follows the first driver. Port probes from picks are placed ~1 equivalent radius inside the duct (mouth-plane flux under-reads).
 - 2026-11-29: Saved dock layouts are versioned (`LAYOUT_VERSION` in main_window.py): bump it whenever docks change.
 - 2026-11-29: Simulations run in a separate process (spawn) so the UI never blocks and Cancel is clean.
+- 2026-12-01: **Box damping** (Design panel ▸ Box damping, `SweepSettings.damping`, default off). Lining (1/2 in foam, 1 in fibreglass) = locally reacting surface impedance Zs = -j Zc cot(kc d) on the inside walls (wizard: inner-box test minus port zones; imported CAD: 6-direction ray test against the cabinet), tag `lining`, no mesh/run-time cost. Fill (packed loose/medium/tight = 8/16/24 kg/m3 polyester) = JCA equivalent fluid in tet zones: whole box (ported: port kept clear), bandpass rear chamber, TL/para-flex LTR from the closed end (1/3, 1/2, all); flow resistivity from Garai & Pompoli (2005). Wizard designs only for fill. Instant previews ignore damping (stated in the UI). Verified on paraflex_mid 200-600 Hz: undamped ±20 dB peaks/notches become smooth with 2 in lining or medium fill; validation scripts unchanged.
+- 2026-12-01: Logo made pink everywhere at the user's request: `make_brand_assets.py` recolours the master logo's red to `BRAND_RED` (#F2449A) for logo_full/logo_toolbar/monogram/app_icon/app.ico/app.icns (splash, toolbar, welcome, About, taskbar, installer icon). Tour and help screenshots regenerated (they also now show the current top bar).
+- 2026-12-02: **Simpler solver picker** (user feedback: the per-engine Solvers card was confusing). The Frequencies & solver card offers four configurations (`engines.PRESETS`: Fast = 3D + baffled piston (default), Ports & lines = + 1D model, Full detail = + 1D + BEM, All 3D) plus Start / Fast solver from / Stop and a "Find the box's resonances" checkbox; engine tops are automatic; Outside air moved to More options. Reported 500 Hz / 1 kHz SPL peaks on a sub: port pipe resonances from the 1D model; a full-3D reference on slot_15 shows the same dip/peak pairs (422/447 Hz, 842/891 Hz) within 1-2 dB, so they are physical (undamped port); Fast ignores the box above the hand-over. Key metrics cards reflow with the tile and go compact when they don't fit; narrow graph tiles move their tool buttons into the ⋯ menu.
+- 2026-12-02: **Solver engines** (Simulate ▸ Solvers card, `project/engines.py`). (1) **Sweep strategy**: one SuperLU factorisation per 1.5-octave group (was per half octave, split further to feed threads), SuperLU in SymmetricMode (2.7x faster per factorisation), group members solved in parallel by preconditioned GMRES (6-25 iterations), own factorisation if > 60 iterations: ported_12 30-250 Hz from 254 s to 29 s on the CPU. (2) **Outside air** (`fem/exterior.py`): exact spherical-harmonic DtN boundary on a sphere 5 cm clear of the cabinet (modified DtN, low-rank Woodbury around the sparse LU; = BEM on a sphere), default ("auto"): 25-45 % fewer unknowns than the old 0.3 m absorbing sphere on every example, verified on a dipole (8 % vs 31 % error) and against the sphere on real boxes (within 0.1-0.5 dB); PML (element-wise complex stretching, far field on the inner staircase surface) as an option, pays off only for high 3D ranges. (3) **1D box & line model** (`lumped/boxmodel.py`): wizard enclosures as uniform-duct networks (areas from panel spans, Kirchhoff losses, JCA fill, lining admittance, baffled-piston mouth loads, Karal near-field mass), gives cone back/front load, opening volume velocities and probe rows above the 3D range; forced on for bandpass / para-flex (driver inside); auto top 2 kHz sealed/ported/bandpass, first cross-mode for lines. Validated: sealed compliance 0.1 %, fb within 1.5 %, Za vs FEM within 3 % below the depth mode; para-flex only approximate (short wide lines), hence the 500 Hz automatic 3D range. (4) **BEM radiation** (`fem/bem.py`): Burton-Miller collocation, constant triangles, closed-form self terms, threaded assembly, 7 elements per wavelength per half-octave band, capped at 3200 elements; pulsating/oscillating sphere within 1-4 % incl. the irregular frequency. (5) **Eigenmodes** (`fem/modes.py`): shift-invert Arnoldi on the linearised quadratic problem, frozen frequency-dependent parts; sealed box modes within 0.2-1.3 % of the rigid-box values; shown in Analyze results ▸ Box resonances (3D). Estimates re-calibrated (`estimate.fem_seconds`, learned speed key v2). Long-run (> 15 min) warning before starting.
 
-## How to resume after an interruption
+---
+
+# History
+
+## How to resume after an interruption (original notes)
 1. Read this file's Status + Decision log, then `git log --oneline -20` and `git status`.
 2. Pick the first unchecked item in the current phase.
 3. Run `.venv/Scripts/python -m pytest backend/tests -q` (once the suite exists) to make sure the tree is green.
@@ -551,3 +556,15 @@ operation for the whole simulation, and how FEM works.
 - **Live console** on the Simulate page. It shows the worker process's log stream: mesh size, assembly, the solver used, each factorisation with its time, GMRES iterations per group, and the finish. skfem/nvmath chatter is muted. The page scrolls to the console when a run starts.
 - **Tagline:** "Loudspeaker Design · Simulation · Measurement" ("the loudspeaker design, simulation and measurement suite").
 - **Windows layout fixes:** `WrapCheckBox` (check boxes whose labels wrap), wrapping setup-card titles, setup dock minimum width 340, shrinkable pressure-bar controls.
+
+## Sessions 2026-12-01 and 12-02 (Windows): damping, solver engines, speed
+- Pink logo and icons everywhere; "Analyze results" tab; welcome tour refreshed.
+- **Box damping**: wall lining (surface impedance) and poly-fill zones (JCA), Design panel ▸ Box damping.
+- Units moved to Settings ▸ General; automatic 3D cut-over by box type (250 / 400 / 500 Hz); > 15 min warning.
+- **Solver engines** (see the Decision log, 2026-12-02): 8x faster CPU sweeps, exact spherical-harmonic outer
+  boundary (default), PML, 1D duct network, BEM radiation, eigenmodes with a 3D Box resonances graph.
+- **Simpler solver picker**: four named configurations plus Start / Fast solver from / Stop.
+- Estimate fixes: settings edits refresh it ("calculating…" while measuring), mesh size extrapolated from the air
+  volume (7 unknowns per cell volume) instead of a cubic law, no meshing of absurd jobs.
+- Key metrics cards reflow; narrow graph tiles move their tools into the ⋯ menu.
+- Windows installer built and published as a GitHub Release.

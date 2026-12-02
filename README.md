@@ -1,27 +1,115 @@
-# SimCaste
+<p align="center">
+  <img src="app/speakersim_app/theme/brand/logo_full.png" alt="Subcaste Sound" width="420">
+</p>
 
-The loudspeaker design, simulation and measurement suite by **Subcaste Sound**.
+<h1 align="center">SimCaste</h1>
 
-## Run it
-```
-.venv\Scripts\python -m speakersim_app
-```
-Start with *Explore example projects* or *Design a new speaker…* on the welcome page. F1 opens the quick-start guide.
-Command line: `.venv\Scripts\simcaste --help`. Tests: `.venv\Scripts\python -m pytest -q`.
+<p align="center"><b>The loudspeaker design, simulation and measurement suite by Subcaste Sound.</b><br>
+Windows and macOS · design wizard · full 3D acoustic simulation · measurement · deep analysis</p>
 
-Desktop loudspeaker simulation (Windows + macOS): import an enclosure from CAD, add drivers from a library, and get frequency response, impedance, excursion, impulse response and animated 3D pressure fields.
+---
 
-## Approach
-- Frequency-domain acoustic FEM (Helmholtz) for interior and near-field air, with absorbing outer boundary and near-to-far-field extrapolation.
-- Thiele-Small electro-mechanical driver model coupled to the computed acoustic load.
-- Porous foam as equivalent-fluid regions (Delany-Bazley-Miki, Johnson-Champoux-Allard).
+## What it does
 
-## Dependencies (permissive licenses only)
-scikit-fem (BSD), scipy/numpy (BSD), netgen-mesher (LGPL-2.1), bempp-cl (MIT), trimesh (MIT), meshio (MIT), FastAPI (MIT).
-GPL packages (e.g. gmsh, electroacPy) are intentionally avoided.
+SimCaste takes a loudspeaker from idea to measured prototype:
 
-## Dev setup
-```
+1. **Design**: a visual wizard builds sealed, ported (round or slot), transmission-line, 4th-order bandpass and
+   para-flex enclosures around a driver from the library, with instant predictions while you drag the sliders. Or
+   import your own cabinet from CAD (STEP, STL). Add a tweeter and a crossover, line the walls, stuff the line.
+2. **Simulate**: the air inside and around the cabinet is solved in 3D with the finite element method, coupled to
+   each driver's Thiele-Small model. Ports, folded lines, box resonances, baffle diffraction, room boundaries and
+   directivity all come out of the physics.
+3. **Analyze**: more than 40 graphs (response, phase, impedance, excursion, port air speed, polar maps, spinorama,
+   waterfall, impulse, box resonances, animated 3D pressure fields), cursors, markers, comparisons between runs, and
+   live drive and crossover changes without re-simulating.
+4. **Measure**: MLS measurements through your audio interface (or imported impulse responses), gated, calibrated
+   and overlaid on the simulation.
+
+Every control explains itself: hover for a hint, press **F1** (or the **ELI5** button) for the illustrated Help
+Center, from "what is a decibel" to how the solvers work.
+
+## Solvers
+
+The full 3D simulation is exact but its cost grows steeply with frequency, so you pick a configuration and the
+frequency where faster solvers take over:
+
+| Configuration | Up to the hand-over | Above it |
+|---|---|---|
+| **Fast** (3D FEM / baffled piston) | 3D FEM | each cone as a piston on its baffle, with edge diffraction |
+| **Ports & lines** (3D FEM / 1D duct network / baffled piston) | 3D FEM | 1D duct network inside the box (ports, lines, standing waves) + piston |
+| **Full detail** (3D FEM / 1D duct network / BEM / baffled piston) | 3D FEM | 1D network + boundary-element radiation from the real cabinet shape |
+| **All 3D** (3D FEM over the full band) | 3D FEM everywhere | |
+
+Under the hood:
+
+- **3D FEM**: quadratic (P2) tetrahedral Helmholtz FEM (scikit-fem), coupled electro-mechanical drivers,
+  viscothermal wall losses, porous lining and fill as equivalent fluids (Johnson-Champoux-Allard / Miki).
+  Outside air by an **exact spherical-harmonic boundary** (the closed-form BEM of a sphere hugging the cabinet), an
+  absorbing sphere, or a **PML**. Sweeps factorise once per 1.5 octaves and solve each frequency by preconditioned
+  GMRES; optional **NVIDIA GPU** factorisation (cuDSS).
+- **1D duct network**: chambers, ports and lines as exact lossy two-ports, cross-sections from the real geometry.
+- **BEM**: Burton-Miller collocation on the cabinet surface, free of irregular frequencies.
+- **Box resonances**: eigenmodes of the 3D model by shift-invert Arnoldi, shown in 3D.
+
+Accuracy is checked against analytic models (sealed box, vented box, pulsating and oscillating spheres, rigid-box
+resonances) and against full-3D reference runs. See [docs/PLAN.md](docs/PLAN.md) for the numbers.
+
+## Install
+
+**Windows**: download `SimCaste-<version>-setup.exe` from the repository's **Releases** page and run it. The
+optional *NVIDIA GPU acceleration* component installs the CUDA libraries for faster 3D runs on NVIDIA cards.
+
+**macOS**: build the `.dmg` with `bash tools/build_macos.sh` (unsigned: the first launch is right-click ▸ Open).
+
+## Run from source
+
+```bash
 python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt   # macOS: .venv/bin/pip
+.venv\Scripts\pip install -r requirements.txt        # macOS: .venv/bin/pip
+.venv\Scripts\pip install -e .
+.venv\Scripts\python -m speakersim_app               # add --example to open an example
 ```
+
+Command line: `python -m speakersim example|run|info|export|report|plans …` (see `--help`).
+
+## Build the installer
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1
+```
+
+PyInstaller one-folder build, a frozen smoke test (a real simulation in a worker process), the optional GPU add-on,
+and an Inno Setup installer in `dist\installer\`.
+
+## Tests
+
+```bash
+.venv\Scripts\python -m pytest -q                    # everything (~6 min)
+.venv\Scripts\python -m pytest -q -m "not slow"      # quick (~45 s)
+.venv\Scripts\python backend\tests\validate_sealed_box.py out\   # validation plots
+.venv\Scripts\python backend\tests\validate_ported_box.py out\
+```
+
+## Project layout
+
+| Path | What lives there |
+|---|---|
+| `backend/speakersim/fem/` | Helmholtz FEM, sweep, outside-air boundaries, BEM, eigenmodes, GPU solver, analytic piston |
+| `backend/speakersim/lumped/` | analytic references, instant wizard predictions, 1D duct network |
+| `backend/speakersim/geometry/` | wizard enclosures, STEP and STL routes, orientation |
+| `backend/speakersim/drivers/`, `materials/`, `crossover/`, `post/`, `measure/` | drivers, damping, crossovers, analysis and reports, measurements |
+| `backend/speakersim/project/` | project model, `.ssim` files, pipeline, solver engines, estimates, worker jobs |
+| `app/speakersim_app/` | the PySide6 / PyVista application (the only layer that imports Qt or VTK) |
+| `packaging/`, `tools/` | PyInstaller spec, installer script, build and asset tools |
+| `docs/PLAN.md` | master plan, status, decision log and session history |
+
+## Licensing
+
+SimCaste uses permissive or LGPL dependencies only (scikit-fem, NumPy/SciPy, netgen, PySide6, VTK/PyVista,
+pyqtgraph, trimesh, matplotlib and others; see `LICENSE-THIRD-PARTY.txt`). GPL packages are deliberately avoided.
+The optional GPU component redistributes NVIDIA's CUDA runtime, cuBLAS, nvJitLink and cuDSS under NVIDIA's
+redistribution terms; it installs into its own folder and SimCaste runs without it.
+
+---
+
+<p align="center">© Subcaste Sound</p>
