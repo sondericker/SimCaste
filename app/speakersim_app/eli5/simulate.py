@@ -21,7 +21,8 @@ add("panel:simulate", "Set the frequencies, check the job's size and time, then 
 3. **Analyze**: explore the results in more than 35 graphs and the 3D views.
 
 ## On this page
-- **Frequencies**: [[sweep:range|start and end]], where the [[sweep:fem_fmax|3D solver hands over]] to the fast analytic model, [[sweep:density|points per octave]] and [[mesh:quality|mesh quality]]. **Reset to suggested** and **Full range** fill in sensible values. **More options** has the full-sphere far field, wall losses and the 3D field frequencies.
+- **Frequencies**: [[sweep:range|Start]], [[sweep:density|points per octave]] and [[mesh:quality|mesh quality]].
+- **[[panel:solvers|Solvers]]**: where the [[sweep:fem_fmax|3D FEM]] stops, which faster solvers take over above it, and where the sweep ends. **Reset to suggested** and **Full range** fill in sensible values. **More options** has the full-sphere far field, wall losses and the 3D field frequencies.
 - **This simulation**: the [[sim:estimate|size and estimated time]] of the run, updated as you change the settings.
 - **Run**: the readiness check, **Run simulation** / **Cancel**, **Parameter sweep…**, and live [[sim:progress|progress]] with the time left.
 
@@ -41,7 +42,7 @@ add("sim:reset", "Back to the suggested frequency settings for this design.", ""
 ## What it sets
 - **Start**: half the lowest resonance in the design (the woofer's Fs, or the port tuning if that's lower), so the whole bass roll-off is visible.
 - **End**: 20 kHz, the top of human hearing.
-- **3D solver up to**: your default from **Settings…** (1 kHz unless you changed it).
+- **3D FEM solver up to**: your default from **Settings…** (automatic from the box type unless you changed it).
 - **12 points per octave** and **Standard** mesh quality.
 
 **Full range** sets just the start and end to 20 Hz – 20 kHz.
@@ -58,14 +59,14 @@ related("sim:snaps", "field:show", "field:freq", "sweep:fem_fmax")
 
 add("sim:estimate", "Frequencies, mesh size, estimated time and memory for the run, updated as you edit.", """
 ## What the numbers mean
-- **Frequencies**: how many are calculated, and how many of them go to the full 3D solver (the slow part) and how many to the fast analytic model.
+- **Frequencies**: how many are calculated, and how many of them go to the full 3D solver (the slow part) and how many to the faster solvers above it.
 - **Mesh**: the number of **unknowns**, the values the 3D solver works out at every frequency. SimCaste builds the actual mesh in the background (a second or two) to count them exactly. **Cells up to** is the largest mesh cell.
 - **Estimated time**: from the number of unknowns and 3D frequencies. Real runs vary, so a likely range is shown too. After each run, SimCaste compares the real time with its estimate and tunes later estimates to your computer.
 - **Memory**: a rough peak. Big meshes need several GB.
 - **Complexity**: Light (under a minute), Moderate (under 5 min), Heavy (under 30 min) or Very heavy.
 
 ## Making it faster
-The time grows roughly with the **square** of the unknowns for each 3D frequency, and the unknowns grow with the **cube** of the top 3D frequency. So the strongest lever is [[sweep:fem_fmax|3D solver up to]]. Next come [[mesh:quality|mesh quality]] and [[sweep:density|points per octave]]. The end frequency costs almost nothing above the switchover.
+The time grows roughly with the **square** of the unknowns for each 3D frequency, and the unknowns grow with the **cube** of the top 3D frequency. So the strongest lever is [[sweep:fem_fmax|3D FEM solver up to]]. Next come [[mesh:quality|mesh quality]] and [[sweep:density|points per octave]]. The end of the sweep ("Baffled piston up to") costs almost nothing; the 1D model is instant; BEM radiation adds a few seconds per frequency near its top.
 """)
 related("sim:estimate", "sweep:fem_fmax", "mesh:quality", "sweep:density", "guide:fem")
 

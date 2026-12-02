@@ -1,16 +1,15 @@
 """Simulation planning: suggested settings, the frequency plan (3D vs analytic) and run-time / memory estimates.
 
-The estimates are calibrated on measured runs (Apple M-series, 8 cores, 6 solver workers, P2 elements):
+The 3D sweep factorises the system once per frequency group (fem.simulation.CLUSTER_OCTAVES wide) and solves every
+member with a few preconditioned GMRES iterations, so its time is
 
-    project         unknowns   3D freqs   solve time   s / frequency
-    sealed_10          8 220         53       11.7 s           0.22
-    tl_10             18 287         53       56.1 s           1.06
-    paraflex_mid      21 890         49      128.6 s           2.62
-    2-way ported      28 137         39       80.0 s           2.05
+    groups x t_factor(N) / parallel  +  frequencies x iterations x t_solve(N) x sources / threads
 
-A power-law fit gives about 1.06 s * (N / 17 300)^2.0 per 3D frequency. Individual projects scatter about 2x either
-way (number of sources, solver iterations), so the estimate is shown as a range, and `speed` (measured / predicted
-from the user's own finished runs) corrects it for the machine.
+calibrated on measured runs (12-thread desktop CPU, SuperLU in symmetric mode, P2 elements): one factorisation of
+30 000 unknowns takes ~28 s and grows about as N^2; one preconditioned solve ~0.045 s, ~N^1.25. The boundary-element
+radiation engine costs ~3.4 s (N / 5120)^2 to assemble plus ~1.9 s (N / 5120)^3 to solve per frequency. Projects
+scatter about 2x either way, so the estimate is shown as a range, and `speed` (measured / predicted from the user's
+own finished runs) corrects it for the machine.
 """
 from __future__ import annotations
 
@@ -18,18 +17,37 @@ import numpy as np
 
 from ..constants import C0
 
-T_PER_FREQ_REF = 1.06      # s per 3D frequency at N_REF unknowns
-N_REF = 17300.0
-EXPONENT = 2.0
+T_FACTOR_REF = 28.0        # s, one sparse factorisation at N_REF unknowns
+T_SOLVE_REF = 0.045        # s, one preconditioned GMRES iteration (one source) at N_REF unknowns
+N_REF = 30000.0
+EXP_FACTOR, EXP_SOLVE = 2.0, 1.25
+ITERS_PER_FREQ = 14        # typical GMRES iterations per frequency
+GROUP_OCTAVES = 1.5        # = fem.simulation.CLUSTER_OCTAVES
 T_ANALYTIC = 0.004         # s per analytic frequency (all sources)
 T_SETUP = 4.0              # geometry + mesh + assembly, s
 MEM_REF_GB, MEM_N_REF = 6.3, 225000.0   # measured peak at ~225k unknowns (2-way box meshed to 2.24 kHz)
 QUALITY = {"Quick preview": 4.0, "Standard": 5.0, "Fine": 6.0, "Very fine": 8.0}   # mesh cells per wavelength
 
 
-def suggested(project, lib=None, fem_fmax=1000.0) -> dict:
+# automatic 3D cut-over by box type (Hz), leaning fast: sealed and ported boxes do almost everything below 250 Hz;
+# lines, bandpass and para-flex have their line/chamber resonances in the low midrange, which only the 3D solver sees
+AUTO_FEM_FMAX = {"sealed": 250.0, "ported": 250.0, "bandpass4": 400.0, "tl": 500.0, "paraflex": 500.0}
+LONG_RUN_S = 15 * 60       # runs expected to take longer than this ask before starting
+
+
+def auto_fem_fmax(project) -> float:
+    """The automatic 3D cut-over for this design (imported CAD and empty projects: 250 Hz)."""
+    enc = getattr(project, "enclosure", None)
+    if enc is not None and enc.kind == "wizard" and enc.params:
+        return AUTO_FEM_FMAX.get(enc.params.get("type"), 250.0)
+    return 250.0
+
+
+def suggested(project, lib=None, fem_fmax=None) -> dict:
     """Settings to start from: from well below the lowest resonance to 20 kHz, 12 points per octave, standard mesh,
-    the 3D solver up to `fem_fmax` (the Settings default)."""
+    the 3D solver up to `fem_fmax` (None = automatic from the box type, auto_fem_fmax)."""
+    if fem_fmax is None:
+        fem_fmax = auto_fem_fmax(project)
     from ..drivers import DriverLibrary
     lib = lib or DriverLibrary()
     lows = []
@@ -61,18 +79,60 @@ def plan(f_min, f_max, ppo, fem_fmax) -> dict:
     n_fem = int(np.sum(freqs <= fem_fmax * HYBRID_BLEND)) if hybrid else len(freqs)
     top = min(f_max, fem_fmax * HYBRID_BLEND) if fem_fmax > 0 else f_max
     return {"n": len(freqs), "n_fem": n_fem, "n_analytic": len(freqs) - n_fem if hybrid else 0, "hybrid": hybrid,
-            "fem_top": float(top)}
+            "fem_top": float(top), "groups": n_groups(f_min, top), "freqs": freqs}
 
 
 def cell_size(fem_top, elements_per_wavelength) -> float:
     return C0 / fem_top / elements_per_wavelength
 
 
-def seconds(ndofs, n_fem, n_analytic=0, speed=1.0) -> tuple[float, float, float]:
-    """(estimate, low, high) in seconds."""
-    per = T_PER_FREQ_REF * (max(ndofs, 1000.0) / N_REF) ** EXPONENT
-    t = (T_SETUP + n_fem * per + n_analytic * T_ANALYTIC) * speed
+def t_factor(ndofs) -> float:
+    return T_FACTOR_REF * (max(ndofs, 1000.0) / N_REF) ** EXP_FACTOR
+
+
+def t_solve(ndofs) -> float:
+    return T_SOLVE_REF * (max(ndofs, 1000.0) / N_REF) ** EXP_SOLVE
+
+
+def n_groups(f_lo, f_hi) -> int:
+    return max(1, int(np.ceil(np.log2(max(f_hi, f_lo * 1.0001) / f_lo) / GROUP_OCTAVES)))
+
+
+def fem_seconds(ndofs, n_fem, groups=None, nsrc=1, iters=None, lowrank=0) -> float:
+    """Machine-independent model of the 3D sweep (s at speed 1): factorisations + preconditioned solves."""
+    g = groups if groups is not None else max(1, round(n_fem / 14))
+    par = min(g, 3)
+    t = np.ceil(g / par) * t_factor(ndofs) * (1.0 + 0.12 * (par - 1))       # concurrent factorisations share memory
+    t += g * lowrank * t_solve(ndofs)                                      # exact boundary: its low-rank block
+    its = iters if iters is not None else n_fem * ITERS_PER_FREQ * max(1, nsrc)
+    t += its * t_solve(ndofs) * 2.0 / 4.0 * (2 if lowrank else 1)          # 4 threads; Woodbury doubles a solve
+    return float(t)
+
+
+def bem_seconds(freqs, box_area, max_elements=3200) -> float:
+    t = 0.0
+    for f in freqs:
+        h = C0 / (7.0 * f)
+        n = min(max_elements, 2 * box_area / h ** 2)
+        t += 0.3 + 3.4 * (n / 5120) ** 2 + 1.9 * (n / 5120) ** 3
+    return t
+
+
+def seconds(ndofs, n_fem, n_analytic=0, speed=1.0, groups=None, nsrc=1, lowrank=0, extra=0.0):
+    """(estimate, low, high) in seconds. extra: engine time already in seconds at speed 1 (BEM, eigenmodes)."""
+    t = (T_SETUP + fem_seconds(ndofs, n_fem, groups, nsrc, lowrank=lowrank) + n_analytic * T_ANALYTIC + extra) * speed
     return t, t / 2.0, t * 2.0
+
+
+DOFS_PER_CELL = 7.0         # P2 unknowns per (air volume / cell size^3), measured on the examples at 1.5-2 kHz
+
+
+def extrapolate_ndofs(n0, air_volume, h0, h1) -> float:
+    """Unknowns at cell size h1 from a measured mesh (n0 unknowns at cell size h0): the cabinet's own detail stays,
+    the air adds DOFS_PER_CELL per cell volume. (Pure cubic scaling badly overshoots: at low frequencies the detail
+    dominates and the count hardly grows.)"""
+    extra = DOFS_PER_CELL * air_volume * (1.0 / h1 ** 3 - (0.0 if not np.isfinite(h0) else 1.0 / h0 ** 3))
+    return float(max(n0 + extra, n0 * 0.9, 1000.0))
 
 
 def memory_gb(ndofs) -> float:
@@ -97,11 +157,17 @@ def fmt_duration(s) -> str:
     if s < 3600:
         m = s / 60
         return f"{m:.0f} min" if m >= 3 else f"{m:.1f} min".replace(".0 min", " min")
-    return f"{s / 3600:.1f} h"
+    if s < 48 * 3600:
+        return f"{s / 3600:.1f} h"
+    if s < 60 * 86400:
+        return f"{s / 86400:.0f} days"
+    return "months or more"
 
 
 def fmt_range(lo, hi) -> str:
     a, b = fmt_duration(lo), fmt_duration(hi)
+    if a == b:
+        return a
     if a.split()[-1] == b.split()[-1]:
         return f"{a.split()[0]}–{b}"
     return f"{a} – {b}"

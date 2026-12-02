@@ -33,9 +33,9 @@ When you press Run, SimCaste does five things, and the [[sim:console|console]] t
 - **Store.** The results are saved in the project as a [[sim:runs|run]]. Because SimCaste stores what each driver does per volt (not just one curve), you can later change levels, delays, polarity and the [[act:crossover|crossover]] and every graph updates instantly, with no new simulation.
 
 ## The hybrid: 3D where it matters, fast where it doesn't
-The full 3D simulation is exact but its cost grows roughly with the **cube** of the top frequency: twice the frequency means about eight times the unknowns. So SimCaste is a hybrid. Up to [[sweep:fem_fmax|3D solver up to]] it solves the real 3D air; above that a fast analytic model (each driver as a piston on its baffle, with edge diffraction) takes over, and the two are blended smoothly. The bass and midbass, where the enclosure, ports, lines and room dominate, get the full treatment; the treble, where the cones' own radiation dominates, is calculated in moments.
+The full 3D simulation is exact but its cost grows roughly with the **cube** of the top frequency: twice the frequency means about eight times the unknowns. So SimCaste is a hybrid. Up to [[sweep:fem_fmax|3D FEM solver up to]] it solves the real 3D air; above that faster [[panel:solvers|solvers]] take over (the 1D box & line model inside the box; BEM or a baffled piston for the sound outside), blended smoothly. The bass and midbass, where the enclosure, ports, lines and room dominate, get the full treatment; the treble, where the cones' own radiation dominates, is calculated in moments.
 
-> A good default: leave "3D solver up to" at the suggested value (around 1 kHz). Raise it when you care about cabinet diffraction or the box's own resonances higher up, and watch the estimate.
+> A good default: leave "3D FEM solver up to" at the suggested value (chosen automatically from the box type unless you changed it in Settings). Raise it when you care about cabinet diffraction or the box's own resonances higher up, and watch the estimate.
 
 ## Choosing the settings
 - **[[sweep:range|Start and end]].** Cover from about an octave below the lowest tuning (so you see the roll-off and [[graph:gd|group delay]]) to the top of what you care about. Subwoofers: maybe 10-300 Hz. Full-range: 20 Hz-20 kHz (the hybrid makes this cheap).
@@ -57,7 +57,7 @@ The [[sim:progress|progress bar]] shows the stage and the time left, and the [[s
 The run appears in the [[sim:runs|Runs]] list and Analyze results opens on it. From the Runs list you can **Analyze** any run again, **Compare** it with the others (overlaid in Analyze results), **Rename** it or **Delete** it. Change the design and run again to build up a set of versions to compare, or use a [[sweep:param|parameter sweep]] to let SimCaste step one value for you.
 
 ## When something goes wrong
-- **"Too big for this computer".** Lower "3D solver up to" or the mesh quality. The memory need grows very quickly with the top 3D frequency.
+- **"Too big for this computer".** Lower "3D FEM solver up to" or the mesh quality. The memory need grows very quickly with the top 3D frequency.
 - **Very slow runs.** Check the estimate first; try the GPU, Draft quality or fewer points per octave while exploring.
 - **Odd spikes at high frequency.** Often a mesh too coarse for that frequency: try Fine and compare the two runs.
 - **A port or line shows no air speed.** It needs a probe: mark the opening in Design ▸ Setup (wizard boxes get them automatically).

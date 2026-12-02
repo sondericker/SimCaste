@@ -105,7 +105,14 @@ class SweepSettings:
     probes: list = field(default_factory=list)  # user ProbeSpec dicts (fem/probes.py); wizard adds its own
     # hybrid solver: the 3D FEM up to fem_fmax; above it each driver is modelled analytically as a piston on its
     # baffle with edge diffraction (fem/analytic.py). Raise it to run the 3D solver higher (slow).
-    fem_fmax: float = 1000.0
+    fem_fmax: float = 250.0
+    # outside air for the 3D FEM (fem/exterior.py): "auto" | "sphere" | "dtn" (exact boundary) | "pml"
+    exterior: str = "auto"      # auto = the exact boundary (fewest unknowns)
+    # solver configuration (project/engines.py PRESETS): "preset": fast | lines | detail | all3d decides which
+    #   engines run above the 3D range (1D box & line model, BEM radiation; their tops are automatic);
+    #   modes: box resonances (eigenmodes) from the 3D model, {"on", "fmax" (0 = the 3D range), "count"}
+    engines: dict = field(default_factory=lambda: {"preset": "fast",
+                                                   "modes": {"on": False, "fmax": 0.0, "count": 12}})
 
 
 @dataclass
@@ -162,7 +169,7 @@ class Project:
         d = dict(d)
         if d.get("version", 1) > FORMAT_VERSION:
             raise ValueError(f"project format v{d['version']} is newer than this app (v{FORMAT_VERSION})")
-        return Project(
+        p = Project(
             name=d.get("name", "Untitled"),
             units=d.get("units", "in"),
             enclosure=_build(EnclosureSpec, d.get("enclosure", {})),
@@ -176,6 +183,10 @@ class Project:
             measure_settings=dict(d.get("measure_settings") or {}),
             version=FORMAT_VERSION,
         )
+        if "fem_fmax" not in (d.get("sweep") or {}):   # saved before the cut-over existed: automatic by box type
+            from .estimate import auto_fem_fmax
+            p.sweep.fem_fmax = auto_fem_fmax(p)
+        return p
 
     def new_run(self, name: str | None = None) -> RunRecord:
         n = len(self.runs) + 1

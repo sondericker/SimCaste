@@ -481,7 +481,7 @@ class Inspector(QScrollArea):
         cut.valueChanged.connect(lambda v: self._set(s, "sweep", fem_fmax=float(v)))
         from ..explain import tag as _tg
         _tg(cut, "sweep:fem_fmax")
-        form.addRow("3D solver up to", cut)
+        form.addRow("3D FEM solver up to", cut)
         n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1
         self._ro(form, "Frequencies", f"{n}")
         sph = QSpinBox(); sph.setRange(0, 2000); sph.setSingleStep(64); sph.setValue(s.sphere_points)

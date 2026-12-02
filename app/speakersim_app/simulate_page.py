@@ -6,6 +6,8 @@ geometry; edits go to project.sweep / project.mesh and are undoable like any oth
 from __future__ import annotations
 
 import json
+
+import numpy as np
 import time
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
@@ -37,7 +39,9 @@ def _hz(lo, hi, dec=0, step=None):
 
 
 def _speed_key(backend: str) -> str:
-    return "sim/speed_gpu" if backend == "gpu" else "sim/speed"
+    # v2: the sweep strategy changed (2026-12-02: few factorisations + preconditioned solves), so speeds learned
+    # under the old model are not reused
+    return "sim/speed2_gpu" if backend == "gpu" else "sim/speed2"
 
 
 def machine_speed(backend: str = "cpu") -> float:
@@ -57,8 +61,13 @@ def learn_speed(timings: dict) -> None:
         wall = float(timings.get("wall_s") or timings.get("total_s") or 0)
         if nd <= 0 or nf <= 0 or wall <= 0:
             return
-        pred = est.seconds(nd, nf, float(timings.get("analytic_freqs") or 0), 1.0)[0]
-        ratio = min(max(wall / pred, 0.02), 10.0)
+        fem_wall = float(timings.get("total_s") or 0)        # the 3D sweep itself (engines and modes excluded)
+        if fem_wall <= 0:
+            return
+        pred = est.fem_seconds(nd, nf, groups=int(timings.get("factorisations") or 0) or None,
+                               iters=int(timings.get("gmres_iterations") or 0) or None,
+                               lowrank=121 if timings.get("exterior") == "dtn" else 0)
+        ratio = min(max(fem_wall / max(pred, 0.5), 0.02), 10.0)
         backend = timings.get("backend", "cpu")
         key = _speed_key(backend)
         s = QSettings(COMPANY, PRODUCT)
@@ -81,6 +90,10 @@ class _MeshSizer(QThread):
             from speakersim.project.pipeline import build_mesh, resolve_drivers
             pl, _ = resolve_drivers(self.doc.project)
             mesh = build_mesh(self.doc, pl)
+            # the air volume, for extrapolating to other frequencies (estimate.extrapolate_ndofs)
+            wall = mesh.walls()
+            P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
+            self.air_volume = max(4.19 * mesh.domain_radius ** 3 - float(np.prod(P.max(0) - P.min(0))), 1e-3)
             self.done.emit(self.key, est.mesh_ndofs(mesh, self.doc.project.sweep.order), "")
         except Exception as e:  # noqa: BLE001
             self.done.emit(self.key, None, str(e))
@@ -123,22 +136,36 @@ class SimulatePage(QScrollArea):
         col.addLayout(grid)
 
         # ---- settings card
-        c1 = self._card("Frequencies")
+        c1 = self._card("Frequencies & solver")
         f = QFormLayout(); f.setHorizontalSpacing(14); f.setVerticalSpacing(10)
+        from speakersim.project.engines import PRESETS
+        self.solver = QComboBox()
+        for k, (name, _d, _l, _b) in PRESETS.items():
+            self.solver.addItem(name, k)
+        self.solver.setToolTip("Which solvers run, and where they hand over")
         self.f_min = _hz(1, 20000, 1)
-        self.f_max = _hz(20, 40000, 0)
-        self.cut = _hz(0, 20000, 0, 250)
-        self.cut.setSpecialValueText("everything in 3D (slow)")
+        self.cut = _hz(20, 20000, 0, 50)
+        self.cut.setToolTip("Full 3D below this, the faster solver above")
+        self.f_max = _hz(20, 40000, 0, 1000)
+        self.f_max.setToolTip("End of the sweep")
         self.ppo = QSpinBox(); self.ppo.setRange(2, 96); self.ppo.setSuffix(" per octave"); self.ppo.setMinimumWidth(130)
         self.quality = QComboBox(); self.quality.addItems(list(est.QUALITY))
+        self.modes_cb = QCheckBox("Find the box's resonances")
+        self.modes_cb.setToolTip("Eigenmodes from the 3D model, shown in Analyze results")
+        f.addRow("Solver", self.solver)
         f.addRow("Start", self.f_min)
-        f.addRow("End", self.f_max)
-        f.addRow("3D solver up to", self.cut)
+        self.cut_label = QLabel("Fast solver from")
+        f.addRow(self.cut_label, self.cut)
+        f.addRow("Stop", self.f_max)
         f.addRow("Points", self.ppo)
         f.addRow("Mesh quality", self.quality)
+        f.addRow("", self.modes_cb)
         c1.layout().addLayout(f)
+        self.plan_note = _label("", "dim")
+        self.plan_note.setTextFormat(Qt.RichText)
+        c1.layout().addWidget(self.plan_note)
         self.cut_note = _label("", "dim")
-        c1.layout().addWidget(self.cut_note)
+        self.cut_note.setVisible(False)
         row = QHBoxLayout()
         self.b_reset = QPushButton("Reset to suggested"); self.b_reset.setAutoDefault(False)
         self.b_reset.clicked.connect(self._reset)
@@ -158,6 +185,13 @@ class SimulatePage(QScrollArea):
         self.losses = QCheckBox("Air friction and heat loss at the walls")
         self.snaps = QLineEdit(); self.snaps.setPlaceholderText("automatic (8 across the 3D range)")
         self.snaps.setToolTip("Hz, comma separated")
+        from speakersim.fem.exterior import EXTERIORS
+        self.ext = QComboBox()
+        self.ext.addItem("Automatic (exact boundary)", "auto")
+        for k in ("dtn", "sphere", "pml"):
+            self.ext.addItem(EXTERIORS[k], k)
+        self.ext.setToolTip("How the 3D model handles sound leaving it")
+        af.addRow("Outside air", self.ext)
         af.addRow("Full-sphere points", self.sphere)
         af.addRow("", self.losses)
         af.addRow("3D field at", self.snaps)
@@ -252,8 +286,11 @@ class SimulatePage(QScrollArea):
         self._clock = QTimer(self); self._clock.setInterval(500); self._clock.timeout.connect(self._tick)
         self._debounce = QTimer(self); self._debounce.setSingleShot(True); self._debounce.setInterval(600)
         self._debounce.timeout.connect(self._measure)
-        for w in (self.f_min, self.f_max, self.cut):
+        for w in (self.f_min, self.cut, self.f_max):
             w.valueChanged.connect(self._edited)
+        self.solver.currentIndexChanged.connect(self._edited)
+        self.modes_cb.toggled.connect(self._edited)
+        self.ext.currentIndexChanged.connect(self._edited)
         self.ppo.valueChanged.connect(self._edited)
         self.quality.currentIndexChanged.connect(self._edited)
         self.sphere.valueChanged.connect(self._edited)
@@ -268,7 +305,9 @@ class SimulatePage(QScrollArea):
                      (self.snaps, "sim:snaps"), (c2, "sim:estimate"), (self.b_run, "act:run"),
                      (self.b_cancel, "act:cancel"), (self.b_sweep, "sweep:param"), (self.bar, "sim:progress"),
                      (self.p_stage, "sim:progress"), (self.p_time, "sim:progress"), (self.b_design, "setup:preflight"),
-                     (self.ready, "setup:preflight")):
+                     (self.ready, "setup:preflight"), (self.solver, "panel:solvers"),
+                     (self.plan_note, "panel:solvers"), (self.cut_label, "sweep:fem_fmax"),
+                     (self.modes_cb, "eng:modes"), (self.ext, "eng:exterior")):
             tag(w, k)
 
     # ------------------------------------------------------------------ building blocks
@@ -295,8 +334,18 @@ class SimulatePage(QScrollArea):
         p = self.doc.project
         s, m = p.sweep, p.mesh
         self._loading = True
-        self.f_min.setValue(s.f_min); self.f_max.setValue(s.f_max)
-        self.cut.setValue(float(getattr(s, "fem_fmax", 0) or 0))
+        from speakersim.project import engines as _eng
+        st = _eng.settings(p)
+        cut = float(getattr(s, "fem_fmax", 0) or 0)
+        preset = st["preset"] if cut > 0 else "all3d"
+        self.solver.setCurrentIndex(max(self.solver.findData(preset), 0))
+        self.f_min.setValue(s.f_min)
+        self.f_max.setValue(s.f_max)
+        self._last_cut = cut or getattr(self, "_last_cut", 0.0) or _eng.plan(p)["fem"]["top"] or 250.0
+        self.cut.setValue(self._last_cut)
+        self.ext.setCurrentIndex(max(self.ext.findData(getattr(s, "exterior", "auto") or "auto"), 0))
+        self.modes_cb.setChecked(bool(st["modes"]["on"]))
+        self._sync_solver_ui()
         self.ppo.setValue(int(s.points_per_octave))
         q = min(est.QUALITY, key=lambda k: abs(est.QUALITY[k] - m.elements_per_wavelength))
         self.quality.setCurrentText(q)
@@ -314,8 +363,27 @@ class SimulatePage(QScrollArea):
             return
         p = self.doc.project
         s, m = p.sweep, p.mesh
-        s.f_min, s.f_max = float(self.f_min.value()), float(self.f_max.value())
-        s.fem_fmax = float(self.cut.value())
+        s.f_min = float(self.f_min.value())
+        s.f_max = float(self.f_max.value())
+        preset = self.solver.currentData() or "fast"
+        # the fast solver must start above the start (at or above the stop, everything simply runs in 3D)
+        lo = s.f_min * 1.25
+        if preset != "all3d" and self.cut.value() < lo:
+            self.cut.blockSignals(True)
+            self.cut.setValue(lo)
+            self.cut.blockSignals(False)
+        self._last_cut = float(self.cut.value())
+        s.fem_fmax = 0.0 if preset == "all3d" else self._last_cut
+        s.exterior = self.ext.currentData() or "auto"
+        eng = dict(getattr(s, "engines", None) or {})
+        eng["preset"] = preset
+        eng.pop("line", None); eng.pop("bem", None)
+        md = dict(eng.get("modes") or {})
+        md.update(on=bool(self.modes_cb.isChecked()))
+        md.setdefault("count", 12)
+        eng["modes"] = md
+        s.engines = eng
+        self._sync_solver_ui()
         s.points_per_octave = int(self.ppo.value())
         m.elements_per_wavelength = est.QUALITY[self.quality.currentText()]
         s.sphere_points = int(self.sphere.value())
@@ -328,6 +396,46 @@ class SimulatePage(QScrollArea):
         self.changed.emit("sweep")
         self._update_estimate()
         self._debounce.start()
+
+    def _sync_solver_ui(self):
+        all3d = (self.solver.currentData() == "all3d")
+        self.cut.setEnabled(not all3d and not self._running)
+        self.cut_label.setEnabled(not all3d)
+
+    def _plan_text(self, eng):
+        """One plain line per frequency band: which solver covers it."""
+        def hz(f):
+            return f"{f / 1000:.1f} kHz".replace(".0 kHz", " kHz") if f >= 1000 else f"{f:.0f} Hz"
+        p = self.doc.project
+        s = p.sweep
+        if not eng["hybrid"]:
+            extra = (" (the fast solver would start above Stop, so it is not needed)"
+                     if self.solver.currentData() != "all3d" and eng["cut"] > 0 else "")
+            return f"{hz(s.f_min)} – {hz(s.f_max)}: the full 3D simulation{extra}."
+        cut = eng["cut"]
+        rows = [f"{hz(s.f_min)} – {hz(cut)}: the full 3D simulation"]
+        ln, bm = eng["line"], eng["bem"]
+        inside = "1D box & line model inside the box" if ln["available"] and ln["on"] else ""
+        if bm["available"] and bm["on"] and bm["fmax"] > cut:
+            out = [f"{hz(cut)} – {hz(bm['fmax'])}: BEM radiation from the cabinet shape",
+                   f"{hz(bm['fmax'])} – {hz(s.f_max)}: baffled piston"]
+        else:
+            out = [f"{hz(cut)} – {hz(s.f_max)}: baffled piston (each cone on its baffle)"]
+        if inside:
+            top = s.f_max if ln["forced"] else min(s.f_max, ln["fmax"])
+            out.append(f"Inside the box, {hz(cut)} – {hz(top)}: the 1D box & line model (ports, lines, standing waves)")
+        if ln["forced"] and not (self.solver.currentData() in ("lines", "detail")):
+            out.append("The 1D box model always runs above the 3D range for this design (the driver is inside "
+                       "the box).")
+        if self.modes_cb.isChecked():
+            out.append(f"Box resonances up to {hz(eng['modes']['fmax'])}.")
+        return "<br>".join(rows + out)
+
+    def _plan(self):
+        from speakersim.drivers import DriverLibrary
+        from speakersim.project import engines
+        self._lib = self._lib or DriverLibrary()
+        return engines.plan(self.doc.project, self._lib)
 
     def _sync_mesh(self):
         from speakersim.project.pipeline import fem_top
@@ -348,7 +456,7 @@ class SimulatePage(QScrollArea):
         from .panels.preferences import fem_fmax_default
         from speakersim.drivers import DriverLibrary
         self._lib = self._lib or DriverLibrary()
-        self._apply(est.suggested(self.doc.project, self._lib, fem_fmax_default()))
+        self._apply(est.suggested(self.doc.project, self._lib, fem_fmax_default(self.doc.project)))
 
     # ------------------------------------------------------------------ estimate
     def _mesh_key(self):
@@ -357,7 +465,8 @@ class SimulatePage(QScrollArea):
         geo = {"enc": asdict(p.enclosure),
                "drv": [(d.driver_id, list(d.center), list(d.axis), d.drive.enabled) for d in p.drivers]}
         from speakersim.project.pipeline import fem_top
-        return json.dumps([geo, round(fem_top(p), 1), p.mesh.elements_per_wavelength, p.sweep.order],
+        from speakersim.project.engines import exterior
+        return json.dumps([geo, round(fem_top(p), 1), p.mesh.elements_per_wavelength, p.sweep.order, exterior(p)],
                           sort_keys=True, default=str)
 
     def _measure(self):
@@ -367,16 +476,56 @@ class SimulatePage(QScrollArea):
         if key in self._ndofs:
             self._update_estimate()
             return
+        # a huge 3D range: don't build millions of cells just to count them; extrapolate from the last measured
+        # mesh (unknowns grow with the cube of the top 3D frequency x the cells per wavelength)
+        from speakersim.project.pipeline import fem_top
+        p = self.doc.project
+        top, epw = fem_top(p), p.mesh.elements_per_wavelength
+        sizes = getattr(self, "_sizes", {}).get(self._geo_key(), [])
+        approx = None
+        if sizes:
+            # from the nearest measured mesh of this design: its unknowns plus the extra air cells
+            t0, e0, n0, vol = min(sizes, key=lambda z: abs(np.log((top * epw) / (z[0] * z[1]))))
+            approx = est.extrapolate_ndofs(n0, vol, est.cell_size(t0, e0), est.cell_size(top, epw))
+        elif p.enclosure.kind == "wizard" and p.enclosure.params:
+            # nothing measured yet: the air ball around the cabinet over the cell size cubed (calibrated on the
+            # examples; it only decides whether to mesh at all)
+            from speakersim.geometry import wizard as _wz
+            o = np.array(_wz.frame(p.enclosure.params)["outer"])
+            R = 0.5 * float(np.linalg.norm(o)) + 0.05
+            approx = est.extrapolate_ndofs(0, 4.19 * R ** 3, np.inf, est.cell_size(top, epw))
+        if approx:
+            if approx > self.MESH_COUNT_MAX:
+                self._ndofs[key] = ("approx", int(approx))
+                self._update_estimate()
+                return
         if self._sizer is not None and self._sizer.isRunning():
             self._pending_key = key
+            self._update_estimate()
             return
         self._sizer = _MeshSizer(self.doc, key, self)
         self._sizer.done.connect(self._measured)
         self._sizer.start()
         self._update_estimate()
 
+    MESH_COUNT_MAX = 600_000      # predicted unknowns: above this the estimate is extrapolated, not meshed
+
+    def _geo_key(self):
+        import json as _j
+        return _j.loads(self._mesh_key())[0].__repr__()
+
     def _measured(self, key, ndofs, err):
         self._ndofs[key] = ndofs if ndofs else (None, err)
+        if ndofs and self.doc is not None:
+            try:
+                import json as _j
+                k = _j.loads(key)
+                if not hasattr(self, "_sizes"):
+                    self._sizes = {}
+                vol = float(getattr(self.sender(), "air_volume", 0.0) or 0.0)
+                self._sizes.setdefault(repr(k[0]), []).append((float(k[1]), float(k[2]), int(ndofs), vol))
+            except Exception:  # noqa: BLE001
+                pass
         if self._pending_key and self._pending_key != key:
             self._pending_key = None
             QTimer.singleShot(0, self._measure)
@@ -400,21 +549,30 @@ class SimulatePage(QScrollArea):
             self._update_ready()
             return
         pl = est.plan(s.f_min, s.f_max, s.points_per_octave, float(getattr(s, "fem_fmax", 0) or 0))
+        eng = self._plan()
+        from speakersim.project.engines import PRESETS
+        self.plan_note.setText(f"<i>{PRESETS[self.solver.currentData() or 'fast'][1]}.</i><br>" + self._plan_text(eng))
         if pl["hybrid"]:
+            above = []
+            if eng["line"]["available"] and eng["line"]["on"]:
+                above.append("1D box model")
+            if eng["bem"]["available"] and eng["bem"]["on"]:
+                above.append(f"BEM to {eng['bem']['fmax']:.0f} Hz")
+            above.append("baffled piston")
             self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
-                                 f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} with the fast analytic model")
-            self.cut_note.setText(f"Hybrid: the full 3D simulation up to {s.fem_fmax:.0f} Hz, the fast analytic model "
-                                  "above it, blended across the switchover.")
+                                 f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} above it ({', '.join(above)})")
         else:
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {pl['fem_top']:.0f} Hz)")
-            self.cut_note.setText("Everything runs in the full 3D simulation." if not s.fem_fmax else
-                                  "The whole range is below the switchover: everything runs in 3D.")
         h = est.cell_size(pl["fem_top"], p.mesh.elements_per_wavelength)
         from .units import fmt_len
         got = self._ndofs.get(self._mesh_key()) if self.doc else None
         if isinstance(got, int):
             nd = got
             self.e_mesh.setText(f"<b>{nd:,}</b> unknowns · cells up to {fmt_len(h, p.units)}")
+        elif isinstance(got, tuple) and got[0] == "approx":
+            nd = got[1]
+            self.e_mesh.setText(f"about <b>{nd:,}</b> unknowns (estimated: too big to mesh just to count) · cells up "
+                                f"to {fmt_len(h, p.units)}")
         elif isinstance(got, tuple):
             nd = None
             self.e_mesh.setText(f'<span style="color:{t.warn}">Can\'t build the mesh yet: {got[1]}</span>')
@@ -425,10 +583,30 @@ class SimulatePage(QScrollArea):
             from .panels.preferences import solver_choice
             backend = solver_choice()
             speed = machine_speed(backend)
-            e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed)
+            extra = 0.0
+            if pl["hybrid"] and eng["bem"]["available"] and eng["bem"]["on"]:
+                from speakersim.geometry import wizard as _wz
+                o = _wz.frame(p.enclosure.params)["outer"]
+                area = 2 * (o[0] * o[1] + o[1] * o[2] + o[0] * o[2])
+                fb = [f for f in pl["freqs"] if pl["fem_top"] / 1.12 <= f <= eng["bem"]["fmax"] * 1.12]
+                extra += est.bem_seconds(fb, area)
+            if eng["modes"]["on"]:
+                from speakersim.fem.modes import targets as _tg
+                nt = len(_tg(max(s.f_min, 10.0), min(eng["modes"]["fmax"], pl["fem_top"])))
+                extra += nt * (est.t_factor(nd) + 60 * est.t_solve(nd))
+            nsrc = max(1, len(p.drivers))
+            # the BEM and the resonance search run on the CPU: their time scales with the CPU speed
+            extra *= machine_speed("cpu") / max(speed, 1e-6)
+            e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed, groups=pl["groups"], nsrc=nsrc,
+                                    lowrank=121 if eng["fem"]["exterior"] == "dtn" else 0, extra=extra)
             self._est_total = e
-            self.e_time.setText(f"<b>about {est.fmt_duration(e)}</b> <span style='color:{t.text_dim}'>"
-                                f"(likely {est.fmt_range(lo, hi)})</span>")
+            d = est.fmt_duration(e)
+            if d[0].isdigit():
+                self.e_time.setText(f"<b>about {d}</b> <span style='color:{t.text_dim}'>"
+                                    f"(likely {est.fmt_range(lo, hi)})</span>")
+            else:                           # far too big: no false precision
+                self.e_time.setText(f'<b style="color:{t.error}">{d}</b> <span style="color:{t.text_dim}">'
+                                    "(lower the fast-solver frequency or choose another solver)</span>")
             mem = est.memory_gb(nd) * 1.2
             self._mem_need = mem
             self.e_mem.setText(f"about {mem:.1f} GB" if mem >= 1 else "under 1 GB")
@@ -444,9 +622,10 @@ class SimulatePage(QScrollArea):
         else:
             self._est_total = None
             self._mem_need = None
+            busy = "error" not in self.e_mesh.text().lower() and "can't" not in self.e_mesh.text().lower()
             for w in (self.e_time, self.e_mem, self.e_cplx):
-                w.setText("…")
-            self.e_note.setText("")
+                w.setText(f"<i style='color:{t.text_dim}'>calculating…</i>" if busy else "—")
+            self.e_note.setText("Measuring the mesh for this design (a few seconds)…" if busy else "")
         if p.runs:
             r = p.runs[-1]
             tm = r.timings
@@ -480,7 +659,7 @@ class SimulatePage(QScrollArea):
                 errors.append(f"Too big for this computer: this simulation needs roughly {need:.0f} GB of memory and "
                               f"this PC has {ram_total:.0f} GB of RAM" + (f" plus {card:.0f} GB on the graphics card"
                                                                           if card else "")
-                              + ". Lower '3D solver up to' (the fast analytic model covers the higher frequencies) "
+                              + ". Lower '3D FEM solver up to' (the fast analytic model covers the higher frequencies) "
                                 "or choose a coarser mesh quality.")
             elif ram_free and need > ram_free + card:
                 warns.append(f"Large: this simulation may need up to about {need:.0f} GB of memory. SimCaste checks the "
@@ -509,9 +688,11 @@ class SimulatePage(QScrollArea):
         self.b_sweep.setEnabled(not on)
         if hasattr(self, "gpu_cb"):
             self.gpu_cb.setEnabled(not on and self.gpu_cb.text().find("not available") < 0)
-        for w in (self.f_min, self.f_max, self.cut, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere,
-                  self.losses, self.snaps):
+        for w in (self.f_min, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere, self.losses, self.snaps):
             w.setEnabled(not on)
+        for w in (self.solver, self.f_max, self.modes_cb, self.ext):
+            w.setEnabled(not on)
+        self._sync_solver_ui()
         self.bar.setVisible(on or self.bar.value() > 0)
         if self.doc is not None:
             self._update_ready()

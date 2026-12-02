@@ -18,7 +18,7 @@ from speakersim.post.analysis import find_resonances, smooth_oct
 from .. import theme
 from ..theme.icons import icon
 from . import plotkit as pk
-from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Polar, Surface3D, Waterfall, available
+from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Modes3D, Polar, Surface3D, Waterfall, available
 
 log = logging.getLogger("speakersim.app.graph")
 
@@ -63,6 +63,52 @@ def catalog_layout(catalog) -> list:
             out.append((g.category, []))
         out[-1][1].append(g.id)
     return out
+
+
+class _CardGrid(QWidget):
+    """Metric cards in as many columns as fit (re-flows when the tile is resized)."""
+
+    def __init__(self, cards, min_width=180, parent=None):
+        super().__init__(parent)
+        self.cards, self.min_width, self.cols = cards, min_width, 0
+        self.grid = QGridLayout(self)
+        self.grid.setSpacing(8)
+        self.grid.setContentsMargins(4, 4, 4, 4)
+        self._flow(max(1, len(cards)))
+
+    def _flow(self, cols):
+        cols = max(1, min(cols, 4, len(self.cards) or 1))
+        if cols == self.cols:
+            return
+        self.cols = cols
+        for c in self.cards:
+            self.grid.removeWidget(c)
+        for i, c in enumerate(self.cards):
+            self.grid.addWidget(c, i // cols, i % cols)
+        for k in range(4):
+            self.grid.setColumnStretch(k, 1 if k < cols else 0)
+        self.grid.setRowStretch(len(self.cards) // cols + 1, 1)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._flow(int((self.width() - 8) / (self.min_width + 8)))
+        # small tiles: name and number only, the explanation moves to the tooltip, whenever the full cards
+        # would not fit in the visible height (or the columns are narrow)
+        if not hasattr(self, "_full_h"):
+            self._full_h = [c.sizeHint().height() for c in self.cards]
+        rows = [max(self._full_h[i:i + self.cols]) for i in range(0, len(self.cards), self.cols)]
+        need = sum(rows) + 8 * len(rows) + 8
+        vp = self.parentWidget()
+        avail = vp.height() if vp is not None else self.height()
+        compact = need > avail * 1.05 or (self.width() - 8) / self.cols < 230
+        if compact:                       # compact cards are short: they can also be narrower
+            self._flow(int((self.width() - 8) / (130 + 8)))
+        for c in self.cards:
+            d = getattr(c, "detail", None)
+            if d is not None and d.isHidden() != compact:
+                d.setVisible(not compact)
+                c.setToolTip(c.detail_text if compact else "")
+                c.layout().setContentsMargins(*((12, 4, 12, 5) if compact else (12, 8, 12, 8)))
 
 
 class GraphPanel(QFrame):
@@ -122,6 +168,20 @@ class GraphPanel(QFrame):
         self.b_menu = _tool("⋯", "Export and graph options", checkable=False)
         self.b_menu.setPopupMode(QToolButton.InstantPopup)
         self.b_menu.setMenu(self._build_menu())
+        # in narrow tiles the tool buttons live in the menu instead (the header must never overlap)
+        menu = self.b_menu.menu()
+        menu.addSeparator()
+        self._tool_actions = []
+        for b, txt in ((self.b_ab, "A|B cursors"), (self.b_peaks, "Peaks"), (self.b_band, "Band statistics"),
+                       (self.b_target, "Reference line"), (self.b_marker, "Markers")):
+            act = menu.addAction(txt)
+            act.setCheckable(True)
+            act.setChecked(b.isChecked())
+            act.toggled.connect(b.setChecked)
+            b.toggled.connect(act.setChecked)
+            act.setVisible(False)
+            self._tool_actions.append(act)
+        self._narrow = False
         tag(self.b_menu, "view:graph_menu")
         hdr.addWidget(self.b_menu)
         lay.addLayout(hdr)
@@ -189,8 +249,20 @@ class GraphPanel(QFrame):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if isinstance(self._spec, Dashboard):
-            self.redraw()
+        tools = (self.b_ab, self.b_peaks, self.b_band, self.b_target, self.b_marker)
+        need = (self.combo.minimumSizeHint().width() + self.b_menu.sizeHint().width() + 80
+                + sum(b.sizeHint().width() + 4 for b in tools))
+        narrow = self.width() < need
+        if narrow != self._narrow:
+            self._narrow = narrow
+            self._sync_tools()
+
+    def _sync_tools(self):
+        gd = BY_ID.get(self.graph_id)
+        xy = gd is not None and gd.kind == "xy"
+        for b, act in zip((self.b_ab, self.b_peaks, self.b_band, self.b_target, self.b_marker), self._tool_actions):
+            b.setVisible(xy and not self._narrow)
+            act.setVisible(xy and self._narrow)
 
     def mousePressEvent(self, e):
         self.focused.emit(self)
@@ -206,15 +278,15 @@ class GraphPanel(QFrame):
             self.freq_spin.blockSignals(True)
             self.freq_spin.setValue(round(float(np.sqrt(dsets[0].A["freqs"][0] * dsets[0].A["freqs"][-1]))))
             self.freq_spin.blockSignals(False)
-        for b in (self.b_ab, self.b_peaks, self.b_band, self.b_target, self.b_marker):
-            b.setVisible(gd is not None and gd.kind == "xy")
+        self._sync_tools()
         if not dsets or gd is None:
             self._show_message("No results yet. Run a simulation to analyse it here.")
             return
         if not available(gd, dsets[0]):
             need = {"sphere": "a full-sphere far field (Simulate page ▸ More options ▸ Full-sphere points)",
                     "port": "a port probe (ported wizard enclosures add one automatically)",
-                    "line": "a line probe along the enclosure path", "point": "an interior point probe"}
+                    "line": "a line probe along the enclosure path", "point": "an interior point probe",
+                    "modes": "the box resonances (Simulate page ▸ Solvers ▸ Box resonances, then run again)"}
             self._show_message(f"{gd.title} needs {need.get(gd.needs, gd.needs)}.")
             return
         o = GOpts(self.session.view.show_contributions, self.polar_freqs)
@@ -241,6 +313,8 @@ class GraphPanel(QFrame):
             self._draw_dashboard(spec, dsets)
         elif isinstance(spec, (Field3D, Balloon)):
             self._draw_3d(spec)
+        elif isinstance(spec, Modes3D):
+            self._draw_modes(spec)
         elif isinstance(spec, Surface3D):
             self._draw_surface(gd, spec)
 
@@ -762,27 +836,25 @@ class GraphPanel(QFrame):
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QFrame.NoFrame)
-        host = QWidget()
-        g = QGridLayout(host)
-        g.setSpacing(10)
-        g.setContentsMargins(4, 4, 4, 4)
-        cols = max(1, min(4, int(self.width() / 230)))
-        for i, (title, value, unit, detail) in enumerate(spec.cards):
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        cards = []
+        for title, value, unit, detail in spec.cards:
             card = QFrame(); card.setObjectName("metric")
             card.setStyleSheet(f"QFrame#metric {{ background: {t.raised}; border: none; border-left: 3px solid "
                                f"{t.accent}; border-radius: 4px; }}")
-            v = QVBoxLayout(card); v.setContentsMargins(14, 10, 14, 10); v.setSpacing(2)
+            v = QVBoxLayout(card); v.setContentsMargins(12, 8, 12, 8); v.setSpacing(1)
             a = QLabel(title.upper()); a.setObjectName("eyebrow"); a.setWordWrap(True)
-            b = QLabel(f'<span style="font-family:{theme.SERIF};font-size:17pt;color:{t.text}">{value}</span>'
-                       f'<span style="color:{t.text_dim};font-size:10pt"> {unit}</span>')
+            b = QLabel(f'<span style="font-family:{theme.SERIF};font-size:14pt;color:{t.text}">{value}</span>'
+                       f'<span style="color:{t.text_dim};font-size:9pt"> {unit}</span>')
             b.setTextFormat(Qt.RichText)
             c = QLabel(detail); c.setObjectName("dim"); c.setWordWrap(True)
             v.addWidget(a); v.addWidget(b); v.addWidget(c)
+            card.detail, card.detail_text = c, detail
             from ..explain import tag
             from ..explain_kb import topic_for_label
             tag(card, topic_for_label(title)); card.setFocusPolicy(Qt.ClickFocus)
-            g.addWidget(card, i // cols, i % cols)
-        g.setRowStretch(len(spec.cards) // cols + 1, 1)
+            cards.append(card)
+        host = _CardGrid(cards, min_width=160)
         sc.setWidget(host)
         self._set_body(sc)
         ds = dsets[0]
@@ -798,6 +870,16 @@ class GraphPanel(QFrame):
         cur = self.stack.currentWidget()
         if not isinstance(cur, cls):
             cur = cls(self.session)
+            self._set_body(cur)
+        self.readout.setText("")
+        self._items, self._curves = {}, []
+        cur.refresh()
+
+    def _draw_modes(self, spec):
+        from .field_view import ModeView
+        cur = self.stack.currentWidget()
+        if not isinstance(cur, ModeView):
+            cur = ModeView(self.session)
             self._set_body(cur)
         self.readout.setText("")
         self._items, self._curves = {}, []

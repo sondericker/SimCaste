@@ -417,6 +417,89 @@ def _add_port(solid, port, L, fr, w, t, z_face):
     return ob.add_port(solid, (port["x"], port["y"], z_face), (0, 0, 1), port["radius"], L)
 
 
+# ------------------------------------------------------------------ geometry for the 1D model and the BEM
+def internal_boxes(p: dict) -> list:
+    """Axis-aligned internal panels (partitions, shelves, driver panels) as [(lo, hi)], world coordinates."""
+    kind = p["type"]
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
+    out = []
+    if kind == "tl":
+        lay = _tl_layout(p)
+        for i in range(lay["N"]):
+            y_hi = lay["chans"][i][0]
+            y_lo = y_hi - lay["tp"]
+            z0, z1 = (t + lay["gap"], t + d) if i % 2 == 0 else (t, t + d - lay["gap"])
+            out.append(((t, y_lo, z0), (t + w, y_hi, z1)))
+    elif kind == "paraflex":
+        out += [tuple(map(tuple, b)) for b in _pf_geom(p)["boxes"]]
+    elif kind == "bandpass4":
+        bp = p["bandpass"]
+        tp = bp.get("panel", t)
+        dr = d * bp.get("rear_fraction", 0.4)
+        out.append(((t, t, t + dr), (t + w, t + h, t + dr + tp)))
+    elif kind == "ported" and p["port"].get("shape", "round") == "slot":
+        hs = p["port"]["slot_height"]
+        L = describe(p)["port_length"]
+        z1 = frame(p)["baffle_z_outer"]
+        out.append(((t, t + hs, z1 - L), (t + w, t + hs + t, z1 - t)))
+    return [(np.array(a, float), np.array(b, float)) for a, b in out]
+
+
+def openings(p: dict) -> list:
+    """Where sound leaves the cabinet other than the cones: ports and line mouths.
+
+    [{name, kind: "disc" | "rect", center (on the outside face), normal (outward), radius | (half-sizes u, v and
+    their axes), area, inner (point inside the cabinet where the opening's duct starts), length (duct length or
+    None for a line mouth)}]."""
+    kind = p["type"]
+    w, h, d = p["inner"]
+    t = p.get("wall", 0.019)
+    fr = frame(p)
+    zf = fr["baffle_z_outer"]
+    out = []
+
+    def port_entry(port, L, name):
+        if port.get("shape", "round") == "slot":
+            hs = port["slot_height"]
+            c = np.array([t + w / 2, t + hs / 2, zf])
+            return {"name": name, "kind": "rect", "center": c, "normal": np.array([0.0, 0.0, 1.0]),
+                    "half": (w / 2, hs / 2), "axes": (0, 1), "area": w * hs, "inner": c - [0, 0, L], "length": L,
+                    "perimeter": 2 * (w + hs)}
+        rear = kind == "ported" and port.get("face") == "back"
+        r = port["radius"]
+        if rear:
+            c = np.array([port["x"], port["y"], 0.0])
+            return {"name": name, "kind": "disc", "center": c, "normal": np.array([0.0, 0.0, -1.0]), "radius": r,
+                    "area": np.pi * r * r, "inner": c + [0, 0, L], "length": L, "perimeter": 2 * np.pi * r}
+        c = np.array([port["x"], port["y"], zf])
+        return {"name": name, "kind": "disc", "center": c, "normal": np.array([0.0, 0.0, 1.0]), "radius": r,
+                "area": np.pi * r * r, "inner": c - [0, 0, L], "length": L, "perimeter": 2 * np.pi * r}
+
+    if kind == "ported":
+        out.append(port_entry(p["port"], describe(p)["port_length"], "Port"))
+    elif kind == "bandpass4":
+        out.append(port_entry(p["bandpass"]["port"], describe(p)["port_length"], "Port"))
+    elif kind == "tl":
+        lay = _tl_layout(p)
+        lo, hi = lay["chans"][-1]
+        m = 0.005
+        front = lay["mouth_front"]
+        c = np.array([t + w / 2, (lo + hi) / 2, zf if front else 0.0])
+        out.append({"name": "Line mouth", "kind": "rect", "center": c,
+                    "normal": np.array([0.0, 0.0, 1.0 if front else -1.0]), "half": (w / 2 - m, (hi - lo) / 2 - m),
+                    "axes": (0, 1), "area": (w - 2 * m) * (hi - lo - 2 * m), "inner": None, "length": None,
+                    "perimeter": 2 * (w + hi - lo)})
+    elif kind == "paraflex":
+        G = _pf_geom(p)
+        (x0, y0, _z0), (x1, y1, _z1) = G["mouth"]
+        c = np.array([(x0 + x1) / 2, (y0 + y1) / 2, zf])
+        out.append({"name": "Mouth", "kind": "rect", "center": c, "normal": np.array([0.0, 0.0, 1.0]),
+                    "half": ((x1 - x0) / 2, (y1 - y0) / 2), "axes": (0, 1), "area": (x1 - x0) * (y1 - y0),
+                    "inner": None, "length": None, "perimeter": 2 * ((x1 - x0) + (y1 - y0))})
+    return out
+
+
 # ------------------------------------------------------------------ mounts + probes
 def mounts(p: dict) -> list[dict]:
     """Suggested driver mounting positions: [{label, center, axis, max_radius}]."""

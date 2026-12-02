@@ -557,3 +557,146 @@ class SurfaceView(_Base):
     def refresh(self):
         if self.spec is not None:
             self._draw()
+
+
+class ModeView(_Base):
+    """Box resonances (eigenmodes from the 3D model): pick a resonance, see its pressure pattern on a section plane,
+    animated as it rings (pink = compression, blue = suction, black = a pressure node)."""
+
+    def __init__(self, session, parent=None):
+        super().__init__(session, parent)
+        self._label("Resonance")
+        self.mode = QComboBox(); self.mode.setMinimumContentsLength(24)
+        self.mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.bar.addWidget(self.mode, 1)
+        self._label("Plane")
+        self.plane = QComboBox(); self.plane.addItems(["Side (YZ)", "Top (XZ)", "Front (XY)"])
+        self.bar.addWidget(self.plane)
+        self.pos = QSlider(Qt.Horizontal); self.pos.setRange(0, 100); self.pos.setValue(50); self.pos.setFixedWidth(110)
+        self.pos.setToolTip("Section plane position")
+        self.bar.addWidget(self.pos)
+        self.walls = QCheckBox("Cabinet"); self.walls.setChecked(True); self.bar.addWidget(self.walls)
+        self.play = QPushButton("Pause"); self.play.setCheckable(True); self.bar.addWidget(self.play)
+        lay = self.layout()
+        self.info = QLabel(""); self.info.setObjectName("dim"); self.info.setWordWrap(True)
+        lay.insertWidget(lay.indexOf(self.plotter.interactor), self.info)
+        from ..explain import tag
+        for w in (self.mode, self.info):
+            tag(w, "graph:modes")
+        tag(self.plane, "field:plane"); tag(self.pos, "field:cut"); tag(self.walls, "field:cabinet")
+        tag(self.play, "field:play")
+        self.mode.currentIndexChanged.connect(self._mode_changed)
+        self.plane.currentIndexChanged.connect(self._rebuild)
+        self.pos.valueChanged.connect(self._moved)
+        self.walls.toggled.connect(self._moved)
+        self.play.toggled.connect(lambda on: self.play.setText("Play" if on else "Pause"))
+        self.timer = QTimer(self); self.timer.setInterval(33); self.timer.timeout.connect(self._tick)
+        self._phase = 0.0
+        self._keep_phase = False
+        self._run = None
+        self._slice = None
+        self.ms = None
+
+    def refresh(self):
+        from speakersim.fem.modes import ModeSet
+        ds = self.session.primary_data()
+        if ds is None or not len(ds.A.get("modes", {}).get("freqs", [])):
+            return
+        if self._run != ds.run_id:
+            self._run = ds.run_id
+            doc = self.session.doc
+            self.mesh = load_mesh(doc.results_dir(ds.run_id) / "mesh.npz")
+            cells = np.hstack([np.full((len(self.mesh.tets), 1), 4), self.mesh.tets]).ravel()
+            self.grid = pv.UnstructuredGrid(cells, np.full(len(self.mesh.tets), pv.CellType.TETRA), self.mesh.points)
+            self.ms = ModeSet.load(ds.A["modes"]["path"])
+            wt = self.mesh.walls()
+            wp = self.mesh.points[np.unique(wt)] if len(wt) else self.mesh.points
+            self._wall_lo, self._wall_hi = wp.min(0), wp.max(0)
+            self.mode.blockSignals(True)
+            self.mode.clear()
+            for k, (f, q, wh) in enumerate(zip(self.ms.freqs, self.ms.q, self.ms.where)):
+                self.mode.addItem(f"{k + 1}  ·  {f:.0f} Hz  ·  Q {q:.0f}" + (f"  ·  {wh}" if wh else ""))
+            self.mode.blockSignals(False)
+            self._mode_changed()
+        else:
+            self._rebuild()
+        self.timer.start()
+
+    def _mode_changed(self, *_):
+        """Show each resonance on the plane that cuts across its standing wave (not along a pressure node)."""
+        k = max(0, self.mode.currentIndex())
+        wh = self.ms.where[k] if self.ms is not None and k < len(self.ms.where) else ""
+        if wh.startswith("across"):
+            plane = 2 if "depth" not in wh else (0 if "width" not in wh else (1 if "height" not in wh else 2))
+            self.plane.blockSignals(True)
+            self.plane.setCurrentIndex(plane)
+            self.plane.blockSignals(False)
+        self._rebuild()
+
+    def _rebuild(self, *_):
+        if self.ms is None or not len(self.ms.freqs):
+            return
+        t = theme.current()
+        k = max(0, self.mode.currentIndex())
+        shape = self.ms.shapes[k]
+        self.grid.point_data["mr"] = shape.real
+        self.grid.point_data["mi"] = shape.imag
+        ax = self.plane.currentIndex()
+        axis = "xyz"[ax]
+        lo, hi = self._wall_lo[ax], self._wall_hi[ax]                 # the cut moves through the cabinet
+        origin = list(0.5 * (self._wall_lo + self._wall_hi))
+        origin[ax] = lo + (hi - lo) * (0.02 + 0.96 * self.pos.value() / 100)
+        sl = self.grid.slice(normal=axis, origin=origin)
+        # only the inside of the cabinet: that is where a box resonance lives
+        pad = 1e-4
+        b = (self._wall_lo[0] - pad, self._wall_hi[0] + pad, self._wall_lo[1] - pad, self._wall_hi[1] + pad,
+             self._wall_lo[2] - pad, self._wall_hi[2] + pad)
+        try:
+            sl = sl.clip_box(b, invert=False)
+        except Exception:  # noqa: BLE001
+            pass
+        self._slice = sl
+        self._pc = sl.point_data["mr"] + 1j * sl.point_data["mi"]
+        self.plotter.clear_actors()
+        div, _seq = _cmaps()
+        if not self._keep_phase:
+            self._phase = 0.0                    # each resonance starts at its moment of peak pressure
+        self._keep_phase = False
+        sl.point_data["value"] = (self._pc * np.cos(self._phase)).real
+        self.plotter.add_mesh(sl, scalars="value", cmap=div, clim=(-1, 1), name="slice", interpolate_before_map=True,
+                              scalar_bar_args=dict(title="Pressure (relative)", color=t.text, fmt="%.1f"))
+        if self.walls.isChecked():
+            tris = self.mesh.walls()
+            if len(tris):
+                faces = np.hstack([np.full((len(tris), 1), 3), tris]).ravel()
+                from ..viewport.lighting import CABINET
+                self.plotter.add_mesh(pv.PolyData(self.mesh.points, faces), color=t.enclosure, opacity=0.18,
+                                      name="wall", smooth_shading=False, **CABINET)
+        if getattr(self, "_cam_plane", None) != ax:
+            # look at the section plane, a little from the side so the box still reads as 3D
+            c = 0.5 * (self._wall_lo + self._wall_hi)
+            size = float(np.max(self._wall_hi - self._wall_lo))
+            view = {0: np.array([2.4, 0.7, 0.9]), 1: np.array([0.7, 2.4, 0.9]), 2: np.array([0.9, 0.7, 2.4])}[ax]
+            up = (0, 0, -1) if ax == 1 else (0, 1, 0)
+            self.plotter.camera_position = [tuple(c + size * view), tuple(c), up]
+            self.plotter.reset_camera()
+            self.plotter.camera.zoom(1.25)
+            self._cam_plane = ax
+        f, q, wh = self.ms.freqs[k], self.ms.q[k], self.ms.where[k]
+        ring = "rings for a long time" if q > 50 else ("rings clearly" if q > 10 else "is well damped")
+        self.info.setText(f"Resonance {k + 1} of {len(self.ms.freqs)}: {f:.1f} Hz, Q {q:.0f} (it {ring})"
+                          + (f", standing wave {wh}" if wh and wh.startswith("across") else (f", {wh}" if wh else ""))
+                          + ". Black bands are pressure nodes; damping material works best where the colour is "
+                            "strongest.")
+        self.plotter.render()
+
+    def _moved(self, *_):
+        self._keep_phase = True          # moving the plane keeps the animation where it is
+        self._rebuild()
+
+    def _tick(self):
+        if self._slice is None or self.play.isChecked() or not self.isVisible():
+            return
+        self._phase = (self._phase + 0.12) % (2 * np.pi)
+        self._slice.point_data["value"] = (self._pc * np.cos(self._phase)).real
+        self.plotter.render()

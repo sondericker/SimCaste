@@ -3,7 +3,8 @@
 Weak form (time convention e^{+jwt}), per region with (rho, K):
 
     sum_r [ (1/rho_r) (grad p, grad q) - w^2/K_r (p, q) ]_r
-      + (1/rho0)(jk + 1/R) <p, q>_outer                 (1st-order BGT absorbing BC)
+      + (1/rho0)(jk + 1/R) <p, q>_outer                 (1st-order BGT absorbing BC; see fem/exterior.py for the
+                                                         exact DtN boundary and the PML)
       + (1/rho0) jk <p, q>_throat_c                     (matched CD source impedance)
       + (j w / Zs(w)) <p, q>_lining                     (lined walls: porous layer, materials/damping)
     = sum_i  jw u_i ( <1,q>_front_i - <1,q>_back_i )    (woofer pistons, velocity u_i)
@@ -54,7 +55,9 @@ class Source:
 
 class FEMModel:
     def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2, boundary_losses: bool = False,
-                 lining=None):
+                 lining=None, exterior: str = "sphere", f_top: float = 1000.0):
+        """exterior: outside-air treatment (fem/exterior.py): "sphere" (Bayliss-Turkel), "dtn" (exact boundary,
+        spherical-harmonic order chosen for f_top) or "pml" (layer; R1 and thickness from mesh.info["pml"])."""
         from skfem import Basis, FacetBasis, MeshTet, ElementTetP1, ElementTetP2
 
         self.mesh = mesh
@@ -67,10 +70,26 @@ class FEMModel:
         self.ndofs = self.basis.N
         self._facet_index = self._build_facet_lookup()
 
+        # outside air
+        self.exterior = exterior if exterior in ("sphere", "dtn", "pml") else "sphere"
+        R = float(mesh.domain_radius)
+        c = np.asarray(mesh.domain_center, float)
+        in_pml = np.zeros(len(mesh.tets), bool)
+        self.pml = None
+        if self.exterior == "pml":
+            R1, d = mesh.info.get("pml", (0.8 * R, 0.2 * R))
+            vr = np.linalg.norm(mesh.points - c, axis=1)
+            in_pml = (vr[mesh.tets] > R1 + 1e-9).any(axis=1)        # any part of the element inside the layer
+            from .exterior import PMLShell
+            self.pml = PMLShell(self.m, self.elem, np.where(in_pml)[0], c, R1, d)
+            self.pml_R1 = float(R1)
+
         # region matrices (unit coefficients)
         self.regions = []  # list of (material or None, K, M)
         for r in np.unique(mesh.tet_region):
-            els = np.where(mesh.tet_region == r)[0]
+            els = np.where((mesh.tet_region == r) & ~in_pml)[0]
+            if not len(els):
+                continue
             mat = None if r == 0 else mesh.foam_materials[r - 1]
             b = Basis(self.m, self.elem, elements=els)
             self.regions.append((mat, _asm_stiff(b), _asm_mass(b)))
@@ -106,14 +125,35 @@ class FEMModel:
         # exact piston areas from the mesh (used to report Sd mismatch)
         self.areas = {k: float(v.sum()) for k, v in self.load.items()}
 
-        # far-field quadrature data on the outer sphere
-        self.kh_x = self.fb_outer.global_coordinates().value  # (3, nf, nq)
-        self.kh_w = self.fb_outer.dx  # (nf, nq)
-        self.kh_n = self.fb_outer.normals  # (3, nf, nq)
-        # make sure normals point away from the domain centre (outward)
-        rc = self.kh_x - self.mesh.domain_center[:, None, None]
-        if np.sum(rc * self.kh_n) < 0:
-            self.kh_n = -self.kh_n
+        # exact boundary: low-rank spherical-harmonic update of the sparse matrix
+        self.U_dtn = None
+        if self.exterior == "dtn":
+            from .exterior import dtn_basis, dtn_order
+            self.dtn_L = dtn_order(f_top, R)
+            self.U_dtn = dtn_basis(self.fb_outer, c, self.dtn_L)
+
+        # far-field (Kirchhoff-Helmholtz) surfaces: the outer sphere, or with a PML the surface between the physical
+        # ball and the layer (element faces with the physical element on the inside)
+        self.kh = []
+        if self.exterior == "pml":
+            f2t = self.m.f2t
+            inner = ~in_pml
+            both = (f2t[1] >= 0)
+            t0_, t1_ = f2t[0], np.where(both, f2t[1], 0)
+            for side, sel in ((0, both & inner[t0_] & ~inner[t1_]), (1, both & inner[t1_] & ~inner[t0_])):
+                idx = np.where(sel)[0]
+                if len(idx):
+                    self.kh.append(FacetBasis(self.m, self.elem, facets=idx, side=side))
+        else:
+            self.kh.append(self.fb_outer)
+        self.kh_data = []
+        for fb in self.kh:
+            x = fb.global_coordinates().value
+            n = fb.normals.copy()
+            flip = np.sum((x - c[:, None, None]) * n, axis=(0, 2)) < 0      # outward, facet by facet
+            n[:, flip, :] *= -1
+            self.kh_data.append((fb, x, fb.dx, n))
+        fb0, self.kh_x, self.kh_w, self.kh_n = self.kh_data[0]
         self.setup_time = time.time() - t0
 
     # ------------------------------------------------------------ helpers
@@ -145,6 +185,8 @@ class FEMModel:
                 rho, kap = complex(rho), complex(kap)
             term = K * (1.0 / rho) - M * (w**2 / kap)
             A = term if A is None else A + term
+        if self.pml is not None:
+            A = A + self.pml.matrix(f)
         A = A + self.B_outer * ((1j * k + 1.0 / self.mesh.domain_radius) / RHO0)
         if self.boundary_losses:
             A = A + boundary_layer_terms(self.S_wall, self.M_wall, w)
@@ -158,8 +200,33 @@ class FEMModel:
 
     backend = "cpu"  # "gpu": factorise with cuDSS (optional NVIDIA add-on, see fem/gpu.py)
 
+    def lowrank(self, f: float):
+        """(U, c) of the exact boundary's low-rank part at f, or None (the system is then just system(f))."""
+        if getattr(self, "U_dtn", None) is None:
+            return None
+        from .exterior import dtn_coeffs
+        return self.U_dtn, dtn_coeffs(f, float(self.mesh.domain_radius), self.dtn_L)
+
+    def operator(self, f: float):
+        """The full system at f: a sparse matrix, or a LinearOperator when the exact boundary adds a low-rank part."""
+        A = self.system(f)
+        lr = self.lowrank(f)
+        if lr is None:
+            return A
+        from .exterior import aug_operator
+        return aug_operator(A, *lr)
+
     def factor(self, f: float):
-        """Sparse LU of the system at f (used directly, or as a preconditioner for nearby f)."""
+        """Factorisation of the system at f (used directly, or as a preconditioner for nearby f). With the exact
+        boundary it is the sparse LU wrapped in the Woodbury low-rank update (exterior.AugLU)."""
+        lu = self._factor_sparse(f)
+        lr = self.lowrank(f)
+        if lr is None:
+            return lu
+        from .exterior import AugLU
+        return AugLU(lu, *lr)
+
+    def _factor_sparse(self, f: float):
         A = self.system(f)
         if self.backend == "gpu":
             from .gpu import GpuLU, GpuMemoryError
@@ -180,7 +247,10 @@ class FEMModel:
         with _CPU_LU_LOCK if self.ndofs > self.CPU_PARALLEL_MAX else _NO_LOCK:
             # big systems factorise one at a time: several concurrent SuperLU factorisations of a large mesh
             # exhaust the RAM, and SuperLU crashes the process when an allocation fails
-            return spla.splu(sp.csc_matrix(A, dtype=complex), permc_spec="MMD_AT_PLUS_A")
+            # SymmetricMode: the matrix is structurally symmetric (complex symmetric), so diagonal pivots with a
+            # small threshold keep the minimum-degree ordering intact: ~2.7x faster than general partial pivoting
+            return spla.splu(sp.csc_matrix(A, dtype=complex), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.01,
+                             options={"SymmetricMode": True})
 
     CPU_FALLBACK_MAX = 300_000   # unknowns: above this a failed GPU run is not retried on the CPU
     CPU_PARALLEL_MAX = 150_000   # unknowns: above this CPU factorisations take turns
@@ -205,7 +275,7 @@ class FEMModel:
         iterations to 1e-10, ~20x cheaper than a new factorisation. Falls back to
         a direct solve if GMRES does not converge. Returns (P, seconds, iterations)."""
         t0 = time.time()
-        A = self.system(f)
+        A = self.operator(f)
         rhs = self.rhs(f)
         M = spla.LinearOperator(A.shape, matvec=lu.solve, dtype=complex)
         P = np.zeros_like(rhs)
@@ -218,7 +288,10 @@ class FEMModel:
             x, info = spla.gmres(A, rhs[:, j], M=M, rtol=rtol, restart=40, maxiter=max(2, maxiter // 40 + 1),
                                  callback=cb, callback_type="pr_norm")
             if info != 0:
-                x = solve_complex(A, rhs[:, j])
+                fl = self.factor(f)
+                x = fl.solve(rhs[:, j])
+                if hasattr(fl, "free"):
+                    fl.free()
             P[:, j] = x
             iters += count[0]
         return P, time.time() - t0, iters
@@ -237,9 +310,10 @@ class FEMModel:
             else:
                 rhs[:, j] = 1j * w * (self.load[f"front_{i}"] - self.load[f"back_{i}"])
         t0 = time.time()
-        if self.backend == "gpu":
+        if self.backend == "gpu" or getattr(self, "U_dtn", None) is not None:
             lu = self.factor(f)
-            P = np.column_stack([lu.solve(rhs[:, j]) for j in range(rhs.shape[1])])
+            P = (lu.solve(rhs) if type(lu).__name__ == "AugLU" else
+                 np.column_stack([lu.solve(rhs[:, j]) for j in range(rhs.shape[1])]))
             if hasattr(lu, "free"):
                 lu.free()
             return P, time.time() - t0
@@ -259,22 +333,23 @@ class FEMModel:
     def far_field(self, P, f: float, obs: np.ndarray) -> np.ndarray:
         """Kirchhoff-Helmholtz: pressure at obs points (n_obs,3) for each column of P."""
         k = 2 * np.pi * f / C0
-        x = self.kh_x.reshape(3, -1)  # (3, Q)
-        n = self.kh_n.reshape(3, -1)
-        wq = self.kh_w.reshape(-1)
         out = np.zeros((len(obs), P.shape[1]), dtype=complex)
-        for j in range(P.shape[1]):
-            fld = self.fb_outer.interpolate(P[:, j])
-            pv = fld.value.reshape(-1)
-            dpn = np.sum(fld.grad.reshape(3, -1) * n, axis=0)
-            for o0 in range(0, len(obs), 64):
-                ob = obs[o0:o0 + 64]
-                d = x[None, :, :] - ob[:, :, None]  # (no, 3, Q) y - x
-                r = np.linalg.norm(d, axis=1)
-                G = np.exp(-1j * k * r) / (4 * np.pi * r)
-                dGdr = -(1 + 1j * k * r) * np.exp(-1j * k * r) / (4 * np.pi * r**2)
-                dGdn = dGdr * np.sum(d * n[None], axis=1) / r
-                out[o0:o0 + 64, j] = ((pv * dGdn - G * dpn) * wq).sum(axis=1)
+        for fb, xq, wq, nq in self.kh_data:
+            x = xq.reshape(3, -1)  # (3, Q)
+            n = nq.reshape(3, -1)
+            wq = wq.reshape(-1)
+            for j in range(P.shape[1]):
+                fld = fb.interpolate(P[:, j])
+                pv = fld.value.reshape(-1)
+                dpn = np.sum(fld.grad.reshape(3, -1) * n, axis=0)
+                for o0 in range(0, len(obs), 64):
+                    ob = obs[o0:o0 + 64]
+                    d = x[None, :, :] - ob[:, :, None]  # (no, 3, Q) y - x
+                    r = np.linalg.norm(d, axis=1)
+                    G = np.exp(-1j * k * r) / (4 * np.pi * r)
+                    dGdr = -(1 + 1j * k * r) * np.exp(-1j * k * r) / (4 * np.pi * r**2)
+                    dGdn = dGdr * np.sum(d * n[None], axis=1) / r
+                    out[o0:o0 + 64, j] += ((pv * dGdn - G * dpn) * wq).sum(axis=1)
         return out
 
 
@@ -323,7 +398,7 @@ def solve_complex(A, rhs):
     several frequencies in parallel threads."""
     A = sp.csc_matrix(A, dtype=complex)
     rhs = np.asarray(rhs, dtype=complex)
-    lu = spla.splu(A, permc_spec="MMD_AT_PLUS_A")
+    lu = spla.splu(A, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.01, options={"SymmetricMode": True})
     X = lu.solve(rhs if rhs.ndim == 2 else rhs[:, None])
     return X if rhs.ndim == 2 else X[:, 0]
 

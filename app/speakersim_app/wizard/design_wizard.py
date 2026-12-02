@@ -1333,7 +1333,7 @@ class DesignWizard(QDialog):
         from speakersim.project import estimate
         from speakersim.project.pipeline import fem_top
         from ..panels.preferences import fem_fmax_default
-        sg = estimate.suggested(p, self.lib, fem_fmax_default())
+        sg = estimate.suggested(p, self.lib, fem_fmax_default(p))
         p.sweep.f_min, p.sweep.f_max, p.sweep.fem_fmax = sg["f_min"], sg["f_max"], sg["fem_fmax"]
         p.sweep.points_per_octave = sg["points_per_octave"]
         p.mesh.elements_per_wavelength = sg["elements_per_wavelength"]

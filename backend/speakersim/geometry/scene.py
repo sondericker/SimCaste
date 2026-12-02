@@ -88,6 +88,9 @@ class MeshSettings:
     grading: float = 0.3
     voxel_pitch: Optional[float] = None  # STL route only; default from wall thickness
     max_wall_thickness: float = 0.03  # STL route: enclosed regions thinner than this are solid
+    # outside air (fem/exterior.py): clearance of the air ball around the cabinet, and a PML shell beyond it
+    domain_margin: float = 0.3
+    pml_thickness: float = 0.0
 
     @property
     def h_max(self) -> float:

@@ -44,7 +44,7 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
                    domain: Domain | None = None) -> AcousticMesh:
     occ = _occ()
     bmin, bmax = shape_bounds(solid)
-    domain = domain or Domain.around(bmin, bmax)
+    domain = domain or Domain.around(bmin, bmax, settings.domain_margin + settings.pml_thickness)
 
     sph = occ.Sphere(occ.Pnt(*domain.center), domain.radius)
     sph.faces.name = "outer"
@@ -80,6 +80,8 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     ngmesh = geo.GenerateMesh(maxh=settings.h_max, grading=settings.grading)
     mesh = from_netgen(ngmesh, domain.center, domain.radius,
                        info={"route": "occ", "h_max": settings.h_max})
+    if settings.pml_thickness:
+        mesh.info["pml"] = (domain.radius - settings.pml_thickness, settings.pml_thickness)
     _check_tags(mesh, placements)
     return mesh
 

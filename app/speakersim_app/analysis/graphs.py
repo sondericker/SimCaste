@@ -108,6 +108,11 @@ class Field3D:
 
 
 @dataclass
+class Modes3D:
+    note: str = "The box's own resonances: pick one to see where its pressure is high (pink) or low (blue)"
+
+
+@dataclass
 class Balloon:
     note: str = "Far-field directivity balloon (radius and colour = level re maximum)"
 
@@ -484,6 +489,10 @@ def g_balloon(ds, o):
     return Balloon()
 
 
+def g_modes(ds, o):
+    return Modes3D()
+
+
 CATALOG: list[GraphDef] = [
     GraphDef("dashboard", "Key metrics", "Summary", g_dashboard, "dashboard", "Headline numbers at a glance"),
     GraphDef("spl", "SPL (on-axis)", "Frequency response", g_spl, blurb="On-axis SPL, contributions, F3/F6/F10"),
@@ -526,6 +535,8 @@ CATALOG: list[GraphDef] = [
     GraphDef("line3d", "Line pressure (3D)", "3D field", g_line3d, "surface3d", needs="line"),
     GraphDef("field", "Pressure field (3D)", "3D field", g_field, "field3d", "Animated pressure on a section plane"),
     GraphDef("balloon", "Directivity balloon (3D)", "3D field", g_balloon, "balloon", needs="sphere"),
+    GraphDef("modes", "Box resonances (3D)", "3D field", g_modes, "modes3d", "The box's own resonances and their shapes",
+             needs="modes"),
 ]
 BY_ID = {g.id: g for g in CATALOG}
 
@@ -544,6 +555,8 @@ def available(gd: GraphDef, ds) -> bool:
         return any(p["kind"] == "point" for p in A["probes"].values())
     if gd.needs == "measure":
         return "measure" in A
+    if gd.needs == "modes":
+        return len(A.get("modes", {}).get("freqs", [])) > 0
     return True
 
 

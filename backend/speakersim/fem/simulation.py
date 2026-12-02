@@ -158,7 +158,11 @@ def image_points(pts, planes):
     return out
 
 
-def frequency_clusters(freqs, span_oct=0.5):
+CLUSTER_OCTAVES = 1.5     # one factorisation serves frequencies up to this span (GMRES ~10-20 iterations)
+REFACTOR_ITERS = 60       # a member needing more GMRES iterations than this gets its own factorisation
+
+
+def frequency_clusters(freqs, span_oct=CLUSTER_OCTAVES):
     """Group sorted frequencies into clusters no wider than span_oct octaves."""
     out, cur = [], []
     for f in sorted(freqs):
@@ -175,8 +179,9 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
               workers: int | None = None, probes=(), method: str = "auto") -> SweepResult:
     """probes: list of fem.probes.ProbeSpec, sampled at every frequency (drive-independent).
 
-    method: "direct" = one LU per frequency; "cluster" = one LU per half-octave cluster,
-    members solved by LU-preconditioned GMRES (same accuracy, several times faster);
+    method: "direct" = one LU per frequency; "cluster" = one factorisation per CLUSTER_OCTAVES group at its
+    geometric centre, every member solved by GMRES preconditioned with it (the same accuracy; a factorisation costs
+    as much as hundreds of preconditioned solves, so few factorisations is what makes a sweep fast);
     "auto" = cluster when there are enough frequencies to benefit."""
     from .probes import build_probe_operator
     srcs = model.sources
@@ -229,18 +234,10 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     elif model.ndofs > 150_000:
         workers = 1   # each live CPU factorisation of a big mesh takes many GB of RAM
     if method == "auto":
-        method = "cluster" if len(all_f) >= 8 else "direct"
-    clusters = frequency_clusters(all_f, 0.5) if method == "cluster" else [[float(f)] for f in all_f]
-    # split the biggest clusters so every worker has something to do
-    while method == "cluster" and len(clusters) < workers and max(len(c) for c in clusters) > 3:
-        big = max(range(len(clusters)), key=lambda i: len(clusters[i]))
-        c = clusters.pop(big)
-        clusters[big:big] = [c[:len(c) // 2], c[len(c) // 2:]]
+        method = "cluster" if len(all_f) >= 4 else "direct"
+    clusters = frequency_clusters(all_f) if method == "cluster" else [[float(f)] for f in all_f]
     stats = {"factorisations": 0, "gmres_iterations": 0}
     done = [0]
-    log.info("solving %d frequencies (%.1f-%.1f Hz) in %d groups on %s, %d worker threads",
-             len(all_f), all_f[0], all_f[-1], len(clusters), "the GPU" if gpu else "the CPU", workers)
-
     def task(cluster):
         out = []
         if len(cluster) == 1:
@@ -253,20 +250,39 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
         lu = model.factor(fc)
         stats["factorisations"] += 1
         tl0 = time.time() - t0
-        where = "GPU" if type(lu).__name__ == "GpuLU" else "CPU"
+        where = "GPU" if "GpuLU" in (type(lu).__name__, type(getattr(lu, "inner", None)).__name__) else "CPU"
         log.info("factorised at %.1f Hz on the %s in %.2f s; solving %d frequencies %.1f-%.1f Hz",
                  fc, where, tl0, len(cluster), cluster[0], cluster[-1])
-        its = []
-        for f in cluster:
+        its = {}
+
+        def member(f):
             P, tl, it = model.solve_unit_fields_precond(f, lu)
+            if it > REFACTOR_ITERS * max(1, len(model.sources)):   # too far from the factorisation: its own one
+                P, tl2 = model.solve_unit_fields(f)
+                stats["factorisations"] += 1
+                tl += tl2
             stats["gmres_iterations"] += it
-            its.append(it)
-            out.append((f, tl + tl0 / len(cluster), post(f, P)))
+            its[f] = it
+            return f, tl + tl0 / len(cluster), post(f, P)
+        # the members share the factorisation and run in parallel (the sparse solves release the GIL)
+        inner = max(1, min(len(cluster), workers_inner))
+        if inner > 1:
+            with ThreadPoolExecutor(max_workers=inner) as ex2:
+                out = list(ex2.map(member, cluster))
+        else:
+            out = [member(f) for f in cluster]
         if hasattr(lu, "free"):
             lu.free()
         log.info("group %.1f-%.1f Hz done: GMRES %s iterations", cluster[0], cluster[-1],
-                 "/".join(str(i) for i in its))
+                 "/".join(str(its[f]) for f in cluster))
         return out
+
+    workers_outer = max(1, min(workers, len(clusters)))
+    workers_inner = max(1, workers // workers_outer)
+    workers = workers_outer
+    log.info("solving %d frequencies (%.1f-%.1f Hz) in %d groups on %s, %d x %d worker threads",
+             len(all_f), all_f[0], all_f[-1], len(clusters), "the GPU" if gpu else "the CPU", workers_outer,
+             workers_inner)
 
     t_lu = t_ff = 0.0  # summed over threads (CPU-ish seconds)
     with ThreadPoolExecutor(max_workers=workers) as ex:

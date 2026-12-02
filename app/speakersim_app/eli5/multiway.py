@@ -15,7 +15,7 @@ NEW = [
     ("xo:crossover", "Crossover", "Splits the music into a low part for the woofers and a high part for the tweeter."),
     ("xo:drivers", "Channel drivers", "Which drivers belong to this crossover channel."),
     ("xo:wiring", "Channel wiring", "How the drivers in one channel connect: parallel or series."),
-    ("sweep:fem_fmax", "3D solver up to", "The highest frequency the full 3D simulation covers. A fast analytic model takes over above it."),
+    ("sweep:fem_fmax", "3D FEM solver up to", "The highest frequency the full 3D simulation covers. Faster solvers take over above it (Solvers card)."),
 ]
 for key, title, plain in NEW:
     if key not in T:
@@ -163,7 +163,7 @@ With more than one driver in a channel, this sets how they connect to that ampli
 
 The impedance graph shows the channel's total as a thicker line: that is what the amplifier has to drive.
 """),
-    "sweep:fem_fmax": ("Highest frequency for the full 3D solver; a fast analytic model covers the rest.", """
+    "sweep:fem_fmax": ("Highest frequency for the full 3D solver; faster solvers (1D model, BEM, baffled piston) cover the rest.", """
 ## In plain words
 The full 3D simulation (FEM) is very accurate, but the work grows roughly with the **cube of the frequency**: doubling the top frequency means about 8× the mesh and time. Running a tweeter's range to 20 kHz in 3D can take hours and lots of memory.
 
@@ -173,7 +173,9 @@ So SimCaste is a **hybrid**:
 - Around the cut-over the two are **blended smoothly**.
 
 ## Choosing a value
-- **1000 Hz** (default): covers the bass, the port and the box's main resonances. A 2-way bookshelf runs in a minute or two.
+- **Automatic** (default): chosen from the box type, leaning fast. **250 Hz** for sealed and ported boxes (nearly everything they do happens below it), **400 Hz** for bandpass, **500 Hz** for transmission lines and para-flex (their line resonances sit in the low midrange, and only the 3D solver sees them).
+- **1000 Hz**: also the upper bass and the box's higher internal resonances and port pipe resonances. Roughly 8× the time of 500 Hz and 60× the time of 250 Hz.
+- Above the cut-over the box's insides, the port and line output, and box damping are not included: if a curve looks suspiciously smooth up there, that's why.
 - **2000 Hz**: 3D through a typical 2 kHz crossover. Roughly 8-10× the time and memory.
 - **Higher (4-8 kHz)**: slower again, and needs a lot of memory for big boxes.
 - **0 = everything**: 3D all the way to the top of the sweep. Accurate but long: the "long painful sim".

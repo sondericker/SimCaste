@@ -144,7 +144,7 @@ def build_air_mesh(m, placements: list[DriverPlacement], settings: MeshSettings,
                                                     target_reduction=1 - target_tris / len(faces), agg=5)
 
     bmin, bmax = verts.min(axis=0), verts.max(axis=0)
-    domain = domain or Domain.around(bmin, bmax)
+    domain = domain or Domain.around(bmin, bmax, settings.domain_margin + settings.pml_thickness)
     tags = _tag_piston_tris(verts, faces, placements, pitch)
     return _netgen_volume(verts, faces, tags, placements, domain, settings,
                           info={"route": "stl-voxel", "pitch": pitch, "surface_tris": int(len(faces)),
@@ -204,6 +204,8 @@ def _netgen_volume(verts, faces, tags, placements, domain, settings, info):
     ng.SetMaxHDomain([h])
     ng.GenerateVolumeMesh(maxh=h)
     mesh = from_netgen(ng, domain.center, domain.radius, info=info)
+    if settings.pml_thickness:
+        mesh.info["pml"] = (domain.radius - settings.pml_thickness, settings.pml_thickness)
     for i, pl in enumerate(placements):
         if mesh.tag_area(f"cone_front_{i}") == 0:
             raise ValueError(f"Driver '{pl.label}': piston front face not found in repaired surface")

@@ -37,7 +37,7 @@ WOOD = "#3a3a40"
 
 
 # ====================================================================== real graphs
-def make_graphs():
+def make_graphs(only=None):
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -94,6 +94,19 @@ def make_graphs():
         view.close()
         return base
 
+    def modes_session():
+        """The bundled examples carry no box resonances: compute them for a working copy of the sealed example
+        (the example file itself is not changed)."""
+        from speakersim.project import pipeline
+        doc = ProjectDocument.open(EX / "sealed_10" / "sealed_10.ssim")
+        p = doc.project
+        p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave, p.sweep.fem_fmax = 40.0, 1400.0, 3, 0
+        p.sweep.engines = {"preset": "fast", "modes": {"on": True, "fmax": 1400.0, "count": 8}}
+        rec = pipeline.run(doc, name="Box resonances")
+        s = AnalysisSession()
+        s.set_document(doc, rec.id)
+        return s
+
     def grab_surface(s, gd):
         """3D landscapes: the panel (controls + note) with the VTK render composited in."""
         from PySide6.QtGui import QImage, QPainter
@@ -103,6 +116,10 @@ def make_graphs():
         panel.set_graph(gd.id)
         QTest.qWait(1500)
         view = panel.stack.currentWidget()
+        if gd.id == "modes":           # a resonance with a clear pattern, held still at its peak
+            view.play.setChecked(True)
+            view.mode.setCurrentIndex(min(2, view.mode.count() - 1))
+            QTest.qWait(600)
         view.plotter.render(); QTest.qWait(300)
         base = panel.grab().toImage()
         arr = np.ascontiguousarray(view.plotter.screenshot(return_img=True)[:, :, :3])
@@ -119,6 +136,23 @@ def make_graphs():
     def go():
         try:
             for gd in CATALOG:
+                if only and gd.id not in only:
+                    continue
+                if gd.needs == "modes":
+                    s = modes_session()
+                    name = "sealed_10 (computed)"
+                    panel = GraphPanel(s, gd.id)
+                    panel.resize(980, 640); panel.show(); panel.set_graph(gd.id)
+                    QTest.qWait(1500)
+                    view = panel.stack.currentWidget()
+                    view.mode.setCurrentIndex(min(2, view.mode.count() - 1))
+                    view.play.setChecked(True)
+                    QTest.qWait(800)
+                    panel.close()
+                    img = grab_surface(s, gd)
+                    img.scaledToWidth(W, Qt.SmoothTransformation).save(str(OUT / f"graph_{gd.id}.png"))
+                    print(f"wrote graph_{gd.id}.png  ({name})")
+                    continue
                 # directivity needs the widest band to show beaming: prefer the 800 Hz para-flex mid
                 order = (["paraflex_mid"] + EXAMPLE_ORDER) if gd.category == "Directivity" or \
                     gd.id in ("balloon", "hmap3d", "vmap3d") else EXAMPLE_ORDER
@@ -860,4 +894,4 @@ if __name__ == "__main__":
     if what in ("all", "concepts"):
         make_concepts()
     if what in ("all", "graphs"):
-        make_graphs()
+        make_graphs(sys.argv[2:] or None)        # e.g. make_help_images.py graphs modes field

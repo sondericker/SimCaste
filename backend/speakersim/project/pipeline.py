@@ -96,6 +96,9 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     settings = replace(p.mesh)
     # the mesh resolves exactly the frequencies the 3D solver is asked for (fineness = elements per wavelength)
     settings.f_max = fem_top(p)
+    from ..fem.exterior import margins
+    from .engines import exterior
+    settings.domain_margin, settings.pml_thickness = margins(exterior(p), settings.h_max)
     progress("geometry", 0.0, f"building {enc.kind} geometry")
     kind, geo = enclosure_geometry(doc, placements)
     if kind == "none":
@@ -210,11 +213,15 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                  dm["fill_volume"] * 1e3)
     progress("assemble", 0.0, "assembling FEM matrices")
     ta = time.time()
+    from . import engines
+    ext = engines.exterior(p)
     model = FEMModel(mesh, [Source(pl, d, i) for i, (pl, d) in enumerate(zip(placements, drivers))],
                      order=p.sweep.order, boundary_losses=p.sweep.boundary_losses,
-                     lining=damping.lining_spec(p))
-    log.info("assembled the FEM system in %.1f s: %s unknowns%s", time.time() - ta, f"{model.ndofs:,}",
-             ", with boundary-layer losses" if p.sweep.boundary_losses else "")
+                     lining=damping.lining_spec(p), exterior=ext, f_top=fem_top(p))
+    from ..fem.exterior import EXTERIORS
+    log.info("assembled the FEM system in %.1f s: %s unknowns%s; outside air: %s", time.time() - ta,
+             f"{model.ndofs:,}", ", with boundary-layer losses" if p.sweep.boundary_losses else "",
+             EXTERIORS[ext].lower() + (f" (spherical harmonics to order {model.dtn_L})" if ext == "dtn" else ""))
     if solver == "gpu":
         from ..fem import gpu
         st = gpu.status()
@@ -231,26 +238,48 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     cut = float(getattr(p.sweep, "fem_fmax", 0) or 0)
     hybrid = cut > 0 and freqs[-1] > cut * HYBRID_BLEND
     f_fem = freqs[freqs <= cut * HYBRID_BLEND] if hybrid else freqs
+    if not len(f_fem):              # the whole sweep lies above the cut-over: one 3D frequency anchors the blend
+        f_fem = freqs[:1]
 
     def on_freq(n, total, f):
         progress("solve", n / total, f"{n}/{total} frequencies ({f:.1f} Hz)")
 
     progress("solve", 0.0, f"solving {len(f_fem)} frequencies in 3D"
-             + (f" (analytic driver-on-baffle model above {cut:.0f} Hz)" if hybrid else ""))
+             + (f" (other solvers above {cut:.0f} Hz)" if hybrid else ""))
     snaps = [x for x in (p.sweep.snap_freqs or default_snap_freqs(f_fem, nverts=len(mesh.points),
                                                                     nsrc=len(placements))) if x <= f_fem[-1]]
     sweep = run_sweep(model, f_fem, obs, snap_freqs=snaps, progress=on_freq, workers=workers,
                       probes=probes_for(p))
+    eng = engines.plan(p, lib)
     if hybrid:
-        sweep = _add_analytic(sweep, freqs, cut, placements, obs, mesh)
+        def on_bem(n, total, f):
+            progress("solve", 1.0, f"BEM radiation {n}/{total} ({f:.0f} Hz)")
+        sweep = engines.extend(sweep, freqs, p, placements, obs, mesh, progress=on_bem)
+    modes = None
+    if eng["modes"]["on"]:
+        from ..fem.modes import find_modes
+        f_lo = max(float(p.sweep.f_min), 10.0)
+        f_hi = min(float(eng["modes"]["fmax"]), fem_top(p))
+        progress("solve", 1.0, "finding the box resonances")
+        log.info("finding box resonances (eigenmodes) from %.0f to %.0f Hz...", f_lo, f_hi)
+        try:
+            modes = find_modes(model, f_lo, f_hi, engines.inside_mask(p, mesh), count=eng["modes"]["count"],
+                               describe=lambda sh: engines.describe_mode(p, mesh, sh))
+            for k, (fm, qm, wm) in enumerate(zip(modes.freqs, modes.q, modes.where)):
+                log.info("  resonance %d: %.1f Hz, Q %.1f, %s", k + 1, fm, qm, wm)
+        except Exception as e:  # noqa: BLE001 - a failed mode search never loses the run
+            log.warning("the box resonance search failed (%s: %s); the run is kept without it", type(e).__name__, e)
     log.info("storing results")
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")
     sweep.save(doc.results_dir(rec.id))
+    if modes is not None:
+        modes.save(doc.results_dir(rec.id) / "modes.npz")
     mesh.save(doc.results_dir(rec.id) / "mesh.npz")
     rec.mesh_summary = _jsonable(mesh.summary())
     rec.timings = _jsonable({"fem_freqs": len(f_fem), "analytic_freqs": 0,   # (hybrid runs overwrite these)
-                             **sweep.timings, "wall_s": time.time() - t0})
+                             **sweep.timings, "exterior": ext, "modes": int(len(modes.freqs)) if modes else 0,
+                             "wall_s": time.time() - t0})
     snap = p.to_dict()
     snap.pop("runs", None)
     rec.snapshot = snap
@@ -420,4 +449,13 @@ def analyze_run(doc: ProjectDocument, run_id: str, opts=None, lib: DriverLibrary
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     labels = [i.label for i in snap.drivers]
     drivers = [lib.get(i.driver_id) for i in snap.drivers]
-    return res, analyze(res, drivers, labels, opts)
+    A = analyze(res, drivers, labels, opts)
+    mp = doc.results_dir(run_id) / "modes.npz"
+    if mp.exists():                 # box resonances found by the eigenmode engine (shapes are loaded by the 3D view)
+        from ..fem.modes import ModeSet
+        try:
+            ms = ModeSet.load(mp)
+            A["modes"] = {"freqs": ms.freqs, "q": ms.q, "where": ms.where, "path": str(mp)}
+        except Exception:  # noqa: BLE001
+            pass
+    return res, A

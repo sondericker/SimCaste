@@ -301,7 +301,11 @@ class MainWindow(QMainWindow):
     def preferences(self):
         from .panels.preferences import PreferencesDialog
         dlg = PreferencesDialog(self, self.doc.project if getattr(self, "doc", None) else None)
-        if dlg.exec() and dlg.applied_to_project:
+        if not dlg.exec():
+            return
+        if dlg.units_changed:
+            self._set_units(self.settings.value("units", "in"))
+        if dlg.applied_to_project:
             self._sim_settings_changed("sweep")
             self.simulate.refresh()
 
@@ -349,12 +353,7 @@ class MainWindow(QMainWindow):
     def _build_statusbar(self):
         sb = self.statusBar()
         self.sb_info = QLabel(""); sb.addWidget(self.sb_info, 1)
-        lab = QLabel("Units"); lab.setObjectName("dim")
-        self.units_combo = QComboBox(); self.units_combo.addItems(["in", "mm", "cm"])
-        from .explain import tag as _tag
-        _tag(self.units_combo, "view:units")
-        self.units_combo.currentTextChanged.connect(self._set_units)
-        sb.addPermanentWidget(lab); sb.addPermanentWidget(self.units_combo)
+        # units are a preference now: Settings ▸ General
 
     # ------------------------------------------------------------------ settings
     def _restore_window(self):
@@ -370,11 +369,12 @@ class MainWindow(QMainWindow):
         self.restoreState(self._default_state)
 
     def _set_units(self, u):
+        """Show lengths in `u` (Settings ▸ General). Display only: the project's geometry is stored in metres."""
         if self.doc and self.doc.project.units != u:
             self.doc.project.units = u
-            self.settings.setValue("units", u)
-            self._mark_dirty()
-            self._on_tree_select(*(self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else (None, None)))
+            self._refresh_all()
+            cur = self.tree.currentItem()
+            self._on_tree_select(*(cur.data(0, Qt.UserRole) if cur else (None, None)))   # rebuild Properties
 
     # ------------------------------------------------------------------ documents
     def _confirm_discard(self) -> bool:
@@ -391,9 +391,7 @@ class MainWindow(QMainWindow):
             self.doc.close()
         self.doc = doc
         self.dirty = dirty
-        self.units_combo.blockSignals(True)
-        self.units_combo.setCurrentText(doc.project.units)
-        self.units_combo.blockSignals(False)
+        doc.project.units = self.settings.value("units", "in")   # the user's units (Settings), whatever it was saved in
         self._refresh_all(reset_camera=True)
         self._reset_history()
         from speakersim.project import preflight
@@ -1167,6 +1165,8 @@ class MainWindow(QMainWindow):
         self.simulate._update_ready()
         if getattr(self.simulate, "_blocked", False):   # e.g. too big for this computer's memory: the page says why
             return
+        if not self._confirm_long(getattr(self.simulate, "_est_total", None)):
+            return
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
         self.log_panel.append("INFO", f"starting simulation of '{p.name}'")
         from .panels.preferences import solver_choice
@@ -1174,6 +1174,30 @@ class MainWindow(QMainWindow):
         self.simulate.run_started("Starting the simulation…")
         self.simulate.console_line("INFO", f"starting '{p.name}' ({'NVIDIA GPU' if solver == 'gpu' else 'CPU'} solver)")
         self.runner.start(self.doc, solver=solver)
+
+    def _confirm_long(self, seconds, runs=1) -> bool:
+        """Ask before starting a job expected to take more than 15 minutes (estimate.LONG_RUN_S)."""
+        from speakersim.project import estimate as est
+        if not seconds or seconds * runs <= est.LONG_RUN_S:
+            return True
+        total = est.fmt_duration(seconds * runs)
+        what = f"These {runs} simulations are" if runs > 1 else "This simulation is"
+        cut = float(getattr(self.doc.project.sweep, "fem_fmax", 0) or 0)
+        now = f"{cut:.0f} Hz" if cut else "everything"
+        tips = [f"lower <b>3D FEM solver up to</b> (now {now}). The time grows roughly with its cube: halving it makes "
+                "the run about 8 times faster",
+                "choose a coarser <b>Mesh quality</b>", "use fewer <b>points per octave</b>"]
+        if runs > 1:
+            tips.append("sweep fewer values")
+        box = QMessageBox(QMessageBox.Warning, "Long simulation",
+                          f"<b>{what} expected to take about {total}.</b><br><br>To make it faster, on the Simulate "
+                          "page:<ul>" + "".join(f"<li>{t}</li>" for t in tips) + "</ul>"
+                          "You can keep using SimCaste while it runs, and cancel it at any time.", parent=self)
+        run = box.addButton("Run anyway", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancel", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() is run
 
     def parameter_sweep(self):
         if self.runner.running:
@@ -1190,6 +1214,8 @@ class MainWindow(QMainWindow):
             return
         path, label, vals, names = dlg.selection()
         self.set_mode("simulate")
+        if not self._confirm_long(getattr(self.simulate, "_est_total", None) or last, runs=len(vals)):
+            return
         self.a_run.setEnabled(False); self.a_cancel.setEnabled(True)
         from .panels.preferences import solver_choice
         solver = solver_choice()

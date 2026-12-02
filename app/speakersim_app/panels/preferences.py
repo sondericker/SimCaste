@@ -8,15 +8,38 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
 from .. import theme
 from ..theme import COMPANY, PRODUCT
 
-DEFAULT_FEM_FMAX = 1000.0
+DEFAULT_FEM_FMAX = 250.0
+UNITS = [("in", "Inches (in)"), ("mm", "Millimetres (mm)"), ("cm", "Centimetres (cm)")]
 
 
-def fem_fmax_default() -> float:
-    """The cut-over new projects start with (Hz; 0 = 3D solver over the whole range)."""
+def fem_fmax_auto() -> bool:
+    """Settings > Simulation: pick the cut-over from the box type (default on)."""
+    s = QSettings(COMPANY, PRODUCT)
+    if not s.value("sim/fem_fmax_v2"):
+        # the default moved from 1000 Hz to automatic / 250 Hz (2026-12-02); Settings used to store the old default
+        # on every OK, so start everyone once from the new one
+        s.setValue("sim/fem_fmax", DEFAULT_FEM_FMAX)
+        s.setValue("sim/fem_fmax_v2", True)
+    v = s.value("sim/fem_fmax_auto", True)
+    return v is True or str(v).lower() in ("true", "1", "yes")
+
+
+def fem_fmax_default(project=None) -> float:
+    """The cut-over a design starts with (Hz; 0 = 3D solver over the whole range): automatic from the box type
+    (speakersim.project.estimate.auto_fem_fmax) unless the user fixed a value in Settings."""
+    if fem_fmax_auto():
+        from speakersim.project.estimate import auto_fem_fmax
+        return auto_fem_fmax(project)
+    s = QSettings(COMPANY, PRODUCT)
     try:
-        return float(QSettings(COMPANY, PRODUCT).value("sim/fem_fmax", DEFAULT_FEM_FMAX))
+        return float(s.value("sim/fem_fmax", DEFAULT_FEM_FMAX))
     except (TypeError, ValueError):
         return DEFAULT_FEM_FMAX
+
+
+def units_preference() -> str:
+    u = QSettings(COMPANY, PRODUCT).value("units", "in")
+    return u if u in dict(UNITS) else "in"
 
 
 def gpu_preference() -> bool:
@@ -45,10 +68,24 @@ class PreferencesDialog(QDialog):
         self.applied_to_project = False
         self.setMinimumWidth(620)
         outer = QVBoxLayout(self)
-        from PySide6.QtWidgets import QTabWidget, QWidget
+        from PySide6.QtWidgets import QComboBox, QTabWidget, QWidget
+        self.units_changed = False
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs)
         gen = QWidget(); gv = QVBoxLayout(gen)
+        uf = QFormLayout()
+        self.units = QComboBox()
+        for k, txt in UNITS:
+            self.units.addItem(txt, k)
+        self.units.setCurrentIndex(max(self.units.findData(units_preference()), 0))
+        self.units.setToolTip("Units for every length SimCaste shows")
+        uf.addRow("Units", self.units)
+        gv.addLayout(uf)
+        unote = QLabel("Box sizes, port lengths, driver positions and distances are shown in these units everywhere. "
+                       "Results never change: the simulation always works in metres.")
+        unote.setWordWrap(True); unote.setStyleSheet(f"color:{theme.current().text_dim}")
+        gv.addWidget(unote)
+        gv.addSpacing(10)
         from ..explain import eli5_flash_enabled
         self.flash_cb = QCheckBox("Flash the ELI5 button when something you pick can be explained")
         self.flash_cb.setChecked(eli5_flash_enabled())
@@ -59,22 +96,37 @@ class PreferencesDialog(QDialog):
         gv.addWidget(fnote)
         gv.addStretch(1)
         sim = QWidget(); v = QVBoxLayout(sim)
-        self.tabs.addTab(sim, "Simulation")
         self.tabs.addTab(gen, "General")
+        self.tabs.addTab(sim, "Simulation")
         from ..measure.audio_settings import AudioSettings
         self.audio = AudioSettings()
         self.tabs.addTab(self.audio, "Audio interface")
         form = QFormLayout()
+        self.auto_cut = QCheckBox("Choose automatically from the box type (recommended)")
+        self.auto_cut.setChecked(fem_fmax_auto())
+        self.auto_cut.setToolTip("Sealed/ported 250 Hz, bandpass 400 Hz, lines 500 Hz")
+        form.addRow(self.auto_cut)
         self.cut = QDoubleSpinBox(); self.cut.setRange(0, 20000); self.cut.setDecimals(0); self.cut.setSingleStep(250)
         self.cut.setSuffix(" Hz"); self.cut.setSpecialValueText("everything (slow)")
-        self.cut.setValue(fem_fmax_default())
+        s0 = QSettings(COMPANY, PRODUCT)
+        fem_fmax_auto()
+        self.cut.setValue(float(s0.value("sim/fem_fmax", DEFAULT_FEM_FMAX)))
+        self.cut.setEnabled(not self.auto_cut.isChecked())
+        self.auto_cut.toggled.connect(lambda on: self.cut.setEnabled(not on))
         self.cut.setToolTip("Above this the fast analytic model takes over")
-        form.addRow("3D solver up to", self.cut)
+        form.addRow("3D FEM solver up to", self.cut)
         v.addLayout(form)
+        anote = QLabel("Automatic: sealed and ported boxes 250 Hz (nearly everything they do is below it); "
+                       "bandpass 400 Hz; transmission lines and para-flex 500 Hz (their line resonances sit in the "
+                       "low midrange). Untick to use one fixed value for every design.")
+        anote.setWordWrap(True); anote.setStyleSheet(f"color:{theme.current().text_dim}")
+        v.addWidget(anote)
+        v.addSpacing(6)
         note = QLabel(
             "SimCaste is a hybrid solver. Below this frequency the full 3D (FEM) simulation is used: it captures "
-            "the box, port, line and room exactly. Above it, a fast analytic model takes over (each driver as a "
-            "piston on its baffle, with edge diffraction). The two are blended smoothly across the cut-over.\n\n"
+            "the box, port, line and room exactly. Above it, faster solvers take over (the 1D box & line model "
+            "inside the box; BEM or a baffled piston for the sound outside), blended smoothly across the cut-over. "
+            "Choose them per project on the Simulate page's Solvers card.\n\n"
             "Raise it, or set it to 0 for “everything”, to run the 3D solver higher. It is more accurate "
             "but the run time and memory grow roughly with the frequency cubed: a 20 kHz 3D run can take hours.")
         note.setWordWrap(True); note.setStyleSheet(f"color:{theme.current().text_dim}")
@@ -108,11 +160,17 @@ class PreferencesDialog(QDialog):
         from ..explain import tag
         tag(self.cut, "sweep:fem_fmax")
         tag(self.gpu_cb, "sim:gpu")
+        tag(self.units, "view:units")
 
     def _ok(self):
-        val = float(self.cut.value())
-        QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax", val)
+        QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax_auto", self.auto_cut.isChecked())
+        QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax", float(self.cut.value()))
+        QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax_v2", True)
+        val = fem_fmax_default(self.project)
         QSettings(COMPANY, PRODUCT).setValue("ui/eli5_flash", self.flash_cb.isChecked())
+        u = self.units.currentData()
+        self.units_changed = u != units_preference()
+        QSettings(COMPANY, PRODUCT).setValue("units", u)
         if self.gpu_cb.isEnabled():
             QSettings(COMPANY, PRODUCT).setValue("sim/gpu", self.gpu_cb.isChecked())
         self.audio.save()

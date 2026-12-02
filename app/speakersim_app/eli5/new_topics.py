@@ -163,7 +163,7 @@ related("view:graph_menu", "tool:mark", "act:report")
 
 add("view:units", "Length units shown everywhere: in, mm or cm. The engine always works in metres.", """
 ## In plain words
-Choose the units for every length SimCaste shows you: box sizes, port lengths, distances.
+Choose the units for every length SimCaste shows you: box sizes, port lengths, distances. Set them in **Settings… ▸ General**; they apply everywhere, to every project you open.
 
 ## Good to know
 - The simulation always works in SI units (metres) internally, so changing units never changes a result.
