@@ -83,6 +83,10 @@ if sys.platform == "darwin":
                  bundle_identifier="com.subcastesound.simcaste",
                  info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.1.1",
                              "NSHighResolutionCapable": True,
+                             # oldest macOS the bundled binaries load on (PySide6 6.12's bindings need 26); on older
+                             # systems Finder then says so instead of the app silently dying with no window.
+                             # tools/build_macos.sh fails the build if any bundled file needs a newer macOS.
+                             "LSMinimumSystemVersion": "26.0",
                              # measurements record the microphone: without this text macOS silently gives no input
                              "NSMicrophoneUsageDescription": "SimCaste records your measurement microphone to measure "
                                                              "loudspeakers (MLS impulse response measurements).",
