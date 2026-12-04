@@ -37,3 +37,32 @@ def test_3d_graph_draws(example, gid):
         view.freq.setValue(500); view._phase_moved(90)
         assert view.phase_label.text().startswith("90°")
     p.close()
+
+
+def test_3d_view_has_cube_and_keeps_its_camera():
+    """The analysis 3D views carry the view cube, and come back with the same orientation and zoom after the
+    panel shows something else."""
+    import numpy as np
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim.project.io import ProjectDocument
+    from speakersim_app.analysis.graph_panel import GraphPanel
+    from speakersim_app.analysis.session import AnalysisSession
+    s = AnalysisSession()
+    s.set_document(ProjectDocument.open(EX / "ported_12" / "ported_12.ssim"))
+    p = GraphPanel(s, "field")
+    p.resize(800, 600)
+    p.show()
+    p.set_graph("field")
+    view = p.stack.currentWidget()
+    assert view.cube is not None
+    view._look((1, 1, 1))
+    view._turn("left")
+    view.plotter.camera.zoom(1.6)
+    before = [np.array(v) for v in view.plotter.camera_position]
+    p.set_graph("spl")
+    p.set_graph("field")
+    after = [np.array(v) for v in p.stack.currentWidget().plotter.camera_position]
+    assert all(np.allclose(a, b, atol=1e-6) for a, b in zip(before, after))
+    p.close()

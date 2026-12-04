@@ -331,7 +331,8 @@ class GraphPanel(QFrame):
         while self.stack.count():
             old = self.stack.widget(0)
             self.stack.removeWidget(old)
-            if hasattr(old, "plotter"):  # release the VTK render window
+            if hasattr(old, "plotter"):  # release the VTK render window (remembering its camera first)
+                old.save_camera() if hasattr(old, "save_camera") else None
                 old.timer.stop() if hasattr(old, "timer") else None
                 old.plotter.close()
             old.deleteLater()

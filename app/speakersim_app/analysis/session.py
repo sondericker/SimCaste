@@ -51,11 +51,13 @@ class AnalysisSession(QObject):
         self.markers: list[dict] = []  # {graph, label, x, y, curve}
         self.hidden: set[str] = set()  # trace keys hidden on EVERY graph (see GraphPanel._trace_key)
         self._cache: dict = {}
+        self.cameras: dict = {}  # 3D analysis views: camera per kind of view, kept while the user is elsewhere
 
     # ------------------------------------------------------------------ setup
     def set_document(self, doc, run_id=None):
         if doc is not self.doc:
             self.hidden.clear()      # hidden traces belong to one project
+            self.cameras = {}        # remembered 3D view cameras too (another box)
         self.doc = doc
         self._cache.clear()
         runs = [r.id for r in doc.project.runs] if doc else []

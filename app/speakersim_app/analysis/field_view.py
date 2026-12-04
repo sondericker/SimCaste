@@ -46,6 +46,61 @@ class _Base(QWidget):
         t = theme.current()
         self.plotter.set_background(t.view_bottom, top=t.view_top)
         self.plotter.enable_anti_aliasing("ssaa")
+        from ..viewport.viewcube import ViewCube
+        self.cube = ViewCube(self.plotter, self._look, self._turn)
+
+    # ------------------------------------------------------------------ camera: view cube + memory
+    def cam_key(self):
+        """Which remembered camera this view uses (one per kind of 3D view)."""
+        return type(self).__name__
+
+    def _look(self, direction, up=(0, 1, 0), zoom=1.0):
+        """Look at the scene from `direction` (the view cube's faces, edges and corners)."""
+        b = self.plotter.bounds
+        c = np.array([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2])
+        d = np.asarray(direction, float)
+        d /= np.linalg.norm(d)
+        self.plotter.camera_position = [tuple(c + d), tuple(c), tuple(up)]
+        self.plotter.reset_camera()
+        self.plotter.camera.zoom(zoom)
+        self.plotter.render()
+
+    def _turn(self, kind):
+        from ..viewport.viewcube import turn_camera
+        turn_camera(self.plotter.camera, kind)
+        self.plotter.renderer.ResetCameraClippingRange()
+        self.plotter.render()
+
+    def save_camera(self):
+        """Remember the orientation and zoom, so the view comes back the same when the user returns to it."""
+        if not getattr(self, "_cam_ready", False):
+            return
+        try:
+            cam = self.plotter.camera
+            store = self.session.__dict__.setdefault("cameras", {})
+            store[self.cam_key()] = (list(map(tuple, self.plotter.camera_position)), cam.parallel_projection,
+                                     cam.parallel_scale, cam.view_angle)
+        except Exception:  # noqa: BLE001  (the render window may already be gone)
+            pass
+
+    def _first_camera(self, default):
+        """Set the camera the first time the scene is drawn: the remembered one if there is one, else default()."""
+        saved = getattr(self.session, "cameras", {}).get(self.cam_key())
+        if saved:
+            pos, par, scale, angle = saved
+            self.plotter.camera_position = pos
+            cam = self.plotter.camera
+            cam.parallel_projection = par
+            cam.parallel_scale = scale
+            cam.view_angle = angle
+            self.plotter.renderer.ResetCameraClippingRange()
+        else:
+            default()
+        self._cam_ready = True
+
+    def hideEvent(self, e):
+        self.save_camera()
+        super().hideEvent(e)
 
     def _label(self, txt):
         lab = QLabel(txt)
@@ -53,6 +108,7 @@ class _Base(QWidget):
         self.bar.addWidget(lab)
 
     def closeEvent(self, e):
+        self.save_camera()
         self.plotter.close()
         super().closeEvent(e)
 
@@ -237,10 +293,12 @@ class FieldView(_Base):
             self.plotter.add_mesh(moving, color=theme.BRAND_RED, name=f"cone{k}", smooth_shading=True)
             self._cones.append((moving, np.asarray(pd.points).copy(), axv, j))
         if not hasattr(self, "_cam_set"):
-            self.plotter.camera_position = [tuple(np.array(self.grid.center) + np.array([2.6, 1.6, 3.2])),
-                                            tuple(self.grid.center), (0, 1, 0)]
-            self.plotter.reset_camera()
-            self.plotter.camera.zoom(1.5)
+            def default():
+                self.plotter.camera_position = [tuple(np.array(self.grid.center) + np.array([2.6, 1.6, 3.2])),
+                                                tuple(self.grid.center), (0, 1, 0)]
+                self.plotter.reset_camera()
+                self.plotter.camera.zoom(1.5)
+            self._first_camera(default)
             self._cam_set = True
         self.info.setText(f"max {20 * np.log10(np.abs(pc).max() / 20e-6):.0f} dB SPL in plane")
         self._apply_phase(render=False)
@@ -396,9 +454,11 @@ class BalloonView(_Base):
                               color="#ffffff", opacity=0.6, name="axis")
         self.flab.setText(f"{self.f[j]:.0f} Hz")
         if not hasattr(self, "_cam"):
-            self.plotter.camera_position = [(2.4, 1.6, 3.0), (0, 0, 0), (0, 1, 0)]
-            self.plotter.reset_camera()
-            self.plotter.camera.zoom(1.35)
+            def default():
+                self.plotter.camera_position = [(2.4, 1.6, 3.0), (0, 0, 0), (0, 1, 0)]
+                self.plotter.reset_camera()
+                self.plotter.camera.zoom(1.35)
+            self._first_camera(default)
             self._cam = True
         self.plotter.render()
 
@@ -500,7 +560,11 @@ class SurfaceView(_Base):
                 except Exception:  # noqa: BLE001
                     pass
         self._axes(sp, f, y)
-        if reset_camera or not hasattr(self, "_cam_set"):
+        if not hasattr(self, "_cam_set"):
+            self._first_camera(self._reset_view)
+            self._cam_set = True
+            pl.render()
+        elif reset_camera:
             self._reset_view()
         else:
             pl.render()
@@ -672,6 +736,9 @@ class ModeView(_Base):
                 from ..viewport.lighting import CABINET
                 self.plotter.add_mesh(pv.PolyData(self.mesh.points, faces), color=t.enclosure, opacity=0.18,
                                       name="wall", smooth_shading=False, **CABINET)
+        if getattr(self, "_cam_plane", None) is None and getattr(self.session, "cameras", {}).get(self.cam_key()):
+            self._first_camera(lambda: None)
+            self._cam_plane = ax
         if getattr(self, "_cam_plane", None) != ax:
             # look at the section plane, a little from the side so the box still reads as 3D
             c = 0.5 * (self._wall_lo + self._wall_hi)
@@ -682,6 +749,7 @@ class ModeView(_Base):
             self.plotter.reset_camera()
             self.plotter.camera.zoom(1.25)
             self._cam_plane = ax
+            self._cam_ready = True
         f, q, wh = self.ms.freqs[k], self.ms.q[k], self.ms.where[k]
         ring = "rings for a long time" if q > 50 else ("rings clearly" if q > 10 else "is well damped")
         self.info.setText(f"Resonance {k + 1} of {len(self.ms.freqs)}: {f:.1f} Hz, Q {q:.0f} (it {ring})"

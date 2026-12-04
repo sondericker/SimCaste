@@ -185,7 +185,8 @@ class ViewCube:
             dpr = float(self.plotter.interactor.devicePixelRatioF())
         except Exception:  # noqa: BLE001
             dpr = 1.0
-        sx, sy = SIZE_PX * dpr / w, SIZE_PX * dpr / h
+        side = min(SIZE_PX * dpr, max(80 * dpr, 0.4 * min(w, h)))    # smaller in small analysis panels
+        sx, sy = side / w, side / h
         mx, my = MARGIN_PX * dpr / w, MARGIN_PX * dpr / h
         self.ren.SetViewport(1 - mx - sx, 1 - my - sy, 1 - mx, 1 - my)
 
