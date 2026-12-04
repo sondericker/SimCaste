@@ -21,6 +21,9 @@ class DriverPlacement:
         hole around the piston (m). Should be >= hole radius.
     thickness: thickness of the modelled piston plug (m).
     one_sided: True for compression drivers (back face is the sealed driver body).
+    behind: imported STL models only: the driver is mounted behind a panel and fires through its openings (slots,
+        holes). Its frame face lies at center + thickness / 2 along the axis, against the panel, and the panel is
+        left as modelled (stl_repair._layout).
     """
 
     label: str
@@ -31,6 +34,7 @@ class DriverPlacement:
     seal_radius: float
     thickness: float = 0.01
     one_sided: bool = False
+    behind: bool = False
     # electrical drive
     voltage: float = 2.83
     polarity: int = 1

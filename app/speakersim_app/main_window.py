@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
         self.inspector.placementChanged.connect(lambda pl: self._placement_changed(pl))
         self.inspector.dampingChanged.connect(lambda d: self._damping_changed(d))
         self.viewport.facePicked.connect(self._face_picked)
+        self.viewport.stateChanged.connect(self._sync_view_actions)
         self.log_panel = LogPanel()
         from PySide6.QtWidgets import QPushButton as _QPB, QVBoxLayout as _QVB, QWidget as _QW
         tree_box = _QW(); tv = _QVB(tree_box); tv.setContentsMargins(0, 0, 0, 0); tv.setSpacing(6)
@@ -118,6 +119,7 @@ class MainWindow(QMainWindow):
         self.xo_controls = self.crossover.embed_controls()   # Filters & crossover: its inspector lives here
         self.insp_stack.addWidget(self.xo_controls)
         self.d_insp = self._dock("Properties", self.insp_stack, Qt.RightDockWidgetArea)
+        self.d_insp.setMinimumWidth(340)   # the driver page (fields with nudge / rotate buttons) needs this much
         self.d_log = self._dock("Log", self.log_panel, Qt.BottomDockWidgetArea)
         from .panels.setup_panel import SetupPanel
         self.setup = SetupPanel()
@@ -432,6 +434,8 @@ class MainWindow(QMainWindow):
         if dlg.exec() and dlg.project is not None:
             self._set_document(ProjectDocument(dlg.project), dirty=True)
             log.info("created '%s' with the design wizard", dlg.project.name)
+        elif getattr(dlg, "wants_import", False):
+            self.import_cad(fresh=True)
 
     # ------------------------------------------------------------------ design editing
     def _inspector_changed(self, kind):
@@ -439,8 +443,10 @@ class MainWindow(QMainWindow):
         self._mark_dirty()
         self.setup.refresh(self.doc, self.runner.running)
         cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
-        if kind in ("driver", "sweep", "probe"):
+        if kind in ("driver", "sweep"):
             self.viewport.show_document(self.doc)
+        elif kind == "probe":
+            self.viewport.refresh_probes(self.doc, self.viewport.selected_probe)
         self.tree.blockSignals(True)
         self.tree.populate(self.doc)
         if cur:
@@ -457,8 +463,9 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ picking (drivers, axis, probes)
     PICK_HINTS = {
         "driver": "Click the panel where the driver mounts. Clicking inside an existing cut-out centres it there.",
+        "move_driver": "Click the panel for the driver. Clicking inside an existing cut-out centres it there.",
         "axis": "Click a panel: on-axis becomes perpendicular to it, starting at the click point.",
-        "port": "Click the rim (or face) of a port or line-mouth opening.",
+        "port": "Click the port or line mouth: a marker drops there (centred if the opening is recognised).",
         "point": "Click an inside wall: the probe goes 5 cm into the air from there.",
         "line": "Trace the line: click inside walls from the closed end towards the mouth (each point goes "
                 "to the middle of the channel). Enter or 'Finish line' ends it.",
@@ -566,6 +573,8 @@ class MainWindow(QMainWindow):
             self._changed(f"mounted {label}" + (f" centred on an existing cut-out (Ø {2 * op['radius'] * 1000:.0f} mm)"
                                                 if snapped else ""))
             self.tree.select("driver", inst.id)
+        elif mode == "move_driver":
+            self._move_driver_to(payload, pos, normal)
         elif mode == "axis":
             ref, fwd = self._outside_axis(pos, normal)
             p.sweep.ref = ref.tolist()
@@ -575,25 +584,33 @@ class MainWindow(QMainWindow):
             self.tree.select("axis")
         elif mode == "port":
             op = nearest_opening(self.viewport.surface, pos) if self.viewport.surface is not None else None
-            if op is None:
-                QMessageBox.information(self, "No opening found", "Click on or just inside the rim of the port opening.")
-                return
-            r = op["radius"]
-            n = op["normal"]  # outward from the panel
             k = sum(1 for x in p.sweep.probes if x.get("role") == "port") + 1
-            # measure inside the duct (plane flow), ~1 equivalent radius in from the mouth
-            center = (op["center"] - n * max(r, wall * 1.5)).tolist()
-            p.sweep.probes.append({"name": f"Port {k}", "kind": "disc", "role": "port", "center": center,
-                                   "normal": [float(x) for x in n], "radius": float(r * 0.95 if op["circular"] else r * 0.8),
-                                   "area_eff": float(op["area"])})
-            self._changed(f"port probe added (opening ≈ {op['area'] * 1e4:.0f} cm²)")
-            self.tree.select("probes")
+            if op is not None:
+                r = op["radius"]
+                n = op["normal"]  # outward from the panel
+                # measure inside the duct (plane flow), ~1 equivalent radius in from the mouth
+                center = (op["center"] - n * max(r, wall * 1.5)).tolist()
+                rec = {"name": f"Port {k}", "kind": "disc", "role": "port", "center": center,
+                       "normal": [float(x) for x in n], "radius": float(r * 0.95 if op["circular"] else r * 0.8),
+                       "area_eff": float(op["area"])}
+                msg = f"port probe added (opening ≈ {op['area'] * 1e4:.0f} cm²)"
+            else:
+                # no opening recognised (imported models): drop the disc where the user clicked, 1 cm into the air,
+                # facing out of the clicked face; it is then moved / turned / sized in Properties
+                r = 0.025
+                rec = {"name": f"Port {k}", "kind": "disc", "role": "port",
+                       "center": (pos + normal * 0.01).tolist(), "normal": [float(x) for x in normal],
+                       "radius": r, "area_eff": float(np.pi * r * r)}
+                msg = "port marker dropped where you clicked: move, turn and size it in Properties"
+            p.sweep.probes.append(rec)
+            self._changed(msg)
+            self.tree.select("probe", len(p.sweep.probes) - 1)
         elif mode == "point":
             k = sum(1 for x in p.sweep.probes if x.get("kind") == "point") + 1
             center = (pos - normal * 0.05).tolist()  # 5 cm into the air (normal points out of the solid)
             p.sweep.probes.append({"name": f"Interior {k}", "kind": "point", "role": "box", "center": center})
-            self._changed("interior probe added")
-            self.tree.select("probes")
+            self._changed("interior probe added: move it with X / Y / Z in Properties")
+            self.tree.select("probe", len(p.sweep.probes) - 1)
 
     def _outside_axis(self, pos, normal):
         """(start point, direction) for a listening axis picked on a panel: always on the OUTSIDE of the enclosure,
@@ -635,13 +652,14 @@ class MainWindow(QMainWindow):
         self._changed(f"listening axis follows {d.label}")
         self.tree.select("axis")
 
-    def import_cad(self):
+    def import_cad(self, fresh=False):
+        """fresh: start a new project from the model (New design ▸ Import my own model)."""
         start = self.settings.value("lastDir", str(Path.home()))
         path, _ = QFileDialog.getOpenFileName(self, "Import enclosure", start, "CAD (*.step *.stp *.stl)")
         if path:
-            self._import_path(path)
+            self._import_path(path, fresh=fresh is True)
 
-    def _import_path(self, path, reopen=False):
+    def _import_path(self, path, reopen=False, fresh=False):
         from .panels.import_dialog import ImportDialog
         dlg = ImportDialog(path, self)
         if reopen:
@@ -654,7 +672,7 @@ class MainWindow(QMainWindow):
         spec = dlg.result_spec()
         from speakersim.project import EnclosureSpec
         if not reopen:
-            if self.doc is None or self._is_empty():
+            if fresh or self.doc is None or self._is_empty():
                 self._set_document(ProjectDocument(Project(name=Path(path).stem,
                                                            units=self.settings.value("units", "in"))))
             p = self.doc.project
@@ -685,7 +703,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ setup actions
     def _setup_action(self, key):
-        acts = {"orient": self.reorient, "wizard": self.design_wizard, "import": self.import_cad,
+        acts = {"repair": lambda: (self.set_mode("design"), self.tree.select("enclosure")), "orient": self.reorient, "wizard": self.design_wizard, "import": self.import_cad,
                 "add_driver": self.add_driver, "library": self.driver_library,
                 "axis_driver": self.axis_from_driver, "axis_pick": lambda: self._start_pick("axis"),
                 "axis_edit": lambda: self.tree.select("axis"),
@@ -696,9 +714,126 @@ class MainWindow(QMainWindow):
                 "preview_mesh": self.preview_mesh, "run": lambda: self.set_mode("simulate"),
                 "simulate": lambda: self.set_mode("simulate"), "crossover": lambda: self.set_mode("crossover"),
                 "edit_box": lambda: self.edit_design("tune"), "edit_driver": lambda: self.edit_design("driver")}
+        if key.startswith("seat_driver:"):
+            self._seat_driver(key.split(":", 1)[1])
+            return
+        if key.startswith("seat_behind:"):
+            self._seat_behind(key.split(":", 1)[1])
+            return
+        if key.startswith("place_driver:"):
+            _k, did, how = key.split(":")
+            if not self.a_clip.isChecked() and how == "behind":
+                self.a_clip.trigger()          # the back of an inside panel is only reachable with the box cut open
+            self._start_pick("move_driver", (did, how))
+            return
+        if key == "fit_drivers":
+            self._check_fit()
+            return
         fn = acts.get(key)
         if fn:
             fn()
+
+    def _sync_view_actions(self):
+        for a, on in ((self.a_xray, self.viewport.xray), (self.a_clip, self.viewport.clip)):
+            a.blockSignals(True); a.setChecked(on); a.blockSignals(False)
+
+    def _move_driver_to(self, payload, pos, normal):
+        """Put an existing driver on a clicked panel: square to it, either seated in it (firing out) or behind it
+        (firing through it). Clicking inside an existing cut-out centres it there."""
+        from speakersim.geometry.placement import mount_on_surface
+        from speakersim.geometry.tessellate import nearest_opening
+        from speakersim.project.pipeline import stl_plug_thickness
+        did, how = payload
+        d = next((x for x in self.doc.project.drivers if x.id == did), None)
+        surf = self.viewport.surface
+        if d is None or surf is None:
+            return
+        op = nearest_opening(surf, pos) if how == "front" else None    # behind: slots are not cut-outs to centre on
+        if op is not None:
+            pos, normal = np.asarray(op["center"], float), np.asarray(op["normal"], float)
+        stl = self.doc.project.enclosure.kind == "stl"
+        if stl:
+            d.mount = "behind" if how == "behind" else "wall"
+        # behind a panel (STL): the driver's front face (centre + thickness / 2) goes on the clicked surface
+        t = stl_plug_thickness(self.doc, d) if stl and how != "behind" else float(d.thickness)
+        c, a = mount_on_surface(pos, normal, how, t, surf.points, surf.tris)
+        d.center, d.axis = [float(x) for x in c], [float(x) for x in a]
+        self._changed(f"{d.label} placed {'behind the panel, firing through it' if how == 'behind' else 'in the panel'}")
+        self.tree.select("driver", d.id)
+        self.inspector.show_item(self.doc, "driver", d.id)     # the Mounted choice may have changed
+
+    def _check_fit(self):
+        """Report how each driver sits in an imported STL model (seconds, no meshing)."""
+        from PySide6.QtGui import QGuiApplication
+        from speakersim.project.pipeline import driver_fit
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            rows = driver_fit(self.doc)
+        except Exception as e:  # noqa: BLE001
+            rows = None
+            err = str(e)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        if rows is None:
+            QMessageBox.warning(self, "Driver fit", f"The fit could not be checked:\n\n{err}")
+            return
+        if not rows:
+            QMessageBox.information(self, "Driver fit", "Nothing to check (this check is for imported STL models).")
+            return
+        bad = [r for r in rows if not r[1]]
+        text = "\n".join(f"{'✗' if not ok else '✓'}  {label}: {msg}" for label, ok, msg in rows)
+        note = ("\n\nAir gaps are cut automatically when the mesh is built, so the whole cone always moves air "
+                "(like the space between a real cone and the panel it is mounted on).")
+        head = "Fix the drivers marked ✗ before simulating.\n\n" if bad else "All drivers fit.\n\n"
+        (QMessageBox.warning if bad else QMessageBox.information)(self, "Driver fit", head + text + note)
+
+    def _seat_driver(self, did):
+        """Slide a driver along its axis so the cone plane sits in the middle of the nearest wall."""
+        from speakersim.geometry.placement import seat_on_wall
+        from speakersim.geometry.tessellate import tessellate_occ, tessellate_trimesh
+        from speakersim.project.pipeline import enclosure_geometry
+        d = next((x for x in self.doc.project.drivers if x.id == did), None)
+        if d is None:
+            return
+        try:
+            kind, geo = enclosure_geometry(self.doc, None, cut_holes=False)
+            surf = tessellate_occ(geo) if kind == "occ" else tessellate_trimesh(geo) if kind == "stl" else None
+        except Exception as e:  # noqa: BLE001
+            log.error("seat driver: %s", e)
+            surf = None
+        c = seat_on_wall(surf.points, surf.tris, d.center, d.axis) if surf is not None else None
+        if c is None:
+            self.statusBar().showMessage(f"{d.label}: no wall found along its axis; turn it to face a wall first",
+                                         6000)
+            return
+        d.center = [float(x) for x in c]
+        self.inspector.refresh_driver_position(d)
+        self._inspector_changed("driver")
+        self.statusBar().showMessage(f"{d.label} seated in the wall", 4000)
+
+    def _seat_behind(self, did):
+        """Slide a behind-the-panel driver along its axis until its front face touches the back of the panel."""
+        from PySide6.QtGui import QGuiApplication
+        from speakersim.project.pipeline import seat_behind_panel
+        d = next((x for x in self.doc.project.drivers if x.id == did), None)
+        if d is None:
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            c = seat_behind_panel(self.doc, d)
+        except Exception as e:  # noqa: BLE001
+            log.error("seat behind panel: %s", e)
+            c = None
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        if c is None:
+            self.statusBar().showMessage(f"{d.label}: no panel found in front of it (within 6 cm); point it at the "
+                                         "panel it fires through, or use Flip direction", 8000)
+            return
+        d.center = [float(x) for x in c]
+        self.inspector.refresh_driver_position(d)
+        self._inspector_changed("driver")
+        self.statusBar().showMessage(f"{d.label} seated against the back of the panel", 4000)
 
     def _damping_changed(self, d):
         from speakersim.materials import damping
@@ -1090,6 +1225,7 @@ class MainWindow(QMainWindow):
         for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip,
                   self.a_add_driver):
             a.setEnabled(mode == "design" and not xo_view)
+        self.viewport.placement_bar.setVisible(mode == "design" and not xo_view and self.doc is not None)
         if mode == "design" and self.doc is not None:   # keep the tree's selection in step with the view
             cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
             want_xo = xo_view
@@ -1136,6 +1272,9 @@ class MainWindow(QMainWindow):
             log.error("inspector: %s", e)
         if kind == "run":
             self.analysis.set_document(self.doc, key)
+        sel = key if kind == "probe" else None
+        if sel != self.viewport.selected_probe:
+            self.viewport.refresh_probes(self.doc, sel)
         if kind == "crossover":
             if not (self.mode == "design" and self.design_view == "crossover"):
                 self.set_mode("crossover")

@@ -37,7 +37,8 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
             label=inst.label, driver_id=inst.driver_id, center=np.array(inst.center, float),
             axis=np.array(inst.axis, float), radius=a,
             seal_radius=inst.seal_radius or a + 0.015, thickness=inst.thickness,
-            one_sided=drv.kind in ("compression", "tweeter")))
+            one_sided=drv.kind in ("compression", "tweeter"),
+            behind=getattr(inst, "mount", "wall") == "behind" and project.enclosure.kind == "stl"))
         drivers.append(drv)
     if not placements:
         raise ValueError("the project has no drivers; place at least one driver before running")
@@ -111,10 +112,125 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
         m = geo
         settings.voxel_pitch = enc.voxel_pitch
         settings.max_wall_thickness = enc.max_wall_thickness
-        progress("mesh", 0.0, "repairing STL and meshing air domain")
-        mesh = sb.build_air_mesh(m, placements, settings)
+        holes = [(pl.center, pl.axis, pl.seal_radius - 0.005, inst.hole_depth)
+                 for inst, pl in zip(p.drivers, placements) if inst.cut_hole]
+        key = _stl_mesh_key(doc, placements, settings, holes)
+        mesh = _mesh_cache_load(key)
+        if mesh is not None:
+            progress("mesh", 0.9, "reusing the mesh from the last run (model, drivers and mesh settings unchanged)")
+        else:
+            progress("mesh", 0.0, "rebuilding the STL surface and meshing the air")
+            mesh = sb.build_air_mesh(m, placements, settings, holes=holes,
+                                     progress=lambda f, t: progress("mesh", f, t))
+            _mesh_cache_save(key, mesh)
     progress("mesh", 1.0, f"mesh: {len(mesh.points)} nodes, {len(mesh.tets)} tets")
     return mesh
+
+
+def stl_plug_thickness(doc: ProjectDocument, inst) -> float:
+    """Thickness of the exact driver disc the STL route uses for this driver (cone faces at centre +- half)."""
+    from ..geometry.stl_repair import auto_pitch
+    enc = doc.project.enclosure
+    pitch = enc.voxel_pitch
+    if not pitch:
+        _kind, m = enclosure_geometry(doc, None, cut_holes=False)
+        pitch = auto_pitch(m)
+    return max(float(inst.thickness), 4.0 * pitch)
+
+
+def seat_behind_panel(doc: ProjectDocument, inst):
+    """New centre for a driver mounted behind a panel (imported STL models): moved along its axis so its frame face
+    lies on the back of the panel nearest it, the cone firing through the panel's openings. None if no panel is
+    found within 6 cm of the frame face."""
+    from ..geometry import stl_repair as sr
+    from ..geometry.placement import seat_behind_panel as seat
+    _kind, m = enclosure_geometry(doc, None, cut_holes=False)
+    m = sr._clean(m)
+    lib = DriverLibrary()
+    radius = lib.get(inst.driver_id).piston_radius
+    return seat(m.vertices, m.faces, inst.center, inst.axis, radius, inst.thickness)
+
+
+def driver_fit(doc: ProjectDocument):
+    """How every driver sits in the model, without meshing: [(label, ok, message)]. Imported STL models only (the
+    exact CAD routes check this while meshing)."""
+    from ..geometry import stl_repair as sr
+    p = doc.project
+    if p.enclosure.kind != "stl":
+        return []
+    placements, _drv = resolve_drivers(p)
+    _kind, m = enclosure_geometry(doc, None, cut_holes=False)
+    holes = [(pl.center, pl.axis, pl.seal_radius - 0.005, inst.hole_depth)
+             for inst, pl in zip(p.drivers, placements) if inst.cut_hole]
+    return sr.driver_fit(m, placements, p.enclosure.voxel_pitch, holes, p.enclosure.max_wall_thickness)
+
+
+# ------------------------------------------------------------------ STL mesh cache
+MESH_CACHE_KEEP = 6        # most recent STL meshes kept on disk
+
+
+def _mesh_cache_dir():
+    from ..drivers.library import user_data_dir
+    d = user_data_dir() / "meshcache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _stl_mesh_key(doc: ProjectDocument, placements, settings, holes) -> str:
+    """Everything the STL air mesh depends on: the model file's bytes, its orientation, the repair settings, the
+    drivers and the mesh settings."""
+    import hashlib
+    import json
+
+    from ..geometry.stl_repair import REPAIR_VERSION
+    enc = doc.project.enclosure
+    h = hashlib.sha1()
+    h.update(doc.asset_path(enc.asset).read_bytes())
+    r = lambda v: [round(float(x), 7) for x in np.ravel(v)]   # noqa: E731
+    h.update(json.dumps({
+        "v": REPAIR_VERSION, "units": enc.units, "rot": enc.rotations, "recenter": enc.recenter,
+        "pitch": settings.voxel_pitch, "wall": settings.max_wall_thickness,
+        "mesh": [settings.h_max, settings.h_min, settings.h_cone_factor, settings.grading,
+                 settings.domain_margin, settings.pml_thickness],
+        "drivers": [[r(pl.center), r(pl.axis), r(pl.radius), r(pl.seal_radius), r(pl.thickness), pl.one_sided,
+                     bool(getattr(pl, "behind", False))]
+                    for pl in placements],
+        "holes": [[r(c), r(a), r(rr), r(L)] for c, a, rr, L in holes],
+    }, sort_keys=True, default=str).encode())
+    return h.hexdigest()
+
+
+def _mesh_cache_load(key):
+    import json
+
+    from ..mesh.acoustic_mesh import AcousticMesh
+    try:
+        f = _mesh_cache_dir() / f"{key}.npz"
+        if not f.exists():
+            return None
+        z = np.load(f, allow_pickle=False)
+        f.touch()
+        return AcousticMesh(z["points"], z["tets"], z["tris"], z["tri_tag"], [str(x) for x in z["tag_names"]],
+                            z["domain_center"], float(z["domain_radius"]), tet_region=z["tet_region"],
+                            info=json.loads(str(z["info"])))
+    except Exception as e:  # noqa: BLE001  (a damaged cache file is simply rebuilt)
+        log.warning("mesh cache unreadable (%s); rebuilding", e)
+        return None
+
+
+def _mesh_cache_save(key, mesh):
+    import json
+    try:
+        d = _mesh_cache_dir()
+        np.savez_compressed(d / f"{key}.npz", points=mesh.points, tets=mesh.tets, tris=mesh.tris,
+                            tri_tag=mesh.tri_tag, tag_names=np.array(mesh.tag_names),
+                            domain_center=mesh.domain_center, domain_radius=mesh.domain_radius,
+                            tet_region=mesh.tet_region, info=json.dumps(mesh.info, default=str))
+        old = sorted(d.glob("*.npz"), key=lambda q: q.stat().st_mtime, reverse=True)[MESH_CACHE_KEEP:]
+        for q in old:
+            q.unlink(missing_ok=True)
+    except Exception as e:  # noqa: BLE001
+        log.warning("mesh cache not written: %s", e)
 
 
 def observation_for(project: Project, placements, mesh):

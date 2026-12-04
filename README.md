@@ -15,7 +15,9 @@ SimCaste takes a loudspeaker from idea to measured prototype:
 
 1. **Design**: a visual wizard builds sealed, ported (round or slot), transmission-line, 4th-order bandpass and
    para-flex enclosures around a driver from the library, with instant predictions while you drag the sliders. Or
-   import your own cabinet from CAD (STEP, STL). Add a tweeter and a crossover, line the walls, stuff the line.
+   import your own cabinet from CAD (STEP, STL). Messy STLs from SketchUp and similar are checked and rebuilt into
+   a clean, closed surface automatically. Place drivers in 3D at any angle (click a panel, move, rotate, seat in a wall, fire through slots, cut the box open to see
+   inside), add a tweeter and a crossover, line the walls, stuff the line.
 2. **Simulate**: the air inside and around the cabinet is solved in 3D with the finite element method, coupled to
    each driver's Thiele-Small model. Ports, folded lines, box resonances, baffle diffraction, room boundaries and
    directivity all come out of the physics.

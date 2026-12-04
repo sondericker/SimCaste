@@ -31,6 +31,7 @@ NEW = [
     ("xo:g_z", "Amplifier load", "The impedance the amplifier sees through the crossover."),
     ("xo:g_filter", "Filter curves", "The voltage that reaches each driver, relative to the amplifier's output."),
     ("wiz:published", "Published designs", "Start from an enclosure a driver maker recommends, or a published kit."),
+    ("wiz:own_model", "Your own model", "Bring in a box you drew in a CAD or modelling program (STL or STEP)."),
 ]
 for key, title, plain in NEW:
     if key not in T:
@@ -176,6 +177,17 @@ It sets the enclosure type, the drivers, the published volume and tuning, and op
 
 > Manufacturers' recommended boxes are usually aimed at pro use with plenty of power: the wizard's checks may warn about excursion or port air speed at full power. That is normal: use a high-pass filter, or less power.
 """),
+    "wiz:own_model": ("Start a new design from a box you drew yourself (STL or STEP).", """
+## When to use it
+You drew the enclosure in SketchUp, Fusion, Onshape, FreeCAD or similar: a folded horn, a transmission line, anything the wizard's box types don't cover. Export it as **STEP** if your program can (exact geometry) or as **STL** (SketchUp, most modelling programs).
+
+## What happens next
+1. The import window reads the file, guesses its units and lets you turn it so the front faces the listener.
+2. For an STL it also **checks the mesh**: gaps, faces stuck together, overlapping parts and the long, thin triangles SketchUp writes are listed in plain words, and the thin ones are outlined in pink. **Preview repair** shows the rebuilt surface; the repair also runs by itself when you simulate.
+3. In the main 3D view, add drivers from the library and move or turn them into place (the Setup checklist guides you).
+
+> How the repair works: the model is filled with small cubes, the outside of those cubes becomes a closed surface, walls that run along X, Y or Z are moved back onto your model's exact faces, and every flat panel is filled with well-shaped triangles. Slanted surfaces follow the **repair resolution** in small steps.
+"""),
 }
 for key, (tip, body) in PAGES.items():
     add(key, tip, body)
@@ -195,3 +207,4 @@ related("xo:g_phase", "xo:g_spl")
 related("xo:g_z", "xo:parts", "graph:z")
 related("xo:g_filter", "xo:parts", "xo:g_z")
 related("wiz:published", "panel:wizard", "wiz:fb", "panel:crossover")
+related("wiz:own_model", "panel:wizard", "wiz:published")

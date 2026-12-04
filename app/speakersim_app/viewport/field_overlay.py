@@ -18,11 +18,13 @@ from .. import theme
 MODES = ["Section · side", "Section · top", "Section · front", "Inside walls"]
 
 
-def _diverging():
+def diverging():
     """Blue (suction) → black (rest) → pink (compression), in the brand palette."""
     from matplotlib.colors import LinearSegmentedColormap
-    return LinearSegmentedColormap.from_list("simcaste_div", ["#3fa7ff", "#12324f", "#050506", theme.BRAND_DEEP,
-                                                             theme.BRAND_RED])
+    # mirrored stops: black exactly at the middle of the scale (zero pressure), as many steps each side
+    return LinearSegmentedColormap.from_list("simcaste_div", [
+        (0.0, "#bfe0ff"), (0.25, "#3fa7ff"), (0.42, "#12324f"), (0.5, "#050506"),
+        (0.58, theme.BRAND_DEEP), (0.75, theme.BRAND_RED), (1.0, "#ffd0e6")])
 
 
 FREQ_STEPS = 1000   # fine frequency slider: positions across the stored range (log-spaced)
@@ -444,7 +446,7 @@ class PressureField:
         pl = self.vp.plotter
         t = theme.current()
         self._remove_bar()  # pyvista shares bars by title: a stale one would keep the old colour range
-        pl.add_mesh(ds, scalars="value", cmap=_diverging(), clim=(-amax, amax), name="field", pickable=False,
+        pl.add_mesh(ds, scalars="value", cmap=diverging(), clim=(-amax, amax), name="field", pickable=False,
                     smooth_shading=False, show_scalar_bar=True, interpolate_before_map=True,
                     scalar_bar_args=dict(title="Pressure (Pa)\n", color=t.text, fmt="%.0f", n_labels=3, vertical=True,
                                          position_x=0.9, position_y=0.25, height=0.5, width=0.05))
@@ -471,3 +473,6 @@ class PressureField:
             return
         self._apply_phase()
         self.vp.plotter.render()
+
+
+_diverging = diverging

@@ -22,8 +22,8 @@ log = logging.getLogger("speakersim.app.field")
 
 def _cmaps():
     t = theme.current()
-    div = LinearSegmentedColormap.from_list("brand_div", ["#5aa2ff", "#16263d", "#0b0b0c", theme.BRAND_DEEP,
-                                                           theme.BRAND_RED, "#ffd0dc"])
+    from ..viewport.field_overlay import diverging
+    div = diverging()                      # blue - black (zero, the middle) - pink, the same in every view
     seq = LinearSegmentedColormap.from_list("brand_seq", ["#000000", theme.BRAND_DARK, theme.BRAND_DEEP,
                                                            theme.BRAND_RED, "#ffb38a", "#ffffff"])
     return div, seq

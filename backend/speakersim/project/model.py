@@ -69,6 +69,9 @@ class DriverInstance:
         forward. seal_radius: outer radius of the sealing frame (default: piston
         radius + 15 mm). cut_hole: cut a mounting hole through the panel (wizard
         boxes and CAD without cutouts); hole_depth: length of that cut (m).
+        mount (imported STL models): "wall" = the driver sits in the wall and fills its own opening; "behind" = it
+        is mounted behind a panel and fires through the panel's slots or holes, its frame face at
+        center + thickness / 2 along the axis.
     """
     label: str
     driver_id: str
@@ -78,6 +81,7 @@ class DriverInstance:
     thickness: float = 0.01
     cut_hole: bool = True
     hole_depth: float = 0.06
+    mount: str = "wall"
     drive: DriveSpec = field(default_factory=DriveSpec)
     id: str = field(default_factory=_new_id)
 

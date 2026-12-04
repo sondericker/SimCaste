@@ -1,16 +1,13 @@
-"""Robust STL route for real-world CAD exports (open, non-manifold, overlapping parts).
+"""STL route for real-world mesh exports (SketchUp, Fusion meshes, scans): open, non-manifold or overlapping
+models included.
 
 Pipeline:
   1. Load the triangle soup, scale to metres, optionally crop to a region.
-  2. Voxelise the surfaces at `pitch` and stamp driver plugs (solid).
-  3. Flood-fill air from outside (6-connectivity). Enclosed pockets are air if
-     they are thicker than `max_wall_thickness` (sealed chambers), otherwise
-     they are the inside of a panel (solid).
-  4. Marching cubes on the solid field -> watertight surface, decimated.
-  5. Tag piston faces (cone_front_i / cone_back_i) geometrically.
-  6. Add a spherical outer boundary and let netgen fill the volume.
+  2. Rebuild a clean, closed surface from it (`stl_repair.rebuild`: voxelize, stamp driver plugs, snap the walls
+     back onto the model's faces, remesh the flat panels with well-shaped triangles, tag the piston faces).
+  3. Add a spherical outer boundary and let netgen fill the air volume.
 
-Feature resolution is ~pitch, which must be < wall thickness/2.
+Feature resolution is ~pitch on slanted surfaces; axis-aligned walls keep their exact positions.
 """
 from __future__ import annotations
 
@@ -87,9 +84,13 @@ def _cylinder_mask(axes, center, axis, radius, z0, z1):
     return (r <= radius) & (s >= z0) & (s <= z1)
 
 
-def classify_solid(m, placements: list[DriverPlacement], pitch: float, max_wall: float, pad_cells: int = 3):
-    lo = m.bounds[0] - pad_cells * pitch
-    hi = m.bounds[1] + pad_cells * pitch
+def classify_solid(m, placements: list[DriverPlacement], pitch: float, max_wall: float, pad_cells: int = 3,
+                   bounds=None, plugs=None):
+    """Solid voxels of a model with gaps: the air is flood-filled from outside. plugs(origin, shape), when given,
+    replaces the default driver plugs (stamped before the flood so a driver opening doesn't let air through)."""
+    b0, b1 = (m.bounds if bounds is None else bounds)
+    lo = np.asarray(b0, float) - pad_cells * pitch
+    hi = np.asarray(b1, float) + pad_cells * pitch
     for pl in placements:  # make sure plugs fit inside the grid
         lo = np.minimum(lo, pl.center - pl.seal_radius - pad_cells * pitch)
         hi = np.maximum(hi, pl.center + pl.seal_radius + pad_cells * pitch)
@@ -97,7 +98,7 @@ def classify_solid(m, placements: list[DriverPlacement], pitch: float, max_wall:
     surf = _surface_voxels(m, lo, pitch, shape)
     axes = _grid_centers(lo, pitch, shape)
 
-    plug = np.zeros(shape, dtype=bool)
+    plug = plugs(lo, shape) if plugs is not None else np.zeros(shape, dtype=bool)
     for pl in placements:
         t = max(pl.thickness, 3 * pitch)
         # sealing ring is 2 pitches thicker than the piston so the piston face
@@ -123,32 +124,35 @@ def classify_solid(m, placements: list[DriverPlacement], pitch: float, max_wall:
 
 
 def build_air_mesh(m, placements: list[DriverPlacement], settings: MeshSettings,
-                   domain: Domain | None = None, target_tris: int = 60000) -> AcousticMesh:
-    from skimage.measure import marching_cubes
-    import fast_simplification
+                   domain: Domain | None = None, log: list | None = None, holes=(), progress=None) -> AcousticMesh:
+    """Air mesh of an STL model: rebuild the surface (stl_repair.rebuild), then netgen. progress(fraction, text)
+    is told what is happening (the rebuild steps take 0..0.4, the volume mesh the rest)."""
+    import time
 
-    pitch = settings.voxel_pitch or 0.004
-    solid, origin, axes = classify_solid(m, placements, pitch, settings.max_wall_thickness)
-    # keep only the solid component(s) that matter: drop isolated specks
-    lab, n = ndimage.label(solid)
-    if n > 1:
-        sizes = ndimage.sum(solid, lab, index=np.arange(1, n + 1))
-        solid = np.isin(lab, np.where(sizes >= 27)[0] + 1)
-    field = np.pad(solid.astype(np.float32), 1)
-    verts, faces, _, _ = marching_cubes(field, level=0.5)
-    verts = (verts - 1 + 0.5) * pitch + origin
-    # marching_cubes orients normals toward increasing field (into solid) -> that
-    # is OUT of the air domain, which is what netgen wants for the air side.
-    if len(faces) > target_tris:
-        verts, faces = fast_simplification.simplify(verts.astype(np.float64), faces.astype(np.int64),
-                                                    target_reduction=1 - target_tris / len(faces), agg=5)
+    from .stl_repair import auto_pitch, rebuild
 
+    pitch = settings.voxel_pitch or auto_pitch(m)
+    h = float(min(settings.h_max, 0.04))
+    say = progress or (lambda f, t: None)
+    steps_seen = []
+    t0 = time.time()
+
+    def step(msg):
+        steps_seen.append(msg)
+        say(min(0.4, 0.05 * len(steps_seen)), f"rebuilding the STL surface: {msg} ({time.time() - t0:.0f} s)")
+    surf, steps = rebuild(m, h=h, pitch=pitch, placements=placements, holes=holes,
+                          max_wall=settings.max_wall_thickness, progress=step)
+    say(0.4, f"meshing the air: {len(surf.faces):,} surface triangles at {pitch * 1000:.1f} mm repair resolution "
+             f"(the slow part on detailed models; a coarser repair resolution is much faster)")
+    if log is not None:
+        log.extend(steps)
+    verts, faces = np.asarray(surf.vertices), np.asarray(surf.faces)
+    tags = np.asarray(surf.metadata["cls"])
     bmin, bmax = verts.min(axis=0), verts.max(axis=0)
     domain = domain or Domain.around(bmin, bmax, settings.domain_margin + settings.pml_thickness)
-    tags = _tag_piston_tris(verts, faces, placements, pitch)
     return _netgen_volume(verts, faces, tags, placements, domain, settings,
-                          info={"route": "stl-voxel", "pitch": pitch, "surface_tris": int(len(faces)),
-                                "h_max": settings.h_max})
+                          info={"route": "stl-rebuild", "pitch": pitch, "surface_tris": int(len(faces)),
+                                "h_max": settings.h_max, "repair": steps})
 
 
 def _tag_piston_tris(verts, faces, placements, pitch):
@@ -196,8 +200,8 @@ def _netgen_volume(verts, faces, tags, placements, domain, settings, info):
         ng.SetBCName(k, nm)
     for f, tg in zip(faces, tags):
         nm = names[tg]
-        # inner surface: normals point into solid (out of air); netgen wants the
-        # domain 'domin' on the side opposite the normal -> reverse winding
+        # faces come with outward normals (out of the solid, into the air); netgen wants the
+        # air ('domin') on the side opposite the element normal -> reverse winding
         ng.Add(Element2D(fds[nm], [pids[f[0]], pids[f[2]], pids[f[1]]]))
     for f in sph.faces:
         ng.Add(Element2D(fds["outer"], [sids[f[0]], sids[f[1]], sids[f[2]]]))

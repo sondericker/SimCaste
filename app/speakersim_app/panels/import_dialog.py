@@ -1,4 +1,4 @@
-"""Import an enclosure from CAD: file report, units, repair settings and ORIENTATION.
+"""Import an enclosure from CAD: file report, units, mesh check & repair (STL) and ORIENTATION.
 
 SimCaste's frame is +Y up and +Z = front (toward the listener). CAD exports are
 often Z-up or face another way, so the dialog shows a live 3D preview with UP and
@@ -13,9 +13,9 @@ from pathlib import Path
 os.environ.setdefault("QT_API", "pyside6")
 
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout,
+                               QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from .. import theme
 
@@ -54,15 +54,34 @@ class ImportDialog(QDialog):
         self.size = QLabel(""); self.size.setWordWrap(True); form.addRow("Size", self.size)
         left.addLayout(form)
         if self.kind == "stl":
-            eb = QLabel("2 · REPAIR"); eb.setObjectName("eyebrow"); left.addWidget(eb)
+            eb = QLabel("2 · CHECK & REPAIR"); eb.setObjectName("eyebrow"); left.addWidget(eb)
             f2 = QFormLayout()
-            self.pitch = QDoubleSpinBox(); self.pitch.setRange(1, 20); self.pitch.setValue(4); self.pitch.setSuffix(" mm")
-            self.pitch.setToolTip("Smaller = more detail, slower")
+            self.pitch = QDoubleSpinBox(); self.pitch.setRange(1, 25); self.pitch.setValue(6); self.pitch.setSuffix(" mm")
+            self.pitch.setDecimals(1)
+            self.pitch.setToolTip("Cube size for the rebuild: smaller = finer, slower")
             self.wall = QDoubleSpinBox(); self.wall.setRange(3, 100); self.wall.setValue(30); self.wall.setSuffix(" mm")
-            self.wall.setToolTip("Thinner pockets count as solid panel")
-            f2.addRow("Resolution", self.pitch)
+            self.wall.setToolTip("Models with gaps: thinner pockets count as solid")
+            f2.addRow("Repair resolution", self.pitch)
             f2.addRow("Max wall thickness", self.wall)
             left.addLayout(f2)
+            how = QLabel("SimCaste rebuilds every STL into a clean, closed surface before meshing. Walls that run "
+                         "along the X, Y or Z axes keep their exact position; slanted surfaces follow the "
+                         "resolution in small steps.")
+            how.setWordWrap(True); how.setObjectName("dim"); left.addWidget(how)
+            pr = QHBoxLayout()
+            self.preview_btn = QPushButton("Preview repair"); self.preview_btn.setAutoDefault(False)
+            self.preview_btn.setToolTip("Rebuild the surface now and show it")
+            self.preview_btn.clicked.connect(self._preview_repair)
+            self.show_orig = QRadioButton("Original"); self.show_rep = QRadioButton("Repaired")
+            self.show_orig.setChecked(True); self.show_rep.setEnabled(False)
+            grp = QButtonGroup(self); grp.addButton(self.show_orig); grp.addButton(self.show_rep)
+            self.show_orig.toggled.connect(lambda _on: self._draw())
+            pr.addWidget(self.preview_btn); pr.addSpacing(8); pr.addWidget(self.show_orig); pr.addWidget(self.show_rep)
+            pr.addStretch(1)
+            left.addLayout(pr)
+            self.repair_note = QLabel(""); self.repair_note.setWordWrap(True); self.repair_note.setTextFormat(Qt.RichText)
+            left.addWidget(self.repair_note)
+            self.pitch.valueChanged.connect(self._invalidate_repair)
         eb = QLabel(("3" if self.kind == "stl" else "2") + " · ORIENTATION"); eb.setObjectName("eyebrow")
         left.addWidget(eb)
         tip = QLabel("Rotate the model until the <b>UP</b> arrow points to the top of the speaker and the "
@@ -92,8 +111,15 @@ class ImportDialog(QDialog):
         ok = QPushButton("Import"); ok.setObjectName("primary"); ok.setDefault(True); ok.clicked.connect(self.accept)
         row.addWidget(cancel); row.addWidget(ok)
         left.addLayout(row)
-        lw = QWidget(); lw.setLayout(left); lw.setFixedWidth(400)
-        root.addWidget(lw)
+        # buttons stay visible; the settings above them scroll when the report and repair notes are long
+        last = left.takeAt(left.count() - 1)          # the Cancel / Import row
+        lw = QWidget(); lw.setLayout(left)
+        from PySide6.QtWidgets import QFrame, QScrollArea
+        sc = QScrollArea(); sc.setWidget(lw); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        col = QVBoxLayout(); col.setContentsMargins(0, 0, 0, 0); col.addWidget(sc, 1); col.addLayout(last.layout())
+        cw = QWidget(); cw.setLayout(col); cw.setFixedWidth(420)
+        root.addWidget(cw)
         # ---------------- right: preview
         from pyvistaqt import QtInteractor
         self.view = QtInteractor(self, auto_update=False)
@@ -105,6 +131,8 @@ class ImportDialog(QDialog):
         self._pts = self._faces = None
         self._analyse()
         self.units.currentTextChanged.connect(self._show_size)
+        if self.kind == "stl":
+            self.units.currentTextChanged.connect(self._invalidate_repair)
         self._draw()
 
     # ------------------------------------------------------------------ reading
@@ -112,17 +140,23 @@ class ImportDialog(QDialog):
         t = theme.current()
         try:
             if self.kind == "stl":
-                from speakersim.geometry.stl_builder import load_stl, stl_report
+                from speakersim.geometry import stl_repair
+                from speakersim.geometry.stl_builder import load_stl
                 m = load_stl(str(self.path), "m")  # raw file numbers
-                r = stl_report(m)
+                self._mesh_raw = m
+                r = stl_repair.check(m)
+                self._slivers = stl_repair.sliver_faces(m)
                 self._pts, self._faces = np.asarray(m.vertices, float), np.asarray(m.faces)
-                ok = r["watertight"]
-                self.report.setText(
-                    f"<b>STL mesh</b>: {r['triangles']:,} triangles in {r['bodies']} bodies · "
-                    f"{'watertight' if ok else 'not watertight'} · {r['open_edges']} open edges.<br>"
-                    + (f"<span style='color:{t.ok}'>✓ Clean mesh.</span>" if ok else
-                       f"<span style='color:{t.warn}'>! Gaps or overlaps found. SimCaste repairs the model by "
-                       "voxelising the surfaces (accurate to about the repair resolution).</span>"))
+                head = f"<b>STL mesh</b>: {r['triangles']:,} triangles"
+                if r["ok"]:
+                    body = f"<span style='color:{t.ok}'>✓ Clean, closed mesh.</span>"
+                else:
+                    items = "".join(f"<li>{p}</li>" for p in r["problems"])
+                    body = (f"<span style='color:{t.warn}'>! Found:</span><ul style='margin:2px 0 2px -24px'>"
+                            f"{items}</ul>"
+                            + ("Thin triangles are outlined in pink. " if len(self._slivers) else "")
+                            + "SimCaste rebuilds the surface automatically; <b>Preview repair</b> shows the result.")
+                self.report.setText(head + "<br>" + body)
             else:
                 import netgen.occ as occ
                 from speakersim.geometry.tessellate import tessellate_occ
@@ -178,14 +212,32 @@ class ImportDialog(QDialog):
         if self._pts is None:
             v.render()
             return
-        P = orient_points(self._pts, self.rotations, recenter=True)
+        repaired = getattr(self, "_repaired", None) is not None and getattr(self, "show_rep", None) is not None \
+            and self.show_rep.isChecked()
+        if repaired:
+            # the rebuilt surface is in metres; show it in the file's own numbers like the original
+            from speakersim.constants import UNIT_SCALE
+            s_ = UNIT_SCALE[self._repaired_units]
+            pts, tris = np.asarray(self._repaired.vertices) / s_, np.asarray(self._repaired.faces)
+            ref = self._pts
+        else:
+            pts, tris, ref = self._pts, self._faces, self._pts
+        # orient about the ORIGINAL model's centre so both views line up
+        c0 = (ref.max(axis=0) + ref.min(axis=0)) / 2
+        P = orient_points(pts - c0, self.rotations, recenter=False)
         size = float(np.ptp(P, axis=0).max())
-        faces = np.hstack([np.full((len(self._faces), 1), 3), self._faces]).ravel()
+        faces = np.hstack([np.full((len(tris), 1), 3), tris]).ravel()
         pd = pv.PolyData(P, faces)
         from ..viewport.lighting import CABINET
         v.add_mesh(pd, color=t.enclosure, opacity=0.75, smooth_shading=False, **CABINET)
-        v.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False),
-                   color=t.edge, line_width=1)
+        if repaired:
+            v.add_mesh(pd.extract_all_edges(), color=t.edge, line_width=1, opacity=0.35)
+        else:
+            v.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False,
+                                                non_manifold_edges=False), color=t.edge, line_width=1)
+            sl = getattr(self, "_slivers", None)
+            if sl is not None and len(sl):
+                v.add_mesh(pd.extract_cells(sl).extract_all_edges(), color=theme.BRAND_RED, line_width=3)
         c = P.mean(axis=0)
         L = size * 0.75
         up = pv.Arrow(start=c, direction=(0, 1, 0), scale=L, tip_length=0.18, shaft_radius=0.02, tip_radius=0.06)
@@ -197,6 +249,65 @@ class ImportDialog(QDialog):
                            always_visible=True)
         v.camera_position = [tuple(c + np.array([1.1, 0.8, 1.6]) * size * 1.4), tuple(c), (0, 1, 0)]
         v.render()
+
+    # ------------------------------------------------------------------ repair preview
+    def _invalidate_repair(self, *_):
+        if getattr(self, "_repaired", None) is not None:
+            self._repaired = None
+            self.show_rep.setEnabled(False)
+            self.show_orig.setChecked(True)
+            self.repair_note.setText("")
+            self._draw()
+
+    def _preview_repair(self):
+        import threading
+
+        from speakersim.constants import UNIT_SCALE
+        from speakersim.geometry import stl_repair
+        if getattr(self, "_mesh_raw", None) is None or getattr(self, "_job", None) is not None:
+            return
+        units = self.units.currentText()
+        m = self._mesh_raw.copy()
+        m.apply_scale(UNIT_SCALE[units])
+        pitch = self.pitch.value() / 1000
+        box = {}
+
+        def work():
+            try:
+                box["out"] = stl_repair.rebuild(m, h=0.03, pitch=pitch, max_wall=self.wall.value() / 1000)
+            except Exception as e:  # noqa: BLE001
+                box["err"] = e
+        self._job = (threading.Thread(target=work, daemon=True), box, units)
+        self._job[0].start()
+        self.preview_btn.setEnabled(False)
+        self.preview_btn.setText("Rebuilding…")
+        self.repair_note.setText("")
+        QTimer.singleShot(150, self._poll_repair)
+
+    def _poll_repair(self):
+        job = getattr(self, "_job", None)
+        if job is None:
+            return
+        th, box, units = job
+        if th.is_alive():
+            QTimer.singleShot(150, self._poll_repair)
+            return
+        self._job = None
+        self.preview_btn.setEnabled(True)
+        self.preview_btn.setText("Preview repair")
+        t = theme.current()
+        if "err" in box:
+            self.repair_note.setText(f"<span style='color:{t.error}'>✖ {box['err']}</span>")
+            return
+        out, log = box["out"]
+        self._repaired, self._repaired_units = out, units
+        self.show_rep.setEnabled(True)
+        self.show_rep.setChecked(True)
+        lines = "".join(f"<li>{x[0].upper() + x[1:]}</li>" for x in log)
+        self.repair_note.setText(f"<span style='color:{t.ok}'>✓ Rebuilt: closed surface, "
+                                 f"{len(out.faces):,} well-shaped triangles.</span>"
+                                 f"<ul style='margin:2px 0 2px -24px'>{lines}</ul>")
+        self._draw()
 
     def result_spec(self):
         stl = self.kind == "stl"

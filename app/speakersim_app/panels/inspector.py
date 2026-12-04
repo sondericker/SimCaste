@@ -32,6 +32,7 @@ class Inspector(QScrollArea):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFrameShape(QScrollArea.NoFrame)
         self._lib = DriverLibrary()
         self.doc = None
@@ -57,7 +58,19 @@ class Inspector(QScrollArea):
         from PySide6.QtCore import QTimer
         from ..explain import tag_form
         QTimer.singleShot(0, lambda f=form: tag_form(f))  # after the page has been filled in
+        QTimer.singleShot(0, lambda w=w: self._fit_width(w))
         return lay, form
+
+    def _fit_width(self, w):
+        """Let the page shrink to the panel's width: long drop-down entries (driver models) are elided instead of
+        widening the page past the panel (which hid the right-hand column)."""
+        from PySide6.QtWidgets import QComboBox as _QCB
+        try:
+            for cb in w.findChildren(_QCB):
+                cb.setSizeAdjustPolicy(_QCB.AdjustToMinimumContentsLengthWithIcon)
+                cb.setMinimumContentsLength(8)
+        except RuntimeError:          # the page was replaced in the meantime
+            pass
 
     def _ro(self, form, k, v):
         lab = QLabel(k); lab.setObjectName("dim")
@@ -168,11 +181,28 @@ class Inspector(QScrollArea):
             self._ro(form, "File", enc.asset)
             self._ro(form, "CAD units", enc.units)
             if enc.kind == "stl":
-                self._ro(form, "Repair resolution", fmt_len(enc.voxel_pitch or 0.004, "mm"))
+                res = QComboBox()
+                res.addItem("automatic (6 mm)", None)
+                for mm in (3, 4, 5, 6, 8, 10):
+                    res.addItem(f"{mm} mm", mm / 1000)
+                cur = enc.voxel_pitch
+                res.setCurrentIndex(0 if not cur else
+                                    1 + int(np.argmin([abs(cur - mm / 1000) for mm in (3, 4, 5, 6, 8, 10)])))
+                res.setToolTip("Size of the cubes the STL is rebuilt from")
+                res.currentIndexChanged.connect(lambda *_: self._set_repair(enc, res.currentData()))
+                form.addRow("Repair resolution", res)
+                note = QLabel("Finer follows slanted walls more closely but makes the mesh much bigger: 3 mm "
+                              "can take many minutes to mesh, 6 mm about a minute.")
+                note.setObjectName("dim"); note.setWordWrap(True)
+                form.addRow(note)
             lay.addStretch(1)
         else:
             lay, form = self._page("Enclosure", "No enclosure yet. Use File ▸ New design wizard or File ▸ Import.")
             lay.addStretch(1)
+
+    def _set_repair(self, enc, pitch):
+        enc.voxel_pitch = pitch
+        self.changed.emit("enclosure")
 
     # ------------------------------------------------------------------ box damping
     def _damping(self, p):
@@ -298,23 +328,7 @@ class Inspector(QScrollArea):
             model.setCurrentIndex(max(i, 0))
             model.currentIndexChanged.connect(lambda: self._set_driver(d, driver_id=model.currentData()))
             form.addRow("Model", model)
-        for k, axis_name in enumerate("XYZ"):
-            sp, s = self._len_spin(d.center[k])
-            sp.valueChanged.connect(lambda v, k=k, s=s: self._set_center(d, k, v * s))
-            form.addRow(f"Position {axis_name}", sp)
-        ax = QComboBox()
-        ax.addItems(list(AXES))
-        cur = next((n for n, v in AXES.items() if np.allclose(v, d.axis, atol=1e-6)), None)
-        if cur is None:
-            ax.addItem("Custom (from face pick)")
-            ax.setCurrentIndex(ax.count() - 1)
-        else:
-            ax.setCurrentText(cur)
-        ax.currentTextChanged.connect(lambda n: n in AXES and self._set_driver(d, axis=list(map(float, AXES[n]))))
-        form.addRow("Fires toward", ax)
-        flip = QPushButton("Flip direction (mount on the other side)")
-        flip.clicked.connect(lambda: self._set_driver(d, axis=[-float(x) for x in d.axis]))
-        form.addRow(flip)
+        self._placement_block(d, lay, form)
         hole = QCheckBox("Cut a mounting hole through the panel")
         hole.setChecked(d.cut_hole)
         hole.toggled.connect(lambda v: self._set_driver(d, cut_hole=v))
@@ -335,6 +349,151 @@ class Inspector(QScrollArea):
         lay.addWidget(delete)
         lay.addStretch(1)
 
+    # ------------------------------------------------------------------ driver placement: move + rotate
+    NUDGE = {"in": [("1/16 in", 0.0015875), ("1/8 in", 0.003175), ("1/4 in", 0.00635), ("1 in", 0.0254)],
+             "mm": [("1 mm", 0.001), ("5 mm", 0.005), ("10 mm", 0.01), ("25 mm", 0.025)]}
+    TURN = [("1°", 1.0), ("5°", 5.0), ("15°", 15.0), ("45°", 45.0), ("90°", 90.0)]
+
+    def _placement_block(self, d, lay, form):
+        """Position X/Y/Z with nudge buttons, and the firing direction with presets and rotation about X/Y/Z:
+        orient the driver first, then move it into place."""
+        eb = QLabel("POSITION"); eb.setObjectName("eyebrow"); form.addRow(eb)
+        nudge = self._nudge_combo(form)
+        spins = self._xyz_rows(form, nudge, d.center, lambda k, v: self._set_center(d, k, v))
+        self._driver_spins = (d.id, spins)
+        eb = QLabel("ORIENTATION"); eb.setObjectName("eyebrow"); form.addRow(eb)
+        self._direction_rows(form, lambda: d.axis, lambda a: self._set_driver(d, axis=a))
+        self._surface_rows(d, form)
+
+    def _xyz_rows(self, form, nudge, center, set_k):
+        """X / Y / Z fields with − / + buttons that move by the chosen step. set_k(axis index, metres)."""
+        spins = []
+        for k, axis_name in enumerate("XYZ"):
+            sp, sc = self._len_spin(center[k])
+            sp.valueChanged.connect(lambda v, k=k, sc=sc: set_k(k, v * sc))
+            row = QWidget(); h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
+            h.addWidget(sp, 1)
+            for sign, txt in ((-1, "−"), (1, "+")):
+                b = QPushButton(txt); b.setFixedWidth(38); b.setAutoDefault(False)
+                b.setStyleSheet("padding: 2px 0px; font-size: 15px;")
+                b.setToolTip(f"Move along {axis_name} by one step")
+                b.clicked.connect(lambda _=False, k=k, sign=sign, sp=sp, sc=sc:
+                                  sp.setValue(sp.value() + sign * nudge.currentData() / sc))
+                h.addWidget(b)
+            form.addRow(f"{axis_name}  ({'right' if k == 0 else 'up' if k == 1 else 'front'} +)", row)
+            spins.append(sp)
+        return spins
+
+    def _nudge_combo(self, form):
+        u = self.doc.project.units
+        nudge = QComboBox()
+        for txt, val in self.NUDGE["in" if u in ("in", "ft") else "mm"]:
+            nudge.addItem(txt, val)
+        nudge.setCurrentIndex(2)
+        nudge.setToolTip("How far one − / + click moves it")
+        form.addRow("Move step", nudge)
+        return nudge
+
+    def _direction_rows(self, form, get, put, label="Fires toward"):
+        """Direction presets, a plain-words readout, rotate about X / Y / Z by a step, and Flip."""
+        from speakersim.geometry.orient import direction_text, rotate_about
+        ax = QComboBox()
+        ax.addItems(list(AXES))
+        ax.addItem("Custom angle")
+        form.addRow(label, ax)
+        readout = QLabel(""); readout.setObjectName("dim"); readout.setWordWrap(True)
+        form.addRow("", readout)
+
+        def show_dir():
+            cur = next((n for n, v in AXES.items() if np.allclose(v, get(), atol=1e-6)), "Custom angle")
+            ax.blockSignals(True); ax.setCurrentText(cur); ax.blockSignals(False)
+            readout.setText(direction_text(get()).capitalize())
+        show_dir()
+
+        def preset(n):
+            if n in AXES:
+                put(list(map(float, AXES[n])))
+                show_dir()
+        ax.currentTextChanged.connect(preset)
+        turn = QComboBox()
+        for txt, val in self.TURN:
+            turn.addItem(txt, val)
+        turn.setCurrentIndex(2)
+        turn.setToolTip("How far one rotate click turns it")
+        form.addRow("Turn step", turn)
+
+        def rotate(axis, sign):
+            put([float(x) for x in rotate_about(get(), axis, sign * turn.currentData())])
+            show_dir()
+        for axis in "XYZ":
+            row = QWidget(); h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
+            for sign, txt in ((-1, "↺  −"), (1, "↻  +")):
+                b = QPushButton(txt); b.setAutoDefault(False)
+                b.setToolTip(f"Turn about the {axis} axis by one step")
+                b.clicked.connect(lambda _=False, a=axis, sg=sign: rotate(a.lower(), sg))
+                h.addWidget(b, 1)
+            form.addRow(f"Rotate around {axis}", row)
+        flip = QPushButton("Flip direction")
+        flip.clicked.connect(lambda: (put([-float(x) for x in get()]), show_dir()))
+        form.addRow(flip)
+
+    MOUNTS = [("wall", "In the wall",
+               "The driver sits in the panel like a normal baffle mount: it replaces the panel material around it"),
+              ("behind", "Behind a panel (slots)",
+               "The frame sits against the back of a panel and the cone fires through the panel's slots or holes; "
+               "the panel stays exactly as modelled")]
+
+    def _surface_rows(self, d, form):
+        stl = self.doc.project.enclosure.kind == "stl"
+        if stl:
+            eb = QLabel("MOUNTING"); eb.setObjectName("eyebrow"); form.addRow(eb)
+            mount = QComboBox()
+            for key, txt, tip in self.MOUNTS:
+                mount.addItem(txt, key)
+                mount.setItemData(mount.count() - 1, tip, Qt.ToolTipRole)
+            mount.setCurrentIndex(max(0, mount.findData(getattr(d, "mount", "wall"))))
+            mount.currentIndexChanged.connect(lambda *_: self._set_mount(d, mount.currentData()))
+            form.addRow("Mounted", mount)
+            if getattr(d, "mount", "wall") == "behind":
+                note = QLabel("The cone sits just behind the panel and the panel's slots stay as modelled. The "
+                              "driver's front face must touch the back of the panel: use 'Seat against the panel'.")
+                note.setObjectName("dim"); note.setWordWrap(True)
+                form.addRow(note)
+        eb = QLabel("PUT IT ON A SURFACE"); eb.setObjectName("eyebrow"); form.addRow(eb)
+        hint = QLabel("Click a panel in the 3D view (use Cut to reach inside walls). The driver lines up "
+                      "square to it.")
+        hint.setObjectName("dim"); hint.setWordWrap(True)
+        form.addRow(hint)
+        for how, txt, tip in (("front", "Click a panel: fires out of it", "Mounted in that panel, firing out of it"),
+                              ("behind", "Click a panel: fires through it",
+                               "Behind that panel, firing through its slots")):
+            b = QPushButton(txt); b.setAutoDefault(False); b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, how=how: self.requestAction.emit(f"place_driver:{d.id}:{how}"))
+            form.addRow(b)
+        if stl and getattr(d, "mount", "wall") == "behind":
+            seat = QPushButton("Seat against the panel")
+            seat.setToolTip("Slide it until its front face touches the panel")
+            seat.clicked.connect(lambda: self.requestAction.emit(f"seat_behind:{d.id}"))
+        else:
+            seat = QPushButton("Seat on the nearest wall")
+            seat.setToolTip("Slide along its axis until the cone sits in a wall")
+            seat.clicked.connect(lambda: self.requestAction.emit(f"seat_driver:{d.id}"))
+        form.addRow(seat)
+        if stl:
+            fit = QPushButton("Check the fit")
+            fit.setToolTip("Check that both sides of the cone face air")
+            fit.clicked.connect(lambda: self.requestAction.emit("fit_drivers"))
+            form.addRow(fit)
+
+    def refresh_driver_position(self, d):
+        """The driver moved from outside (seat on wall): update the position fields without rebuilding."""
+        ds = getattr(self, "_driver_spins", None)
+        if not ds or ds[0] != d.id:
+            return
+        s = LENGTH[self.doc.project.units][0]
+        for k, sp in enumerate(ds[1]):
+            sp.blockSignals(True); sp.setValue(d.center[k] / s); sp.blockSignals(False)
+
     def _set_center(self, d, k, v):
         c = list(d.center)
         c[k] = float(v)
@@ -345,6 +504,15 @@ class Inspector(QScrollArea):
         for k, v in kw.items():
             setattr(d, k, v)
         self.changed.emit("driver")
+
+    def _set_mount(self, d, mount):
+        """Change how the driver is mounted, and show the matching seat button (the page is rebuilt after the
+        current event, not during it)."""
+        if mount == getattr(d, "mount", "wall"):
+            return
+        self._set_driver(d, mount=mount)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     # ------------------------------------------------------------------ listening axis
     def _axis(self, p):
@@ -413,15 +581,44 @@ class Inspector(QScrollArea):
         name = QLineEdit(x.get("name", ""))
         name.editingFinished.connect(lambda: self._set_probe(p, k, name=name.text().strip() or x.get("name")))
         form.addRow("Name", name)
-        self._ro(form, "Position", fmt_vec(x.get("center", [0, 0, 0]), u))
+        if x.get("kind") in ("disc", "point") and "center" in x:
+            eb = QLabel("POSITION"); eb.setObjectName("eyebrow"); form.addRow(eb)
+            nudge = self._nudge_combo(form)
+            self._xyz_rows(form, nudge, x["center"], lambda i, v: self._set_probe_xyz(p, k, i, v))
+        else:
+            self._ro(form, "Position", fmt_vec(x.get("center", [0, 0, 0]), u))
         if x.get("kind") == "disc":
-            self._ro(form, "Disc diameter", fmt_len(2 * x.get("radius", 0), u))
-            if x.get("area_eff"):
-                self._ro(form, "Opening area", f"{x['area_eff'] * 1e4:.1f} cm²")
+            eb = QLabel("DISC"); eb.setObjectName("eyebrow"); form.addRow(eb)
+            dia, sc = self._len_spin(2 * float(x.get("radius", 0.025)), lo=0.005, hi=2.0)
+            area = QLabel(""); area.setObjectName("dim")
+
+            def show_area():
+                a = float(x.get("area_eff") or np.pi * x.get("radius", 0) ** 2)
+                area.setText(f"{a * 1e4:.1f} cm² opening")
+            show_area()
+
+            def set_dia(v):
+                r = v * sc / 2
+                self._set_probe(p, k, radius=float(r), area_eff=float(np.pi * r * r))
+                show_area()
+            dia.valueChanged.connect(set_dia)
+            dia.setToolTip("Size of the port opening the disc measures")
+            form.addRow("Diameter", dia)
+            form.addRow("", area)
+            self._direction_rows(form, lambda: x.get("normal", [0.0, 0.0, 1.0]),
+                                 lambda n: self._set_probe(p, k, normal=n), label="Faces")
+            tip = QLabel("Put the disc across the port, a little inside the mouth, facing the way the air leaves.")
+            tip.setObjectName("dim"); tip.setWordWrap(True)
+            form.addRow(tip)
         delete = QPushButton("Remove this probe")
         delete.clicked.connect(lambda: self._del_probe(p, k))
         lay.addSpacing(8); lay.addWidget(delete)
         lay.addStretch(1)
+
+    def _set_probe_xyz(self, p, k, i, v):
+        c = list(p.sweep.probes[k]["center"])
+        c[i] = float(v)
+        self._set_probe(p, k, center=c)
 
     def _set_probe(self, p, k, **kw):
         p.sweep.probes[k].update(kw)

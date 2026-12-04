@@ -168,6 +168,76 @@ class TypeCard(QPushButton):
         return QSize(self.minimumWidth(), self.heightForWidth(self.width() if self.width() > 0 else 300))
 
 
+class _ModelSketch(QWidget):
+    """Drawing for the 'own model' card: a wireframe box with a pink import arrow."""
+
+    def paintEvent(self, _e):
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPainter, QPen, QPolygonF
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        s = min(w, h) * 0.34
+        s *= 0.85
+        cx, cy = w / 2 + s * 0.2, h / 2 - 4
+        dx, dy = s * 0.55, -s * 0.38                     # depth direction of the oblique view
+        front = [QPointF(cx - s / 2, cy - s * 0.75), QPointF(cx + s / 2, cy - s * 0.75),
+                 QPointF(cx + s / 2, cy + s * 0.75), QPointF(cx - s / 2, cy + s * 0.75)]
+        back = [QPointF(q.x() + dx, q.y() + dy) for q in front]
+        pen = QPen(QColor(theme.current().edge)); pen.setWidthF(5); p.setPen(pen)
+        p.drawPolygon(QPolygonF(back))
+        for a, b in zip(front, back):
+            p.drawLine(a, b)
+        pen.setColor(QColor("#5c5c66")); p.setPen(pen)
+        p.drawPolygon(QPolygonF(front))
+        pink = QColor(theme.BRAND_RED)
+        p.setPen(Qt.NoPen); p.setBrush(pink)
+        p.drawEllipse(QPointF(cx, cy - s * 0.2), s * 0.22, s * 0.22)
+        p.drawEllipse(QPointF(cx, cy + s * 0.38), s * 0.12, s * 0.12)
+        pen = QPen(pink); pen.setWidthF(4); pen.setStyle(Qt.DashLine); p.setPen(pen)
+        x0 = cx - s * 1.45
+        p.drawLine(QPointF(x0, cy), QPointF(cx - s * 0.65, cy))
+        p.setPen(Qt.NoPen)
+        tip = cx - s * 0.6
+        p.drawPolygon(QPolygonF([QPointF(tip, cy), QPointF(tip - 14, cy - 8), QPointF(tip - 14, cy + 8)]))
+        p.setPen(QColor(theme.current().text_dim))
+        f = theme.display_font(11); p.setFont(f)
+        from PySide6.QtCore import QRectF
+        p.drawText(QRectF(0, h - 26, w, 24), Qt.AlignHCenter | Qt.AlignVCenter, "STL  ·  STEP")
+        p.end()
+
+
+class OwnModelCard(QPushButton):
+    """Sixth card on the type page: start from a model drawn in CAD or SketchUp."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("typecard")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumSize(220, 290)
+        v = QVBoxLayout(self); v.setContentsMargins(14, 12, 14, 12); v.setSpacing(6)
+        sk = _ModelSketch(); sk.setFixedHeight(170); v.addWidget(sk)
+        v.addSpacing(6)
+        t = QLabel("Your own model (STL / STEP)"); t.setFont(theme.display_font(13)); t.setWordWrap(True)
+        d = _dim("Drew the box yourself in SketchUp, Fusion, Onshape or similar? Bring it in and place the "
+                 "drivers on it in 3D.")
+        b = QLabel(f'<span style="color:{theme.current().ok}">●</span> Any shape: folded horns, lines, '
+                   'multi-chamber designs'); b.setWordWrap(True)
+        c = QLabel(f'<span style="color:{theme.current().warn}">●</span> STL files are checked and repaired '
+                   'automatically'); c.setWordWrap(True)
+        for w in (sk, t, d, b, c):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            if w is not sk:
+                v.addWidget(w)
+        v.addStretch(1)
+        from ..explain import tag
+        tag(self, "wiz:own_model")
+
+    hasHeightForWidth = TypeCard.hasHeightForWidth
+    heightForWidth = TypeCard.heightForWidth
+    sizeHint = TypeCard.sizeHint
+    minimumSizeHint = TypeCard.minimumSizeHint
+
+
 class DesignWizard(QDialog):
     def __init__(self, units="in", parent=None, edit=None, start=None):
         """edit: an existing Project to change (same pages, box type locked, 'Apply changes' at the end);
@@ -299,6 +369,11 @@ class DesignWizard(QDialog):
             g.addWidget(card, i // 3, i % 3)
             if k == self.kind:
                 card.setChecked(True)
+        if getattr(self, "editing", None) is None:
+            own = OwnModelCard()
+            own.clicked.connect(self._own_model)
+            n = len(TYPE_TEXT)
+            g.addWidget(own, n // 3, n % 3)
         v.addLayout(g)
         v.addSpacing(16)
         pub = QHBoxLayout()
@@ -312,6 +387,11 @@ class DesignWizard(QDialog):
         _tp(b_pub, "wiz:published")
         v.addStretch(1)
         self.pages.addWidget(_scroll(w))
+
+    def _own_model(self):
+        """Leave the wizard; the main window opens its CAD import for a new project."""
+        self.wants_import = True
+        self.reject()
 
     def _published(self):
         """Load a published design: type, drivers, volume and tuning as published; continue on the Tune step."""

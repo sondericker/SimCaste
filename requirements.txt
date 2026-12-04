@@ -27,6 +27,7 @@ intel-openmp==2026.2.1
 kiwisolver==1.5.1
 lazy-loader==0.6
 llvmlite==0.50.0
+manifold3d==3.5.5
 markdown-it-py==4.3.0
 matplotlib==3.11.2
 mdurl==0.1.2

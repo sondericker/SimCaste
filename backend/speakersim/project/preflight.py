@@ -31,6 +31,10 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
         out.append(("error", "No enclosure yet.", "new_enclosure"))
     elif enc.kind in ("step", "stl"):
         out.append(("ok", f"Enclosure: {enc.asset} ({enc.units}).", "orient"))
+        if enc.kind == "stl" and enc.voxel_pitch and enc.voxel_pitch < 0.0045:
+            out.append(("warn", f"Repair resolution {enc.voxel_pitch * 1000:.0f} mm is very fine: slanted walls become "
+                                "tiny steps, so meshing can take many minutes and the run gets much longer. "
+                                "6 mm is plenty below about 1 kHz.", "repair"))
     else:
         out.append(("ok", "Enclosure from the design wizard.", ""))
     if not p.drivers:

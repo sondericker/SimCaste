@@ -14,7 +14,8 @@ import numpy as np
 import pyvista as pv
 from pyvistaqt import QtInteractor
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout,
+                               QWidget)
 
 from speakersim.geometry.tessellate import DisplaySurface, tessellate_occ, tessellate_trimesh
 from speakersim.project.pipeline import enclosure_geometry, resolve_drivers
@@ -36,13 +37,79 @@ def _ring(center, axis, r_in, r_out, res=64):
     return d
 
 
+class PlacementBar(QFrame):
+    """Section tools above the 3D view (Design mode): cut the box open across X, Y or Z, drag the slider to choose
+    how much is cut away (moving it switches the cut on), flip which side is kept, and make the walls see-through.
+    Views are picked on the cube in the corner of the 3D view."""
+
+    def __init__(self, vp):
+        super().__init__(vp)
+        self.vp = vp
+        self.setObjectName("placementbar")
+        t = theme.current()
+        self.setStyleSheet(f"QFrame#placementbar {{ background: {t.raised}; border-bottom: 1px solid {t.border}; }}"
+                           "QFrame#placementbar QPushButton { padding: 3px 10px; }"
+                           f"QFrame#placementbar QPushButton:checked {{ background: {theme.BRAND_DEEP}; "
+                           f"border: 1px solid {theme.BRAND_RED}; color: #ffffff; }}")
+        h = QHBoxLayout(self); h.setContentsMargins(10, 5, 10, 5); h.setSpacing(6)
+
+        def btn(text, tip, checkable=False):
+            b = QPushButton(text); b.setToolTip(tip); b.setCheckable(checkable); b.setAutoDefault(False)
+            b.setFocusPolicy(Qt.NoFocus)
+            h.addWidget(b)
+            return b
+        self.cut = btn("Cut", "Cut the box open to see inside", True)
+        self.axes = QButtonGroup(self)
+        for a in "XYZ":
+            b = btn(a, f"Cut across the {a} axis", True)
+            b.setFixedWidth(34)
+            self.axes.addButton(b)
+            b.setProperty("axis", a.lower())
+            if a == "X":
+                b.setChecked(True)
+        self.slider = QSlider(Qt.Horizontal); self.slider.setRange(0, 1000); self.slider.setValue(500)
+        self.slider.setMinimumWidth(70); self.slider.setMaximumWidth(320)
+        self.slider.setToolTip("Drag to choose how much of the box is cut away")
+        h.addWidget(self.slider, 1)
+        self.flip = btn("Flip", "Keep the other side of the cut", True)
+        h.addSpacing(6)
+        self.xray = btn("X-ray", "Make the walls see-through", True)
+        h.addStretch(1)
+        self.cut.toggled.connect(lambda on: vp.set_section(on=on))
+        self.axes.buttonClicked.connect(lambda b: vp.set_section(on=True, axis=b.property("axis")))
+        self.slider.valueChanged.connect(lambda v: vp.set_section(on=True, frac=v / 1000))
+        self.flip.toggled.connect(lambda on: vp.set_section(on=True, flip=on))
+        self.xray.toggled.connect(lambda on: vp.set_xray(on))
+        self.sync()
+
+    def sync(self):
+        """Show the viewport's current cut / see-through state (they can also be switched from the menus)."""
+        vp = self.vp
+        for w, v in ((self.cut, vp.clip), (self.xray, vp.xray), (self.flip, vp.clip_flip)):
+            w.blockSignals(True); w.setChecked(v); w.blockSignals(False)
+        for b in self.axes.buttons():
+            b.blockSignals(True); b.setChecked(b.property("axis") == vp.clip_axis); b.blockSignals(False)
+        self.slider.blockSignals(True); self.slider.setValue(int(round(vp.clip_frac * 1000)))
+        self.slider.blockSignals(False)
+        self.slider.setToolTip(f"Cut at {vp.clip_frac * 100:.0f} % of the box: drag to cut away more or less")
+
+
 class Viewport(QWidget):
     facePicked = Signal(int, object, object)  # face id, point (m), normal
+    stateChanged = Signal()  # cut / see-through switched (keeps the menu checkmarks in step)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.clip_axis, self.clip_frac, self.clip_flip = "x", 0.5, False
+        self.selected_probe = None       # index into project.sweep.probes, drawn highlighted
+        self.xray = False
+        self.clip = False
+        self.placement_bar = PlacementBar(self)
+        self.placement_bar.setVisible(False)
+        lay.addWidget(self.placement_bar)
         self.plotter = QtInteractor(self, auto_update=False)
         lay.addWidget(self.plotter.interactor, 1)
         from .field_overlay import FieldBar, PressureField
@@ -50,8 +117,6 @@ class Viewport(QWidget):
         self.field_bar.setVisible(False)
         lay.addWidget(self.field_bar)
         self.surface: DisplaySurface | None = None
-        self.xray = False
-        self.clip = False
         self.ghost = False  # cabinet see-through while the pressure field is shown
         self.field = PressureField(self, self.field_bar)
         self._actors = {}
@@ -61,6 +126,9 @@ class Viewport(QWidget):
         studio_lighting(self.plotter)
         self.plotter.enable_anti_aliasing("ssaa")
         self.plotter.add_axes(interactive=False, line_width=2, color=theme.current().text_dim)
+        from .viewcube import ViewCube, turn_camera
+        self._turn_camera = turn_camera
+        self.cube = ViewCube(self.plotter, self._look, self.turn)
 
     # ------------------------------------------------------------------ look
     def apply_theme(self):
@@ -106,8 +174,11 @@ class Viewport(QWidget):
         t = theme.current()
         if self.clip:
             b = pd.bounds
-            origin = ((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2)
-            pd = pd.clip(normal="x", origin=origin)
+            origin = [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2]
+            k = "xyz".index(self.clip_axis)
+            lo, hi = b[2 * k], b[2 * k + 1]
+            origin[k] = lo + (hi - lo) * min(max(self.clip_frac, 0.002), 0.998)
+            pd = pd.clip(normal=self.clip_axis, origin=origin, invert=not self.clip_flip)
         # smooth shading on curved surfaces (port bores), crisp edges between flat panels
         pd = pd.compute_normals(split_vertices=True, feature_angle=30, auto_orient_normals=False)
         from .lighting import CABINET
@@ -127,7 +198,6 @@ class Viewport(QWidget):
     def _add_overlays(self, doc, placements):
         """Listening-axis arrow and probe markers."""
         from speakersim.project import preflight
-        from speakersim.project.pipeline import probes_for
         t = theme.current()
         p = doc.project
         b = self._bounds
@@ -147,24 +217,42 @@ class Viewport(QWidget):
                                               shape_color="#000000", shape_opacity=0.6, show_points=False,
                                               name="axis_label", always_visible=True)
         self._add_boundaries(p, size)
+        self._add_probes(p, size)
+
+    def _add_probes(self, p, size):
+        """Probe markers; the one selected in the project tree is drawn in the brand colour."""
+        from speakersim.project.pipeline import probes_for
         try:
             probes = probes_for(p)
         except Exception:
             probes = []
+        first_user = len(probes) - len(p.sweep.probes)         # automatic (wizard) probes come first
         for k, pr in enumerate(probes):
             name = f"probe_{k}"
+            col = theme.BRAND_RED if self.selected_probe is not None and k - first_user == self.selected_probe \
+                else "#f4f4f5"
             if pr.kind == "disc":
                 n = np.asarray(pr.normal, float)
                 self.plotter.add_mesh(pv.Disc(center=pr.center, inner=0, outer=pr.radius, normal=n, c_res=48),
-                                      color="#f4f4f5", opacity=0.55, name=name, pickable=False)
+                                      color=col, opacity=0.55, name=name, pickable=False)
                 self.plotter.add_mesh(pv.Arrow(start=pr.center, direction=n, scale=max(pr.radius * 2.2, 0.04)),
-                                      color="#f4f4f5", opacity=0.7, name=name + "_dir", pickable=False)
+                                      color=col, opacity=0.7, name=name + "_dir", pickable=False)
             elif pr.kind == "point":
-                self.plotter.add_mesh(pv.Sphere(radius=size * 0.012, center=pr.center), color="#f4f4f5",
+                self.plotter.add_mesh(pv.Sphere(radius=size * 0.012, center=pr.center), color=col,
                                       name=name, pickable=False)
             elif pr.kind == "line" and len(pr.path) > 1:
-                self.plotter.add_mesh(pv.lines_from_points(np.asarray(pr.path, float)), color="#f4f4f5",
+                self.plotter.add_mesh(pv.lines_from_points(np.asarray(pr.path, float)), color=col,
                                       line_width=2, opacity=0.6, name=name, pickable=False)
+
+    def refresh_probes(self, doc, selected=None):
+        """Redraw only the probe markers (a probe was moved or selected): fast, the cabinet stays."""
+        self.selected_probe = selected
+        for name in [n for n in list(self.plotter.actors) if str(n).startswith("probe_")]:
+            self.plotter.remove_actor(name, render=False)
+        b = self._bounds
+        size = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) if b else 0.5
+        self._add_probes(doc.project, size)
+        self.plotter.render()
 
     def _add_boundaries(self, p, size):
         """Translucent floor / wall planes for the placement preset (same rule as pipeline.placement_planes)."""
@@ -317,13 +405,36 @@ class Viewport(QWidget):
 
     def set_xray(self, on: bool, doc=None):
         self.xray = on
-        if doc is not None:
-            self.show_document(doc)
+        self._refresh_enclosure()
+        self.placement_bar.sync()
+        self.stateChanged.emit()
 
     def set_clip(self, on: bool, doc=None):
-        self.clip = on
-        if doc is not None:
-            self.show_document(doc)
+        self.set_section(on=on)
+
+    def set_section(self, on=None, axis=None, frac=None, flip=None):
+        """Cut the box open: on/off, across which axis, where (0..1 of the box) and which side is kept."""
+        if flip is not None:
+            self.clip_flip = bool(flip)
+        if on is not None:
+            self.clip = bool(on)
+        if axis is not None:
+            self.clip_axis = axis
+        if frac is not None:
+            self.clip_frac = float(frac)
+        self._refresh_enclosure()
+        self.placement_bar.sync()
+        self.stateChanged.emit()
+
+    def _refresh_enclosure(self):
+        """Redraw only the cabinet (cut / see-through changed); drivers and overlays stay."""
+        pd = getattr(self, "_enclosure_pd", None)
+        if pd is None or self.surface is None:
+            return
+        for name in ("enclosure", "edges"):
+            self.plotter.remove_actor(name, render=False)
+        self._add_enclosure(pd)
+        self.plotter.render()
 
     # Speaker convention: +y is up, the front baffle faces +z (towards the listener).
     def _look(self, direction, up=(0, 1, 0), zoom=1.0):
@@ -350,6 +461,12 @@ class Viewport(QWidget):
 
     def fit(self):
         self.plotter.reset_camera(); self.plotter.render()
+
+    def turn(self, kind):
+        """Turn the view 45 degrees (the arrows around the view cube)."""
+        self._turn_camera(self.plotter.camera, kind)
+        self.plotter.renderer.ResetCameraClippingRange()
+        self.plotter.render()
 
     def screenshot(self, path):
         self.plotter.render()
