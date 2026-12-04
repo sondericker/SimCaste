@@ -33,6 +33,8 @@ PRESETS = {
               True, False),
     "detail": ("Full detail (3D FEM / 1D duct network / BEM / baffled piston)", "3D, then the 1D box & line model and BEM radiation from the real cabinet shape "
                "(slower)", True, True),
+    "fdtd": ("GPU transient (3D FEM / FDTD to the top)", "3D in the bass, then the time-domain solver on the GPU for the "
+             "whole cabinet up to the top: box resonances, ports, slots and diffraction included", False, False),
     "all3d": ("All 3D (3D FEM over the full band)", "The full 3D simulation over the whole range: the most exact, much slower at high "
               "frequencies", False, False),
 }
@@ -113,10 +115,47 @@ def plan(project, lib=None) -> dict:
             want = float(st["bem"]["fmax"]) or min(cap, max(2.0 * (cut or 250.0), 800.0))
             bem["fmax"] = min(want, cap)
     out["bem"] = bem
+    # transient (FDTD) above the 3D range
+    out["fdtd"] = fdtd_plan(project, lib, st["preset"] == "fdtd")
     # eigenmodes
     m = st["modes"]
     out["modes"] = {"available": True, "on": bool(m["on"]), "count": int(m.get("count", 12) or 12),
                     "fmax": float(m.get("fmax") or 0.0) or fem_top(project)}
+    return out
+
+
+def _extent(project):
+    """Outside size of the cabinet (m), when it is known without loading geometry (wizard designs)."""
+    p = _wizard(project)
+    if not p:
+        return None
+    from ..geometry import wizard
+    try:
+        return [float(x) for x in wizard.frame(p)["outer"]]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
+    """The transient solver's part: availability, cube size and the size / time of the run."""
+    from ..fdtd import backend as FB
+    from ..fdtd import plan as FP
+    s = project.sweep
+    out = {"available": True, "on": bool(on), "reason": "", "gpu": False, "h": FP.cell_size(s.f_max),
+           "estimate": None}
+    if "compression" in _driver_kinds(project, lib):
+        out.update(available=False, on=False, reason="not available with compression drivers yet")
+        return out
+    out["gpu"] = FB.available() if on else False
+    if not out["gpu"] and on:
+        out["reason"] = f"no usable NVIDIA GPU ({FB.reason() or 'not found'}): runs on the CPU, much slower"
+    ext = extent or _extent(project)
+    if ext is not None:
+        from .estimate import plan as fplan
+        fp = fplan(s.f_min, s.f_max, s.points_per_octave, float(getattr(s, "fem_fmax", 0) or 0))
+        e = FP.estimate(ext, s.f_max, max(1, len(project.drivers)), max(1, fp["n_analytic"]), out["gpu"])
+        out["estimate"] = e
+        out["h"] = e["h"]
     return out
 
 
@@ -178,8 +217,9 @@ def _opening_field(op, f, pts_groups, box_lo, box_hi):
     return H / (np.pi * a * a)
 
 
-def extend(sweep, freqs, project, placements, obs, mesh, progress=None):
-    """The full sweep: the FEM result below the cut-over, the engines above it, blended across the cut-over."""
+def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None, status=None):
+    """The full sweep: the FEM result below the cut-over, the engines above it, blended across the cut-over.
+    doc: the project document (the transient solver needs the enclosure's files); status(text): progress text."""
     from ..constants import C0
     from ..fem.analytic import hf_transfer, radiation_impedance
     from ..fem.simulation import SweepResult, image_points
@@ -223,7 +263,15 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None):
 
     Za = np.zeros((len(f_an),) + Za_a.shape[1:], complex)
     H = np.zeros_like(H_a)
-    for i, f in enumerate(f_an):
+    fd = pl_.get("fdtd") or {}
+    if fd.get("on") and doc is not None:
+        Za, H, G_a, info = _fdtd_band(doc, sweep, f_an, placements, obs, fd, status)
+        timings.update(info)
+        net, surfaces = None, {}
+        f_an_loop = []
+    else:
+        f_an_loop = f_an
+    for i, f in enumerate(f_an_loop):
         wl = (1.0 if line["forced"] else _weight(f, line["fmax"])) if net is not None else 0.0
         wb = _weight(f, bem["fmax"]) if (bem["available"] and bem["on"]) else 0.0
         # inside the box
@@ -319,13 +367,65 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None):
             Za_o[i], D_o[i], H_o[i] = Za[b], D_a[b], H[b]
             if G_o is not None:
                 G_o[i] = G_a[b]
-    engines_used = ["fem"] + (["line"] if net is not None else []) + (["bem"] if surfaces else []) + ["piston"]
+    engines_used = (["fem", "fdtd"] if timings.get("fdtd") else
+                    ["fem"] + (["line"] if net is not None else []) + (["bem"] if surfaces else []) + ["piston"])
     timings = {**sweep.timings, **timings, "fem_fmax": float(cut), "hybrid": True, "fem_freqs": len(ffem),
                "analytic_freqs": len(fan), "engines": engines_used,
                "line_fmax": float(line["fmax"]) if net is not None else 0.0,
                "bem_fmax": float(bem["fmax"]) if surfaces else 0.0}
     return SweepResult(np.asarray(freqs), sweep.source_labels, sweep.source_kinds, Za_o, D_o, H_o, sweep.obs,
                        sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G_o)
+
+
+def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
+    """Za, H and probe rows G above the cut-over from the transient solver, with the probe rows laid out like the
+    FEM's (sweep.probes), so the two blend and every graph reads them the same way."""
+    import time as _time
+    from ..fdtd import engine as FE
+    from ..fdtd import plan as FP
+    from ..fdtd.grid import build_grid
+    from .pipeline import probes_for
+    project = doc.project
+    say = status or (lambda _t: None)
+    gpu = bool(fd.get("gpu"))
+    h = fd.get("h") or FP.cell_size(float(f_an[-1]))
+    if gpu:
+        from ..fdtd import backend as FB
+        free = FB.cupy().cuda.runtime.memGetInfo()[0] / 1e9
+        ext = _extent(project)
+        if ext is not None:
+            h = max(h, FP.fit_memory(ext, float(f_an[-1]), len(f_an), 0.7 * free))
+    t0 = _time.time()
+    say(f"transient solver: building the {h * 1000:.1f} mm grid")
+    g = build_grid(doc, placements, h)
+    for line in g.log:
+        log.info("FDTD: %s", line)
+    from ..materials import damping
+    if damping.is_active(project):
+        log.warning("FDTD: box damping (lining, fill) is not in the transient solver yet; above %.0f Hz the box "
+                    "is simulated without it", f_an[0])
+    res = FE.run(g, placements, list(sweep.source_kinds), f_an, obs, probes=probes_for(project), f_top=float(f_an[-1]),
+                 use_gpu=gpu, progress=lambda d, n, m: say(f"transient solver: {m}"))
+    # probe rows in the FEM's layout
+    nrows = sweep.G.shape[1] if sweep.G is not None else 0
+    G = np.zeros((len(f_an), nrows, len(placements)), complex)
+    by_name = {(m["name"], m["kind"]): m for m in res.probes}
+    for m in sweep.probes:
+        if not m.get("valid"):
+            continue
+        r = by_name.get((m["name"], m["kind"]))
+        a0, a1 = m["rows"]
+        if r is None or not r.get("valid"):
+            continue
+        b0, b1 = r["rows"]
+        if (a1 - a0) == (b1 - b0):
+            G[:, a0:a1] = res.G[:, b0:b1]
+    info = {"fdtd": True, "fdtd_h": h, "fdtd_cells": int(g.ncells), "fdtd_steps": int(res.timings["steps"]),
+            "fdtd_s": _time.time() - t0, "fdtd_gpu": bool(res.timings["gpu"]),
+            "fdtd_rate": float(res.timings["cell_updates_per_s"])}
+    log.info("transient solver: %.0f - %.0f Hz on %.1f M cubes of %.1f mm in %.0f s", f_an[0], f_an[-1],
+             g.ncells / 1e6, h * 1000, info["fdtd_s"])
+    return res.Za, res.H, G, info
 
 
 def _bem_surface(project, placements, exposed, net, h):

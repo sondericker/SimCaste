@@ -371,7 +371,8 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     if hybrid:
         def on_bem(n, total, f):
             progress("solve", 1.0, f"BEM radiation {n}/{total} ({f:.0f} Hz)")
-        sweep = engines.extend(sweep, freqs, p, placements, obs, mesh, progress=on_bem)
+        sweep = engines.extend(sweep, freqs, p, placements, obs, mesh, progress=on_bem, doc=doc,
+                               status=lambda text: progress("solve", 1.0, text))
     modes = None
     if eng["modes"]["on"]:
         from ..fem.modes import find_modes

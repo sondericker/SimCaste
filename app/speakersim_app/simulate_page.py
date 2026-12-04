@@ -414,6 +414,17 @@ class SimulatePage(QScrollArea):
             return f"{hz(s.f_min)} – {hz(s.f_max)}: the full 3D simulation{extra}."
         cut = eng["cut"]
         rows = [f"{hz(s.f_min)} – {hz(cut)}: the full 3D simulation"]
+        fd = eng.get("fdtd") or {}
+        if fd.get("on"):
+            from .units import fmt_len
+            where = "on the GPU" if fd.get("gpu") else "on the CPU (no usable NVIDIA GPU: much slower)"
+            rows.append(f"{hz(cut)} – {hz(s.f_max)}: the transient solver {where}, the whole cabinet on "
+                        f"{fmt_len(fd['h'], 'mm')} cubes (box resonances, ports and diffraction included)")
+            if fd.get("reason") and not fd.get("gpu"):
+                rows.append(fd["reason"].capitalize() + ".")
+            if self.modes_cb.isChecked():
+                rows.append(f"Box resonances up to {hz(eng['modes']['fmax'])}.")
+            return "<br>".join(rows)
         ln, bm = eng["line"], eng["bem"]
         inside = "1D box & line model inside the box" if ln["available"] and ln["on"] else ""
         if bm["available"] and bm["on"] and bm["fmax"] > cut:
@@ -552,7 +563,11 @@ class SimulatePage(QScrollArea):
         eng = self._plan()
         from speakersim.project.engines import PRESETS
         self.plan_note.setText(f"<i>{PRESETS[self.solver.currentData() or 'fast'][1]}.</i><br>" + self._plan_text(eng))
-        if pl["hybrid"]:
+        fd = eng.get("fdtd") or {}
+        if pl["hybrid"] and fd.get("on"):
+            self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
+                                 f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} from the transient solver")
+        elif pl["hybrid"]:
             above = []
             if eng["line"]["available"] and eng["line"]["on"]:
                 above.append("1D box model")
@@ -590,6 +605,8 @@ class SimulatePage(QScrollArea):
                 area = 2 * (o[0] * o[1] + o[1] * o[2] + o[0] * o[2])
                 fb = [f for f in pl["freqs"] if pl["fem_top"] / 1.12 <= f <= eng["bem"]["fmax"] * 1.12]
                 extra += est.bem_seconds(fb, area)
+            if pl["hybrid"] and fd.get("on") and fd.get("estimate"):
+                extra += fd["estimate"]["seconds"] * max(speed, 1e-6) / machine_speed("cpu")  # (scaled back below)
             if eng["modes"]["on"]:
                 from speakersim.fem.modes import targets as _tg
                 nt = len(_tg(max(s.f_min, 10.0), min(eng["modes"]["fmax"], pl["fem_top"])))

@@ -1,0 +1,349 @@
+"""The FDTD grid: the enclosure as solid cubes, each cone's moving faces, the far-field surface and probe samplers.
+
+Cells (nx, ny, nz) of size h; cell (i, j, k) spans origin + h * [i, i+1] x ... . Pressure lives at cell centres,
+velocity component k on the face at the LOWER side of a cell along k (array index = that cell), so face (k, c)
+separates cell c - e_k from cell c.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as np
+import scipy.sparse as sp
+
+log = logging.getLogger("speakersim.fdtd")
+
+
+@dataclass
+class ConeSide:
+    """One side of one cone: the faces it moves, the velocity factor per face (v_k = u * wv) and the force weights
+    on the air cells in front of them (F = sum p[air] * wf, so F = integral of p over the cone side, sign as the
+    FEM: + for the front, - for the back)."""
+    axis: np.ndarray       # face direction 0/1/2
+    face: np.ndarray       # flat index of the face's upper cell (= index into the velocity array)
+    wv: np.ndarray
+    air: np.ndarray        # flat index of the air cell next to each face
+    wf: np.ndarray
+    area_vox: float        # projected area of the voxel faces (before scaling to Sd)
+
+
+@dataclass
+class Grid:
+    solid: np.ndarray                  # bool (nx, ny, nz)
+    origin: np.ndarray
+    h: float
+    pml: int
+    cones: list                        # per placement: {"front": ConeSide, "back": ConeSide | None}
+    kh: dict = field(default_factory=dict)   # far-field surface: Sp, Svx, Svy, Svz (sparse), xq, nq, aq
+    cab_lo: np.ndarray = None
+    cab_hi: np.ndarray = None
+    log: list = field(default_factory=list)
+
+    @property
+    def shape(self):
+        return self.solid.shape
+
+    @property
+    def ncells(self):
+        return int(np.prod(self.solid.shape))
+
+    def centers(self, idx):
+        return self.origin + (np.asarray(idx, float) + 0.5) * self.h
+
+    def sampler(self, points):
+        """Trilinear interpolation of cell-centre pressure at points, ignoring solid cells: (csr npts x ncells,
+        ok mask). A point is valid when its own cell is air."""
+        P = np.atleast_2d(np.asarray(points, float))
+        n = len(P)
+        shape = np.array(self.shape)
+        x = (P - self.origin) / self.h - 0.5
+        i0 = np.floor(x).astype(int)
+        fr = x - i0
+        rows, cols, vals = [], [], []
+        own = np.floor((P - self.origin) / self.h).astype(int)
+        ok = np.all((own >= 0) & (own < shape), axis=1)
+        ok[ok] &= ~self.solid[own[ok, 0], own[ok, 1], own[ok, 2]]
+        W = np.zeros((n, 8))
+        C = np.zeros((n, 8), np.int64)
+        for c, (dx, dy, dz) in enumerate(np.ndindex(2, 2, 2)):
+            idx = i0 + [dx, dy, dz]
+            w = np.prod(np.where([dx, dy, dz], fr, 1 - fr), axis=1)
+            inb = np.all((idx >= 0) & (idx < shape), axis=1)
+            air = np.zeros(n, bool)
+            air[inb] = ~self.solid[idx[inb, 0], idx[inb, 1], idx[inb, 2]]
+            W[:, c] = np.where(air, w, 0.0)
+            C[:, c] = np.where(inb, np.ravel_multi_index(np.clip(idx, 0, shape - 1).T, self.shape), 0)
+        tot = W.sum(axis=1)
+        ok &= tot > 0.2
+        for r in np.nonzero(ok)[0]:
+            keep = W[r] > 0
+            rows += [r] * int(keep.sum())
+            cols += list(C[r, keep])
+            vals += list(W[r, keep] / tot[r])
+        S = sp.csr_matrix((vals, (rows, cols)), shape=(n, self.ncells))
+        return S, ok
+
+
+def _pad_to(solid, origin, h, lo, hi):
+    """Embed a voxel block into the grid covering [lo, hi] (whole cells, aligned with the block)."""
+    n_lo = np.maximum(0, np.ceil((origin - lo) / h).astype(int))
+    top = origin + np.array(solid.shape) * h
+    n_hi = np.maximum(0, np.ceil((hi - top) / h).astype(int))
+    out = np.pad(solid, [(a, b) for a, b in zip(n_lo, n_hi)])
+    return out, origin - n_lo * h
+
+
+def _cabinet_voxels(doc, placements, h, log_):
+    """(solid, origin) of the enclosure walls at cube size h, with the drivers' mounting holes cut (wizard / STEP
+    boxes) or the STL repair's walls (imported STL models)."""
+    from ..geometry import stl_repair as sr
+    from ..project.pipeline import enclosure_geometry
+    p = doc.project
+    kind, geo = enclosure_geometry(doc, placements)
+    if kind == "none":
+        raise ValueError("the project has no enclosure yet")
+    if kind == "occ":
+        import trimesh
+        from ..geometry.tessellate import tessellate_occ
+        s = tessellate_occ(geo, maxh=max(4 * h, 0.006))
+        m = trimesh.Trimesh(s.points, s.tris, process=True)
+        lo, hi = m.bounds
+        for pl in placements:
+            lo = np.minimum(lo, pl.center - pl.seal_radius - 4 * h)
+            hi = np.maximum(hi, pl.center + pl.seal_radius + 4 * h)
+        solid, origin = sr.voxelize(m, h, pad_cells=2, bounds=(lo, hi))
+        log_.append(f"wizard / CAD enclosure on {h * 1000:.1f} mm cubes")
+        return solid, origin
+    m = sr._clean(geo)
+    holes = [(pl.center, pl.axis, pl.seal_radius - 0.005, inst.hole_depth)
+             for inst, pl in zip(p.drivers, placements) if inst.cut_hole]
+    solid, origin = sr._model_solid(m, h, placements, holes, p.enclosure.max_wall_thickness, log_)
+    return solid, origin
+
+
+def _cell_axes(origin, h, shape):
+    return [origin[k] + (np.arange(shape[k]) + 0.5) * h for k in range(3)]
+
+
+def _driver(solid, origin, h, pl, log_):
+    """Put one driver into the voxels (frame disc + air pockets over the cone, as the STL repair does) and return
+    (solid, plug mask, layout)."""
+    from ..geometry import stl_repair as sr
+    reach = max(4 * h, 0.04)
+    depths = {}
+    if getattr(pl, "behind", False):
+        lay = sr._layout(pl, h)
+        for side in (1, -1):
+            if side < 0 and pl.one_sided:
+                continue
+            fit = sr._side_fit(solid, origin, h, pl, side, reach)
+            if not fit["ok"]:
+                raise ValueError(f"Driver '{pl.label}': {fit['msg']}")
+            depths[side] = fit["depth"]
+    else:
+        # in the wall: the driver disc as thick as the FEM's (its thickness, at least two cubes)
+        t = max(float(pl.thickness), 2 * h)
+        lay = {"frame": (-t / 2 - 0.3 * h, t / 2 + 0.3 * h), "front": t / 2, "back": -t / 2, "plane": None,
+               "pocket_end": None}
+        for side in (1, -1):
+            if side < 0 and pl.one_sided:
+                continue
+            d = sr.clearance(solid, origin, h, pl, side, reach, s_face=lay["front"] if side > 0 else lay["back"])
+            open_ = np.isfinite(d)
+            if open_.mean() < 0.05:
+                raise ValueError(f"Driver '{pl.label}': there is solid wall {'in front of' if side > 0 else 'behind'} "
+                                 f"the cone for more than {reach * 1000:.0f} mm, so it has no air to push")
+            need = float(np.quantile(d[open_], 0.05))
+            depths[side] = max(1.25 * h, need + h) if need > 0.5 * h else 0.0
+    ax = _cell_axes(origin, h, solid.shape)
+    # cells near the driver only
+    rr = pl.seal_radius + 2 * h
+    span = max(abs(lay["frame"][0]), abs(lay["frame"][1])) + max(depths.values()) + 2 * h
+    ext = rr + span
+    sl = []
+    for k in range(3):
+        a = np.searchsorted(ax[k], pl.center[k] - ext)
+        b = np.searchsorted(ax[k], pl.center[k] + ext)
+        sl.append(slice(max(0, a), min(len(ax[k]), b)))
+    X, Y, Z = np.meshgrid(ax[0][sl[0]], ax[1][sl[1]], ax[2][sl[2]], indexing="ij")
+    d = np.stack([X, Y, Z], -1) - pl.center
+    a = sr._unit(pl.axis)
+    s = d @ a
+    r = np.linalg.norm(d - s[..., None] * a, axis=-1)
+    plug = (r <= pl.seal_radius) & (s >= lay["frame"][0]) & (s <= lay["frame"][1])
+    pocket = np.zeros_like(plug)
+    dl = 0.3 * h
+    for side, depth in depths.items():
+        if side > 0 and lay["plane"] is not None:
+            s0, s1 = lay["front"], lay["pocket_end"]
+        elif side > 0:
+            s0, s1 = lay["front"], lay["front"] + dl + depth
+        else:
+            s0, s1 = lay["back"] - dl - depth, lay["back"]
+        if s1 > s0:
+            pocket |= (r <= pl.radius) & (s > s0) & (s <= s1)
+    block = solid[sl[0], sl[1], sl[2]]
+    block |= plug & ~pocket
+    block &= ~pocket
+    solid[sl[0], sl[1], sl[2]] = block
+    full = np.zeros(solid.shape, bool)
+    full[sl[0], sl[1], sl[2]] = plug & ~pocket
+    return solid, full, lay
+
+
+def _cone_faces(solid, plug, origin, h, pl, lay):
+    """The faces between this driver's plug and air within the cone radius, split into front and back."""
+    from ..geometry import stl_repair as sr
+    a = sr._unit(pl.axis)
+    s_mid = 0.5 * (lay["front"] + lay["back"])
+    air = ~solid
+    shape = np.array(solid.shape)
+    sides = {1: [], -1: []}
+    for k in range(3):
+        lo = [slice(None)] * 3
+        up = [slice(None)] * 3
+        lo[k] = slice(0, shape[k] - 1)
+        up[k] = slice(1, shape[k])
+        A = (plug[tuple(lo)] & air[tuple(up)])      # plug below, air above: face normal +e_k into the air
+        B = (plug[tuple(up)] & air[tuple(lo)])      # plug above, air below: normal -e_k
+        for M, nsign in ((A, 1), (B, -1)):
+            idx = np.argwhere(M)
+            if not len(idx):
+                continue
+            upper = idx.copy()
+            upper[:, k] += 1                                    # the face sits at the lower side of this cell
+            fc = origin + (upper + 0.5) * h
+            fc[:, k] -= 0.5 * h                                 # face centre
+            dd = fc - pl.center
+            ss = dd @ a
+            rad = np.linalg.norm(dd - ss[:, None] * a, axis=1)
+            inside = rad < pl.radius
+            if not inside.any():
+                continue
+            idx, upper, ss = idx[inside], upper[inside], ss[inside]
+            aircell = upper if nsign > 0 else idx
+            for side in (1, -1):
+                sel = (ss > s_mid) if side > 0 else (ss <= s_mid)
+                if sel.any():
+                    sides[side].append((k, nsign, np.ravel_multi_index(upper[sel].T, solid.shape),
+                                        np.ravel_multi_index(aircell[sel].T, solid.shape)))
+    out = {}
+    sd = np.pi * pl.radius ** 2
+    for side in (1, -1):
+        if side < 0 and pl.one_sided:
+            out[side] = None
+            continue
+        if not sides[side]:
+            raise ValueError(f"Driver '{pl.label}': the {'front' if side > 0 else 'back'} of the cone has no air "
+                             "next to it on the FDTD grid")
+        ax_, face, air_, an = [], [], [], []
+        for k, nsign, f_, a_ in sides[side]:
+            ax_.append(np.full(len(f_), k))
+            face.append(f_)
+            air_.append(a_)
+            an.append(np.full(len(f_), a[k] * nsign))
+        ax_, face, air_, an = map(np.concatenate, (ax_, face, air_, an))
+        A_proj = float(an.sum() * h * h)                       # + Sd for the front, - Sd for the back
+        if side * A_proj < 0.5 * sd:
+            raise ValueError(f"Driver '{pl.label}': only {abs(A_proj) / sd * 100:.0f}% of the cone's "
+                             f"{'front' if side > 0 else 'back'} faces air on the FDTD grid")
+        scale = sd / abs(A_proj)
+        out[side] = ConeSide(ax_, face, np.array([a[k] for k in ax_]) * scale, air_, an * h * h * scale,
+                             abs(A_proj))
+    return out
+
+
+def _kh_surface(shape, origin, h, lo_c, hi_c):
+    """Closed box of cell faces between cells lo_c..hi_c (index bounds, faces at lo_c and hi_c), in 2x2-face patches:
+    operators from the grid fields to patch-mean face pressure and outward normal velocity."""
+    nx, ny, nz = shape
+    ncell = nx * ny * nz
+    rows_p, cols_p, vals_p = [], [], []
+    rows_v = {0: [], 1: []}
+    rows_v = {k: ([], [], []) for k in range(3)}
+    xq, nq, aq = [], [], []
+    q0 = 0
+    for k in range(3):
+        o = [kk for kk in range(3) if kk != k]
+        r0 = np.arange(lo_c[o[0]], hi_c[o[0]])
+        r1 = np.arange(lo_c[o[1]], hi_c[o[1]])
+        U, V = np.meshgrid(r0, r1, indexing="ij")
+        U, V = U.ravel(), V.ravel()
+        n1 = int(np.ceil(len(r1) / 2))
+        pid = ((U - lo_c[o[0]]) // 2) * n1 + (V - lo_c[o[1]]) // 2
+        npatch = int(pid.max()) + 1
+        cnt = np.bincount(pid, minlength=npatch).astype(float)
+        for plane, sgn in ((lo_c[k], -1.0), (hi_c[k], 1.0)):
+            up = np.zeros((len(U), 3), int)
+            up[:, k] = plane
+            up[:, o[0]] = U
+            up[:, o[1]] = V
+            dn = up.copy()
+            dn[:, k] -= 1
+            fu = np.ravel_multi_index(up.T, shape)
+            fd = np.ravel_multi_index(dn.T, shape)
+            q = q0 + pid
+            w = 1.0 / cnt[pid]
+            rows_p += [q, q]
+            cols_p += [fu, fd]
+            vals_p += [0.5 * w, 0.5 * w]
+            rows_v[k][0].append(q)
+            rows_v[k][1].append(fu)
+            rows_v[k][2].append(sgn * w)
+            fc = origin + (up + 0.5) * h
+            fc[:, k] -= 0.5 * h
+            cen = np.zeros((npatch, 3))
+            for c in range(3):
+                cen[:, c] = np.bincount(pid, weights=fc[:, c], minlength=npatch) / cnt
+            nrm = np.zeros((npatch, 3))
+            nrm[:, k] = sgn
+            xq.append(cen)
+            nq.append(nrm)
+            aq.append(cnt * h * h)
+            q0 += npatch
+    Sp = sp.csr_matrix((np.concatenate(vals_p), (np.concatenate(rows_p), np.concatenate(cols_p))), shape=(q0, ncell))
+    Sv = []
+    for k in range(3):
+        r, c, v = rows_v[k]
+        Sv.append(sp.csr_matrix((np.concatenate(v), (np.concatenate(r), np.concatenate(c))), shape=(q0, ncell)))
+    return {"Sp": Sp, "Sv": Sv, "xq": np.vstack(xq), "nq": np.vstack(nq), "aq": np.concatenate(aq)}
+
+
+def build_grid(doc, placements, h: float, margin: float | None = None, pml: int = 16) -> Grid:
+    """The project's enclosure and drivers on an FDTD grid of cube size h (m)."""
+    log_ = []
+    solid0, o0 = _cabinet_voxels(doc, placements, h, log_)
+    # the cabinet's extent (walls + drivers)
+    idx = np.argwhere(solid0)
+    cab_lo = o0 + idx.min(axis=0) * h
+    cab_hi = o0 + (idx.max(axis=0) + 1) * h
+    for pl in placements:
+        cab_lo = np.minimum(cab_lo, pl.center - pl.seal_radius)
+        cab_hi = np.maximum(cab_hi, pl.center + pl.seal_radius)
+    margin = margin if margin is not None else max(0.03, 8 * h)
+    lo = cab_lo - margin - (pml + 1) * h
+    hi = cab_hi + margin + (pml + 1) * h
+    solid, origin = _pad_to(solid0, o0, h, lo, hi)
+    cones = []
+    for pl in placements:
+        if getattr(pl, "kind", "") == "compression":
+            raise ValueError("compression drivers are not supported by the transient solver yet")
+        solid, plug, lay = _driver(solid, origin, h, pl, log_)
+        cones.append((plug, lay))
+    out = []
+    for pl, (plug, lay) in zip(placements, cones):
+        f = _cone_faces(solid, plug, origin, h, pl, lay)
+        out.append({"front": f[1], "back": f[-1]})
+        log_.append(f"driver '{pl.label}': {len(f[1].face)} front faces"
+                    + (f", {len(f[-1].face)} back faces" if f[-1] is not None else ""))
+    g = Grid(solid, origin, h, pml, out, cab_lo=cab_lo, cab_hi=cab_hi, log=log_)
+    # far-field surface halfway between the cabinet and the PML
+    lo_c = np.floor((cab_lo - 0.5 * margin - origin) / h).astype(int)
+    hi_c = np.ceil((cab_hi + 0.5 * margin - origin) / h).astype(int)
+    lo_c = np.maximum(lo_c, pml + 1)
+    hi_c = np.minimum(hi_c, np.array(solid.shape) - pml - 1)
+    g.kh = _kh_surface(solid.shape, origin, h, lo_c, hi_c)
+    log_.append(f"grid {solid.shape[0]} x {solid.shape[1]} x {solid.shape[2]} = {g.ncells / 1e6:.1f} M cells of "
+                f"{h * 1000:.1f} mm; far-field surface {len(g.kh['aq'])} patches")
+    return g

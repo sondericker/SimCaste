@@ -27,6 +27,11 @@ PortAudio V19.7 (bundled with sounddevice): MIT  (https://www.portaudio.com)
 cffi 2.1.1: MIT-0  (https://cffi.readthedocs.io)
 pycparser 3.12: BSD-3-Clause  (https://github.com/eliben/pycparser)
 
+Optional NVIDIA GPU acceleration component (installed into the gpu folder only when selected):
+cupy-cuda12x 13.6.0: MIT  (https://cupy.dev)
+fastrlock 0.8.4: MIT  (https://github.com/scoder/fastrlock)
+NVIDIA CUDA runtime, cuBLAS, cuDSS, nvJitLink, NVRTC, cuSPARSE: NVIDIA redistributable libraries (CUDA EULA, Attachment A)  (https://docs.nvidia.com/cuda/eula)
+
 Qt for Python (PySide6) is used under the GNU LGPL v3. The Qt libraries are shipped as separate
 shared libraries in this folder and may be replaced by the user with compatible versions.
 Source code for Qt and PySide6: https://code.qt.io/ .

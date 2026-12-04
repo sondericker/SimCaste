@@ -41,6 +41,7 @@ frequency where faster solvers take over:
 | **Ports & lines** (3D FEM / 1D duct network / baffled piston) | 3D FEM | 1D duct network inside the box (ports, lines, standing waves) + piston |
 | **Full detail** (3D FEM / 1D duct network / BEM / baffled piston) | 3D FEM | 1D network + boundary-element radiation from the real cabinet shape |
 | **All 3D** (3D FEM over the full band) | 3D FEM everywhere | |
+| **GPU transient** (3D FEM / FDTD to the top) | 3D FEM | time-domain FDTD of the whole cabinet on an NVIDIA GPU (box resonances, ports, slots, diffraction) |
 
 Under the hood:
 
@@ -51,6 +52,9 @@ Under the hood:
   GMRES; optional **NVIDIA GPU** factorisation (cuDSS).
 - **1D duct network**: chambers, ports and lines as exact lossy two-ports, cross-sections from the real geometry.
 - **BEM**: Burton-Miller collocation on the cabinet surface, free of irregular frequencies.
+- **FDTD** (transient): the whole cabinet and the air around it on a cubic grid (2 mm for 18 kHz), stepped in time on the
+  GPU (CuPy), one pulse per driver; far field by Kirchhoff-Helmholtz projection. A two-way bookshelf to 18 kHz takes about
+  4 minutes on an RTX 4070 Ti. No damping materials yet.
 - **Box resonances**: eigenmodes of the 3D model by shift-invert Arnoldi, shown in 3D.
 
 Accuracy is checked against analytic models (sealed box, vented box, pulsating and oscillating spheres, rigid-box
@@ -97,6 +101,7 @@ and an Inno Setup installer in `dist\installer\`.
 | Path | What lives there |
 |---|---|
 | `backend/speakersim/fem/` | Helmholtz FEM, sweep, outside-air boundaries, BEM, eigenmodes, GPU solver, analytic piston |
+| `backend/speakersim/fdtd/` | transient solver: cubic grid, GPU time stepping, far-field projection, run sizing |
 | `backend/speakersim/lumped/` | analytic references, instant wizard predictions, 1D duct network |
 | `backend/speakersim/geometry/` | wizard enclosures, STEP and STL routes, orientation |
 | `backend/speakersim/drivers/`, `materials/`, `crossover/`, `post/`, `measure/` | drivers, damping, crossovers, analysis and reports, measurements |
