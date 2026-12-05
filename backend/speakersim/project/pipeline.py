@@ -107,6 +107,8 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     from ..fem.exterior import margins
     from .engines import exterior
     settings.domain_margin, settings.pml_thickness = margins(exterior(p), settings.h_max)
+    if float(getattr(p.sweep, "air_clearance", 0.0) or 0.0) > 0:      # the user's own air-ball size
+        settings.domain_margin = float(p.sweep.air_clearance)
     progress("geometry", 0.0, f"building {enc.kind} geometry")
     kind, geo = enclosure_geometry(doc, placements)
     if kind == "none":

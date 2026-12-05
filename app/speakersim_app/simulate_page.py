@@ -252,7 +252,13 @@ class SimulatePage(QScrollArea):
         self.ext.setToolTip("How the 3D model handles sound leaving it")
         self.modes_cb = QCheckBox("Find the box's resonances")
         self.modes_cb.setToolTip("Eigenmodes from the 3D model, shown in Analyze results")
+        self.air = QDoubleSpinBox(); self.air.setKeyboardTracking(False)
+        self.air.setSpecialValueText("Automatic")
+        self.air.setToolTip("Air between the cabinet and the edge of the 3D model")
+        self.air_note = _label("", "dim")
         af.addRow("Outside air", self.ext)
+        af.addRow("Air around the cabinet", self.air)
+        af.addRow("", self.air_note)
         af.addRow("Full-sphere points", self.sphere)
         af.addRow("3D field at", self.snaps)
         af.addRow("", self.losses)
@@ -355,6 +361,7 @@ class SimulatePage(QScrollArea):
         self.solver.currentIndexChanged.connect(self._edited)
         self.modes_cb.toggled.connect(self._edited)
         self.ext.currentIndexChanged.connect(self._edited)
+        self.air.valueChanged.connect(self._edited)
         self.ppo.valueChanged.connect(self._edited)
         self.quality.currentIndexChanged.connect(self._edited)
         self.sphere.valueChanged.connect(self._edited)
@@ -371,7 +378,8 @@ class SimulatePage(QScrollArea):
                      (self.p_stage, "sim:progress"), (self.p_time, "sim:progress"), (self.b_design, "setup:preflight"),
                      (self.ready, "setup:preflight"), (self.solver, "panel:solvers"),
                      (self.plan_note, "panel:solvers"), (self.cut_label, "sweep:fem_fmax"),
-                     (self.modes_cb, "eng:modes"), (self.ext, "eng:exterior")):
+                     (self.modes_cb, "eng:modes"), (self.ext, "eng:exterior"), (self.air, "eng:exterior"),
+                     (self.air_note, "eng:exterior")):
             tag(w, k)
 
     # ------------------------------------------------------------------ building blocks
@@ -408,6 +416,13 @@ class SimulatePage(QScrollArea):
         self._last_cut = cut or getattr(self, "_last_cut", 0.0) or _eng.plan(p)["fem"]["top"] or 250.0
         self.cut.setValue(self._last_cut)
         self.ext.setCurrentIndex(max(self.ext.findData(getattr(s, "exterior", "auto") or "auto"), 0))
+        from .units import LENGTH, to_display
+        u = p.units if p.units in LENGTH else "mm"
+        self.air.setDecimals(1 if u == "in" else 0 if u == "mm" else 2)
+        self.air.setSingleStep(0.5 if u == "in" else 10 if u == "mm" else 1 if u == "cm" else 0.01)
+        self.air.setRange(0.0, to_display(1.5, u))
+        self.air.setSuffix(" " + LENGTH[u][1])
+        self.air.setValue(to_display(float(getattr(s, "air_clearance", 0.0) or 0.0), u))
         self.modes_cb.setChecked(bool(st["modes"]["on"]))
         self._sync_solver_ui()
         self.ppo.setValue(int(s.points_per_octave))
@@ -439,6 +454,9 @@ class SimulatePage(QScrollArea):
         self._last_cut = float(self.cut.value())
         s.fem_fmax = 0.0 if preset == "all3d" else self._last_cut
         s.exterior = self.ext.currentData() or "auto"
+        from .units import LENGTH, from_display
+        u = p.units if p.units in LENGTH else "mm"
+        s.air_clearance = float(from_display(self.air.value(), u)) if self.air.value() > 0 else 0.0
         eng = dict(getattr(s, "engines", None) or {})
         eng["preset"] = preset
         eng.pop("line", None); eng.pop("bem", None)
@@ -466,6 +484,39 @@ class SimulatePage(QScrollArea):
         no_cut = pre in ("all3d", "instant")
         self.cut.setEnabled(not no_cut and not self._running)
         self.cut_label.setEnabled(not no_cut)
+
+    def _air_text(self):
+        """What the air-ball setting means here: the automatic clearance and the resulting ball size."""
+        from speakersim.fem.exterior import margins
+        from speakersim.project.engines import exterior
+        from speakersim.project.pipeline import fem_top
+        from .units import fmt_len
+        p = self.doc.project
+        ext = exterior(p)
+        auto = margins(ext, est.cell_size(fem_top(p), p.mesh.elements_per_wavelength))[0]
+        own = float(getattr(p.sweep, "air_clearance", 0.0) or 0.0)
+        txt = f"Automatic here: {fmt_len(auto, p.units)}"
+        size = self._extent.get(self._geo_key())
+        if size is None and p.enclosure.kind == "wizard" and p.enclosure.params:
+            try:
+                from speakersim.geometry import wizard as _wz
+                size = _wz.frame(p.enclosure.params)["outer"]
+            except Exception:  # noqa: BLE001
+                size = None
+        if size is not None:
+            R = 0.5 * float(np.linalg.norm(size)) + (own or auto)
+            from .units import LENGTH
+            sc, lab, _d = LENGTH.get(p.units, LENGTH["mm"])
+            d = 2 * R / sc
+            across = {"m": f"{d:.2f} m", "mm": f"{d / 10:.0f} cm"}.get(lab, f"{d:.0f} {lab}")
+            txt += f" · air ball about {across} across"
+        if ext == "dtn":
+            txt += ". With the exact boundary a bigger ball only adds time; the result stays the same."
+        elif ext == "sphere":
+            txt += ". With the absorbing sphere a bigger ball is more accurate (and slower)."
+        else:
+            txt += ". The PML layer is added outside it."
+        return txt
 
     def _solver_text(self, eng):
         """The chosen configuration: speed, what it does, and which solver covers which frequencies here."""
@@ -560,7 +611,8 @@ class SimulatePage(QScrollArea):
                "drv": [(d.driver_id, list(d.center), list(d.axis), d.drive.enabled) for d in p.drivers]}
         from speakersim.project.pipeline import fem_top
         from speakersim.project.engines import exterior
-        return json.dumps([geo, round(fem_top(p), 1), p.mesh.elements_per_wavelength, p.sweep.order, exterior(p)],
+        return json.dumps([geo, round(fem_top(p), 1), p.mesh.elements_per_wavelength, p.sweep.order, exterior(p),
+                           round(float(getattr(p.sweep, "air_clearance", 0.0) or 0.0), 4)],
                           sort_keys=True, default=str)
 
     def _measure(self):
@@ -649,6 +701,7 @@ class SimulatePage(QScrollArea):
         pl = est.plan(s.f_min, s.f_max, s.points_per_octave,
                       float(s.f_min) if eng.get("no_fem") else float(getattr(s, "fem_fmax", 0) or 0))
         self.plan_note.setText(self._solver_text(eng))
+        self.air_note.setText(self._air_text())
         fd = eng.get("fdtd") or {}
         if eng.get("no_fem"):
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the 1D network and the baffled piston (no 3D)")
@@ -808,7 +861,8 @@ class SimulatePage(QScrollArea):
         self.b_sweep.setEnabled(not on)
         if hasattr(self, "gpu_cb"):
             self.gpu_cb.setEnabled(not on and self.gpu_cb.text().find("not available") < 0)
-        for w in (self.f_min, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere, self.losses, self.snaps):
+        for w in (self.f_min, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere, self.losses, self.snaps,
+                  self.air):
             w.setEnabled(not on)
         for w in (self.solver, self.f_max, self.modes_cb, self.ext):
             w.setEnabled(not on)

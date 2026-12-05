@@ -112,6 +112,9 @@ class SweepSettings:
     fem_fmax: float = 250.0
     # outside air for the 3D FEM (fem/exterior.py): "auto" | "sphere" | "dtn" (exact boundary) | "pml"
     exterior: str = "auto"      # auto = the exact boundary (fewest unknowns)
+    # size of the 3D air ball: clearance (m) between the cabinet's bounding sphere and the ball's edge;
+    # 0 = automatic for the outside-air treatment (fem/exterior.margins: 5 cm exact boundary, 30 cm absorbing sphere)
+    air_clearance: float = 0.0
     # solver configuration (project/engines.py PRESETS): "preset": fast | lines | detail | all3d decides which
     #   engines run above the 3D range (1D box & line model, BEM radiation; their tops are automatic);
     #   modes: box resonances (eigenmodes) from the 3D model, {"on", "fmax" (0 = the 3D range), "count"}

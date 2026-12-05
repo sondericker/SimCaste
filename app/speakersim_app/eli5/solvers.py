@@ -36,6 +36,19 @@ bounce back, and how that is done decides how big the ball has to be.
   wedge. Useful as a cross-check; it pays off only when the 3D range goes high (above about 1 kHz).
 
 All three give the same results within a fraction of a dB; they differ in speed.
+
+## Air around the cabinet (the size of the simulated air)
+Below **Outside air** you can set how much air the 3D model keeps around the cabinet: the clearance from the
+cabinet's outermost corner to the edge of the ball. **Automatic** picks it for the treatment: 5 cm for the exact
+boundary, 30 cm for the absorbing sphere, a small gap plus the layer for PML. The note below the field shows the
+automatic value and how big the ball is for this design.
+
+- With the **exact boundary**, a bigger ball changes nothing in the results; it only adds unknowns and time.
+- With the **absorbing sphere**, a bigger ball is more accurate (the boundary is only approximate, and it gets
+  better further away), at the cost of time and memory.
+- Set it larger when you want to look at the 3D pressure field further out from the cabinet.
+
+It applies to the 3D solver only; the transient solver sizes its own grid around the cabinet.
 """)
 related("eng:exterior", "panel:solvers", "sweep:fem_fmax", "guide:fem")
 
