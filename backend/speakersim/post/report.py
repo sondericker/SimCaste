@@ -45,6 +45,112 @@ def _page(pdf, title, subtitle=""):
     return fig
 
 
+ENGINE_NAMES = {"fem": "3D FEM", "fdtd": "Transient (FDTD)", "line": "1D duct network", "bem": "BEM radiation",
+                "piston": "Baffled piston"}
+
+
+def _len(m: float, units: str) -> str:
+    return f"{m / 0.0254:.1f} in" if units == "in" else f"{m * 1000:.0f} mm"
+
+
+def _vol(m3: float, units: str) -> str:
+    return f"{m3 * 1000:.1f} L ({m3 / 0.0283168:.2f} ft³)" if units == "in" else f"{m3 * 1000:.1f} L"
+
+
+def _hz(f: float) -> str:
+    return f"{f / 1000:.3g} kHz" if f >= 1000 else f"{f:.0f} Hz"
+
+
+def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
+    """How a stored run was simulated, in words: the solver configuration, which engine covered which frequencies,
+    the 3D mesh and outside air, damping, the transient solver and the smart seam. Works for older runs too (their
+    timings lack the newer keys)."""
+    from ..fem.exterior import EXTERIORS, margins
+    from ..materials.damping import FILLS, LININGS
+    from ..project.engines import PRESETS
+    from ..project.estimate import QUALITY
+    tm = rec.timings or {}
+    sw = snap.sweep
+    units = snap.units
+    f0, f1 = float(sw.f_min), float(sw.f_max)
+    preset = (sw.engines or {}).get("preset", "fast")
+    hybrid = bool(tm.get("hybrid"))
+    no_fem = bool(tm.get("no_fem"))
+    cut = float(tm.get("fem_fmax") or f1) if hybrid else f1
+    rows, bands = [], []
+    rows.append(("Solver", PRESETS[preset][0] if preset in PRESETS else "3D FEM"))
+    rows.append(("Frequencies", f"{_hz(f0)} – {_hz(f1)}, {sw.points_per_octave} per octave"
+                 + (f" ({nfreq} in all)" if nfreq else "")))
+    if no_fem:
+        rows.append(("3D limit", "none: no 3D simulation"))
+    else:
+        rows.append(("3D limit", f"{_hz(cut)}" + ("" if hybrid else " (3D over the whole range)")
+                     + (f" · {tm.get('fem_freqs')} frequencies in 3D" if tm.get("fem_freqs") else "")))
+    # which engine covered which frequencies
+    eng = list(tm.get("engines") or ["fem"])
+    seam = float(tm.get("seam_f") or 0)
+    if "fdtd" in eng:
+        top = float(tm.get("fdtd_top") or f1)
+        bands += [("fem", f0, seam or cut), ("fdtd", seam or cut, min(top, f1))]
+        if "piston" in eng and top < f1:
+            bands.append(("piston", top, f1))
+    else:
+        lo = f0 if no_fem else cut
+        if "fem" in eng and not no_fem:
+            bands.append(("fem", f0, cut))
+        if "line" in eng:
+            bands.append(("line", lo, min(float(tm.get("line_fmax") or f1), f1)))
+        if "bem" in eng:
+            bands.append(("bem", lo, min(float(tm.get("bem_fmax") or f1), f1)))
+        if "piston" in eng:
+            bands.append(("piston", float(tm.get("bem_fmax") or lo) if "bem" in eng else lo, f1))
+    bands = [b for b in bands if b[2] > b[1]]
+    rows.append(("Engines", " · ".join(f"{ENGINE_NAMES[k]} {_hz(a)}–{_hz(b)}" for k, a, b in bands)))
+    if not no_fem:
+        ms = rec.mesh_summary or {}
+        epw = float(snap.mesh.elements_per_wavelength)
+        q = min(QUALITY, key=lambda k: abs(QUALITY[k] - epw))
+        cells = f" · cells up to {_len(float(ms['h_max']), units)}" if ms.get("h_max") else ""
+        rows.append(("3D mesh", f"{q} · {int(tm.get('ndofs') or 0):,} unknowns · {int(ms.get('tets') or 0):,} "
+                                f"tetrahedra{cells}"))
+        ext = tm.get("exterior") or "sphere"
+        clear = float(getattr(sw, "air_clearance", 0) or 0)
+        if clear > 0:
+            air = f"{_len(clear, units)} of air around the cabinet (set by you)"
+        else:
+            air = f"{_len(margins(ext, float(ms.get('h_max') or 0.05))[0], units)} of air around the cabinet (automatic)"
+        rows.append(("Outside air", f"{EXTERIORS.get(ext, ext)} · {air}"))
+        rows.append(("Wall losses", "on (viscous and thermal boundary layers)" if sw.boundary_losses else "off"))
+    d = sw.damping or {}
+    lin = LININGS.get(d.get("lining", "none"), LININGS["none"])[0]
+    fil = FILLS.get(d.get("fill", "none"), FILLS["none"])[0]
+    rows.append(("Box damping", "none" if lin == "None" and fil == "None" else f"lining: {lin.lower()} · fill: {fil.lower()}"))
+    pl = (sw.placement or {}).get("preset", "free")
+    rows.append(("Placement", {"free": "free field (no room boundaries)", "floor": "on the floor",
+                               "floor_back": "floor and back wall", "corner": "in a corner"}.get(pl, pl)))
+    if tm.get("fdtd"):
+        h = float(tm.get("fdtd_h") or 0)
+        ref = [n for k, n in (("fdtd_continuation", "resonance continuation"), ("fdtd_warp", "dispersion correction"))
+               if tm.get(k)]
+        media = tm.get("fdtd_media") or []
+        rows.append(("Transient solver", f"{float(tm.get('fdtd_cells') or 0) / 1e6:.1f} M cubes of {h * 1000:.1f} mm · "
+                     f"{'NVIDIA GPU' if tm.get('fdtd_gpu') else 'CPU'} · {float(tm.get('fdtd_window') or 0) * 1000:.0f} ms "
+                     f"window · {float(tm.get('fdtd_s') or 0):.0f} s"))
+        if ref or media:
+            rows.append(("", " · ".join(ref + [f"damping as porous cubes ({', '.join(media)})"] if media else ref)))
+    if seam:
+        rows.append(("Smart seam", f"3D and transient joined at {_hz(seam)}: {float(tm.get('seam_db', 0)):.2f} dB apart "
+                     f"there, {float(tm.get('overlap_db', 0)):.2f} dB median over "
+                     f"{_hz(float(tm.get('overlap_lo', 0)))}–{_hz(float(tm.get('overlap_hi', 0)))}"))
+    if tm.get("modes"):
+        rows.append(("Box resonances", f"{tm['modes']} found from the 3D model"))
+    wall = float(tm.get("wall_s") or 0)
+    if wall:
+        be = "NVIDIA GPU" if tm.get("backend") == "gpu" else "CPU"
+        rows.append(("Run time", f"{wall:.0f} s" + ("" if no_fem else f" · 3D solver on the {be}")))
+    return {"rows": rows, "bands": bands, "cut": None if (no_fem or not hybrid) else (seam or cut), "f0": f0, "f1": f1}
+
+
 def write_report(doc, run_id: str, path: str, opts=None):
     import matplotlib
     matplotlib.use("Agg")
@@ -52,13 +158,18 @@ def write_report(doc, run_id: str, path: str, opts=None):
     from matplotlib.backends.backend_pdf import PdfPages
 
     from ..geometry import wizard
+    from ..project.model import Project
     from ..project.pipeline import analyze_run
     _style()
-    p = doc.project
-    rec = next(r for r in p.runs if r.id == run_id)
+    rec = next(r for r in doc.project.runs if r.id == run_id)
+    # the project as it was when this run was made (the design may have changed since)
+    p = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
+    p.name = doc.project.name
+    units = p.units
     res, A = analyze_run(doc, run_id, opts)
     f = A["freqs"]
     m = A["metrics"]
+    sim = simulation_facts(rec, p, len(f))
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     sub = f"{p.name}  ·  {rec.name}  ·  generated {stamp}"
     with PdfPages(path) as pdf:
@@ -70,18 +181,28 @@ def write_report(doc, run_id: str, path: str, opts=None):
             info = wizard.describe(enc.params)
             fr = wizard.frame(enc.params)
             rows += [("Enclosure", wizard.TYPES.get(enc.params["type"], enc.params["type"])),
-                     ("Outside W × H × D", " × ".join(f"{x * 1000:.0f}" for x in fr["outer"]) + " mm"),
-                     ("Net volume", f"{info['net_volume'] * 1000:.1f} L")]
+                     ("Outside W × H × D", " × ".join(_len(x, units).split()[0] for x in fr["outer"])
+                      + (" in" if units == "in" else " mm")),
+                     ("Net volume", _vol(info["net_volume"], units))]
             if "fb" in info:
-                rows.append(("Port tuning", f"{info['fb']:.1f} Hz, length {info['port_length'] * 1000:.0f} mm"))
+                rows.append(("Port tuning", f"{info['fb']:.1f} Hz, length {_len(info['port_length'], units)}"))
             if "line_length" in info:
-                rows.append(("Line", f"{info['line_length'] * 1000:.0f} mm, quarter-wave {info['f_quarter']:.0f} Hz"))
+                rows.append(("Line", f"{_len(info['line_length'], units)}, quarter-wave {info['f_quarter']:.0f} Hz"))
         else:
             rows.append(("Enclosure", f"{enc.kind.upper()} model {enc.asset} ({enc.units})"))
+        from ..drivers.library import DriverLibrary
+        lib = DriverLibrary()
         for d in p.drivers:
-            rows.append((f"Driver: {d.label}", d.driver_id))
-        rows += [("Simulation", f"{len(f)} frequencies {f[0]:.0f}–{f[-1]:.0f} Hz · "
-                                f"{rec.timings.get('ndofs', 0):,} unknowns · {rec.timings.get('wall_s', 0):.0f} s"),
+            try:
+                dv = lib.get(d.driver_id)
+                txt = f"{dv.manufacturer} {dv.model}" + (" (generic placeholder data)" if dv.generic else "")
+                if dv.source and not dv.generic:
+                    txt += f" · data: {dv.source}"
+            except Exception:  # noqa: BLE001 - a driver missing from this library still gets its id
+                txt = d.driver_id
+            rows.append((f"Driver: {d.label}", txt if len(txt) <= 72 else txt[:71] + "…"))
+        rows += [("Simulation", f"{dict(sim['rows'])['Solver'].split(' (')[0]} · {len(f)} frequencies "
+                                f"{_hz(f[0])}–{_hz(f[-1])} · {rec.timings.get('wall_s', 0):.0f} s (details on the last page)"),
                  ("Drive", f"{m.get('drive_voltage', 0):.2f} V rms per driver")]
         y = 0.88
         for k, v in rows:
@@ -99,7 +220,8 @@ def write_report(doc, run_id: str, path: str, opts=None):
             fig.text(x + 0.012, yy, k.upper(), color=BRAND, fontsize=7.5, fontweight="bold")
             txt = "—" if v is None else f"{v:.1f}"
             fig.text(x + 0.012, yy - 0.035, txt, fontsize=20, family="serif", color=INK)
-            fig.text(x + 0.018 + 0.022 * len(txt), yy - 0.035, u, fontsize=9, color=DIM)
+            if v is not None:
+                fig.text(x + 0.018 + 0.022 * len(txt), yy - 0.035, u, fontsize=9, color=DIM)
         ax = fig.add_axes([0.1, 0.08, 0.83, 0.33])
         ax.plot(f, A["frequency"]["spl"], color=BRAND, lw=2.2, label="On-axis SPL")
         ax.fill_between(f, A["frequency"]["spl"], A["frequency"]["spl"].min() - 20, color=BRAND, alpha=0.08)
@@ -189,4 +311,51 @@ def write_report(doc, run_id: str, path: str, opts=None):
         ax.set_xlabel("Time (ms)"); ax.set_title("Step response")
         pdf.savefig(fig)
         plt.close(fig)
+
+        # ------------------------------------------------ 5 how it was simulated
+        fig = _page(pdf, "How it was simulated", sub)
+        y = 0.88
+        for k, v in sim["rows"]:
+            fig.text(0.07, y, k, color=DIM, fontsize=9)
+            for j, line in enumerate(_wrap(v, 78)):
+                fig.text(0.27, y, line, color=INK, fontsize=9)
+                y -= 0.019
+            y -= 0.005
+        if sim["bands"]:
+            names = list(dict.fromkeys(k for k, _a, _b in sim["bands"]))
+            ax = fig.add_axes([0.22, y - 0.035 - 0.032 * len(names), 0.71, 0.032 * len(names)])
+            col = {"fem": BRAND, "fdtd": INK, "line": "#7a7a82", "bem": "#b5b5bb", "piston": "#d9d9de"}
+            for k, a, b in sim["bands"]:
+                r = names.index(k)
+                ax.barh(r, b - a, left=a, height=0.62, color=col.get(k, DIM))
+            if sim["cut"]:
+                ax.axvline(sim["cut"], color=BRAND, ls="--", lw=1)
+            ax.set_yticks(range(len(names)), [ENGINE_NAMES[k] for k in names])
+            ax.invert_yaxis()
+            ax.set_xlim(sim["f0"], sim["f1"])
+            _freq_axis(ax)
+            ax.grid(axis="y", visible=False)
+            ax.set_title("Which engine covered which frequencies", loc="left")
+            y = y - 0.11 - 0.032 * len(names)
+        M = A.get("modes")
+        if M is not None and len(M["freqs"]):
+            fig.text(0.07, y, "BOX RESONANCES (3D MODEL)", color=BRAND, fontsize=7.5, fontweight="bold")
+            y -= 0.022
+            for i, (fm, qm, wm) in enumerate(zip(M["freqs"], M["q"], M["where"])):
+                if y < 0.06:
+                    break
+                fig.text(0.07, y, f"{i + 1}", color=DIM, fontsize=8.5)
+                fig.text(0.11, y, f"{fm:.1f} Hz", color=INK, fontsize=8.5)
+                fig.text(0.22, y, f"Q {qm:.1f}", color=INK, fontsize=8.5)
+                fig.text(0.32, y, str(wm), color=DIM, fontsize=8.5)
+                y -= 0.017
+        fig.text(0.07, 0.03, "Results are simulations, not measurements. Driver data from the library entries "
+                 "named on the first page.", color=DIM, fontsize=7)
+        pdf.savefig(fig)
+        plt.close(fig)
     return path
+
+
+def _wrap(text: str, width: int) -> list:
+    import textwrap
+    return textwrap.wrap(str(text), width) or [""]

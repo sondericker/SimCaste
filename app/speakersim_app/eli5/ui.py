@@ -60,7 +60,17 @@ F1 explains the thing with keyboard focus or under the mouse; the button explain
 add("act:design", "Design workspace: the 3D model, setup checklist and properties.", "## What it is\nWhere you build and set up the speaker, and watch the pressure field after a run.")
 add("act:analysis", "Analyze results: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
 add("act:examples", "Open ready-made projects with 3D models and finished results.", "## What it does\nOpens the examples gallery. Each example is a complete project you can modify and re-run; the 3D models (STEP/STL) are included.")
-add("act:report", "Export a PDF report of the selected run: key numbers and the main graphs.", "## What it does\nWrites a multi-page PDF with the project summary, metrics and graphs, ready to share.")
+add("act:report", "Export a PDF report of the selected run: key numbers, the main graphs and how it was simulated.", """
+## What it does
+Writes a five-page PDF of the selected run, ready to share:
+- **Summary**: the enclosure (in your units), the drivers and their data source, the key numbers (sensitivity, F3, max SPL, ripple) and the frequency response.
+- **Electrical, mechanical and limits**: impedance, cone excursion against Xmax, maximum SPL.
+- **Directivity and ports**: the spinorama, the horizontal directivity map, port air speed (or the directivity index).
+- **Phase and time domain**: phase, group delay, impulse and step response.
+- **How it was simulated**: the solver configuration, the 3D limit, which engine covered which frequencies, the 3D mesh and outside air, damping, placement, the transient solver and the smart seam agreement (when used), the box resonances found, and the run time.
+
+Everything comes from the run as it was made, even if the design has changed since. The graphs use the current drive and crossover settings of Analyze results.
+""")
 add("act:import", "Load your own enclosure from STEP (exact) or STL (auto-repaired).", """
 ## What it does
 Opens a CAD file and walks you through units and orientation. STEP models are used exactly; STL meshes are repaired into a watertight volume automatically.
