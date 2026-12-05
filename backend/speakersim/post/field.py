@@ -101,3 +101,68 @@ class FieldInterpolator:
         for j, u in self.velocity(f).items():
             excit[j] = u
         return np.asarray(U @ excit)
+
+
+class FdtdField:
+    """The transient solver's 3D pressure fields (fdtd_field.npz): unit-velocity fields per source on a regular grid
+    of sampled cubes at a few frequencies per octave above the 3D range. pressure(f, velocities) blends the two
+    nearest stored frequencies in log f like FieldInterpolator and drives them with the cone velocities."""
+
+    def __init__(self, path):
+        z = np.load(path)
+        self.f_snap = np.asarray(z["freqs"], float)
+        self.fields = z["re"].astype(np.complex64) + 1j * z["im"].astype(np.complex64)   # (nf, nx, ny, nz, ns)
+        self.origin = np.asarray(z["origin"], float)
+        self.spacing = float(z["spacing"])
+        self.solid = np.asarray(z["solid"], bool)
+        self.shape = self.solid.shape
+
+    @property
+    def fmin(self):
+        return float(self.f_snap[0])
+
+    @property
+    def fmax(self):
+        return float(self.f_snap[-1])
+
+    def pressure(self, f, velocity: dict):
+        f = float(np.clip(f, self.fmin, self.fmax))
+        ls = np.log(self.f_snap)
+        lf = np.log(f)
+        i = int(np.clip(np.searchsorted(ls, lf) - 1, 0, max(len(ls) - 2, 0)))
+        if len(ls) == 1:
+            U = self.fields[0]
+        else:
+            t = float(np.clip((lf - ls[i]) / (ls[i + 1] - ls[i]), 0, 1))
+            U = (1 - t) * self.fields[i] + t * self.fields[i + 1]
+        ex = np.zeros(U.shape[-1], complex)
+        for j, u in velocity.items():
+            if j < len(ex):
+                ex[j] = u
+        p = U @ ex
+        p[self.solid] = np.nan
+        return p
+
+
+class FdtdMovie:
+    """The transient solver's time movie (fdtd_movie.npz): pressure on sampled cubes at evenly spaced moments
+    after each driver's pulse starts."""
+
+    def __init__(self, path):
+        z = np.load(path)
+        self.frames = z["frames"]                  # (ns, nt, nx, ny, nz) float16
+        self.dt = float(z["dt"])
+        self.origin = np.asarray(z["origin"], float)
+        self.spacing = float(z["spacing"])
+        self.solid = np.asarray(z["solid"], bool)
+        self.t_start = float(z["t0"]) - 3 * float(z["tau"])     # when the cone visibly starts to move
+        self.f_show = float(z["f_show"]) if "f_show" in z.files else 0.0   # band the frames show (Hz)
+        self.scale = [float(np.percentile(np.abs(self.frames[j].astype(np.float32)), 99.7)) or 1.0
+                      for j in range(self.frames.shape[0])]
+
+    @property
+    def nframes(self):
+        return self.frames.shape[1]
+
+    def time_ms(self, k):
+        return (k * self.dt - self.t_start) * 1000

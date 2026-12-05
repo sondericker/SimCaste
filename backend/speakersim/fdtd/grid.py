@@ -39,6 +39,12 @@ class Grid:
     cab_lo: np.ndarray = None
     cab_hi: np.ndarray = None
     log: list = field(default_factory=list)
+    mat: np.ndarray = None             # uint8 material code per cell: 0 air, 1 solid, 2.. porous (media.py)
+    media: list = field(default_factory=list)   # fitted porous media, code 2 + i
+
+    def __post_init__(self):
+        if self.mat is None:
+            self.mat = self.solid.astype(np.uint8)
 
     @property
     def shape(self):
@@ -47,6 +53,21 @@ class Grid:
     @property
     def ncells(self):
         return int(np.prod(self.solid.shape))
+
+    def volume(self, target: int):
+        """Sampled cells of the field volume (inside the far-field surface) for 3D pictures: about `target` points
+        every d-th cube. Returns {"idx": flat cell indices, "shape", "origin" (first sample centre), "spacing",
+        "solid"}."""
+        lo, hi = np.asarray(self.kh["lo"]), np.asarray(self.kh["hi"])
+        n = np.prod(hi - lo)
+        d = max(1, int(np.ceil((n / max(target, 1)) ** (1 / 3))))
+        ax = [np.arange(lo[k] + d // 2, hi[k], d) for k in range(3)]
+        I, J, K = np.meshgrid(*ax, indexing="ij")
+        idx = np.ravel_multi_index((I.ravel(), J.ravel(), K.ravel()), self.shape)
+        return {"idx": idx, "shape": tuple(len(a) for a in ax),
+                "origin": self.origin + (np.array([a[0] for a in ax]) + 0.5) * self.h, "spacing": d * self.h,
+                "solid": self.solid.ravel()[idx].reshape([len(a) for a in ax]),
+                "porous": (self.mat.ravel()[idx] >= 2).reshape([len(a) for a in ax])}
 
     def centers(self, idx):
         return self.origin + (np.asarray(idx, float) + 0.5) * self.h
@@ -310,8 +331,9 @@ def _kh_surface(shape, origin, h, lo_c, hi_c):
     return {"Sp": Sp, "Sv": Sv, "xq": np.vstack(xq), "nq": np.vstack(nq), "aq": np.concatenate(aq)}
 
 
-def build_grid(doc, placements, h: float, margin: float | None = None, pml: int = 16) -> Grid:
-    """The project's enclosure and drivers on an FDTD grid of cube size h (m)."""
+def build_grid(doc, placements, h: float, margin: float | None = None, pml: int = 16, damping_band=None) -> Grid:
+    """The project's enclosure and drivers on an FDTD grid of cube size h (m).
+    damping_band: (f_lo, f_hi) to include the box damping (lining, fill) fitted over that band; None = none."""
     log_ = []
     solid0, o0 = _cabinet_voxels(doc, placements, h, log_)
     # the cabinet's extent (walls + drivers)
@@ -338,12 +360,16 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
         log_.append(f"driver '{pl.label}': {len(f[1].face)} front faces"
                     + (f", {len(f[-1].face)} back faces" if f[-1] is not None else ""))
     g = Grid(solid, origin, h, pml, out, cab_lo=cab_lo, cab_hi=cab_hi, log=log_)
+    if damping_band is not None:
+        from .media import add_damping
+        log_ += add_damping(g, doc, [c[0] for c in cones], float(damping_band[0]), float(damping_band[1]))
     # far-field surface halfway between the cabinet and the PML
     lo_c = np.floor((cab_lo - 0.5 * margin - origin) / h).astype(int)
     hi_c = np.ceil((cab_hi + 0.5 * margin - origin) / h).astype(int)
     lo_c = np.maximum(lo_c, pml + 1)
     hi_c = np.minimum(hi_c, np.array(solid.shape) - pml - 1)
     g.kh = _kh_surface(solid.shape, origin, h, lo_c, hi_c)
+    g.kh["lo"], g.kh["hi"] = lo_c, hi_c           # the field volume (inside the far-field surface)
     log_.append(f"grid {solid.shape[0]} x {solid.shape[1]} x {solid.shape[2]} = {g.ncells / 1e6:.1f} M cells of "
                 f"{h * 1000:.1f} mm; far-field surface {len(g.kh['aq'])} patches")
     return g

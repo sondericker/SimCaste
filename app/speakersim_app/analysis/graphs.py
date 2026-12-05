@@ -108,6 +108,12 @@ class Field3D:
 
 
 @dataclass
+class Movie3D:
+    note: str = "The transient solver's pulse moving through the air: watch it leave the cone, wrap round the " \
+                "cabinet and ring inside the box"
+
+
+@dataclass
 class Modes3D:
     note: str = "The box's own resonances: pick one to see where its pressure is high (pink) or low (blue)"
 
@@ -493,6 +499,10 @@ def g_modes(ds, o):
     return Modes3D()
 
 
+def g_movie(ds, o):
+    return Movie3D()
+
+
 CATALOG: list[GraphDef] = [
     GraphDef("dashboard", "Key metrics", "Summary", g_dashboard, "dashboard", "Headline numbers at a glance"),
     GraphDef("spl", "SPL (on-axis)", "Frequency response", g_spl, blurb="On-axis SPL, contributions, F3/F6/F10"),
@@ -534,6 +544,8 @@ CATALOG: list[GraphDef] = [
     GraphDef("vmap3d", "Vertical directivity (3D)", "3D field", g_vmap3d, "surface3d"),
     GraphDef("line3d", "Line pressure (3D)", "3D field", g_line3d, "surface3d", needs="line"),
     GraphDef("field", "Pressure field (3D)", "3D field", g_field, "field3d", "Animated pressure on a section plane"),
+    GraphDef("movie", "Sound in motion (3D)", "3D field", g_movie, "movie3d",
+             "The pulse from each driver moving through and around the cabinet", needs="movie"),
     GraphDef("balloon", "Directivity balloon (3D)", "3D field", g_balloon, "balloon", needs="sphere"),
     GraphDef("modes", "Box resonances (3D)", "3D field", g_modes, "modes3d", "The box's own resonances and their shapes",
              needs="modes"),
@@ -555,6 +567,8 @@ def available(gd: GraphDef, ds) -> bool:
         return any(p["kind"] == "point" for p in A["probes"].values())
     if gd.needs == "measure":
         return "measure" in A
+    if gd.needs == "movie":
+        return bool(ds.A.get("has_movie"))
     if gd.needs == "modes":
         return len(A.get("modes", {}).get("freqs", [])) > 0
     return True

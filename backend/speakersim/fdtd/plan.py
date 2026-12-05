@@ -9,7 +9,21 @@ PPW = 9.5                 # cubes per wavelength at the top frequency (2 mm at 1
 H_MIN, H_MAX = 0.0015, 0.006
 PML = 16
 WINDOW = 0.015            # s: time constant of the exponential window (resonance bandwidth 21 Hz)
-RATE = {"gpu": 5.0e9, "cpu": 0.08e9}     # cell updates per second (RTX 4070 Ti measured 5.4e9; NumPy ~1e8)
+# cell updates per second, whole runs (stepping + recording): RTX 4070 Ti 7e9; compiled CPU kernels 1.1e9 on a
+# 24-thread desktop (an Apple M-series about 0.4-0.8e9); NumPy ~2e7. The app replaces these with the speeds it
+# measures on the user's computer (learn_rate).
+RATE = {"gpu": 5.0e9, "cpu": 0.5e9, "numpy": 0.02e9}
+
+
+def learn_rate(kind: str, rate: float) -> None:
+    """Use a measured speed (cell updates / s) for estimates on this computer."""
+    if rate and rate > 0:
+        RATE[kind] = float(rate)
+
+
+def cpu_kind() -> str:
+    from . import cpu
+    return "cpu" if cpu.available() else "numpy"
 BYTES_PER_CELL = 30.0
 
 
@@ -45,7 +59,7 @@ def estimate(extent, f_top: float, n_drivers: int, n_freqs: int, gpu: bool, h: f
     cells = grid_cells(extent, h)
     st = steps(h, f_top, window)
     mem = cells * BYTES_PER_CELL + surface_patches(extent, h) * n_freqs * 16
-    secs = n_drivers * st * cells / RATE["gpu" if gpu else "cpu"]
+    secs = n_drivers * st * cells / RATE["gpu" if gpu else cpu_kind()]
     return {"h": h, "cells": cells, "steps": st, "memory_gb": mem / 1e9, "seconds": secs}
 
 

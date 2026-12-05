@@ -18,7 +18,7 @@ from speakersim.post.analysis import find_resonances, smooth_oct
 from .. import theme
 from ..theme.icons import icon
 from . import plotkit as pk
-from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Modes3D, Polar, Surface3D, Waterfall, available
+from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Modes3D, Movie3D, Polar, Surface3D, Waterfall, available
 
 log = logging.getLogger("speakersim.app.graph")
 
@@ -315,6 +315,8 @@ class GraphPanel(QFrame):
             self._draw_3d(spec)
         elif isinstance(spec, Modes3D):
             self._draw_modes(spec)
+        elif isinstance(spec, Movie3D):
+            self._draw_movie(spec)
         elif isinstance(spec, Surface3D):
             self._draw_surface(gd, spec)
 
@@ -871,6 +873,16 @@ class GraphPanel(QFrame):
         cur = self.stack.currentWidget()
         if not isinstance(cur, cls):
             cur = cls(self.session)
+            self._set_body(cur)
+        self.readout.setText("")
+        self._items, self._curves = {}, []
+        cur.refresh()
+
+    def _draw_movie(self, spec):
+        from .field_view import MovieView
+        cur = self.stack.currentWidget()
+        if not isinstance(cur, MovieView):
+            cur = MovieView(self.session)
             self._set_body(cur)
         self.readout.setText("")
         self._items, self._curves = {}, []

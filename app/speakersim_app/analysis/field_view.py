@@ -113,6 +113,36 @@ class _Base(QWidget):
         super().closeEvent(e)
 
 
+class _Span:
+    """Frequency range of the field slider over two sources: the FEM snapshots (FieldInterpolator) and, above
+    them, the transient solver's fields (FdtdField)."""
+
+    def __init__(self, interp, fd):
+        self.interp, self.fd = interp, fd
+        fs = list(interp.f_snap)
+        if fd is not None:
+            fs += [f for f in fd.f_snap if f > interp.fmax * 1.001]
+        self.f_snap = np.asarray(sorted(fs))
+
+    @property
+    def fmin(self):
+        return float(self.f_snap[0])
+
+    @property
+    def fmax(self):
+        return float(self.f_snap[-1])
+
+    def uses_fd(self, f):
+        return self.fd is not None and f > self.interp.fmax * 1.001
+
+    def nearest_snapshot(self, f):
+        k = int(np.argmin(np.abs(np.log(self.f_snap) - np.log(f))))
+        return k, float(self.f_snap[k])
+
+    def is_simulated(self, f, rel=2e-3):
+        return abs(self.nearest_snapshot(f)[1] / f - 1) < rel
+
+
 class FieldView(_Base):
     """Pressure on a section plane through the air domain, animated in time.
 
@@ -198,6 +228,14 @@ class FieldView(_Base):
             self.grid = pv.UnstructuredGrid(cells, np.full(len(self.mesh.tets), pv.CellType.TETRA), self.mesh.points)
             self.sweep = doc.load_run(ds.run_id)
             self._cone_src = self._cone_meshes(doc)
+            # the transient solver's fields above the 3D range, on its grid of sampled cubes
+            self._fd, self._img = None, None
+            fpath = doc.results_dir(ds.run_id) / "fdtd_field.npz"
+            if fpath.exists():
+                from speakersim.post.field import FdtdField
+                self._fd = FdtdField(fpath)
+                self._img = pv.ImageData(dimensions=self._fd.shape, spacing=(self._fd.spacing,) * 3,
+                                         origin=tuple(self._fd.origin))
             wt = self.mesh.walls()
             wp = self.mesh.points[np.unique(wt)] if len(wt) else self.mesh.points
             self._box_size = float(np.max(wp.max(0) - wp.min(0)))
@@ -231,9 +269,13 @@ class FieldView(_Base):
             out.append((pd, ax / (np.linalg.norm(ax) or 1.0), i))
         return out
 
+    def _span(self):
+        """The fine slider's range: the 3D snapshots, then the transient solver's fields above them."""
+        return _Span(self._interp, getattr(self, "_fd", None))
+
     def _freq(self):
         from ..viewport.field_overlay import slider_freq
-        return slider_freq(self._interp, self.freq.value())
+        return slider_freq(self._span(), self.freq.value())
 
     def _rebuild(self, *_):
         if self._interp is None:
@@ -241,23 +283,37 @@ class FieldView(_Base):
         from ..viewport.field_overlay import freq_label
         t = theme.current()
         f = self._freq()
-        p = self._interp.pressure(f)
         self._X = self._interp.excursion(f)
-        self.freq_label.setText(freq_label(self._interp, f))
-        self.grid.point_data["pr"] = p.real
-        self.grid.point_data["pi"] = p.imag
+        span = self._span()
+        self.freq_label.setText(freq_label(span, f) + ("  ·  transient solver" if span.uses_fd(f) else ""))
+        if span.uses_fd(f):
+            p = self._fd.pressure(f, self._interp.velocity(f))
+            data = self._img
+            data.point_data["pr"] = p.real.ravel(order="F")
+            data.point_data["pi"] = p.imag.ravel(order="F")
+        else:
+            p = self._interp.pressure(f)
+            data = self.grid
+            self.grid.point_data["pr"] = p.real
+            self.grid.point_data["pi"] = p.imag
         axis = ("x", "y", "z")[self.plane.currentIndex()]
-        b = self.grid.bounds
+        ref = self._img if self._img is not None else self.grid      # same plane position for both sources
+        b = ref.bounds
         ax = "xyz".index(axis)
         lo, hi = b[2 * ax], b[2 * ax + 1]
-        origin = list(self.grid.center)
+        origin = list(ref.center)
         origin[ax] = lo + (hi - lo) * (0.02 + 0.96 * self.pos.value() / 100)
-        sl = self.grid.slice(normal=axis, origin=origin)
+        sl = data.slice(normal=axis, origin=origin)
+        if sl.n_points == 0:
+            self.info.setText("The plane is outside the field here; move it")
+            return
         self._slice = sl
         self.plotter.clear_actors()
         div, seq = _cmaps()
         mode = self.qty.currentIndex()
         pc = sl.point_data["pr"] + 1j * sl.point_data["pi"]
+        fin = np.isfinite(pc)
+        pc = np.where(fin, pc, 0)
         self._pc = pc
         animated = mode == 0
         for w in (self.phase, self.phase_name, self.phase_label, self.play):
@@ -265,14 +321,16 @@ class FieldView(_Base):
         if mode == 0:
             # the cavity pressure is often 20-40 dB above the radiated field; scale to the
             # exterior majority so the outgoing wave is visible (cavity saturates)
-            amax = float(np.percentile(np.abs(pc), 70)) * 2.0 or 1.0
+            amax = float(np.percentile(np.abs(pc[fin]), 70)) * 2.0 if fin.any() else 1.0
+            amax = amax or 1.0
             sl.point_data["value"] = (pc * np.exp(1j * self._phase)).real
             self.plotter.add_mesh(sl, scalars="value", cmap=div, clim=(-amax, amax), name="slice",
                                   interpolate_before_map=True,
                                   scalar_bar_args=dict(title="Pressure (Pa)", color=t.text, fmt="%.2g"))
         elif mode == 1:
             spl = 20 * np.log10(np.abs(pc) / 20e-6 + 1e-12)
-            hi_db = float(np.percentile(spl, 99.5))
+            spl = np.where(fin, spl, np.nan)
+            hi_db = float(np.nanpercentile(spl, 99.5))
             sl.point_data["value"] = spl
             self.plotter.add_mesh(sl, scalars="value", cmap=seq, clim=(hi_db - 40, hi_db), name="slice",
                                   scalar_bar_args=dict(title="SPL (dB)", color=t.text, fmt="%.0f"))
@@ -768,3 +826,142 @@ class ModeView(_Base):
         self._phase = (self._phase + 0.12) % (2 * np.pi)
         self._slice.point_data["value"] = (self._pc * np.cos(self._phase)).real
         self.plotter.render()
+
+
+class MovieView(_Base):
+    """Sound in motion: the transient solver's own time frames. Each driver's cone gives one short pulse; the
+    picture shows the pressure on a section plane as the wave leaves the cone, wraps round the cabinet, bounces
+    off the edges and rings inside the box. Colours use a square-root scale so the weaker reflections stay
+    visible next to the strong wave at the cone."""
+
+    def __init__(self, session, parent=None):
+        super().__init__(session, parent)
+        self._label("Driver")
+        self.src = QComboBox(); self.src.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.bar.addWidget(self.src)
+        self._label("Plane")
+        self.plane = QComboBox(); self.plane.addItems(["Side (YZ)", "Top (XZ)", "Front (XY)"])
+        self.bar.addWidget(self.plane)
+        self.pos = QSlider(Qt.Horizontal); self.pos.setRange(0, 100); self.pos.setValue(50); self.pos.setFixedWidth(120)
+        self.pos.setToolTip("Section plane position")
+        self.bar.addWidget(self.pos)
+        self.walls = QCheckBox("Cabinet"); self.walls.setChecked(True); self.bar.addWidget(self.walls)
+        self.bar.addStretch(1)
+        self.info = QLabel(""); self.info.setObjectName("dim"); self.bar.addWidget(self.info)
+        lay = self.layout()
+        h = QHBoxLayout(); h.setSpacing(8)
+        lab = QLabel("Time"); lab.setObjectName("dim"); lab.setFixedWidth(74); h.addWidget(lab)
+        self.time = QSlider(Qt.Horizontal); self.time.setRange(0, 1); h.addWidget(self.time, 1)
+        self.time_label = QLabel("—"); self.time_label.setMinimumWidth(190)
+        f = self.time_label.font(); f.setBold(True); self.time_label.setFont(f)
+        h.addWidget(self.time_label)
+        self.play = QPushButton("Pause"); self.play.setCheckable(True); h.addWidget(self.play)
+        self.speed = QComboBox(); self.speed.addItems(["Slow", "Normal", "Fast"]); self.speed.setCurrentIndex(1)
+        h.addWidget(self.speed)
+        lay.insertLayout(lay.indexOf(self.plotter.interactor), h)
+        self.play.toggled.connect(lambda on: self.play.setText("Play" if on else "Pause"))
+        for w in (self.src, self.plane):
+            w.currentIndexChanged.connect(self._rebuild)
+        self.pos.valueChanged.connect(self._rebuild)
+        self.walls.toggled.connect(self._rebuild)
+        self.time.valueChanged.connect(self._frame)
+        self.time.sliderPressed.connect(lambda: self.play.setChecked(True))
+        self.timer = QTimer(self); self.timer.setInterval(40); self.timer.timeout.connect(self._tick)
+        self._run = None
+        self._slice = None
+        self.movie = None
+
+    def cam_key(self):
+        return "movie"
+
+    def refresh(self):
+        ds = self.session.primary_data()
+        if ds is None:
+            return
+        doc = self.session.doc
+        if self._run == ds.run_id:
+            return
+        self._run = ds.run_id
+        path = doc.results_dir(ds.run_id) / "fdtd_movie.npz"
+        if not path.exists():
+            self.movie = None
+            self.info.setText("This run has no time movie: choose the Transient configuration on the Simulate page "
+                              "(Engine settings ▸ Time movie).")
+            return
+        from speakersim.post.field import FdtdMovie
+        self.movie = FdtdMovie(path)
+        m = self.movie
+        self.img = pv.ImageData(dimensions=m.solid.shape, spacing=(m.spacing,) * 3, origin=tuple(m.origin))
+        self.src.blockSignals(True); self.src.clear()
+        for lab in self.session.doc.load_run(ds.run_id).source_labels[:m.frames.shape[0]]:
+            self.src.addItem(lab)
+        self.src.blockSignals(False)
+        self.time.setRange(0, m.nframes - 1)
+        mpath = doc.results_dir(ds.run_id) / "mesh.npz"
+        self.mesh = load_mesh(mpath) if mpath.exists() else None
+        self._rebuild()
+        self.timer.start()
+
+    def _rebuild(self, *_):
+        if self.movie is None:
+            return
+        t = theme.current()
+        axis = ("x", "y", "z")[self.plane.currentIndex()]
+        ax = "xyz".index(axis)
+        b = self.img.bounds
+        origin = list(self.img.center)
+        origin[ax] = b[2 * ax] + (b[2 * ax + 1] - b[2 * ax]) * (0.02 + 0.96 * self.pos.value() / 100)
+        self.img.point_data["v"] = np.zeros(self.img.n_points, np.float32)
+        self._slice = self.img.slice(normal=axis, origin=origin)
+        # which grid points the slice samples: probe once, then each frame is a gather
+        self._probe = self._slice.points
+        self.plotter.clear_actors()
+        div, _seq = _cmaps()
+        self._slice.point_data["value"] = np.zeros(self._slice.n_points, np.float32)
+        self.plotter.add_mesh(self._slice, scalars="value", cmap=div, clim=(-1, 1), name="slice",
+                              interpolate_before_map=True,
+                              scalar_bar_args=dict(title="Pressure (relative, compressed)", color=t.text, fmt="%.1f"))
+        if self.walls.isChecked() and self.mesh is not None:
+            tris = self.mesh.walls()
+            if len(tris):
+                faces = np.hstack([np.full((len(tris), 1), 3), tris]).ravel()
+                from ..viewport.lighting import CABINET
+                self.plotter.add_mesh(pv.PolyData(self.mesh.points, faces), color=t.enclosure, opacity=0.15,
+                                      name="wall", smooth_shading=False, **CABINET)
+        if not hasattr(self, "_cam_set"):
+            def default():
+                c = np.array(self.img.center)
+                self.plotter.camera_position = [tuple(c + np.array([3.6, 0.9, 1.3])), tuple(c), (0, 1, 0)]
+                self.plotter.reset_camera()
+                self.plotter.camera.zoom(1.4)
+            self._first_camera(default)
+            self._cam_set = True
+        self._frame(self.time.value())
+
+    def _frame(self, k):
+        if self.movie is None or self._slice is None:
+            return
+        m = self.movie
+        j = max(self.src.currentIndex(), 0)
+        fr = m.frames[j, int(k)].astype(np.float32)
+        self.img.point_data["v"] = fr.ravel(order="F")
+        vals = self._slice.sample(self.img).point_data["v"]
+        x = np.asarray(vals) / m.scale[j]
+        self._slice.point_data["value"] = np.tanh(3.0 * x) / np.tanh(3.0)    # soft compression: quiet tail stays visible
+        tm = m.time_ms(int(k))
+        self.time_label.setText(f"{tm:+.2f} ms  ·  sound travels {max(tm, 0) * 34.3:.0f} cm")
+        band = f"  ·  sound up to {m.f_show / 1000:.1f} kHz" if m.f_show else ""
+        self.info.setText(f"frame {int(k) + 1} of {m.nframes}{band}")
+        self.plotter.render()
+
+    def _tick(self):
+        if self.movie is None or self.play.isChecked() or not self.isVisible():
+            return
+        step = (1, 1, 2)[self.speed.currentIndex()]
+        if self.speed.currentIndex() == 0:
+            self._slow = not getattr(self, "_slow", False)
+            if self._slow:
+                return
+        k = (self.time.value() + step) % self.movie.nframes
+        self.time.blockSignals(True); self.time.setValue(k); self.time.blockSignals(False)
+        self._frame(k)

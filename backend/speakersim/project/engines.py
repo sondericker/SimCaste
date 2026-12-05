@@ -24,16 +24,28 @@ BLEND = 1.12
 LINE_TYPES = ("sealed", "ported", "bandpass4", "tl", "paraflex")
 INTERNAL_TYPES = ("bandpass4", "paraflex")
 DEFAULTS = {"preset": "fast", "line": {"on": False, "fmax": 0.0}, "bem": {"on": False, "fmax": 0.0},
-            "modes": {"on": False, "fmax": 0.0, "count": 12}}
+            "modes": {"on": False, "fmax": 0.0, "count": 12},
+            # transient solver: top (0 = the sweep's stop; above it the baffled piston), window length, resonance
+            # continuation, dispersion-corrected transform, box damping, cube size, 3D fields and the time movie
+            "fdtd": {"top": 0.0, "window": "standard", "continuation": True, "warp": True, "damping": True,
+                     "cube": "auto", "fields": True, "movie": True}}
+FDTD_WINDOWS = {"fast": (0.010, "Fast (10 ms)"), "standard": (0.015, "Standard (15 ms)"),
+                "sharp": (0.030, "Sharp resonances (30 ms)")}
+FDTD_CUBES = {"draft": (1.4, "Draft (bigger cubes, ~3x faster)"), "auto": (1.0, "Automatic (9.5 per wavelength)"),
+              "fine": (0.8, "Fine (smaller cubes, ~2.5x slower)")}
+SEAM_RANGE = 1.5          # the smart seam may move down to cut / 1.5 where the engines agree best
 # solver configurations (the Simulate page offers these; each sets which engines run above the 3D range)
 PRESETS = {
+    "instant": ("Instant (1D network / baffled piston)", "No 3D at all: the box, ports and lines as a 1D network and "
+                "each cone as a piston on its baffle. Seconds, like the classic box calculators but with standing "
+                "waves", True, False),
     "fast": ("Fast (3D FEM / baffled piston)", "Recommended: the 3D simulation, then each cone as a piston on its "
                                                       "baffle", False, False),
     "lines": ("Ports & lines (3D FEM / 1D duct network / baffled piston)", "3D, then the 1D box & line model for ports and lines, plus the baffled piston",
               True, False),
     "detail": ("Full detail (3D FEM / 1D duct network / BEM / baffled piston)", "3D, then the 1D box & line model and BEM radiation from the real cabinet shape "
                "(slower)", True, True),
-    "fdtd": ("GPU transient (3D FEM / FDTD to the top)", "3D in the bass, then the time-domain solver on the GPU for the "
+    "fdtd": ("Transient (3D FEM / FDTD to the top)", "3D in the bass, then the time-domain solver (NVIDIA GPU, or all CPU cores) for the "
              "whole cabinet up to the top: box resonances, ports, slots and diffraction included", False, False),
     "all3d": ("All 3D (3D FEM over the full band)", "The full 3D simulation over the whole range: the most exact, much slower at high "
               "frequencies", False, False),
@@ -47,6 +59,10 @@ def settings(project) -> dict:
             out[k].update(v)
         elif k == "preset" and v in PRESETS:
             out["preset"] = v
+    if out["fdtd"]["window"] not in FDTD_WINDOWS:
+        out["fdtd"]["window"] = "standard"
+    if out["fdtd"]["cube"] not in FDTD_CUBES:
+        out["fdtd"]["cube"] = "auto"
     # the configuration decides which engines run above the 3D range
     _n, _d, line, bem = PRESETS[out["preset"]]
     out["line"]["on"], out["bem"]["on"] = line, bem
@@ -67,7 +83,7 @@ def exterior(project) -> str:
     return e if e in ("sphere", "dtn", "pml") else "dtn"
 
 
-def plan(project, lib=None) -> dict:
+def plan(project, lib=None, extent=None) -> dict:
     """What each engine will do for this project: availability, reason when unavailable, and its range."""
     from .pipeline import fem_top
     s = project.sweep
@@ -75,10 +91,13 @@ def plan(project, lib=None) -> dict:
     p = _wizard(project)
     kind = p.get("type") if p else None
     cut = float(getattr(s, "fem_fmax", 0) or 0)
-    hybrid = cut > 0 and s.f_max > cut * BLEND
+    instant = st["preset"] == "instant"
+    if instant:
+        cut = float(s.f_min)
+    hybrid = instant or (cut > 0 and s.f_max > cut * BLEND)
     out = {"fem": {"top": fem_top(project), "exterior": exterior(project),
                    "exterior_setting": getattr(s, "exterior", "auto") or "auto"},
-           "hybrid": hybrid, "cut": cut, "f_max": float(s.f_max)}
+           "hybrid": hybrid, "cut": cut, "f_max": float(s.f_max), "preset": st["preset"], "no_fem": instant}
     # 1D box & line model
     line = {"available": False, "forced": False, "on": False, "fmax": 0.0, "auto_fmax": 0.0, "reason": ""}
     if not p:
@@ -87,7 +106,7 @@ def plan(project, lib=None) -> dict:
         line["reason"] = f"not available for this enclosure type"
     else:
         line["available"] = True
-        line["forced"] = kind in INTERNAL_TYPES
+        line["forced"] = kind in INTERNAL_TYPES or instant
         auto = s.f_max if line["forced"] else _line_auto(project)
         line["auto_fmax"] = auto
         line["on"] = line["forced"] or bool(st["line"]["on"])
@@ -116,7 +135,8 @@ def plan(project, lib=None) -> dict:
             bem["fmax"] = min(want, cap)
     out["bem"] = bem
     # transient (FDTD) above the 3D range
-    out["fdtd"] = fdtd_plan(project, lib, st["preset"] == "fdtd")
+    out["fdtd"] = fdtd_plan(project, lib, st["preset"] == "fdtd", extent=extent)
+    out["instant"] = {"available": line["available"], "reason": line["reason"]}
     # eigenmodes
     m = st["modes"]
     out["modes"] = {"available": True, "on": bool(m["on"]), "count": int(m.get("count", 12) or 12),
@@ -137,12 +157,18 @@ def _extent(project):
 
 
 def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
-    """The transient solver's part: availability, cube size and the size / time of the run."""
+    """The transient solver's part: availability, its band (cut .. top), cube size, options and the size / time of
+    the run."""
     from ..fdtd import backend as FB
     from ..fdtd import plan as FP
     s = project.sweep
-    out = {"available": True, "on": bool(on), "reason": "", "gpu": False, "h": FP.cell_size(s.f_max),
-           "estimate": None}
+    o = settings(project)["fdtd"]
+    top = float(o.get("top") or 0) or float(s.f_max)
+    top = min(top, float(s.f_max))
+    window = FDTD_WINDOWS[o["window"]][0]
+    h = FP.cell_size(top) * FDTD_CUBES[o["cube"]][0]
+    out = {"available": True, "on": bool(on), "reason": "", "gpu": False, "h": h, "top": top,
+           "piston_above": top < float(s.f_max) / BLEND, "window": window, "options": dict(o), "estimate": None}
     if "compression" in _driver_kinds(project, lib):
         out.update(available=False, on=False, reason="not available with compression drivers yet")
         return out
@@ -152,10 +178,12 @@ def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
     ext = extent or _extent(project)
     if ext is not None:
         from .estimate import plan as fplan
-        fp = fplan(s.f_min, s.f_max, s.points_per_octave, float(getattr(s, "fem_fmax", 0) or 0))
-        e = FP.estimate(ext, s.f_max, max(1, len(project.drivers)), max(1, fp["n_analytic"]), out["gpu"])
+        fp = fplan(s.f_min, top, s.points_per_octave, float(getattr(s, "fem_fmax", 0) or 0))
+        e = FP.estimate(ext, top, max(1, len(project.drivers)), max(1, fp["n_analytic"]), out["gpu"], h=h,
+                        window=window)
+        if o.get("continuation", True):
+            e["seconds"] *= 1.04            # three windows instead of one: a few % more accumulation
         out["estimate"] = e
-        out["h"] = e["h"]
     return out
 
 
@@ -226,7 +254,11 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     pl_ = plan(project)
     cut = pl_["cut"]
     lo, hi = cut / BLEND, cut * BLEND
-    f_an = freqs[freqs >= lo]
+    no_fem = bool(pl_.get("no_fem"))
+    fd = pl_.get("fdtd") or {}
+    use_fdtd = bool(fd.get("on")) and doc is not None and not no_fem
+    seam_lo = cut / SEAM_RANGE / BLEND if use_fdtd else lo
+    f_an = freqs if no_fem else freqs[freqs >= min(lo, seam_lo)]
     kinds = list(sweep.source_kinds)
     ns = len(placements)
     widx = [j for j, kd in enumerate(kinds) if kd != "compression"]
@@ -263,15 +295,21 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
 
     Za = np.zeros((len(f_an),) + Za_a.shape[1:], complex)
     H = np.zeros_like(H_a)
-    fd = pl_.get("fdtd") or {}
-    if fd.get("on") and doc is not None:
-        Za, H, G_a, info = _fdtd_band(doc, sweep, f_an, placements, obs, fd, status)
-        timings.update(info)
-        net, surfaces = None, {}
-        f_an_loop = []
+    fd_res = None
+    if use_fdtd:
+        top = float(fd["top"])
+        sel_fd = f_an <= top * BLEND
+        fd_res = _fdtd_band(doc, sweep, f_an[sel_fd], placements, obs, fd, status)
+        timings.update(fd_res["info"])
+        # above the transient solver's top: the analytic engines (baffled piston, the 1D model when it is forced)
+        f_an_loop = f_an[f_an >= top / BLEND] if fd["piston_above"] else f_an[:0]
+        if not fd["piston_above"]:
+            net, surfaces = None, {}
     else:
         f_an_loop = f_an
-    for i, f in enumerate(f_an_loop):
+    loop_index = {f: i for i, f in enumerate(f_an)}
+    for f in f_an_loop:
+        i = loop_index[f]
         wl = (1.0 if line["forced"] else _weight(f, line["fmax"])) if net is not None else 0.0
         wb = _weight(f, bem["fmax"]) if (bem["available"] and bem["on"]) else 0.0
         # inside the box
@@ -340,6 +378,19 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         H[i] = Hext
     if surfaces:
         timings["bem_elements"] = int(max(s.N for s, _p in surfaces.values()))
+    if fd_res is not None:
+        idx = np.nonzero(sel_fd)[0]
+        for k, i in enumerate(idx):
+            w = _weight(f_an[i], top) if fd["piston_above"] else 1.0
+            Za[i] = w * fd_res["Za"][k] + (1 - w) * Za[i]
+            H[i] = w * fd_res["H"][k] + (1 - w) * H[i]
+            G_a[i] = w * fd_res["G"][k] + (1 - w) * G_a[i]
+        seam, agree = smart_seam(sweep, f_an, H, Za, cut, widx)
+        lo, hi = seam / BLEND, seam * BLEND
+        timings.update(seam_f=float(seam), **agree)
+        log.info("smart seam: the 3D and transient results agree best at %.0f Hz (%.2f dB there, %.2f dB median "
+                 "over the overlap %.0f-%.0f Hz)", seam, agree["seam_db"], agree["overlap_db"], agree["overlap_lo"],
+                 agree["overlap_hi"])
 
     # ---- blend with the FEM across the cut-over
     nf = len(freqs)
@@ -353,7 +404,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         a = ffem.index(f) if f in ffem else None
         b = fan.index(f) if f in fan else None
         if a is not None and b is not None:
-            t = float(np.clip((np.log(f) - np.log(lo)) / (np.log(hi) - np.log(lo)), 0, 1))
+            t = 1.0 if no_fem else float(np.clip((np.log(f) - np.log(lo)) / (np.log(hi) - np.log(lo)), 0, 1))
             Za_o[i] = (1 - t) * sweep.Za[a] + t * Za[b]
             D_o[i] = (1 - t) * sweep.D[a] + t * D_a[b]
             H_o[i] = (1 - t) * sweep.H[a] + t * H[b]
@@ -367,19 +418,58 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             Za_o[i], D_o[i], H_o[i] = Za[b], D_a[b], H[b]
             if G_o is not None:
                 G_o[i] = G_a[b]
-    engines_used = (["fem", "fdtd"] if timings.get("fdtd") else
-                    ["fem"] + (["line"] if net is not None else []) + (["bem"] if surfaces else []) + ["piston"])
+    if timings.get("fdtd"):
+        engines_used = ["fem", "fdtd"] + (["piston"] if fd["piston_above"] else [])
+    else:
+        engines_used = (([] if no_fem else ["fem"]) + (["line"] if net is not None else [])
+                        + (["bem"] if surfaces else []) + ["piston"])
     timings = {**sweep.timings, **timings, "fem_fmax": float(cut), "hybrid": True, "fem_freqs": len(ffem),
                "analytic_freqs": len(fan), "engines": engines_used,
                "line_fmax": float(line["fmax"]) if net is not None else 0.0,
-               "bem_fmax": float(bem["fmax"]) if surfaces else 0.0}
-    return SweepResult(np.asarray(freqs), sweep.source_labels, sweep.source_kinds, Za_o, D_o, H_o, sweep.obs,
-                       sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G_o)
+               "bem_fmax": float(bem["fmax"]) if surfaces else 0.0, "no_fem": no_fem,
+               "fdtd_top": float(fd["top"]) if timings.get("fdtd") else 0.0}
+    out = SweepResult(np.asarray(freqs), sweep.source_labels, sweep.source_kinds, Za_o, D_o, H_o, sweep.obs,
+                      sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G_o)
+    out.fdtd_volume = fd_res["volume"] if fd_res is not None else None
+    out.fdtd_movie = fd_res["movie"] if fd_res is not None else None
+    return out
+
+
+def smart_seam(sweep, f_an, H, Za, cut, widx):
+    """Where the 3D and the transient results agree best. Both exist over cut / SEAM_RANGE .. cut * BLEND (the
+    transient solver gives every frequency of its band from one run, so the overlap costs nothing). The seam is
+    the frequency whose blend band (x / BLEND .. x * BLEND) has the smallest on-axis level difference; the
+    agreement numbers go into the run's timings as a confidence check."""
+    ffem = np.asarray(sweep.freqs)
+    common = [f for f in f_an if f in set(ffem.tolist()) and f >= cut / SEAM_RANGE / BLEND]
+    if len(common) < 3:
+        return cut, {"seam_db": float("nan"), "overlap_db": float("nan"), "overlap_lo": cut, "overlap_hi": cut}
+    ia = [int(np.nonzero(ffem == f)[0][0]) for f in common]
+    ib = [int(np.nonzero(f_an == f)[0][0]) for f in common]
+    db = lambda x: 20 * np.log10(np.abs(x) + 1e-30)   # noqa: E731
+    cols = widx or list(range(H.shape[2]))
+    d = np.mean([np.abs(db(sweep.H[ia, 0, j]) - db(H[ib, 0, j])) for j in cols], axis=0)
+    za = np.mean([np.abs(sweep.Za[ia, r, r] - Za[ib, r, r]) / (np.abs(sweep.Za[ia, r, r]) + 1e-30)
+                  for r in range(len(cols))], axis=0)
+    score = d + 4.0 * za                               # 25 % cone-load difference counts like 1 dB
+    fc = np.asarray(common)
+    best, best_s = cut, np.inf
+    for f in fc:
+        if f > cut or f < cut / SEAM_RANGE:
+            continue
+        band = (fc >= f / BLEND) & (fc <= f * BLEND)
+        s = float(np.mean(score[band]))
+        if s < best_s - 1e-9:
+            best, best_s = float(f), s
+    band = (fc >= best / BLEND) & (fc <= best * BLEND)
+    return best, {"seam_db": float(np.mean(d[band])), "overlap_db": float(np.median(d)),
+                  "overlap_lo": float(fc[0]), "overlap_hi": float(fc[-1])}
 
 
 def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
-    """Za, H and probe rows G above the cut-over from the transient solver, with the probe rows laid out like the
-    FEM's (sweep.probes), so the two blend and every graph reads them the same way."""
+    """Za, H and probe rows G over f_an from the transient solver, with the probe rows laid out like the FEM's
+    (sweep.probes) so the two blend and every graph reads them the same way; plus the 3D fields and the movie.
+    Returns {"Za", "H", "G", "info", "volume", "movie"}."""
     import time as _time
     from ..fdtd import engine as FE
     from ..fdtd import plan as FP
@@ -387,25 +477,32 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
     from .pipeline import probes_for
     project = doc.project
     say = status or (lambda _t: None)
+    o = fd.get("options") or DEFAULTS["fdtd"]
     gpu = bool(fd.get("gpu"))
-    h = fd.get("h") or FP.cell_size(float(f_an[-1]))
+    top = float(f_an[-1])
+    h = fd.get("h") or FP.cell_size(top)
     if gpu:
         from ..fdtd import backend as FB
         free = FB.cupy().cuda.runtime.memGetInfo()[0] / 1e9
         ext = _extent(project)
         if ext is not None:
-            h = max(h, FP.fit_memory(ext, float(f_an[-1]), len(f_an), 0.7 * free))
+            h = max(h, FP.fit_memory(ext, top, len(f_an), 0.6 * free))
     t0 = _time.time()
     say(f"transient solver: building the {h * 1000:.1f} mm grid")
-    g = build_grid(doc, placements, h)
+    from ..materials import damping
+    damp = bool(o.get("damping", True)) and damping.is_active(project)
+    g = build_grid(doc, placements, h, damping_band=(float(f_an[0]), top) if damp else None)
     for line in g.log:
         log.info("FDTD: %s", line)
-    from ..materials import damping
-    if damping.is_active(project):
-        log.warning("FDTD: box damping (lining, fill) is not in the transient solver yet; above %.0f Hz the box "
-                    "is simulated without it", f_an[0])
-    res = FE.run(g, placements, list(sweep.source_kinds), f_an, obs, probes=probes_for(project), f_top=float(f_an[-1]),
-                 use_gpu=gpu, progress=lambda d, n, m: say(f"transient solver: {m}"))
+    if damping.is_active(project) and not damp:
+        log.warning("FDTD: box damping is switched off for the transient solver; above %.0f Hz the box is "
+                    "simulated without it", f_an[0])
+    ff = field_freqs(float(f_an[0]), top) if o.get("fields", True) else []
+    res = FE.run(g, placements, list(sweep.source_kinds), f_an, obs, probes=probes_for(project), f_top=top,
+                 window=float(fd.get("window") or FP.WINDOW), use_gpu=gpu,
+                 continuation=bool(o.get("continuation", True)), warp=bool(o.get("warp", True)),
+                 field_freqs=ff, field_points=FIELD_POINTS, movie_frames=MOVIE_FRAMES if o.get("movie", True) else 0,
+                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, progress=lambda d, n, m: say(f"transient solver: {m}"))
     # probe rows in the FEM's layout
     nrows = sweep.G.shape[1] if sweep.G is not None else 0
     G = np.zeros((len(f_an), nrows, len(placements)), complex)
@@ -420,12 +517,28 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
         b0, b1 = r["rows"]
         if (a1 - a0) == (b1 - b0):
             G[:, a0:a1] = res.G[:, b0:b1]
+    cont = res.timings.get("continued") or []
     info = {"fdtd": True, "fdtd_h": h, "fdtd_cells": int(g.ncells), "fdtd_steps": int(res.timings["steps"]),
             "fdtd_s": _time.time() - t0, "fdtd_gpu": bool(res.timings["gpu"]),
-            "fdtd_rate": float(res.timings["cell_updates_per_s"])}
+            "fdtd_rate": float(res.timings["cell_updates_per_s"]), "fdtd_window": float(res.timings["window"]),
+            "fdtd_continuation": bool(res.timings["continuation"]), "fdtd_warp": bool(res.timings["warp"]),
+            "fdtd_media": [m["name"] for m in g.media], "fdtd_continued": float(np.mean(cont)) if cont else 0.0,
+            "fdtd_fields": len(ff), "fdtd_movie": bool(res.movie is not None)}
     log.info("transient solver: %.0f - %.0f Hz on %.1f M cubes of %.1f mm in %.0f s", f_an[0], f_an[-1],
              g.ncells / 1e6, h * 1000, info["fdtd_s"])
-    return res.Za, res.H, G, info
+    return {"Za": res.Za, "H": res.H, "G": G, "info": info, "volume": res.volume, "movie": res.movie}
+
+
+FIELD_POINTS = 250_000      # sampled cubes for the transient solver's 3D pressure fields
+MOVIE_POINTS = 300_000      # ... and for its time movie (GPU)
+MOVIE_POINTS_CPU = 120_000  # (CPU: fewer, the per-step gather and low-pass run on the cores)
+MOVIE_FRAMES = 72
+
+
+def field_freqs(f_lo: float, f_hi: float, per_octave: float = 2.0) -> list:
+    """3D field frequencies of the transient solver: per_octave from f_lo to f_hi (both included)."""
+    n = max(2, int(np.ceil(np.log2(f_hi / f_lo) * per_octave)) + 1)
+    return [float(x) for x in np.geomspace(f_lo, f_hi, n)]
 
 
 def _bem_surface(project, placements, exposed, net, h):

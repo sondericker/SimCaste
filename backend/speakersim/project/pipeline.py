@@ -81,8 +81,15 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
 def fem_top(project: Project) -> float:
     """Highest frequency the 3D solver has to cover (the hybrid cut-over plus its blend band, or the sweep top)."""
     s = project.sweep
+    if no_fem(project):            # Instant: one coarse 3D frequency only anchors the arrays
+        return min(s.f_max, s.f_min * HYBRID_BLEND)
     cut = float(getattr(s, "fem_fmax", 0) or 0)
     return min(s.f_max, cut * HYBRID_BLEND) if cut > 0 else s.f_max
+
+
+def no_fem(project: Project) -> bool:
+    """The Instant configuration: no 3D range at all (1D network + baffled piston over the whole sweep)."""
+    return (getattr(project.sweep, "engines", None) or {}).get("preset") == "instant"
 
 
 HYBRID_BLEND = 1.12   # FEM and analytic overlap from cut/1.12 to cut*1.12 and are blended there
@@ -352,8 +359,8 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     progress("assemble", 1.0, f"{model.ndofs} degrees of freedom")
     freqs = log_frequencies(p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave)
     obs = observation_for(p, placements, mesh)
-    cut = float(getattr(p.sweep, "fem_fmax", 0) or 0)
-    hybrid = cut > 0 and freqs[-1] > cut * HYBRID_BLEND
+    cut = float(p.sweep.f_min) if no_fem(p) else float(getattr(p.sweep, "fem_fmax", 0) or 0)
+    hybrid = no_fem(p) or (cut > 0 and freqs[-1] > cut * HYBRID_BLEND)
     f_fem = freqs[freqs <= cut * HYBRID_BLEND] if hybrid else freqs
     if not len(f_fem):              # the whole sweep lies above the cut-over: one 3D frequency anchors the blend
         f_fem = freqs[:1]
@@ -391,6 +398,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")
     sweep.save(doc.results_dir(rec.id))
+    save_fdtd_pictures(sweep, doc.results_dir(rec.id))
     if modes is not None:
         modes.save(doc.results_dir(rec.id) / "modes.npz")
     mesh.save(doc.results_dir(rec.id) / "mesh.npz")
@@ -404,6 +412,21 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     p.runs.append(rec)
     progress("save", 1.0, f"done in {time.time() - t0:.0f} s")
     return rec
+
+
+def save_fdtd_pictures(sweep, folder) -> None:
+    """The transient solver's 3D pressure fields (fdtd_field.npz) and time movie (fdtd_movie.npz), when it made
+    them. Half precision keeps them to a few tens of MB."""
+    vol = getattr(sweep, "fdtd_volume", None)
+    if vol is not None:
+        F = vol["fields"]
+        np.savez_compressed(folder / "fdtd_field.npz", freqs=vol["freqs"], re=F.real.astype(np.float16),
+                            im=F.imag.astype(np.float16), origin=vol["origin"], spacing=vol["spacing"],
+                            solid=vol["solid"], porous=vol["porous"])
+    mov = getattr(sweep, "fdtd_movie", None)
+    if mov is not None:
+        np.savez_compressed(folder / "fdtd_movie.npz", frames=mov["frames"], dt=mov["dt"], origin=mov["origin"],
+                            spacing=mov["spacing"], solid=mov["solid"], t0=mov["t0"], tau=mov["tau"], f_show=mov.get("f_show", 0.0))
 
 
 def crossover_setup(project: Project, insts):

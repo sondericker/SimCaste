@@ -121,6 +121,10 @@ class AnalysisSession(QObject):
         for i, rid in enumerate([self.primary] + self.overlays):
             got = self.get(rid)
             if got:
+                try:
+                    got[1]["has_movie"] = (self.doc.results_dir(rid) / "fdtd_movie.npz").exists()
+                except Exception:  # noqa: BLE001
+                    pass
                 out.append(Dataset(rid, self.run_name(rid), got[0], got[1], i == 0, i))
         return out
 

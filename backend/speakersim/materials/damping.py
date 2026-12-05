@@ -7,7 +7,8 @@ Two treatments, both off by default (SweepSettings.damping):
 
       Zs = -j Zc cot(kc d),   Zc = sqrt(rho_e K_e),   kc = w sqrt(rho_e / K_e)
 
-  which adds  (j w / Zs) <p, q>  on those walls to the weak form (fem/solver.FEMModel). Same mesh, same run time.
+  which adds  (j w Y) <p, q>  on those walls to the weak form (fem/solver.FEMModel), Y = 1 / Zs minus the
+  admittance of the air layer the lining displaces (wall_admittance). Same mesh, same run time.
 
 * **Fill**: polyester fibre fill packed into a chamber (or the first part of a line). The tetrahedra inside the
   filled zone become a porous equivalent fluid (rigid-frame Johnson-Champoux-Allard model, materials/porous.jca).
@@ -112,6 +113,19 @@ def surface_impedance(mat: PorousMaterial, thickness: float, f):
     zc = np.sqrt(rho * K)
     kc = w * np.sqrt(rho / K)
     return -1j * zc / np.tan(kc * thickness)
+
+
+def wall_admittance(mat: PorousMaterial, thickness: float, f):
+    """Admittance the 3D model puts on a lined wall: the lining's 1 / Zs minus the admittance of the air layer it
+    displaces (j tan(k d) / (rho0 c0), a rigid-backed air layer of the same thickness).
+
+    The lining is not meshed, so the air mesh still fills the layer's volume; without the correction the box gets
+    the layer's compliance twice (once as air, once as foam), which for a 1 in lining in a small box is tens of
+    percent of its volume (found against the transient solver, which puts the porous cubes where the lining really
+    is). The correction leaves the absorption unchanged (the air layer is lossless) and is exact at low frequency."""
+    from ..constants import C0, RHO0
+    k = 2 * np.pi * np.asarray(f, float) / C0
+    return 1.0 / surface_impedance(mat, thickness, f) - 1j * np.tan(k * thickness) / (RHO0 * C0)
 
 
 def absorption(mat: PorousMaterial, thickness: float, f):

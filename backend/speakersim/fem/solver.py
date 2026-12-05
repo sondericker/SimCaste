@@ -6,7 +6,7 @@ Weak form (time convention e^{+jwt}), per region with (rho, K):
       + (1/rho0)(jk + 1/R) <p, q>_outer                 (1st-order BGT absorbing BC; see fem/exterior.py for the
                                                          exact DtN boundary and the PML)
       + (1/rho0) jk <p, q>_throat_c                     (matched CD source impedance)
-      + (j w / Zs(w)) <p, q>_lining                     (lined walls: porous layer, materials/damping)
+      + (j w Y(w)) <p, q>_lining                        (lined walls: porous layer minus displaced air)
     = sum_i  jw u_i ( <1,q>_front_i - <1,q>_back_i )    (woofer pistons, velocity u_i)
       + sum_c (1/rho0) jk p_s,c <1,q>_throat_c          (CD generators)
 
@@ -191,9 +191,9 @@ class FEMModel:
         if self.boundary_losses:
             A = A + boundary_layer_terms(self.S_wall, self.M_wall, w)
         if self.lining is not None:
-            from ..materials.damping import surface_impedance
-            zs = complex(surface_impedance(self.lining[0], self.lining[1], f))
-            A = A + self.M_lining * (1j * w / zs)
+            from ..materials.damping import wall_admittance
+            y = complex(wall_admittance(self.lining[0], self.lining[1], f))
+            A = A + self.M_lining * (1j * w * y)
         for B in self.B_throat.values():
             A = A + B * (1j * k / RHO0)
         return A.tocsc()

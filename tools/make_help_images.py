@@ -107,6 +107,20 @@ def make_graphs(only=None):
         s.set_document(doc, rec.id)
         return s
 
+    def movie_session():
+        """The bundled examples carry no transient movie: run the transient solver on a working copy of the sealed
+        example (GPU when there is one, else the compiled CPU kernels; the example file itself is not changed)."""
+        from speakersim.project import pipeline
+        doc = ProjectDocument.open(EX / "sealed_10" / "sealed_10.ssim")
+        p = doc.project
+        p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave, p.sweep.fem_fmax = 40.0, 3000.0, 6, 300.0
+        p.sweep.engines = {"preset": "fdtd",
+                           "fdtd": {"top": 3000.0, "window": "fast", "movie": True, "fields": True}}
+        rec = pipeline.run(doc, name="Transient movie")
+        s = AnalysisSession()
+        s.set_document(doc, rec.id)
+        return s
+
     def grab_surface(s, gd):
         """3D landscapes: the panel (controls + note) with the VTK render composited in."""
         from PySide6.QtGui import QImage, QPainter
@@ -116,6 +130,10 @@ def make_graphs(only=None):
         panel.set_graph(gd.id)
         QTest.qWait(1500)
         view = panel.stack.currentWidget()
+        if gd.id == "movie":           # a frame with the pulse well inside and outside the box, held still
+            view.play.setChecked(True)
+            view.time.setValue(int(view.time.maximum() * 0.35))
+            QTest.qWait(600)
         if gd.id == "modes":           # a resonance with a clear pattern, held still at its peak
             view.play.setChecked(True)
             view.mode.setCurrentIndex(min(2, view.mode.count() - 1))
@@ -152,6 +170,11 @@ def make_graphs(only=None):
                     img = grab_surface(s, gd)
                     img.scaledToWidth(W, Qt.SmoothTransformation).save(str(OUT / f"graph_{gd.id}.png"))
                     print(f"wrote graph_{gd.id}.png  ({name})")
+                    continue
+                if gd.needs == "movie":
+                    img = grab_surface(movie_session(), gd)
+                    img.scaledToWidth(W, Qt.SmoothTransformation).save(str(OUT / f"graph_{gd.id}.png"))
+                    print(f"wrote graph_{gd.id}.png  (sealed_10, transient)")
                     continue
                 # directivity needs the widest band to show beaming: prefer the 800 Hz para-flex mid
                 order = (["paraflex_mid"] + EXAMPLE_ORDER) if gd.category == "Directivity" or \

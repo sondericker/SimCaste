@@ -99,6 +99,15 @@ def main(argv=None):
         def grab():
             app.processEvents()
             w.viewport.plotter.render()
+            import os
+            frac = os.environ.get("SIMCASTE_SHOT_SCROLL")      # developer aid: scroll visible pages (0..1)
+            if frac:
+                from PySide6.QtWidgets import QScrollArea
+                for sa in w.findChildren(QScrollArea):
+                    if sa.isVisible() and sa.verticalScrollBar().maximum() > 0:
+                        sb = sa.verticalScrollBar()
+                        sb.setValue(int(float(frac) * sb.maximum()))
+                app.processEvents()
             from .helpcenter import HelpCenter
             target = HelpCenter._instance if a.help_topic and HelpCenter._instance is not None else w
             target.grab().save(a.screenshot)

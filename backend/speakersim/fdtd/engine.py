@@ -17,9 +17,10 @@ PML_ORDER = 3
 
 _KERNELS = r"""
 extern "C" __global__ void upd_v(const float* __restrict__ p, float* __restrict__ vx, float* __restrict__ vy,
-    float* __restrict__ vz, const unsigned char* __restrict__ solid,
+    float* __restrict__ vz, const unsigned char* __restrict__ mat,
     const float* __restrict__ ax, const float* __restrict__ bx, const float* __restrict__ ay,
     const float* __restrict__ by, const float* __restrict__ az, const float* __restrict__ bz,
+    const float* __restrict__ tA, const float* __restrict__ tB,
     const int nx, const int ny, const int nz)
 {
     long long id = (long long)blockDim.x * blockIdx.x + threadIdx.x;
@@ -27,24 +28,34 @@ extern "C" __global__ void upd_v(const float* __restrict__ p, float* __restrict_
     if (id >= n) return;
     int k = (int)(id % nz); long long t = id / nz; int j = (int)(t % ny); int i = (int)(t / ny);
     long long sx = (long long)ny * nz, sy = nz;
-    unsigned char s = solid[id];
+    unsigned char s = mat[id];
     float pc = p[id];
-    if (i > 0) { long long o = id - sx; vx[id] = (s | solid[o]) ? 0.f : ax[i] * vx[id] - bx[i] * (pc - p[o]); }
-    if (j > 0) { long long o = id - sy; vy[id] = (s | solid[o]) ? 0.f : ay[j] * vy[id] - by[j] * (pc - p[o]); }
-    if (k > 0) { long long o = id - 1;  vz[id] = (s | solid[o]) ? 0.f : az[k] * vz[id] - bz[k] * (pc - p[o]); }
+    if (i > 0) { long long o = id - sx; unsigned char so = mat[o];
+        if (s == 1 || so == 1) vx[id] = 0.f;
+        else { unsigned char m = s > so ? s : so;
+               vx[id] = m ? tA[m] * vx[id] - tB[m] * (pc - p[o]) : ax[i] * vx[id] - bx[i] * (pc - p[o]); } }
+    if (j > 0) { long long o = id - sy; unsigned char so = mat[o];
+        if (s == 1 || so == 1) vy[id] = 0.f;
+        else { unsigned char m = s > so ? s : so;
+               vy[id] = m ? tA[m] * vy[id] - tB[m] * (pc - p[o]) : ay[j] * vy[id] - by[j] * (pc - p[o]); } }
+    if (k > 0) { long long o = id - 1; unsigned char so = mat[o];
+        if (s == 1 || so == 1) vz[id] = 0.f;
+        else { unsigned char m = s > so ? s : so;
+               vz[id] = m ? tA[m] * vz[id] - tB[m] * (pc - p[o]) : az[k] * vz[id] - bz[k] * (pc - p[o]); } }
 }
 
 extern "C" __global__ void upd_p(float* __restrict__ p, float* __restrict__ px, float* __restrict__ py,
     float* __restrict__ pz, const float* __restrict__ vx, const float* __restrict__ vy,
-    const float* __restrict__ vz, const unsigned char* __restrict__ solid,
+    const float* __restrict__ vz, const unsigned char* __restrict__ mat,
     const float* __restrict__ cx, const float* __restrict__ dx, const float* __restrict__ cy,
     const float* __restrict__ dy, const float* __restrict__ cz, const float* __restrict__ dz,
-    const float kappa, const int nx, const int ny, const int nz, const int npml)
+    const float* __restrict__ tK, const float kappa, const int nx, const int ny, const int nz, const int npml)
 {
     long long id = (long long)blockDim.x * blockIdx.x + threadIdx.x;
     long long n = (long long)nx * ny * nz;
     if (id >= n) return;
-    if (solid[id]) return;
+    unsigned char m = mat[id];
+    if (m == 1) return;
     int k = (int)(id % nz); long long t = id / nz; int j = (int)(t % ny); int i = (int)(t / ny);
     long long sx = (long long)ny * nz, sy = nz;
     float dvx = ((i + 1 < nx) ? vx[id + sx] : 0.f) - vx[id];
@@ -58,7 +69,7 @@ extern "C" __global__ void upd_p(float* __restrict__ p, float* __restrict__ px, 
         px[id] = a; py[id] = b; pz[id] = c;
         p[id] = a + b + c;
     } else {
-        p[id] -= kappa * (dvx + dvy + dvz);
+        p[id] -= (m ? tK[m] : kappa) * (dvx + dvy + dvz);
     }
 }
 
@@ -84,6 +95,9 @@ def _pml_profile(n, npml, h, dt, faces):
     return a.astype(np.float32), b.astype(np.float32)
 
 
+MOVIE_SAMPLES_PER_WAVE = 4.0   # the movie shows the pulse band-limited to wavelengths of >= 4 frame samples
+
+
 def pulse(t, tau, t0):
     """Cone velocity: derivative of a Gaussian (the cone moves out and back, ending where it started)."""
     x = (t - t0) / tau
@@ -93,9 +107,11 @@ def pulse(t, tau, t0):
 class _Stepper:
     """The fields and one time step, on the GPU (CuPy kernels) or the CPU (NumPy slices); identical maths."""
 
-    def __init__(self, g, dt, use_gpu):
+    def __init__(self, g, dt, use_gpu, compiled=None):
         self.g = g
         self.gpu = use_gpu
+        from . import cpu as _cpu
+        self.ck = None if use_gpu or compiled is False else _cpu.kernels()
         xp = B.cupy() if use_gpu else np
         self.xp = xp
         nx, ny, nz = g.shape
@@ -111,7 +127,10 @@ class _Stepper:
             prof[k] = (xp.asarray(af), xp.asarray((bf * self.beta).astype(np.float32)),
                        xp.asarray(ac), xp.asarray((bc * self.kappa).astype(np.float32)))
         self.prof = prof
-        self.solid = xp.asarray(g.solid.astype(np.uint8).ravel())
+        self.solid = xp.asarray(g.mat.ravel())        # material codes (0 air, 1 solid, 2.. porous)
+        from .media import tables
+        tA, tB, tK = tables(g, dt)
+        self.tA, self.tB, self.tK = xp.asarray(tA), xp.asarray(tB), xp.asarray(tK)
         z = lambda: xp.zeros(n, xp.float32)   # noqa: E731
         self.p, self.px, self.py, self.pz = z(), z(), z(), z()
         self.v = [z(), z(), z()]
@@ -121,6 +140,8 @@ class _Stepper:
                 mod.get_function("set_v")
             self.block = 256
             self.grid = ((n + self.block - 1) // self.block,)
+        elif self.ck is not None:
+            pass
         else:
             self.solid3 = g.solid
             self.in_pml = np.zeros(g.shape, bool)
@@ -138,6 +159,16 @@ class _Stepper:
                 prev = np.roll(g.solid, 1, axis=k)
                 o &= ~(g.solid | prev)
                 self.open.append(o.ravel())
+            # porous faces (either neighbour porous) and cells: per-element coefficients
+            self.porous = []
+            if g.media:
+                for k in range(3):
+                    m = np.maximum(g.mat, np.roll(g.mat, 1, axis=k)).ravel()
+                    sel = np.nonzero(self.open[k] & (m >= 2))[0]
+                    self.porous.append((sel, tA[m[sel]], tB[m[sel]]))
+                mc = g.mat.ravel()
+                cs = np.nonzero(mc >= 2)[0]
+                self.porous_p = (cs, tK[mc[cs]])
 
     def reset(self):
         for a in (self.p, self.px, self.py, self.pz, *self.v):
@@ -159,15 +190,26 @@ class _Stepper:
         if self.gpu:
             self.k_v(self.grid, (self.block,), (self.p, self.v[0], self.v[1], self.v[2], self.solid,
                                                 pr[0][0], pr[0][1], pr[1][0], pr[1][1], pr[2][0], pr[2][1],
-                                                np.int32(nx), np.int32(ny), np.int32(nz)))
+                                                self.tA, self.tB, np.int32(nx), np.int32(ny), np.int32(nz)))
             for k in range(3):
                 idx, w, m = self.src[k]
                 if m:
                     self.k_s(((m + 255) // 256,), (256,), (self.v[k], idx, w, np.float32(u), np.int32(m)))
             self.k_p(self.grid, (self.block,), (self.p, self.px, self.py, self.pz, self.v[0], self.v[1], self.v[2],
                                                 self.solid, pr[0][2], pr[0][3], pr[1][2], pr[1][3], pr[2][2],
-                                                pr[2][3], self.kappa, np.int32(nx), np.int32(ny), np.int32(nz),
+                                                pr[2][3], self.tK, self.kappa, np.int32(nx), np.int32(ny), np.int32(nz),
                                                 np.int32(g.pml)))
+            return
+        if self.ck is not None:
+            kv, kp, ks = self.ck
+            kv(self.p, self.v[0], self.v[1], self.v[2], self.solid, pr[0][0], pr[0][1], pr[1][0], pr[1][1],
+               pr[2][0], pr[2][1], self.tA, self.tB, nx, ny, nz)
+            for k in range(3):
+                idx, w, m = self.src[k]
+                if m:
+                    ks(self.v[k], idx, w, np.float32(u))
+            kp(self.p, self.px, self.py, self.pz, self.v[0], self.v[1], self.v[2], self.solid, pr[0][2], pr[0][3],
+               pr[1][2], pr[1][3], pr[2][2], pr[2][3], self.tK, np.float32(self.kappa), nx, ny, nz, g.pml)
             return
         shape = g.shape
         p3 = self.p.reshape(shape)
@@ -176,7 +218,12 @@ class _Stepper:
             a = pr[k][0].reshape([-1 if kk == k else 1 for kk in range(3)])
             b = pr[k][1].reshape([-1 if kk == k else 1 for kk in range(3)])
             grad = p3 - np.roll(p3, 1, axis=k)
+            if self.porous:
+                sel, pa, pb = self.porous[k]
+                vold = self.v[k][sel].copy()
             v3[...] = a * v3 - b * grad
+            if self.porous:
+                self.v[k][sel] = pa * vold - pb * grad.ravel()[sel]
             self.v[k][~self.open[k]] = 0
             idx, w, m = self.src[k]
             if m:
@@ -190,7 +237,13 @@ class _Stepper:
             nxt[tuple(sl)] = 0
             dv.append(nxt - v3)
         inner = ~self.in_pml & ~self.solid3
-        p3[inner] -= self.kappa * (dv[0] + dv[1] + dv[2])[inner]
+        div = dv[0] + dv[1] + dv[2]
+        if self.g.media:
+            cs, kc = self.porous_p
+            pold = self.p[cs].copy()
+        p3[inner] -= self.kappa * div[inner]
+        if self.g.media:
+            self.p[cs] = pold - kc * div.ravel()[cs]
         pm = self.in_pml & ~self.solid3
         comps = (self.px.reshape(shape), self.py.reshape(shape), self.pz.reshape(shape))
         for k in range(3):
@@ -201,13 +254,62 @@ class _Stepper:
         p3[pm] = (comps[0] + comps[1] + comps[2])[pm]
 
 
+CONT_WINDOWS = (1.0, 1.5, 2.0)   # decay rates of the continuation windows, in units of 1 / T
+CONT_GAIN_MAX = 30.0             # the continued value may exceed the windowed one by at most this factor
+
+
+def warped_omega(w, h, dt, ndir: int = 64):
+    """Dispersion correction: the angular frequency at which the discrete scheme carries the physical wavenumber
+    k = w / c0, averaged over directions (staggered-grid dispersion relation
+    sin^2(W dt / 2) / (c dt)^2 = sum_i sin^2(k_i h / 2) / h^2). Transforming at W instead of w puts every
+    resonance and interference where the continuous physics has it."""
+    w = np.asarray(w, float)
+    i = np.arange(ndir) + 0.5
+    phi = np.arccos(1 - 2 * i / ndir)
+    th = np.pi * (1 + 5 ** 0.5) * i
+    u = np.c_[np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)]          # (ndir, 3)
+    k = w / C0
+    s = np.sqrt((np.sin(0.5 * h * k[:, None, None] * u[None]) ** 2).sum(axis=2)) / h       # (nf, ndir)
+    arg = np.clip(C0 * dt * s, 0, 1)
+    return (2 / dt * np.arcsin(arg)).mean(axis=1)
+
+
+def continue_to_axis(ys, sig):
+    """Resonance continuation. ys (3, ...): a response seen through exponential windows of decay rate sig (3,),
+    i.e. H(sig_i + j w) by the Laplace shift. Fits y(s) = (A + B s) / (1 + C s) through the three values (exact for
+    one resonance on a smooth background) and returns y(0) = H(j w): the response without the window. Where the
+    fitted pole is not on the stable side, or the gain is implausible, the first (least damped) window is kept.
+    Returns (values, mask of continued entries)."""
+    y1, y2, y3 = ys
+    s1, s2, s3 = sig
+    # rows [1, s_i, -s_i y_i] [A B C]^T = y_i
+    a11, a12, a13 = 1.0, s1, -s1 * y1
+    a21, a22, a23 = 1.0, s2, -s2 * y2
+    a31, a32, a33 = 1.0, s3, -s3 * y3
+    det = a11 * (a22 * a33 - a23 * a32) - a12 * (a21 * a33 - a23 * a31) + a13 * (a21 * a32 - a22 * a31)
+    detA = y1 * (a22 * a33 - a23 * a32) - a12 * (y2 * a33 - a23 * y3) + a13 * (y2 * a32 - a22 * y3)
+    detC = a11 * (a22 * y3 - y2 * a32) - a12 * (a21 * y3 - y2 * a31) + y1 * (a21 * a32 - a22 * a31)
+    ok = np.abs(det) > 1e-30 * (np.abs(y1) + 1e-300)
+    with np.errstate(all="ignore"):
+        A = np.where(ok, detA / np.where(ok, det, 1), y1)
+        C = np.where(ok, detC / np.where(ok, det, 1), 0)
+        pole = -1.0 / C                       # pole of y(s) in the shift variable
+        ok &= np.isfinite(A) & (np.real(pole) < 0) & (np.abs(A) <= CONT_GAIN_MAX * np.abs(y1) + 1e-300)
+    return np.where(ok, A, y1), ok
+
+
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
-        use_gpu=None, cancel=None):
+        use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
+        movie_frames=0, movie_points=150_000):
     """Transfer arrays of every (non-compression) driver at freqs, as a fem.simulation.SweepResult.
 
     kinds: driver kind per placement ("woofer", "tweeter", ...; Driver objects are accepted too).
     window: time constant T (s) of the exponential window (resonances get a bandwidth of 1 / (pi T) Hz).
-    f_top: highest frequency that must be right (sets the pulse width; default max(freqs))."""
+    f_top: highest frequency that must be right (sets the pulse width; default max(freqs)).
+    continuation: resonance continuation (three windows from the one run, continued to the undamped axis).
+    warp: dispersion-corrected transform (warped_omega).
+    field_freqs: frequencies for 3D pressure fields (per unit cone velocity, on about field_points sampled cubes),
+    returned as result.volume; movie_frames > 0: that many time frames of the pulse in the air (result.movie)."""
     from ..fem.simulation import SweepResult, image_points
     t_start = time.time()
     kinds = [getattr(d, "kind", d) for d in kinds]
@@ -250,16 +352,54 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     else:
         Rg, Spg, Svg = R, kh["Sp"].astype(np.float32), [s.astype(np.float32) for s in kh["Sv"]]
     nq = kh["Sp"].shape[0]
-    # DFT factors: pressure is known at (n + 1) dt after step n, velocity at (n + 1/2) dt; window exp(-t / T)
+    # DFT factors: pressure is known at (n + 1) dt after step n, velocity at (n + 1/2) dt; windows exp(-a t)
+    wq = warped_omega(w, h, dt) if warp else w
     tp = (np.arange(nrec) * M + 1) * dt
     tv = tp - 0.5 * dt
-    Ep = (np.exp(-tp / T)[:, None] * np.exp(-1j * np.outer(tp, w)) * M * dt).astype(np.complex64)
-    Ev = (np.exp(-tv / T)[:, None] * np.exp(-1j * np.outer(tv, w)) * M * dt).astype(np.complex64)
+    sig = np.array(CONT_WINDOWS if continuation else (1.0,)) / T
+    nw = len(sig)
+    Ep = [(np.exp(-tp * a)[:, None] * np.exp(-1j * np.outer(tp, wq)) * M * dt).astype(np.complex64) for a in sig]
+    Ev = [(np.exp(-tv * a)[:, None] * np.exp(-1j * np.outer(tv, wq)) * M * dt).astype(np.complex64) for a in sig]
     # the drive, sampled where the solver uses it (the velocity time of each step) and transformed the same way
     tu = (np.arange(nsteps) + 0.5) * dt
     u_all = pulse(tu, tau, t0)
-    U = (u_all * np.exp(-tu / T)) @ np.exp(-1j * np.outer(tu, w)) * dt           # (nf,)
-
+    U = [(u_all * np.exp(-tu * a)) @ np.exp(-1j * np.outer(tu, wq)) * dt for a in sig]     # (nf,) each
+    # 3D fields at field_freqs and the time movie, on sampled cubes
+    field_freqs = np.asarray(sorted(field_freqs), float)
+    nff = len(field_freqs)
+    if not use_gpu:
+        field_points = min(field_points, 60_000)       # the CPU accumulates the 3D fields on fewer points
+    vol = g.volume(field_points) if nff else None
+    if nff:
+        wf_ = 2 * np.pi * field_freqs
+        wqf = warped_omega(wf_, h, dt) if warp else wf_
+        Ef = [(np.exp(-tp * a)[:, None] * np.exp(-1j * np.outer(tp, wqf)) * M * dt).astype(np.complex64) for a in sig]
+        Uf = [(u_all * np.exp(-tu * a)) @ np.exp(-1j * np.outer(tu, wqf)) * dt for a in sig]
+        vidx = xp.asarray(vol["idx"])
+        fields = np.zeros((nff,) + vol["shape"] + (ns,), np.complex64)
+    mov = None
+    if movie_frames:
+        mov = g.volume(movie_points)
+        # The frames are sampled every few cubes, coarser than the shortest wavelength of the pulse: show the
+        # pulse band-limited to what the samples can draw (shortest wavelength = MOVIE_SAMPLES_PER_WAVE samples),
+        # through a causal low-pass on each sampled point (4 one-pole stages, run every step), else the picture
+        # aliases into noise. The filter delays and widens the pulse; t0 / tau of the movie say so.
+        f_show = C0 / (MOVIE_SAMPLES_PER_WAVE * mov["spacing"])
+        lp_a = 0.0
+        t0m, taum = t0, tau
+        if f_show < f_top:
+            lp_a = 2 * np.pi * f_show / 0.435           # 4-stage -3 dB point = 0.435 a
+            t0m = t0 + 4.0 / lp_a
+            taum = float(np.sqrt(tau ** 2 + 4.0 / lp_a ** 2))
+        mov["f_show"] = float(min(f_show, f_top))
+        diag = float(np.linalg.norm(g.cab_hi - g.cab_lo))
+        t_mov = t0m + 4 * taum + 1.6 * diag / C0
+        every = max(1, int(round(t_mov / (movie_frames * dt))))
+        mov["every"], mov["dt"] = every, every * dt
+        midx = xp.asarray(mov["idx"])
+        frames = np.zeros((ns, movie_frames) + mov["shape"], np.float16)
+        mov["drive_peak"] = float(np.abs(u_all).max())
+        lp_k = float(1.0 - np.exp(-lp_a * dt)) if lp_a else 0.0
     st = _Stepper(g, dt, use_gpu)
     if use_gpu:
         acc_k = xp.ElementwiseKernel("float32 x, complex64 e", "complex64 acc", "acc += x * e", "fdtd_acc")
@@ -267,7 +407,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     H = np.zeros((nf, len(obs.points()), ns), complex)
     nG = probe_rows.shape[0] if probe_rows is not None else 0
     G = np.zeros((nf, nG, ns), complex)
-    timings = {"steps": nsteps, "dt": dt, "cells": g.ncells, "h": h, "record_every": M, "gpu": bool(use_gpu)}
+    timings = {"steps": nsteps, "dt": dt, "cells": g.ncells, "h": h, "record_every": M, "gpu": bool(use_gpu),
+               "continuation": bool(continuation), "warp": bool(warp), "window": T, "media": len(g.media)}
     total = ns * nsteps
     t_run = time.time()
     for j in range(ns):
@@ -275,22 +416,55 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         c = g.cones[j]
         st.set_sources([s for s in (c["front"], c["back"]) if s is not None])
         rec = xp.zeros((nrec, nrow), xp.float32)
-        Pacc = xp.zeros((nq, nf), xp.complex64)
-        Vacc = xp.zeros((nq, nf), xp.complex64)
-        Epg, Evg = xp.asarray(Ep), xp.asarray(Ev)
+        # CPU: keep the surface histories and transform them in one matrix product at the end (much faster than
+        # running sums there); GPU: running sums
+        hist = (not use_gpu) and nq * nrec * 8 < 2.0e9
+        if hist:
+            Ph = np.zeros((nrec, nq), np.float32)
+            Vh = np.zeros((nrec, nq), np.float32)
+            Pacc = Vacc = None
+        else:
+            Pacc = [xp.zeros((nq, nf), xp.complex64) for _ in range(nw)]
+            Vacc = [xp.zeros((nq, nf), xp.complex64) for _ in range(nw)]
+        Epg, Evg = [xp.asarray(e) for e in Ep], [xp.asarray(e) for e in Ev]
+        if nff:
+            Facc = [xp.zeros((len(vol["idx"]), nff), xp.complex64) for _ in range(nw)]
+            Efg = [xp.asarray(e) for e in Ef]
         r = 0
+        fr = 0
+        lp = [xp.zeros(len(mov["idx"]), xp.float32) for _ in range(4)] if (mov is not None and lp_k) else None
         for n in range(nsteps):
             st.step(u_all[n])
+            if lp is not None and fr < movie_frames:
+                x = st.p[midx]
+                for y in lp:
+                    y += xp.float32(lp_k) * (x - y)
+                    x = y
+            if mov is not None and n % mov["every"] == 0 and fr < movie_frames:
+                fv = lp[-1] if lp is not None else st.p[midx]
+                frames[j, fr] = (fv.get() if use_gpu else fv).reshape(mov["shape"]).astype(np.float16)
+                fr += 1
             if n % M == 0:
+                if nff:
+                    pv_ = st.p[vidx]
+                    for q in range(nw):
+                        if use_gpu:
+                            acc_k(pv_[:, None], Efg[q][r][None, :], Facc[q])
+                        else:
+                            Facc[q] += pv_[:, None] * Ef[q][r][None, :]
                 rec[r] = Rg @ st.p
                 ps = Spg @ st.p
                 vs = Svg[0] @ st.v[0] + Svg[1] @ st.v[1] + Svg[2] @ st.v[2]
-                if use_gpu:
-                    acc_k(ps[:, None], Epg[r][None, :], Pacc)
-                    acc_k(vs[:, None], Evg[r][None, :], Vacc)
-                else:
-                    Pacc += ps[:, None] * Ep[r][None, :]
-                    Vacc += vs[:, None] * Ev[r][None, :]
+                for q in range(0 if hist else nw):
+                    if use_gpu:
+                        acc_k(ps[:, None], Epg[q][r][None, :], Pacc[q])
+                        acc_k(vs[:, None], Evg[q][r][None, :], Vacc[q])
+                    else:
+                        Pacc[q] += ps[:, None] * Ep[q][r][None, :]
+                        Vacc[q] += vs[:, None] * Ev[q][r][None, :]
+                if hist:
+                    Ph[r] = ps
+                    Vh[r] = vs
                 r += 1
             if progress and n % 200 == 0:
                 done = j * nsteps + n
@@ -301,16 +475,36 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                 raise RuntimeError("cancelled")
         if use_gpu:
             xp.cuda.Device().synchronize()
-            recH, Pacc_h, Vacc_h = rec.get(), Pacc.get(), Vacc.get()
+            recH = rec.get()
+            Pacc_h, Vacc_h = [a.get() for a in Pacc], [a.get() for a in Vacc]
         else:
-            recH, Pacc_h, Vacc_h = rec, Pacc, Vacc
-        spec = (Ep[:r].T @ recH[:r].astype(np.complex64)).astype(complex)        # (nf, nrow)
-        spec /= U[:, None]
+            recH = rec
+            if hist:
+                Pacc_h = [(Ep[q][:r].T @ Ph[:r].astype(np.complex64)).T for q in range(nw)]
+                Vacc_h = [(Ev[q][:r].T @ Vh[:r].astype(np.complex64)).T for q in range(nw)]
+                del Ph, Vh
+            else:
+                Pacc_h, Vacc_h = Pacc, Vacc
+        specs = np.array([(Ep[q][:r].T @ recH[:r].astype(np.complex64)).astype(complex) / U[q][:, None]
+                          for q in range(nw)])                                        # (nw, nf, nrow)
+        Pqs = np.array([Pacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])  # (nw, nq, nf)
+        Vqs = np.array([Vacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])
+        if nw == 3:
+            spec, okr = continue_to_axis(specs, sig)
+            Pq, okp = continue_to_axis(Pqs, sig)
+            Vq, okv = continue_to_axis(Vqs, sig)
+            timings["continued"] = timings.get("continued", []) + [float(okr[:, :ns].mean())]
+        else:
+            spec, Pq, Vq = specs[0], Pqs[0], Vqs[0]
         Za[:, :, j] = spec[:, :ns]
         if nG:
             G[:, :, j] = spec[:, ns:]
-        Pq = Pacc_h.astype(complex) / U[None, :]                 # (nq, nf) per unit cone velocity
-        Vq = Vacc_h.astype(complex) / U[None, :]
+        if nff:
+            Fh = np.array([(Facc[q].get() if use_gpu else Facc[q]).astype(complex) / Uf[q][None, :]
+                           for q in range(nw)])                                       # (nw, m, nff)
+            Fv = continue_to_axis(Fh, sig)[0] if nw == 3 else Fh[0]
+            fields[..., j] = np.moveaxis(Fv, 1, 0).reshape((nff,) + vol["shape"]).astype(np.complex64)
+            del Facc, Efg
         del rec, Pacc, Vacc, Epg, Evg
         t_kh = time.time()
         pts = obs.points()
@@ -327,8 +521,18 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     labels = [pl.label for pl in placements]
     D = np.zeros((nf, ns, 0), complex)
     summary = {"fdtd": True, "cells": int(g.ncells), "h": h, "shape": list(g.shape)}
-    return SweepResult(freqs, labels, kinds, Za, D, H, obs, np.zeros(0), np.zeros((0, 0, ns), complex), timings,
-                       summary, probe_meta, G)
+    out = SweepResult(freqs, labels, kinds, Za, D, H, obs, np.zeros(0), np.zeros((0, 0, ns), complex), timings,
+                      summary, probe_meta, G)
+    out.volume = None
+    if nff:
+        out.volume = {"freqs": field_freqs, "fields": fields, "origin": vol["origin"], "spacing": vol["spacing"],
+                      "solid": vol["solid"], "porous": vol["porous"]}
+    out.movie = None
+    if mov is not None:
+        out.movie = {"frames": frames, "dt": mov["dt"], "origin": mov["origin"], "spacing": mov["spacing"],
+                     "solid": mov["solid"], "t0": t0m, "tau": taum, "drive_peak": mov["drive_peak"],
+                     "f_show": mov["f_show"]}
+    return out
 
 
 def _probe_rows(g, probes):

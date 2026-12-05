@@ -33,15 +33,19 @@ Center, from "what is a decibel" to how the solvers work.
 ## Solvers
 
 The full 3D simulation is exact but its cost grows steeply with frequency, so you pick a configuration and the
-frequency where faster solvers take over:
+frequencies where faster solvers take over. The **simulation plan** on the Simulate page does this visually: tiles for
+each configuration, a band diagram of which engine covers which frequencies (drag the hand-overs), a fidelity score
+with the physics each plan captures, and a **plan explorer** that charts every sensible plan by run time and fidelity
+on *this* computer and recommends the best one for the time you are willing to wait.
 
 | Configuration | Up to the hand-over | Above it |
 |---|---|---|
+| **Instant** (1D network / baffled piston) | (no 3D) | the box, ports and lines as a 1D network, each cone a piston on its baffle: seconds |
 | **Fast** (3D FEM / baffled piston) | 3D FEM | each cone as a piston on its baffle, with edge diffraction |
 | **Ports & lines** (3D FEM / 1D duct network / baffled piston) | 3D FEM | 1D duct network inside the box (ports, lines, standing waves) + piston |
 | **Full detail** (3D FEM / 1D duct network / BEM / baffled piston) | 3D FEM | 1D network + boundary-element radiation from the real cabinet shape |
 | **All 3D** (3D FEM over the full band) | 3D FEM everywhere | |
-| **GPU transient** (3D FEM / FDTD to the top) | 3D FEM | time-domain FDTD of the whole cabinet on an NVIDIA GPU (box resonances, ports, slots, diffraction) |
+| **Transient** (3D FEM / FDTD to the top) | 3D FEM | time-domain FDTD of the whole cabinet (box resonances, ports, slots, diffraction, damping), optionally handing over to the piston above a chosen frequency; NVIDIA GPU, or compiled multi-core CPU kernels (every Mac) |
 
 Under the hood:
 
@@ -53,8 +57,14 @@ Under the hood:
 - **1D duct network**: chambers, ports and lines as exact lossy two-ports, cross-sections from the real geometry.
 - **BEM**: Burton-Miller collocation on the cabinet surface, free of irregular frequencies.
 - **FDTD** (transient): the whole cabinet and the air around it on a cubic grid (2 mm for 18 kHz), stepped in time on the
-  GPU (CuPy), one pulse per driver; far field by Kirchhoff-Helmholtz projection. A two-way bookshelf to 18 kHz takes about
-  4 minutes on an RTX 4070 Ti. No damping materials yet.
+  GPU (CuPy) or on all CPU cores (numba), one pulse per driver; far field by Kirchhoff-Helmholtz projection. Lining and fill
+  as lossy porous cubes fitted to the same JCA / Miki material. Three refinements developed for SimCaste:
+  **resonance continuation** (three exponential windows of one run, each frequency fitted with a one-pole curve and
+  continued back to the real axis: sharp box resonances without longer runs), **dispersion-warped transforms** (each
+  frequency evaluated where the grid really carries it) and a **smart seam** (the hand-over to the 3D FEM goes where
+  the two engines agree best; the agreement is reported). It also delivers **3D pressure fields** up to the top and a
+  **time movie** of the pulse (Analyze ▸ Sound in motion). A two-way bookshelf to 18 kHz takes about 4.5 minutes on an
+  RTX 4070 Ti.
 - **Box resonances**: eigenmodes of the 3D model by shift-invert Arnoldi, shown in 3D.
 
 Accuracy is checked against analytic models (sealed box, vented box, pulsating and oscillating spheres, rigid-box
