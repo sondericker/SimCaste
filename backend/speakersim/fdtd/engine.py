@@ -274,12 +274,26 @@ def warped_omega(w, h, dt, ndir: int = 64):
     return (2 / dt * np.arcsin(arg)).mean(axis=1)
 
 
-def continue_to_axis(ys, sig):
+def wall_loss_rate(w, volume: float, area: float):
+    """Decay rate (1/s) the viscothermal boundary layers on the walls give a box resonance: sigma = w / (2 Q) with
+    1 / Q = area (delta_v + (gamma - 1) delta_T) / (2 volume), the same physics as the 3D solver's wall losses
+    (fem/solver.boundary_layer_terms; for a 16 L box at 700 Hz Q = 630, the 3D eigenmode solver finds 634). The grid
+    of cubes has no such loss, so resonance continuation stops at this rate instead of the lossless axis."""
+    from ..constants import ETA, GAMMA, PRANDTL
+    w = np.asarray(w, float)
+    if volume <= 0 or area <= 0:
+        return np.zeros_like(w)
+    dv = np.sqrt(2 * ETA / RHO0 / np.maximum(w, 1e-9))
+    return w * area * (dv + (GAMMA - 1) * dv / np.sqrt(PRANDTL)) / (4 * volume)
+
+
+def continue_to_axis(ys, sig, s0=0.0, pole=False):
     """Resonance continuation. ys (3, ...): a response seen through exponential windows of decay rate sig (3,),
     i.e. H(sig_i + j w) by the Laplace shift. Fits y(s) = (A + B s) / (1 + C s) through the three values (exact for
-    one resonance on a smooth background) and returns y(0) = H(j w): the response without the window. Where the
+    one resonance on a smooth background) and returns y(s0) = H(s0 + j w): the response without the window (s0 = 0)
+    or with only the walls' own loss (s0 = wall_loss_rate, broadcast against the values). Where the
     fitted pole is not on the stable side, or the gain is implausible, the first (least damped) window is kept.
-    Returns (values, mask of continued entries)."""
+    Returns (values, mask of continued entries), plus the fitted C (pole = -1 / C) with pole=True."""
     y1, y2, y3 = ys
     s1, s2, s3 = sig
     # rows [1, s_i, -s_i y_i] [A B C]^T = y_i
@@ -288,19 +302,49 @@ def continue_to_axis(ys, sig):
     a31, a32, a33 = 1.0, s3, -s3 * y3
     det = a11 * (a22 * a33 - a23 * a32) - a12 * (a21 * a33 - a23 * a31) + a13 * (a21 * a32 - a22 * a31)
     detA = y1 * (a22 * a33 - a23 * a32) - a12 * (y2 * a33 - a23 * y3) + a13 * (y2 * a32 - a22 * y3)
+    detB = a11 * (y2 * a33 - a23 * y3) - y1 * (a21 * a33 - a23 * a31) + a13 * (a21 * y3 - y2 * a31)
     detC = a11 * (a22 * y3 - y2 * a32) - a12 * (a21 * y3 - y2 * a31) + y1 * (a21 * a32 - a22 * a31)
     ok = np.abs(det) > 1e-30 * (np.abs(y1) + 1e-300)
     with np.errstate(all="ignore"):
         A = np.where(ok, detA / np.where(ok, det, 1), y1)
+        Bc = np.where(ok, detB / np.where(ok, det, 1), 0)
         C = np.where(ok, detC / np.where(ok, det, 1), 0)
-        pole = -1.0 / C                       # pole of y(s) in the shift variable
-        ok &= np.isfinite(A) & (np.real(pole) < 0) & (np.abs(A) <= CONT_GAIN_MAX * np.abs(y1) + 1e-300)
-    return np.where(ok, A, y1), ok
+        p = -1.0 / C                          # pole of y(s) in the shift variable
+        val = (A + Bc * s0) / (1 + C * s0)
+        # stable once the walls' loss is added: the pole lies left of the evaluation point (lossless grid poles
+        # sit on the axis, within noise)
+        ok &= (np.isfinite(val) & (np.real(p) < 0.5 * np.real(s0))
+               & (np.abs(val) <= CONT_GAIN_MAX * np.abs(y1) + 1e-300))
+    if pole:
+        return np.where(ok, val, y1), ok, np.where(ok, C, 0)
+    return np.where(ok, val, y1), ok
+
+
+def continue_with_pole(ys, sig, C, ok, s0=0.0):
+    """Resonance continuation with a known pole. Every output of one driver's run (its cone load, the other cones,
+    the far field in every direction, the probes) shares the same resonances, so the pole fitted on the driver's own
+    cone load (where the resonance dominates and the fit is well conditioned) is used for all of them; each output
+    only gets its own residue and background, A + B s + D s^2 = y (1 + C s) through the three windows (the s^2 term
+    follows the slight delay of a far-field background, which a straight line in s does not). Fitting
+    each output on its own puts a weakly showing resonance in a slightly different place (or nowhere), and products
+    such as cone velocity x far-field transfer then spike where the two disagree. ok: where C is valid (else the
+    least damped window is kept, consistently for every output)."""
+    y1 = ys[0]
+    s1, s2, s3 = (float(x) for x in sig)
+    with np.errstate(all="ignore"):
+        z1, z2, z3 = (ys[i] * (1 + C * si) for i, si in enumerate((s1, s2, s3)))
+        # the quadratic through (s_i, z_i) evaluated at s0 (Lagrange form)
+        z0 = (z1 * (s0 - s2) * (s0 - s3) / ((s1 - s2) * (s1 - s3))
+              + z2 * (s0 - s1) * (s0 - s3) / ((s2 - s1) * (s2 - s3))
+              + z3 * (s0 - s1) * (s0 - s2) / ((s3 - s1) * (s3 - s2)))
+        val = z0 / (1 + C * s0)
+        good = ok & np.isfinite(val) & (np.abs(val) <= CONT_GAIN_MAX * np.abs(y1) + 1e-300)
+    return np.where(good, val, y1), good
 
 
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
-        movie_frames=0, movie_points=150_000):
+        movie_frames=0, movie_points=150_000, wall_losses=None):
     """Transfer arrays of every (non-compression) driver at freqs, as a fem.simulation.SweepResult.
 
     kinds: driver kind per placement ("woofer", "tweeter", ...; Driver objects are accepted too).
@@ -308,6 +352,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     f_top: highest frequency that must be right (sets the pulse width; default max(freqs)).
     continuation: resonance continuation (three windows from the one run, continued to the undamped axis).
     warp: dispersion-corrected transform (warped_omega).
+    wall_losses: (volume, area) of the inside of the box: continuation stops at the walls' boundary-layer loss
+    (wall_loss_rate) instead of the lossless axis, as the 3D solver with wall losses does. None = lossless.
     field_freqs: frequencies for 3D pressure fields (per unit cone velocity, on about field_points sampled cubes),
     returned as result.volume; movie_frames > 0: that many time frames of the pulse in the air (result.movie)."""
     from ..fem.simulation import SweepResult, image_points
@@ -357,6 +403,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     tp = (np.arange(nrec) * M + 1) * dt
     tv = tp - 0.5 * dt
     sig = np.array(CONT_WINDOWS if continuation else (1.0,)) / T
+    s_wall = wall_loss_rate(w, *wall_losses) if wall_losses else np.zeros(len(w))
     nw = len(sig)
     Ep = [(np.exp(-tp * a)[:, None] * np.exp(-1j * np.outer(tp, wq)) * M * dt).astype(np.complex64) for a in sig]
     Ev = [(np.exp(-tv * a)[:, None] * np.exp(-1j * np.outer(tv, wq)) * M * dt).astype(np.complex64) for a in sig]
@@ -366,6 +413,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     U = [(u_all * np.exp(-tu * a)) @ np.exp(-1j * np.outer(tu, wq)) * dt for a in sig]     # (nf,) each
     # 3D fields at field_freqs and the time movie, on sampled cubes
     field_freqs = np.asarray(sorted(field_freqs), float)
+    s_wall_f = wall_loss_rate(2 * np.pi * field_freqs, *wall_losses) if wall_losses else np.zeros(len(field_freqs))
     nff = len(field_freqs)
     if not use_gpu:
         field_points = min(field_points, 60_000)       # the CPU accumulates the 3D fields on fewer points
@@ -490,26 +538,30 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         Pqs = np.array([Pacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])  # (nw, nq, nf)
         Vqs = np.array([Vacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])
         if nw == 3:
-            spec, okr = continue_to_axis(specs, sig)
-            Pq, okp = continue_to_axis(Pqs, sig)
-            Vq, okv = continue_to_axis(Vqs, sig)
+            # the resonances of this run, from the driver's own cone load; every other output shares them
+            own, okj, Cj = continue_to_axis(specs[:, :, j], sig, s_wall, pole=True)
+            spec, okr = continue_with_pole(specs, sig, Cj[:, None], okj[:, None], s_wall[:, None])
+            spec[:, j] = own
             timings["continued"] = timings.get("continued", []) + [float(okr[:, :ns].mean())]
         else:
-            spec, Pq, Vq = specs[0], Pqs[0], Vqs[0]
+            spec = specs[0]
         Za[:, :, j] = spec[:, :ns]
         if nG:
             G[:, :, j] = spec[:, ns:]
         if nff:
             Fh = np.array([(Facc[q].get() if use_gpu else Facc[q]).astype(complex) / Uf[q][None, :]
                            for q in range(nw)])                                       # (nw, m, nff)
-            Fv = continue_to_axis(Fh, sig)[0] if nw == 3 else Fh[0]
+            Fv = continue_to_axis(Fh, sig, s_wall_f[None, :])[0] if nw == 3 else Fh[0]
             fields[..., j] = np.moveaxis(Fv, 1, 0).reshape((nff,) + vol["shape"]).astype(np.complex64)
             del Facc, Efg
         del rec, Pacc, Vacc, Epg, Evg
         t_kh = time.time()
         pts = obs.points()
         groups = image_points(pts, obs.planes) if obs.planes else [pts]
-        H[:, :, j] = sum(_kirchhoff(kh, Pq, Vq, freqs, q, use_gpu) for q in groups)
+        # the far field of each window, then continued as a whole (like the cone load): continuing every surface
+        # patch on its own mixes continued and fallback patches and breaks the cancellations between cone and port
+        Hw = sum(_kirchhoff(kh, Pqs, Vqs, freqs, q, use_gpu) for q in groups)          # (nw, nf, nobs)
+        H[:, :, j] = continue_with_pole(Hw, sig, Cj[:, None], okj[:, None], s_wall[:, None])[0] if nw == 3 else Hw[0]
         timings["farfield_s"] = timings.get("farfield_s", 0.0) + time.time() - t_kh
         if use_gpu:
             xp.get_default_memory_pool().free_all_blocks()    # don't sit on GPU memory the next run needs
@@ -599,20 +651,22 @@ def _probe_rows(g, probes):
 
 
 def _kirchhoff(kh, Pq, Vq, freqs, obs_pts, use_gpu):
-    """Pressure at obs_pts (nobs, 3) from patch pressure Pq and outward normal velocity Vq (nq, nf):
-    p(x) = sum over patches of (p dG/dn - G dp/dn) dA, dp/dn = -j w rho v_n, G = exp(-jkR) / (4 pi R)."""
+    """Pressure at obs_pts (nobs, 3) from patch pressure Pq and outward normal velocity Vq (nw, nq, nf), one set
+    per window: p(x) = sum over patches of (p dG/dn - G dp/dn) dA, dp/dn = -j w rho v_n, G = exp(-jkR) / (4 pi R).
+    Returns (nw, nf, nobs); the geometry is evaluated once for all windows."""
     xp = B.cupy() if use_gpu else np
     xq = xp.asarray(kh["xq"])
     nq = xp.asarray(kh["nq"])
-    aq = xp.asarray(kh["aq"])
-    out = np.zeros((len(freqs), len(obs_pts)), complex)
+    aq_h = np.asarray(kh["aq"], float)
+    nw = Pq.shape[0]
+    out = np.zeros((nw, len(freqs), len(obs_pts)), complex)
     ob = np.asarray(obs_pts, float)
-    chunk = max(1, int(6e6 // max(len(aq), 1)))        # keeps the temporaries to a few hundred MB
+    chunk = max(1, int(6e6 // max(len(aq_h), 1)))        # keeps the temporaries to a few hundred MB
     for i, f in enumerate(freqs):
         w = 2 * np.pi * f
         k = w / C0
-        P = xp.asarray(Pq[:, i])
-        dpn = -1j * w * RHO0 * xp.asarray(Vq[:, i])
+        P = xp.asarray(Pq[:, :, i] * aq_h[None, :])                       # (nw, nq)
+        dpn = -1j * w * RHO0 * xp.asarray(Vq[:, :, i] * aq_h[None, :])
         for o0 in range(0, len(ob), chunk):
             o = xp.asarray(ob[o0:o0 + chunk])
             d = xq[None, :, :] - o[:, None, :]                 # y - x
@@ -621,6 +675,6 @@ def _kirchhoff(kh, Pq, Vq, freqs, obs_pts, use_gpu):
             Gf = e / (4 * np.pi * r)
             dGdr = -(1 + 1j * k * r) * e / (4 * np.pi * r * r)
             dGdn = dGdr * (d * nq[None]).sum(axis=2) / r
-            val = ((P[None] * dGdn - Gf * dpn[None]) * aq[None]).sum(axis=1)
-            out[i, o0:o0 + chunk] = val.get() if use_gpu else val
+            val = dGdn @ P.T - Gf @ dpn.T                                      # (nobs chunk, nw)
+            out[:, i, o0:o0 + chunk] = (val.get() if use_gpu else val).T
     return out

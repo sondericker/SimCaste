@@ -22,6 +22,57 @@ def test_continuation_is_exact_for_one_resonance_on_a_background():
     assert np.max(np.abs(ys[0][near] - exact[near]) / np.abs(exact[near])) > 0.2   # window 1 alone is well off
 
 
+def test_continuation_stops_at_the_wall_loss():
+    """A lossless box resonance (pole on the axis, as on the grid of cubes) continued to s0 = the walls' loss rate
+    gives the resonance with exactly that damping, not the lossless spike."""
+    from speakersim.fdtd.engine import continue_to_axis, wall_loss_rate
+    w = 2 * np.pi * np.linspace(600, 800, 41)
+    w0 = 2 * np.pi * 693
+    H = lambda s: 3.0 / (s - 1j * w0) + 3.0 / (s + 1j * w0) + 0.02   # noqa: E731  (lossless)
+    sig = 67.0 * np.array([1.0, 1.5, 2.0])
+    ys = np.array([H(a + 1j * w) for a in sig])
+    s0 = wall_loss_rate(w, 0.0144, 0.375)                    # 16 L box, 0.375 m2 of wall
+    q = w0 / (2 * np.interp(w0, w, s0))
+    assert 550 < q < 720                                     # the 3D eigenmode solver finds Q 634 for this box
+    val, ok = continue_to_axis(ys, sig, s0)
+    exact = H(s0 + 1j * w)
+    near = np.abs(w - w0) < 2 * np.pi * 60
+    assert ok[near].all()
+    assert np.max(np.abs(val[near] - exact[near]) / np.abs(exact[near])) < 0.02
+
+
+def test_outputs_share_the_cone_loads_resonance():
+    """A far-field transfer where the box resonance is a small ripple on the direct sound: fitted on its own the
+    pole lands elsewhere; with the pole from the cone load the transfer is right, so cone velocity x transfer does
+    not spike where the two would disagree."""
+    from speakersim.fdtd.engine import continue_to_axis, continue_with_pole
+    w = 2 * np.pi * np.linspace(670, 730, 121)
+    p0 = -3.5 + 1j * 2 * np.pi * 693
+    za = lambda s: 40.0 / (s - p0) + 40.0 / (s - np.conj(p0)) + 1.0 + 40j   # noqa: E731  (resonance dominates)
+    tau = 0.8e-3                                                             # direct sound with a little delay
+    hf = lambda s: 5.0 * np.exp(-s * tau) + 2.0 / (s - p0) + 2.0 / (s - np.conj(p0))   # noqa: E731
+    sig = 67.0 * np.array([1.0, 1.5, 2.0])
+    _v, ok, C = continue_to_axis(np.array([za(a + 1j * w) for a in sig]), sig, pole=True)
+    hs = np.array([hf(a + 1j * w) for a in sig])
+    shared, ok2 = continue_with_pole(hs, sig, C, ok)
+    exact = hf(1j * w)
+    near = np.abs(w / 2 / np.pi - 693) < 25
+    assert ok2[near].all()
+    err = np.abs(shared - exact) / np.abs(exact)
+    assert err[near].max() < 0.1 and err[near & (np.abs(w / 2 / np.pi - 693) > 3)].max() < 0.02
+
+
+def test_interior_volume_and_wall_area_of_a_voxel_box():
+    from speakersim.fdtd.grid import Grid, interior
+    solid = np.zeros((12, 14, 16), bool)
+    solid[1:11, 1:13, 1:15] = True
+    solid[2:10, 2:12, 2:14] = False                          # 8 x 10 x 12 cubes of air inside, walls 1 cube thick
+    g = Grid(solid, np.zeros(3), 0.01, 0, [])
+    V, S = interior(g)
+    assert V == pytest.approx(8 * 10 * 12 * 1e-6)
+    assert S == pytest.approx(2 * (8 * 10 + 8 * 12 + 10 * 12) * 1e-4)
+
+
 def test_continuation_falls_back_where_the_fit_is_unphysical():
     from speakersim.fdtd.engine import continue_to_axis
     sig = np.array([10.0, 15.0, 20.0])

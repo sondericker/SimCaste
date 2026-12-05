@@ -106,6 +106,26 @@ class Grid:
         return S, ok
 
 
+def interior(g) -> tuple:
+    """(volume m^3, wall area m^2) of the air inside the cabinet: air or porous cubes with a solid cube somewhere
+    on both sides along all three axes (port tubes open at the end are left out, which is fine for the wall-loss
+    estimate this feeds). The area counts the faces between those cubes and the walls."""
+    solid = g.solid
+    inside = ~solid
+    for ax in range(3):
+        fwd = np.maximum.accumulate(solid, axis=ax)
+        bwd = np.flip(np.maximum.accumulate(np.flip(solid, ax), axis=ax), ax)
+        inside &= fwd & bwd
+    n = int(inside.sum())
+    faces = 0
+    for ax in range(3):
+        a = [slice(None)] * 3
+        b = [slice(None)] * 3
+        a[ax], b[ax] = slice(None, -1), slice(1, None)
+        faces += int((inside[tuple(a)] & solid[tuple(b)]).sum() + (solid[tuple(a)] & inside[tuple(b)]).sum())
+    return n * g.h ** 3, faces * g.h ** 2
+
+
 def _pad_to(solid, origin, h, lo, hi):
     """Embed a voxel block into the grid covering [lo, hi] (whole cells, aligned with the block)."""
     n_lo = np.maximum(0, np.ceil((origin - lo) / h).astype(int))

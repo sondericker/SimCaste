@@ -55,6 +55,11 @@ PRESETS = {
 def settings(project) -> dict:
     out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     for k, v in (getattr(project.sweep, "engines", None) or {}).items():
+        if k == "fdtd" and not (isinstance(v, dict) and v.get("expert")):
+            # the transient solver's settings are automatic (the Simulate page has no controls for them); values
+            # saved by older versions (e.g. a 3 kHz top, which meant coarse cubes) are ignored. Scripts and tools
+            # can still set them with "expert": True.
+            continue
         if k in out and isinstance(v, dict):
             out[k].update(v)
         elif k == "preset" and v in PRESETS:
@@ -498,11 +503,15 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
         log.warning("FDTD: box damping is switched off for the transient solver; above %.0f Hz the box is "
                     "simulated without it", f_an[0])
     ff = field_freqs(float(f_an[0]), top) if o.get("fields", True) else []
+    from ..fdtd.grid import interior
+    wall = interior(g) if getattr(project.sweep, "boundary_losses", True) else None   # the walls' own loss, as in 3D
+    if wall:
+        log.info("FDTD: wall losses for %.1f L of inside air and %.2f m2 of wall", wall[0] * 1000, wall[1])
     res = FE.run(g, placements, list(sweep.source_kinds), f_an, obs, probes=probes_for(project), f_top=top,
                  window=float(fd.get("window") or FP.WINDOW), use_gpu=gpu,
                  continuation=bool(o.get("continuation", True)), warp=bool(o.get("warp", True)),
                  field_freqs=ff, field_points=FIELD_POINTS, movie_frames=MOVIE_FRAMES if o.get("movie", True) else 0,
-                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, progress=lambda d, n, m: say(f"transient solver: {m}"))
+                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, wall_losses=wall, progress=lambda d, n, m: say(f"transient solver: {m}"))
     # probe rows in the FEM's layout
     nrows = sweep.G.shape[1] if sweep.G is not None else 0
     G = np.zeros((len(f_an), nrows, len(placements)), complex)

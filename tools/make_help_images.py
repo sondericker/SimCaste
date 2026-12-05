@@ -115,7 +115,8 @@ def make_graphs(only=None):
         p = doc.project
         p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave, p.sweep.fem_fmax = 40.0, 3000.0, 6, 300.0
         p.sweep.engines = {"preset": "fdtd",
-                           "fdtd": {"top": 3000.0, "window": "fast", "movie": True, "fields": True}}
+                           "fdtd": {"expert": True, "top": 3000.0, "window": "fast", "movie": True,
+                                    "fields": True}}
         rec = pipeline.run(doc, name="Transient movie")
         s = AnalysisSession()
         s.set_document(doc, rec.id)

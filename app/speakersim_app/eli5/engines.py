@@ -78,7 +78,7 @@ ports and lines, slots in panels, drivers behind panels, edge diffraction from t
 damping material. It also produces **3D pressure fields** for the animation and a **time movie**
 ([[graph:movie|Sound in motion]]).
 
-## Three refinements developed for SimCaste
+## Five refinements developed for SimCaste
 - **Resonance continuation.** A run must end, so the solver fades the recorded sound out with an exponential window.
   That fade is exactly the same as looking at the response a little off the real frequency axis, which smears
   resonances. SimCaste applies three windows to the same run and fits each frequency with the curve one resonance
@@ -91,6 +91,16 @@ damping material. It also produces **3D pressure fields** for the animation and 
   resistance and stiffness are fitted to the same porous model the 3D solver uses, over the transient band. Fill
   agrees with the 3D solver to 0.16 dB (median). Against a reference with the foam layer fully meshed, the
   transient solver's lining came closest of all the models.
+- **Wall losses.** Real walls drag on the air in a thin layer (viscosity and heat exchange), which damps every box
+  resonance a little. The 3D solver includes it; the grid of cubes does not, so continuing a resonance all the way
+  back would make an empty box ring as if its walls were perfectly lossless: a spike of 20 dB or more at one
+  frequency. The continuation therefore stops at the damping the walls give (worked out from the box's inside volume
+  and wall area), which matches the 3D solver's box resonances (Q about 630 for a 16 L box at 700 Hz).
+- **One set of resonances per run.** Everything one driver's pulse produces (the load on its cone, the sound in every
+  direction, the probes) rings with the same resonances. SimCaste finds each resonance on the cone's load, where it
+  shows most clearly, and uses it for every other result. Fitted separately, a resonance that shows only weakly in
+  the far field lands in a slightly different place, and the response spikes where cone movement and radiation
+  disagree.
 
 Its settings are automatic: 9.5 cubes per wavelength at Stop, a 15 ms window, damping, 3D fields and the time movie
 all on. To make it faster, lower Stop.
