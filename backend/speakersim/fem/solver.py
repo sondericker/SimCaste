@@ -55,7 +55,7 @@ class Source:
 
 class FEMModel:
     def __init__(self, mesh: AcousticMesh, sources: list[Source], order: int = 2, boundary_losses: bool = False,
-                 lining=None, exterior: str = "sphere", f_top: float = 1000.0):
+                 lining=None, exterior: str = "sphere", f_top: float = 1000.0, cabinet=None):
         """exterior: outside-air treatment (fem/exterior.py): "sphere" (Bayliss-Turkel), "dtn" (exact boundary,
         spherical-harmonic order chosen for f_top) or "pml" (layer; R1 and thickness from mesh.info["pml"])."""
         from skfem import Basis, FacetBasis, MeshTet, ElementTetP1, ElementTetP2
@@ -107,6 +107,14 @@ class FEMModel:
         if lining is not None and len(self.mesh.tris_with_tag("lining")):
             self.lining = lining
             self.M_lining = _asm_mass(FacetBasis(self.m, self.elem, facets=self._facets_for("lining")))
+        # cabinet losses: panels that flex and absorb a little, a constant normalised admittance beta on the inside
+        # walls (cabinet = (beta, tris (n, 3))), i.e. j w beta / (rho0 c0) <p, q> there (materials/damping.WALLS)
+        self.cabinet_beta = 0.0
+        if cabinet is not None and cabinet[0] > 0 and len(cabinet[1]):
+            idx = self._facets_of(cabinet[1])
+            if len(idx):
+                self.cabinet_beta = float(cabinet[0])
+                self.M_cab = _asm_mass(FacetBasis(self.m, self.elem, facets=idx))
         self.fb_outer = FacetBasis(self.m, self.elem, facets=self._facets_for("outer"))
         self.B_outer = _asm_mass(self.fb_outer)
         self.load = {}
@@ -165,6 +173,9 @@ class FEMModel:
         tris = self.mesh.tris_with_tag(tag)
         if len(tris) == 0:
             raise ValueError(f"mesh has no boundary '{tag}'")
+        return self._facets_of(tris)
+
+    def _facets_of(self, tris):
         idx = [self._facet_index.get(tuple(row)) for row in np.sort(tris, axis=1)]
         idx = np.array([i for i in idx if i is not None], dtype=np.int64)
         return idx
@@ -194,6 +205,8 @@ class FEMModel:
             from ..materials.damping import wall_admittance
             y = complex(wall_admittance(self.lining[0], self.lining[1], f))
             A = A + self.M_lining * (1j * w * y)
+        if self.cabinet_beta:
+            A = A + self.M_cab * (1j * w * self.cabinet_beta / (RHO0 * C0))
         for B in self.B_throat.values():
             A = A + B * (1j * k / RHO0)
         return A.tocsc()

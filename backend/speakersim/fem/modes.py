@@ -61,6 +61,8 @@ def _parts(model):
     C = model.B_outer / (RHO0 * C0)
     for B in model.B_throat.values():
         C = C + B / (RHO0 * C0)
+    if getattr(model, "cabinet_beta", 0.0):
+        C = C + model.M_cab * (model.cabinet_beta / (RHO0 * C0))
     return M.tocsr(), C.tocsr()
 
 

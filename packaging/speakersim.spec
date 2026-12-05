@@ -85,7 +85,7 @@ if sys.platform == "darwin":
     app = BUNDLE(coll, name="SimCaste.app",
                  icon=os.path.join(ROOT, "app", "speakersim_app", "theme", "brand", "app.icns"),
                  bundle_identifier="com.subcastesound.simcaste",
-                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.2.0",
+                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.3.0",
                              "NSHighResolutionCapable": True,
                              # oldest macOS the bundled binaries load on (PySide6 6.12's bindings need 26); on older
                              # systems Finder then says so instead of the app silently dying with no window.

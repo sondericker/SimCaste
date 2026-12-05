@@ -301,6 +301,9 @@ def default_snap_freqs(freqs, n=8, nverts=None, nsrc=1):
     return [float(freqs[i]) for i in idx]
 
 
+FEM_EXTRA_MAX = 24      # extra 3D solves per run around sharp resonances
+
+
 def probes_for(project: Project) -> list:
     from ..fem.probes import ProbeSpec
     from ..geometry import wizard
@@ -342,12 +345,16 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     ext = engines.exterior(p)
     model = FEMModel(mesh, [Source(pl, d, i) for i, (pl, d) in enumerate(zip(placements, drivers))],
                      order=p.sweep.order, boundary_losses=p.sweep.boundary_losses,
-                     lining=damping.lining_spec(p), exterior=ext, f_top=fem_top(p))
+                     lining=damping.lining_spec(p), exterior=ext, f_top=fem_top(p),
+                     cabinet=damping.cabinet_walls(p, mesh))
     from ..fem.exterior import EXTERIORS
     log.info("assembled the FEM system in %.1f s: %s unknowns%s; outside air: %s", time.time() - ta,
              f"{model.ndofs:,}", ", with boundary-layer losses" if p.sweep.boundary_losses else "",
              EXTERIORS[ext][0].lower() + EXTERIORS[ext][1:]
              + (f", spherical harmonics to order {model.dtn_L}" if ext == "dtn" else ""))
+    if model.cabinet_beta:
+        log.info("cabinet walls: %s (%.1f %% absorption on the bare inside walls)",
+                 damping.WALLS[damping.settings(p)["walls"]][0].lower(), 800 * model.cabinet_beta)
     if solver == "gpu":
         from ..fem import gpu
         st = gpu.status()
@@ -376,6 +383,22 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                                                                     nsrc=len(placements))) if x <= f_fem[-1]]
     sweep = run_sweep(model, f_fem, obs, snap_freqs=snaps, progress=on_freq, workers=workers,
                       probes=probes_for(p))
+    # extra 3D solves around resonances the grid is too coarse for (post/refine.py), where the 3D answer stands
+    from ..post import refine as RF
+    f_lim = min(engines.fem_only_top(p) if hybrid else np.inf, float(f_fem[-1]))
+    n_extra = 0
+    for _ in range(2):
+        fe = RF.extra_points(sweep.freqs, RF.sharp_features(sweep.freqs, sweep.Za, sweep.H, limit=FEM_EXTRA_MAX // 6), lo=float(f_fem[0]),
+                             hi=f_lim)[:max(0, FEM_EXTRA_MAX - n_extra)]
+        if not len(fe):
+            break
+        progress("solve", 1.0, f"{len(fe)} extra frequencies around sharp resonances")
+        sweep = RF.merge(sweep, run_sweep(model, fe, obs, workers=workers, probes=probes_for(p)))
+        freqs = np.union1d(freqs, fe)
+        n_extra += len(fe)
+    if n_extra:
+        log.info("3D: %d extra frequencies around sharp resonances", n_extra)
+        sweep.timings["refined_fem"] = n_extra
     eng = engines.plan(p, lib)
     if hybrid:
         # the solvers above the 3D range report as their own stage ("extend"; fraction -1 = text only), so the
@@ -412,6 +435,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                              "wall_s": time.time() - t0})
     snap = p.to_dict()
     snap.pop("runs", None)
+    snap.setdefault("sweep", {})["damping"] = damping.settings(p)     # with the defaults it ran with (cabinet walls)
     rec.snapshot = snap
     p.runs.append(rec)
     progress("save", 1.0, f"done in {time.time() - t0:.0f} s")

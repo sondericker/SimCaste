@@ -207,9 +207,9 @@ class Inspector(QScrollArea):
     # ------------------------------------------------------------------ box damping
     def _damping(self, p):
         from speakersim.materials import damping as D
-        lay, form = self._page("Box damping", "Lining on the inside walls and fibre fill, the way real cabinets are "
-                                              "damped. It calms the box's internal resonances (the sharp peaks and "
-                                              "notches). Included in the 3D simulation; run again to see it.")
+        lay, form = self._page("Box damping", "How lossy the cabinet walls are, plus lining and fibre fill, the way "
+                                              "real cabinets are damped. They calm the box's internal resonances "
+                                              "(the sharp peaks and notches). Run again to see a change.")
         s = D.settings(p)
         kind = p.enclosure.params.get("type") if p.enclosure.kind == "wizard" and p.enclosure.params else None
 
@@ -221,6 +221,14 @@ class Inspector(QScrollArea):
             c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(10)
             return c
+
+        walls = narrow(QComboBox())
+        for k, (txt, _b) in D.WALLS.items():
+            walls.addItem(txt, k)
+        walls.setCurrentIndex(max(walls.findData(s["walls"]), 0))
+        walls.setToolTip("How much the panels damp the box resonances")
+        form.addRow("Cabinet walls", walls)
+        walls.currentIndexChanged.connect(lambda *_: emit(walls=walls.currentData()))
 
         lining = narrow(QComboBox())
         for k, (txt, _m, _d) in D.LININGS.items():

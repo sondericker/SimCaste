@@ -68,6 +68,7 @@ class BoxNetwork:
         self.fill = damping.fill_material(project)
         self.fill_extent = float(ds["fill_extent"])
         self.lining = damping.lining_spec(project)
+        self.cabinet = damping.cabinet_beta(project)     # the panels' loss on unlined chamber / line walls
         self.nodes = []         # (3,) points
         self.pieces = []        # dict(a, b, l, S, P, filled, lined, dir, p0, p1)
         self.openings = []      # dict(name, node, area, center, normal, kind, ...)
@@ -199,6 +200,8 @@ class BoxNetwork:
         if pc["lined"]:
             from ..materials.damping import surface_impedance
             Ys_ = Ys_ + P / complex(surface_impedance(self.lining[0], self.lining[1], f))
+        elif self.cabinet and not pc.get("port"):
+            Ys_ = Ys_ + P * self.cabinet / (RHO0 * C0)
         g = np.sqrt(Zs_ * Ys_)
         if g.real < 0:
             g = -g

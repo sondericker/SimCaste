@@ -344,7 +344,7 @@ def continue_with_pole(ys, sig, C, ok, s0=0.0):
 
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
-        movie_frames=0, movie_points=150_000, wall_losses=None):
+        movie_frames=0, movie_points=150_000, wall_losses=None, cabinet_loss=0.0, refine=False):
     """Transfer arrays of every (non-compression) driver at freqs, as a fem.simulation.SweepResult.
 
     kinds: driver kind per placement ("woofer", "tweeter", ...; Driver objects are accepted too).
@@ -354,6 +354,10 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     warp: dispersion-corrected transform (warped_omega).
     wall_losses: (volume, area) of the inside of the box: continuation stops at the walls' boundary-layer loss
     (wall_loss_rate) instead of the lossless axis, as the 3D solver with wall losses does. None = lossless.
+    cabinet_loss: decay rate (1/s) the cabinet panels add to every resonance (materials/damping.cabinet_rate); the
+    continuation stops this much further off the axis.
+    refine: add frequencies around resonances the grid of freqs is too coarse for (post/refine.py), evaluated from
+    the continuation fits at the nearest grid points (no extra run); result.freqs then has more points than freqs.
     field_freqs: frequencies for 3D pressure fields (per unit cone velocity, on about field_points sampled cubes),
     returned as result.volume; movie_frames > 0: that many time frames of the pulse in the air (result.movie)."""
     from ..fem.simulation import SweepResult, image_points
@@ -403,7 +407,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     tp = (np.arange(nrec) * M + 1) * dt
     tv = tp - 0.5 * dt
     sig = np.array(CONT_WINDOWS if continuation else (1.0,)) / T
-    s_wall = wall_loss_rate(w, *wall_losses) if wall_losses else np.zeros(len(w))
+    s_wall = (wall_loss_rate(w, *wall_losses) if wall_losses else np.zeros(len(w))) + float(cabinet_loss)
     nw = len(sig)
     Ep = [(np.exp(-tp * a)[:, None] * np.exp(-1j * np.outer(tp, wq)) * M * dt).astype(np.complex64) for a in sig]
     Ev = [(np.exp(-tv * a)[:, None] * np.exp(-1j * np.outer(tv, wq)) * M * dt).astype(np.complex64) for a in sig]
@@ -413,7 +417,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     U = [(u_all * np.exp(-tu * a)) @ np.exp(-1j * np.outer(tu, wq)) * dt for a in sig]     # (nf,) each
     # 3D fields at field_freqs and the time movie, on sampled cubes
     field_freqs = np.asarray(sorted(field_freqs), float)
-    s_wall_f = wall_loss_rate(2 * np.pi * field_freqs, *wall_losses) if wall_losses else np.zeros(len(field_freqs))
+    s_wall_f = ((wall_loss_rate(2 * np.pi * field_freqs, *wall_losses) if wall_losses else np.zeros(len(field_freqs)))
+                + float(cabinet_loss))
     nff = len(field_freqs)
     if not use_gpu:
         field_points = min(field_points, 60_000)       # the CPU accumulates the 3D fields on fewer points
@@ -465,6 +470,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     H = np.zeros((nf, len(obs.points()), ns), complex)
     nG = probe_rows.shape[0] if probe_rows is not None else 0
     G = np.zeros((nf, nG, ns), complex)
+    keep = []          # per driver, for refine: (window spectra, window far fields, pole C, pole valid)
     timings = {"steps": nsteps, "dt": dt, "cells": g.ncells, "h": h, "record_every": M, "gpu": bool(use_gpu),
                "continuation": bool(continuation), "warp": bool(warp), "window": T, "media": len(g.media)}
     total = ns * nsteps
@@ -572,6 +578,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         # patch on its own mixes continued and fallback patches and breaks the cancellations between cone and port
         Hw = sum(_kirchhoff(kh, Pqs, Vqs, freqs, q, use_gpu) for q in groups)          # (nw, nf, nobs)
         H[:, :, j] = continue_with_pole(Hw, sig, Cj[:, None], okj[:, None], s_wall[:, None])[0] if nw == 3 else Hw[0]
+        if refine and nw == 3:
+            keep.append((specs.astype(np.complex64), Hw.astype(np.complex64), Cj, okj))
         timings["farfield_s"] = timings.get("farfield_s", 0.0) + time.time() - t_kh
         if use_gpu:
             xp.get_default_memory_pool().free_all_blocks()    # don't sit on GPU memory the next run needs
@@ -580,6 +588,15 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     timings["cell_updates_per_s"] = total * g.ncells / max(timings["step_s"], 1e-9)
     log.info("FDTD: %d driver run(s) x %d steps on %.1f M cells in %.1f s (%.2f G cell-updates/s, %s)", ns, nsteps,
              g.ncells / 1e6, timings["step_s"], timings["cell_updates_per_s"] / 1e9, "GPU" if use_gpu else "CPU")
+    if keep and nf >= 3:
+        aq = np.asarray(kh["aq"], float)
+        xc = (np.asarray(kh["xq"], float) * aq[:, None]).sum(axis=0) / aq.sum()
+        tau = np.linalg.norm(obs.points() - xc, axis=1) / C0           # travel time to each listening point
+        freqs, Za, H, G = _refine(freqs, Za, H, G, keep, sig, w, wall_losses, cabinet_loss, tau)
+        timings["refined"] = int(len(freqs) - nf)
+        if len(freqs) > nf:
+            log.info("FDTD: %d extra frequencies around sharp resonances (from the continuation fits)", len(freqs) - nf)
+        nf = len(freqs)
     labels = [pl.label for pl in placements]
     D = np.zeros((nf, ns, 0), complex)
     summary = {"fdtd": True, "cells": int(g.ncells), "h": h, "shape": list(g.shape)}
@@ -596,6 +613,55 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                      "solid": mov["solid"], "t0": t0m, "tau": taum, "drive_peak": mov["drive_peak"],
                      "f_show": mov["f_show"]}
     return out
+
+
+REFINE_FEATURES = 20      # resonances refined per round (the sharpest), 6 extra points each
+
+
+def _refine(freqs, Za, H, G, keep, sig, w, wall_losses, cabinet_loss, tau, rounds=3):
+    """Add frequencies around under-resolved resonances (post/refine.sharp_features). A value off the grid comes from
+    the continuation fits of the two grid points either side (the fit at grid frequency w_k models H(s + j w_k), so
+    w' is s0 = s_wall + j (w' - w_k)), blended by log-frequency position; where a fit was not valid the grid values
+    are interpolated instead. The far field was integrated from the cabinet surface with the kernel at w_k: it gets
+    the kernel's change to w' (travel time tau to each listening point, and the far field's growth with w)."""
+    from ..post.refine import extra_points, sharp_features
+    f0 = np.asarray(freqs, float)
+    lf = np.log(f0)
+    ns = Za.shape[2]
+    cur = (f0, Za, H, G)
+    for _ in range(rounds):
+        fn = extra_points(cur[0], sharp_features(cur[0], cur[1], cur[2], limit=REFINE_FEATURES), lo=f0[0],
+                          hi=f0[-1])
+        if not len(fn):
+            break
+        x = np.log(fn)
+        k0 = np.clip(np.searchsorted(lf, x) - 1, 0, len(f0) - 2)
+        k1 = k0 + 1
+        t = (x - lf[k0]) / (lf[k1] - lf[k0])
+        wn = 2 * np.pi * fn
+        sw = (wall_loss_rate(wn, *wall_losses) if wall_losses else np.zeros(len(fn))) + float(cabinet_loss)
+        Zn = np.zeros((len(fn),) + Za.shape[1:], complex)
+        Hn = np.zeros((len(fn),) + H.shape[1:], complex)
+        Gn = np.zeros((len(fn),) + G.shape[1:], complex)
+        for j, (sp_, hw, C, ok) in enumerate(keep):
+            parts = []
+            for k in (k0, k1):
+                s0 = (sw + 1j * (wn - w[k]))[:, None]
+                v, good = continue_with_pole(sp_[:, k, :].astype(complex), sig, C[k][:, None], ok[k][:, None], s0)
+                grid = np.concatenate([Za[k, :, j], G[k, :, j]], axis=1)
+                v = np.where(good, v, grid)
+                hv, hgood = continue_with_pole(hw[:, k, :].astype(complex), sig, C[k][:, None], ok[k][:, None], s0)
+                hv = np.where(hgood, hv, H[k, :, j]) * ((wn / w[k])[:, None]
+                                                        * np.exp(-1j * (wn - w[k])[:, None] * tau[None, :]))
+                parts.append((v, hv))
+            v = (1 - t)[:, None] * parts[0][0] + t[:, None] * parts[1][0]
+            hv = (1 - t)[:, None] * parts[0][1] + t[:, None] * parts[1][1]
+            Zn[:, :, j], Gn[:, :, j], Hn[:, :, j] = v[:, :ns], v[:, ns:], hv
+        fa = np.concatenate([cur[0], fn])
+        o = np.argsort(fa, kind="stable")
+        cur = (fa[o], np.concatenate([cur[1], Zn])[o], np.concatenate([cur[2], Hn])[o],
+               np.concatenate([cur[3], Gn])[o])
+    return cur
 
 
 def _probe_rows(g, probes):

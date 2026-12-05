@@ -51,13 +51,15 @@ def smooth_oct(f, y_db, frac):
     """Fractional-octave smoothing of a dB curve (power domain, rectangular window in log f)."""
     if not frac:
         return y_db
+    from .refine import log_weights
     p = 10 ** (np.asarray(y_db) / 10)
     lf = np.log2(f)
+    wt = log_weights(f)          # extra points around sharp resonances must not count extra
     out = np.empty_like(p)
     half = frac / 2
     for i, x in enumerate(lf):
         m = (lf >= x - half) & (lf <= x + half)
-        out[i] = p[m].mean()
+        out[i] = np.average(p[m], weights=wt[m])
     return 10 * np.log10(out)
 
 
@@ -225,7 +227,8 @@ def _cross(f, z, level):
 def corner_frequencies(f, spl_db, ref_band, drops=(3, 6, 10)):
     lo, hi = ref_band
     m = (f >= lo) & (f <= hi)
-    ref = float(np.mean(spl_db[m])) if m.any() else float(np.max(spl_db))
+    from .refine import log_weights
+    ref = float(np.average(spl_db[m], weights=log_weights(f)[m])) if m.any() else float(np.max(spl_db))
     out = {"reference_db": ref}
     i_start = int(np.argmax(m)) if m.any() else int(np.argmax(spl_db))
     for d in drops:

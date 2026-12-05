@@ -302,11 +302,23 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     Za = np.zeros((len(f_an),) + Za_a.shape[1:], complex)
     H = np.zeros_like(H_a)
     fd_res = None
+    fd_extra = None
     if use_fdtd:
         top = float(fd["top"])
         sel_fd = f_an <= top * BLEND
         fd_res = _fdtd_band(doc, sweep, f_an[sel_fd], placements, obs, fd, status)
         timings.update(fd_res["info"])
+        # extra frequencies the transient solver added around sharp resonances: kept where it alone gives the
+        # answer (above the seam's blend band, see below; under the piston's), the rest stays on the sweep's grid
+        ff = np.asarray(fd_res["freqs"], float)
+        on = np.isin(ff, f_an[sel_fd])
+        ex = ~on & (ff > cut / SEAM_RANGE) & (ff < top / BLEND)
+        if ex.any():
+            f_ex = ff[ex]
+            fd_extra = {"f": f_ex, "Za": fd_res["Za"][ex], "H": fd_res["H"][ex], "G": fd_res["G"][ex],
+                        "D": hf_transfer(placements, kinds, obs, f_ex, box_lo, box_hi, image_points=image_points)[1]}
+        for key in ("Za", "H", "G"):
+            fd_res[key] = fd_res[key][on]
         # above the transient solver's top: the analytic engines (baffled piston, the 1D model when it is forced)
         f_an_loop = f_an[f_an >= top / BLEND] if fd["piston_above"] else f_an[:0]
         if not fd["piston_above"]:
@@ -393,6 +405,9 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             G_a[i] = w * fd_res["G"][k] + (1 - w) * G_a[i]
         seam, agree = smart_seam(sweep, f_an, H, Za, cut, widx)
         lo, hi = seam / BLEND, seam * BLEND
+        if fd_extra is not None:
+            keep = fd_extra["f"] > hi
+            fd_extra = {k: v[keep] for k, v in fd_extra.items()} if keep.any() else None
         timings.update(seam_f=float(seam), **agree)
         log.info("smart seam: the 3D and transient results agree best at %.0f Hz (%.2f dB there, %.2f dB median "
                  "over the overlap %.0f-%.0f Hz)", seam, agree["seam_db"], agree["overlap_db"], agree["overlap_lo"],
@@ -424,6 +439,16 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             Za_o[i], D_o[i], H_o[i] = Za[b], D_a[b], H[b]
             if G_o is not None:
                 G_o[i] = G_a[b]
+    if fd_extra is not None:
+        fa = np.concatenate([np.asarray(freqs, float), fd_extra["f"]])
+        o = np.argsort(fa, kind="stable")
+        freqs = fa[o]
+        Za_o = np.concatenate([Za_o, fd_extra["Za"]])[o]
+        D_o = np.concatenate([D_o, fd_extra["D"]])[o]
+        H_o = np.concatenate([H_o, fd_extra["H"]])[o]
+        if G_o is not None:
+            G_o = np.concatenate([G_o, fd_extra["G"]])[o]
+        timings["refined_fdtd"] = int(len(fd_extra["f"]))
     if timings.get("fdtd"):
         engines_used = ["fem", "fdtd"] + (["piston"] if fd["piston_above"] else [])
     else:
@@ -439,6 +464,15 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     out.fdtd_volume = fd_res["volume"] if fd_res is not None else None
     out.fdtd_movie = fd_res["movie"] if fd_res is not None else None
     return out
+
+
+def fem_only_top(project) -> float:
+    """Below this frequency a hybrid run's answer is the 3D solver's alone (extend blends other engines in above)."""
+    pl_ = plan(project)
+    if pl_.get("no_fem"):
+        return 0.0
+    fd = pl_.get("fdtd") or {}
+    return float(pl_["cut"]) / BLEND / (SEAM_RANGE if fd.get("on") else 1.0)
 
 
 def smart_seam(sweep, f_an, H, Za, cut, widx):
@@ -505,17 +539,23 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
                     "simulated without it", f_an[0])
     ff = field_freqs(float(f_an[0]), top) if o.get("fields", True) else []
     from ..fdtd.grid import interior
-    wall = interior(g) if getattr(project.sweep, "boundary_losses", True) else None   # the walls' own loss, as in 3D
+    inside = interior(g)
+    wall = inside if getattr(project.sweep, "boundary_losses", True) else None   # the walls' own loss, as in 3D
+    cab = damping.cabinet_rate(project, *inside)                                   # the panels' loss, as in 3D
     if wall:
         log.info("FDTD: wall losses for %.1f L of inside air and %.2f m2 of wall", wall[0] * 1000, wall[1])
+    if cab:
+        log.info("FDTD: cabinet walls '%s' damp resonances by %.1f /s", damping.settings(project)["walls"], cab)
     res = FE.run(g, placements, list(sweep.source_kinds), f_an, obs, probes=probes_for(project), f_top=top,
                  window=float(fd.get("window") or FP.WINDOW), use_gpu=gpu,
                  continuation=bool(o.get("continuation", True)), warp=bool(o.get("warp", True)),
                  field_freqs=ff, field_points=FIELD_POINTS, movie_frames=MOVIE_FRAMES if o.get("movie", True) else 0,
-                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, wall_losses=wall, progress=lambda d, n, m: say(f"transient solver: {m}", d / max(n, 1)))
+                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, wall_losses=wall, cabinet_loss=cab,
+                 refine=bool(o.get("refine", True)),
+                 progress=lambda d, n, m: say(f"transient solver: {m}", d / max(n, 1)))
     # probe rows in the FEM's layout
     nrows = sweep.G.shape[1] if sweep.G is not None else 0
-    G = np.zeros((len(f_an), nrows, len(placements)), complex)
+    G = np.zeros((len(res.freqs), nrows, len(placements)), complex)
     by_name = {(m["name"], m["kind"]): m for m in res.probes}
     for m in sweep.probes:
         if not m.get("valid"):
@@ -536,7 +576,8 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
             "fdtd_fields": len(ff), "fdtd_movie": bool(res.movie is not None)}
     log.info("transient solver: %.0f - %.0f Hz on %.1f M cubes of %.1f mm in %.0f s", f_an[0], f_an[-1],
              g.ncells / 1e6, h * 1000, info["fdtd_s"])
-    return {"Za": res.Za, "H": res.H, "G": G, "info": info, "volume": res.volume, "movie": res.movie}
+    return {"Za": res.Za, "H": res.H, "G": G, "info": info, "volume": res.volume, "movie": res.movie,
+            "freqs": np.asarray(res.freqs, float)}
 
 
 FIELD_POINTS = 250_000      # sampled cubes for the transient solver's 3D pressure fields

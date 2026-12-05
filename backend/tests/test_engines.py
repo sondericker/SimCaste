@@ -153,6 +153,7 @@ def test_box_model_sealed_is_an_air_spring_and_ported_tunes_right():
     doc = _example("sealed_10")
     p = doc.project
     p.sweep.boundary_losses = False
+    p.sweep.damping = {"walls": "rigid"}          # the ideal air spring (cabinet losses act like leakage)
     pl, _ = pipeline.resolve_drivers(p)
     net = BoxNetwork(p, pl)
     V = wizard.describe(p.enclosure.params)["net_volume"]
@@ -262,6 +263,7 @@ def test_engines_extend_a_run_above_the_3d_range():
     ref, _ = run(0, False, False)
     hyb, tm = run(250, True, True)
     assert tm["engines"] == ["fem", "line", "bem", "piston"]
-    f = ref["freqs"]
-    d = 20 * np.log10(np.abs(hyb["on_axis"]) / np.abs(ref["on_axis"]))
+    f = np.intersect1d(ref["freqs"], hyb["freqs"])     # extra points around sharp resonances differ per run
+    a, b = np.isin(ref["freqs"], f), np.isin(hyb["freqs"], f)
+    d = 20 * np.log10(np.abs(hyb["on_axis"][b]) / np.abs(ref["on_axis"][a]))
     assert np.isfinite(d).all() and np.mean(np.abs(d[(f > 260) & (f < 450)])) < 1.5

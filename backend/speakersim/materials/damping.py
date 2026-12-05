@@ -22,6 +22,15 @@ the range commonly used in speaker building):
                     Atalla, Propagation of Sound in Porous Media, 2nd ed., sec. 5.3): Lambda = r / (2 (1 - phi)),
                     Lambda' = 2 Lambda; tortuosity 1.
 Real fill varies with the fibre and how it is packed, so treat the results as the right trend, not exact values.
+
+* **Cabinet walls** (on by default, "typical"): real panels are not rigid. They flex a little, leak a little through
+  joints and absorb a little sound, which damps the box's resonances far more than the air's own boundary layers do
+  (an empty 16 L box at 700 Hz: Q about 600 with ideal rigid walls, typically 30-100 in measurements). Modelled as a
+  small constant normalised admittance beta on the unlined inside walls, j w beta / (rho0 c0) <p, q> in the weak form;
+  beta = alpha / 8 for a statistical absorption coefficient alpha of 1.5 / 3 / 6 % (solid / typical / light), the
+  usual range for wooden cabinet panels in the midrange. The transient solver gets the same damping as a decay rate
+  in its resonance continuation (cabinet_rate), the 1D box model as a shunt conductance along its ducts. At low
+  frequency the same loss acts like box leakage (typical: Q about 7 at 40 Hz, the usual box-calculator assumption).
 """
 from __future__ import annotations
 
@@ -47,7 +56,15 @@ EXTENTS = {1 / 3: "First third of the line", 0.5: "First half of the line", 1.0:
 POLYESTER_DENSITY = 1380.0  # kg/m^3
 FIBRE_RADIUS = 12.5e-6      # m (6 denier polyester)
 
-DEFAULT = {"lining": "none", "fill": "none", "fill_extent": 0.5}
+WALLS = {
+    # key: (label, normalised admittance beta = alpha / 8)
+    "rigid": ("Rigid (ideal, no losses)", 0.0),
+    "solid": ("Thick, well braced", 0.015 / 8),
+    "typical": ("Typical MDF or plywood", 0.03 / 8),
+    "light": ("Thin or unbraced panels", 0.06 / 8),
+}
+
+DEFAULT = {"lining": "none", "fill": "none", "fill_extent": 0.5, "walls": "typical"}
 
 
 def settings(project) -> dict:
@@ -57,7 +74,39 @@ def settings(project) -> dict:
         d["lining"] = "none"
     if d["fill"] not in FILLS:
         d["fill"] = "none"
+    if d["walls"] not in WALLS:
+        d["walls"] = "typical"
     return d
+
+
+def cabinet_beta(project) -> float:
+    """Normalised admittance of the cabinet walls (0 = rigid)."""
+    return WALLS[settings(project)["walls"]][1]
+
+
+# a resonance loses energy at the walls at the rate  sigma = (c0 beta / 2) <|p|^2>_walls S / (<|p|^2>_volume V); for the
+# lowest box resonances (axial standing waves) the walls see about 1.1x the mean square pressure of the volume (2x in
+# a diffuse field). Checked on an empty 16 L box: 3D eigenmode Q 92.6 at 693 Hz with "typical" walls, this rate 94.
+CAB_MODE_FACTOR = 0.55
+
+
+def cabinet_rate(project, volume: float, area: float) -> float:
+    """Decay rate (1/s) the cabinet walls add to the box resonances (CAB_MODE_FACTOR c0 beta S / V, S inside wall
+    area, V inside volume). The transient solver's continuation stops this far off the axis."""
+    from ..constants import C0
+    if volume <= 0 or area <= 0:
+        return 0.0
+    return CAB_MODE_FACTOR * C0 * cabinet_beta(project) * area / volume
+
+
+def cabinet_walls(project, mesh):
+    """(beta, tris (n, 3)) for fem/solver.FEMModel(cabinet=...): the unlined inside walls, or None when rigid.
+    Call after apply() (lined walls are retagged 'lining' and get the lining's impedance instead)."""
+    beta = cabinet_beta(project)
+    if beta <= 0 or "wall" not in mesh.tag_names:
+        return None
+    mask = lined_walls(project, mesh)
+    return (beta, mesh.tris[mask]) if mask.any() else None
 
 
 def is_active(project) -> bool:

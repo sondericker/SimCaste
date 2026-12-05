@@ -9,6 +9,8 @@ for key, title, plain, why in (
      "It absorbs the reflections between the walls that cause standing waves in the midrange."),
     ("damp:fill", "Fill", "Polyester fibre (poly-fill) packed into the box or the start of a line.",
      "It damps line and chamber resonances strongly and makes a sealed box act a little bigger."),
+    ("damp:walls", "Cabinet walls", "How much the cabinet's own panels damp the sound inside.",
+     "Real panels flex and absorb a little, so a real box rings far less than one with perfectly rigid walls."),
     ("damp:extent", "How much of the line", "How far from the closed end the line is stuffed.",
      "More fill = smoother response but less bass from the line's mouth."),
 ):
@@ -23,8 +25,10 @@ bandpass) are built to resonate on purpose at their tuning, but they also have h
 the simulation these show up as sharp peaks with deep, narrow notches next to them.
 
 Real speaker builders tame them with soft, porous material. Sound moving through it rubs against millions of fibres
-and turns into a tiny amount of heat. SimCaste offers the two classic treatments:
+and turns into a tiny amount of heat. SimCaste offers the two classic treatments, plus the cabinet itself:
 
+- **[[damp:walls|Cabinet walls]]**: how much the panels themselves damp the sound (on by default: typical MDF or
+  plywood).
 - **[[damp:lining|Lining]]**: foam or fibreglass on the inside walls. Good against midrange reflections between
   the walls.
 - **[[damp:fill|Fill]]**: polyester fibre (poly-fill) packed into the air: the whole box, the sealed chamber of a
@@ -55,7 +59,33 @@ and turns into a tiny amount of heat. SimCaste offers the two classic treatments
 > **Try this:** run your design, set Fill to "packed medium", run again, and compare the two runs in Analyze
 > results. Watch the narrow notches between 200 and 600 Hz.
 """)
-related("damp:panel", "damp:lining", "damp:fill", "damp:extent", "guide:enclosures")
+related("damp:panel", "damp:walls", "damp:lining", "damp:fill", "damp:extent", "guide:enclosures")
+
+add("damp:walls", "How lossy the cabinet's panels are: rigid, thick and braced, typical MDF / plywood, or thin. "
+                  "Used by every solver.", """
+## Why it matters
+With perfectly rigid, airtight walls the only thing that damps an empty box's standing waves is the air rubbing
+along the walls, which is tiny: a 16 L box rings at its first standing wave (about 700 Hz) with a Q of about 600,
+which in a graph is a spike one or two points wide. Real cabinets ring far less. Their panels flex a little,
+the joints and the driver gasket leak a little, and the wood absorbs a little of the sound that hits it.
+
+## The choices
+- **Rigid (ideal, no losses)**: the textbook box; only the air's own wall losses. Useful to see every resonance at
+  its sharpest.
+- **Thick, well braced**: heavy, braced panels (about 1.5 % of the sound hitting a wall is absorbed).
+- **Typical MDF or plywood** (default): about 3 %. The 16 L box above rings with a Q of about 90 at 700 Hz.
+- **Thin or unbraced panels**: about 6 %.
+
+## How SimCaste simulates it
+Each inside wall (not lined walls, not ports) absorbs that small share of the sound hitting it, in the 3D
+simulation, the transient solver and the 1D box model alike. Lining and fill come on top. In the bass the same loss
+acts like the small air leaks of a real box: with typical walls in a 16 L box, about the "QL = 7" that box calculators
+assume.
+
+> **Try this:** run a design once with Rigid and once with Typical and compare. The bass hardly moves; the narrow
+> peaks above a few hundred Hz get lower and wider.
+""")
+related("damp:walls", "damp:panel", "damp:lining")
 
 add("damp:lining", "Foam or fibreglass on the inside walls (ports left bare). Absorbs reflections from the lower "
                    "midrange up.", """
@@ -117,6 +147,6 @@ import re as _re  # noqa: E402
 
 from . import DEEP as _DEEP  # noqa: E402
 
-for _k in ("damp:panel", "damp:lining", "damp:fill", "damp:extent"):
+for _k in ("damp:panel", "damp:walls", "damp:lining", "damp:fill", "damp:extent"):
     if _k in _DEEP:
         _DEEP[_k] = _re.sub(r"\n {2,}(?=\S)", " ", _DEEP[_k])

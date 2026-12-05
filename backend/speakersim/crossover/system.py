@@ -108,7 +108,9 @@ def match_level(res: dict, low: str, high: str, fc: float) -> float:
     tb = (f > fc * 1.6) & (f < min(fc * 4, 15000))
     if not wb.any() or not tb.any():
         return 0.0
-    return float(np.mean(lo["spl"][wb]) - np.mean(hi["spl"][tb]))
+    from ..post.refine import log_weights
+    w = log_weights(f)
+    return float(np.average(lo["spl"][wb], weights=w[wb]) - np.average(hi["spl"][tb], weights=w[tb]))
 
 
 # ------------------------------------------------------------------ sources

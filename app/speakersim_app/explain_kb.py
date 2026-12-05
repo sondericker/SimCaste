@@ -331,7 +331,7 @@ _t("act:analysis", "Analysis mode", "Look at the simulation results.", "", "")
 
 # words in on-screen labels -> topic (for read-only rows and metric cards)
 LABEL_TOPICS = [
-    ("fs · qts", "param:Qts"), ("fs", "param:Fs_Hz"), ("qts", "param:Qts"), ("vas", "param:Vas_L"),
+    ("cabinet walls", "damp:walls"), ("fs · qts", "param:Qts"), ("fs", "param:Fs_Hz"), ("qts", "param:Qts"), ("vas", "param:Vas_L"),
     ("sd ·", "param:Sd_cm2"), ("xmax", "param:Xmax_mm"), ("sensitivity", "metric:sensitivity"),
     ("f3", "metric:f3"), ("f6", "metric:f6"), ("f10", "metric:f10"), ("ripple", "metric:ripple"),
     ("max spl", "metric:max spl"), ("zmin", "metric:zmin"), ("tuning", "metric:tuning fb"),

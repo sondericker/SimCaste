@@ -16,6 +16,7 @@ def analysed():
     p = example_ported_sub()
     p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave = 15.0, 200.0, 8
     p.mesh.f_max = 200.0
+    p.sweep.damping = {"walls": "rigid"}   # the lumped references are lossless
     doc = ProjectDocument(p)
     rec = run(doc, workers=8)
     res, A = analyze_run(doc, rec.id, AnalysisOptions())

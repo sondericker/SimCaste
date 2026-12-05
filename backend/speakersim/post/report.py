@@ -66,7 +66,7 @@ def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
     the 3D mesh and outside air, damping, the transient solver and the smart seam. Works for older runs too (their
     timings lack the newer keys)."""
     from ..fem.exterior import EXTERIORS, margins
-    from ..materials.damping import FILLS, LININGS
+    from ..materials.damping import FILLS, LININGS, WALLS
     from ..project.engines import PRESETS
     from ..project.estimate import QUALITY
     tm = rec.timings or {}
@@ -125,6 +125,9 @@ def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
     lin = LININGS.get(d.get("lining", "none"), LININGS["none"])[0]
     fil = FILLS.get(d.get("fill", "none"), FILLS["none"])[0]
     rows.append(("Box damping", "none" if lin == "None" and fil == "None" else f"lining: {lin.lower()} · fill: {fil.lower()}"))
+    # runs from before the setting existed (no "walls" in their snapshot) had rigid walls
+    wk = d.get("walls", "rigid" if rec is not None and getattr(rec, "snapshot", None) else "typical")
+    rows.append(("Cabinet walls", WALLS.get(wk, WALLS["typical"])[0]))
     pl = (sw.placement or {}).get("preset", "free")
     rows.append(("Placement", {"free": "free field (no room boundaries)", "floor": "on the floor",
                                "floor_back": "floor and back wall", "corner": "in a corner"}.get(pl, pl)))

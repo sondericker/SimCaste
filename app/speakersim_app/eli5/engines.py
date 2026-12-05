@@ -95,7 +95,10 @@ damping material. It also produces **3D pressure fields** for the animation and 
   resonance a little. The 3D solver includes it; the grid of cubes does not, so continuing a resonance all the way
   back would make an empty box ring as if its walls were perfectly lossless: a spike of 20 dB or more at one
   frequency. The continuation therefore stops at the damping the walls give (worked out from the box's inside volume
-  and wall area), which matches the 3D solver's box resonances (Q about 630 for a 16 L box at 700 Hz).
+  and wall area), plus the damping of the [[damp:walls|cabinet walls]] you chose, which matches the 3D solver's
+  box resonances (a 16 L box at 700 Hz: Q about 630 with rigid walls, about 90 with typical ones). Around a sharp
+  resonance the same fits also give extra frequency points for free, so the graph shows its real shape instead
+  of one spiky point.
 - **One set of resonances per run.** Everything one driver's pulse produces (the load on its cone, the sound in every
   direction, the probes) rings with the same resonances. SimCaste finds each resonance on the cone's load, where it
   shows most clearly, and uses it for every other result. Fitted separately, a resonance that shows only weakly in
