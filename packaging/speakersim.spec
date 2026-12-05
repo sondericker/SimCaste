@@ -45,7 +45,8 @@ a = Analysis(
     datas=datas,
     hiddenimports=hidden,
     # the NVIDIA GPU packages ship only in the separate GPU add-on (not open source: never in the main app)
-    excludes=["tkinter", "pytest", "IPython", "notebook", "PyQt5", "PyQt6", "nvmath", "cuda", "nvidia", "cutensor"],
+    excludes=["tkinter", "pytest", "IPython", "notebook", "PyQt5", "PyQt6", "nvmath", "cuda", "nvidia", "cutensor",
+              "cupy", "cupy_backends", "cupyx", "fastrlock"],   # CuPy ships in the optional GPU component only
     # all platforms: netgen's metadata-based OCCT loader points outside the frozen app
     # (KeyError 'tkernel'); the bundled libTK* resolve via the app folder / @rpath instead
     runtime_hooks=[os.path.join(SPECPATH, "rthook_netgen.py")],
@@ -81,7 +82,7 @@ if sys.platform == "darwin":
     app = BUNDLE(coll, name="SimCaste.app",
                  icon=os.path.join(ROOT, "app", "speakersim_app", "theme", "brand", "app.icns"),
                  bundle_identifier="com.subcastesound.simcaste",
-                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.1.1",
+                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.2.0",
                              "NSHighResolutionCapable": True,
                              # measurements record the microphone: without this text macOS silently gives no input
                              "NSMicrophoneUsageDescription": "SimCaste records your measurement microphone to measure "
