@@ -37,6 +37,9 @@ for pkg in ("speakersim", "speakersim_app", "skfem", "netgen", "pyvistaqt", "vtk
     hidden += collect_submodules(pkg)
 hidden += ["scipy.sparse.linalg", "scipy.spatial", "scipy.signal", "scipy.io.wavfile", "PySide6.QtSvg",
            "sounddevice", "_cffi_backend"]
+# standard-library modules CuPy (in the optional GPU component, not analysed here) needs at run time
+hidden += ["unittest.mock", "asyncio", "bdb", "decimal", "email.parser", "email.feedparser", "html.entities", "shlex",
+           "ssl", "uuid", "importlib.resources.readers"]
 
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],

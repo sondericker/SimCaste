@@ -1308,7 +1308,7 @@ class MainWindow(QMainWindow):
         solver = solver_choice()
         self.simulate.run_started("Starting the simulation…")
         self.simulate.console_line("INFO", f"starting '{p.name}' ({'NVIDIA GPU' if solver == 'gpu' else 'CPU'} solver)")
-        self.runner.start(self.doc, solver=solver)
+        self.runner.start(self.doc, solver=solver, after_share=getattr(self.simulate, "_est_after", None))
 
     def _confirm_long(self, seconds, runs=1) -> bool:
         """Ask before starting a job expected to take more than 15 minutes (estimate.LONG_RUN_S)."""

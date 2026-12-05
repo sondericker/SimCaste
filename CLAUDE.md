@@ -20,7 +20,7 @@ Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sou
 ## Commands (Windows; the venv is at `.venv`; the package is installed editable via `pip install -e .`)
 - GUI: `.venv/Scripts/python -m speakersim_app [file.ssim] [--example] [--run] [--help-topic KEY] [--screenshot out.png]`. `--screenshot` saves the window and exits; use it to check UI changes visually. With `--help-topic graph:spl` it captures the Help Center on that page instead.
 - CLI: `.venv/Scripts/python -m speakersim example x.ssim | run x.ssim | info x.ssim | export x.ssim outdir | report x.ssim out.pdf | plans x.ssim out.pdf [--units in]` (plans: build drawings + cut list, wizard designs only)
-- Build: `powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1`
+- Build: `powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1` (smoke test, GPU check and `SimCaste.exe --fdtd-check out.txt`: the transient solver on the GPU and CPU in the frozen app)
 - Tests: `.venv/Scripts/python -m pytest -q` (~1.5 min); quick: `-m "not slow"`
 - Validation plots: `.venv/Scripts/python backend/tests/validate_ported_box.py <out_dir>` (~1 min), `validate_sealed_box.py` likewise.
 

@@ -211,3 +211,25 @@ def test_instant_preset_runs_without_a_3d_sweep():
     assert time.time() - t < 60
     res = SweepResult.load(doc.results_dir(rec.id))
     assert len(res.freqs) > 20 and np.all(np.isfinite(np.abs(res.H)))
+
+
+# ------------------------------------------------------------------ progress and movie bookkeeping
+def test_progress_bar_gives_the_solvers_above_3d_their_share():
+    from speakersim_app.jobs import stage_weights
+    w = stage_weights(0.6)                      # the transient solver takes 60 % of the solving time
+    assert w["solve"][0] == pytest.approx(0.15) and w["extend"][1] == pytest.approx(0.98)
+    assert w["solve"][1] == pytest.approx(w["extend"][0]) == pytest.approx(0.15 + 0.83 * 0.4)
+    assert stage_weights(None)["solve"] == (0.15, 0.98)
+
+
+def test_older_movies_without_frame_times_still_load(tmp_path):
+    from speakersim.post.field import FdtdMovie
+    fr = np.zeros((1, 5, 2, 2, 2), np.float16)
+    fr[0, 2] = 1
+    np.savez(tmp_path / "old.npz", frames=fr, dt=1e-4, origin=np.zeros(3), spacing=0.01,
+             solid=np.zeros((2, 2, 2), bool), t0=0.0, tau=0.0)
+    m = FdtdMovie(tmp_path / "old.npz")
+    assert m.time_ms(3) == pytest.approx(0.3)
+    np.savez(tmp_path / "new.npz", frames=fr, dt=1e-4, times=np.array([0, 1, 2, 5, 9]) * 1e-3,
+             origin=np.zeros(3), spacing=0.01, solid=np.zeros((2, 2, 2), bool), t0=0.0, tau=0.0)
+    assert FdtdMovie(tmp_path / "new.npz").time_ms(4) == pytest.approx(9.0)

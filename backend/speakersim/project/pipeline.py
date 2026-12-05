@@ -378,16 +378,18 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                       probes=probes_for(p))
     eng = engines.plan(p, lib)
     if hybrid:
+        # the solvers above the 3D range report as their own stage ("extend"; fraction -1 = text only), so the
+        # progress bar can give them their share of the run instead of sitting at the end of the 3D sweep
         def on_bem(n, total, f):
-            progress("solve", 1.0, f"BEM radiation {n}/{total} ({f:.0f} Hz)")
+            progress("extend", n / max(total, 1), f"BEM radiation {n}/{total} ({f:.0f} Hz)")
         sweep = engines.extend(sweep, freqs, p, placements, obs, mesh, progress=on_bem, doc=doc,
-                               status=lambda text: progress("solve", 1.0, text))
+                               status=lambda text, frac=-1.0: progress("extend", frac, text))
     modes = None
     if eng["modes"]["on"]:
         from ..fem.modes import find_modes
         f_lo = max(float(p.sweep.f_min), 10.0)
         f_hi = min(float(eng["modes"]["fmax"]), fem_top(p))
-        progress("solve", 1.0, "finding the box resonances")
+        progress("extend", -1.0, "finding the box resonances")
         log.info("finding box resonances (eigenmodes) from %.0f to %.0f Hz...", f_lo, f_hi)
         try:
             modes = find_modes(model, f_lo, f_hi, engines.inside_mask(p, mesh), count=eng["modes"]["count"],
@@ -427,7 +429,7 @@ def save_fdtd_pictures(sweep, folder) -> None:
                             solid=vol["solid"], porous=vol["porous"])
     mov = getattr(sweep, "fdtd_movie", None)
     if mov is not None:
-        np.savez_compressed(folder / "fdtd_movie.npz", frames=mov["frames"], dt=mov["dt"], origin=mov["origin"],
+        np.savez_compressed(folder / "fdtd_movie.npz", frames=mov["frames"], dt=mov["dt"], times=mov.get("times", []), origin=mov["origin"],
                             spacing=mov["spacing"], solid=mov["solid"], t0=mov["t0"], tau=mov["tau"], f_show=mov.get("f_show", 0.0))
 
 

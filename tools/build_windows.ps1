@@ -27,6 +27,13 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "GPU packages not installed (requirements-gpu.txt): building without the GPU component"
 }
 
+# the transient solver in the frozen app: GPU kernels (CuPy, from the GPU component) and CPU kernels (numba)
+$out = Join-Path $env:TEMP "simcaste_fdtd_check.txt"
+Remove-Item $out -ErrorAction SilentlyContinue
+$p = Start-Process -FilePath "dist\SimCaste\SimCaste.exe" -ArgumentList "--fdtd-check", "`"$out`"" -Wait -PassThru
+Write-Host ("Transient solver check of the frozen app:`n" + ((Get-Content $out -ErrorAction SilentlyContinue) -join "`n"))
+if ($p.ExitCode -ne 0) { throw "the transient solver does not run in the frozen app" }
+
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
           "${env:ProgramFiles}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($iscc) {

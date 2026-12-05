@@ -443,7 +443,17 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         diag = float(np.linalg.norm(g.cab_hi - g.cab_lo))
         t_mov = t0m + 4 * taum + 1.6 * diag / C0
         every = max(1, int(round(t_mov / (movie_frames * dt))))
-        mov["every"], mov["dt"] = every, every * dt
+        # then as many frames again, further apart, through one window time constant of ringing: the box's own
+        # resonances, the port and the sound settling after the pulse has passed
+        n1 = int(movie_frames)
+        s1 = np.arange(n1) * every
+        t_ring = min(t_end, t_mov + T)
+        s2 = np.unique(np.round(np.linspace(s1[-1] + every, t_ring / dt, n1)).astype(int))
+        steps = np.concatenate([s1, s2[s2 > s1[-1]]])
+        steps = steps[steps < nsteps]
+        movie_frames = len(steps)
+        mov["steps"], mov["every"], mov["dt"] = steps, every, every * dt
+        mov["times"] = (steps + 1) * dt                 # pressure is known at (n + 1) dt after step n
         midx = xp.asarray(mov["idx"])
         frames = np.zeros((ns, movie_frames) + mov["shape"], np.float16)
         mov["drive_peak"] = float(np.abs(u_all).max())
@@ -488,7 +498,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                 for y in lp:
                     y += xp.float32(lp_k) * (x - y)
                     x = y
-            if mov is not None and n % mov["every"] == 0 and fr < movie_frames:
+            if mov is not None and fr < movie_frames and n == mov["steps"][fr]:
                 fv = lp[-1] if lp is not None else st.p[midx]
                 frames[j, fr] = (fv.get() if use_gpu else fv).reshape(mov["shape"]).astype(np.float16)
                 fr += 1
@@ -581,7 +591,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                       "solid": vol["solid"], "porous": vol["porous"]}
     out.movie = None
     if mov is not None:
-        out.movie = {"frames": frames, "dt": mov["dt"], "origin": mov["origin"], "spacing": mov["spacing"],
+        out.movie = {"frames": frames, "dt": mov["dt"], "times": mov["times"], "origin": mov["origin"],
+                     "spacing": mov["spacing"],
                      "solid": mov["solid"], "t0": t0m, "tau": taum, "drive_peak": mov["drive_peak"],
                      "f_show": mov["f_show"]}
     return out

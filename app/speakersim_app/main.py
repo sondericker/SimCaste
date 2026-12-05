@@ -27,6 +27,9 @@ def main(argv=None):
                     help="list the audio devices measurements can use, then exit (nothing is played)")
     ap.add_argument("--gpu-check", metavar="OUT.txt",
                     help="detect the optional NVIDIA GPU add-on, write the result to this file, then exit")
+    ap.add_argument("--fdtd-check", metavar="OUT.txt",
+                    help="run a tiny transient (FDTD) simulation on the GPU (if any) and the CPU, write the result "
+                         "to this file, then exit")
     ap.add_argument("--preset", help="analysis preset name (with --mode analysis)")
     ap.add_argument("--run", action="store_true", help="run the simulation after opening (with --screenshot: wait for it)")
     ap.add_argument("--help-topic", metavar="KEY",
@@ -47,6 +50,8 @@ def main(argv=None):
             fh.write(("GPU OK: " if st["available"] else "GPU unavailable: ")
                      + (f"{st['device']} ({st['memory_gb']:.0f} GB)" if st["available"] else st["reason"]) + "\n")
         return 0 if st["available"] else 1
+    if a.fdtd_check:  # build smoke test: the transient solver's GPU (CuPy) and CPU (numba) kernels in the frozen app
+        return _fdtd_check(a.fdtd_check)
     if a.audio_check:
         from speakersim.measure import capture
         try:
@@ -127,6 +132,58 @@ def main(argv=None):
     code = app.exec()
     _finish(code)
     return code
+
+
+def _fdtd_check(out_path: str) -> int:
+    """Run the transient solver on a small sealed box (coarse cubes, short window) on the GPU when one is usable and
+    on the CPU, and write one line per path to out_path. Returns 0 when every path that should work did."""
+    import time
+
+    import numpy as np
+    from speakersim.fdtd import backend as fb
+    from speakersim.fdtd import engine as fe
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.project.examples import sealed_bookshelf
+    from speakersim.project.io import ProjectDocument
+    from speakersim.project.pipeline import resolve_drivers
+
+    class _Obs:
+        planes = []
+
+        def __init__(self, pt):
+            self.pt = pt
+
+        def points(self):
+            return self.pt[None, :]
+
+    lines, ok = [], True
+    try:
+        doc = ProjectDocument(sealed_bookshelf())
+        placements, drivers = resolve_drivers(doc.project)
+        g = build_grid(doc, placements, 0.012)
+        obs = _Obs(placements[0].center + 2.0 * np.asarray(placements[0].axis, float))
+        paths = (["GPU"] if fb.available() else []) + ["CPU"]
+        if not fb.available():
+            lines.append(f"GPU unavailable: {fb.reason() or 'no GPU add-on / NVIDIA GPU'}")
+            from speakersim.fem import gpu
+            if gpu.status()["available"]:      # the GPU component works for the 3D solver: it must work here too
+                ok = False
+                lines.append("FDTD GPU FAILED: the GPU component is installed and working, but the transient "
+                             "solver cannot use it")
+        for name in paths:
+            t = time.time()
+            res = fe.run(g, placements, [d.kind for d in drivers], np.array([200.0, 400.0]), obs, f_top=1000.0,
+                         window=0.003, use_gpu=(name == "GPU"))
+            good = bool(np.all(np.isfinite(res.H)) and np.abs(res.H).max() > 0)
+            ok &= good
+            lines.append(f"FDTD {name} {'OK' if good else 'FAILED'}: {g.ncells / 1e6:.2f} M cubes, "
+                         f"{time.time() - t:.1f} s")
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        lines.append(f"FDTD FAILED: {type(e).__name__}: {e}")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return 0 if ok else 1
 
 
 def _finish(code: int) -> None:

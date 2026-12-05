@@ -178,6 +178,7 @@ class SimulatePage(QScrollArea):
         self._t0 = None
         self._t_solve0 = None
         self._est_total = None
+        self._est_after = None
         t = theme.current()
         host = QWidget()
         host.setStyleSheet(f"QFrame#simcard {{ background: {t.raised}; border: 1px solid {t.border}; "
@@ -721,7 +722,7 @@ class SimulatePage(QScrollArea):
         else:
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {pl['fem_top']:.0f} Hz)")
         if eng.get("no_fem"):            # nothing to mesh or wait for
-            self._est_total, self._mem_need = 5.0, None
+            self._est_total, self._mem_need, self._est_after = 5.0, None, None
             self.e_mesh.setText("none (no 3D)")
             self.e_time.setText("<b>a few seconds</b>")
             self.e_mem.setText("under 1 GB")
@@ -769,6 +770,7 @@ class SimulatePage(QScrollArea):
             e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed, groups=pl["groups"], nsrc=nsrc,
                                     lowrank=121 if eng["fem"]["exterior"] == "dtn" else 0, extra=extra)
             self._est_total = e
+            self._est_after = extra / max(e, 1e-6) if pl["hybrid"] else 0.0    # share of the run above the 3D range
             d = est.fmt_duration(e)
             if d[0].isdigit():
                 self.e_time.setText(f"<b>about {d}</b> <span style='color:{t.text_dim}'>"
@@ -789,7 +791,7 @@ class SimulatePage(QScrollArea):
                                                          "Estimates improve after your first run on this computer."))
                                 + (" Large: close other apps first." if mem > 6 else ""))
         else:
-            self._est_total = None
+            self._est_total = self._est_after = None
             self._mem_need = None
             busy = "error" not in self.e_mesh.text().lower() and "can't" not in self.e_mesh.text().lower()
             for w in (self.e_time, self.e_mem, self.e_cplx):

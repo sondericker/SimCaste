@@ -38,6 +38,8 @@ DIST_INFO = ["nvmath_python", "cuda_bindings", "cuda_core", "cuda_pathfinder", "
              "nvidia_cuda_runtime_cu12", "nvidia_nvjitlink_cu12", "cupy_cuda12x", "fastrlock",
              "nvidia_cuda_nvrtc_cu12", "nvidia_cusparse_cu12"]
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pxd", "*.pyx", "include", "*.h", "*.lib", "tests")
+# CuPy compiles the transient solver's kernels at run time with NVRTC and needs its own headers (cupy/_core/include)
+SKIP_CUPY = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pxd", "*.pyx", "*.lib", "tests")
 
 
 def main():
@@ -49,7 +51,7 @@ def main():
         shutil.rmtree(OUT.parent)
     OUT.mkdir(parents=True)
     for pkg in PACKAGES:
-        shutil.copytree(site / pkg, OUT / pkg, ignore=SKIP)
+        shutil.copytree(site / pkg, OUT / pkg, ignore=SKIP_CUPY if pkg.startswith("cupy") else SKIP)
     (OUT / "nvidia").mkdir()
     if (site / "nvidia" / "__init__.py").exists():
         shutil.copy2(site / "nvidia" / "__init__.py", OUT / "nvidia" / "__init__.py")
@@ -69,14 +71,18 @@ def main():
                 n += 1
         if n == 0:
             sys.exit(f"no {patterns} found in nvidia/{folder}")
+    # CuPy compiles with NVRTC against the CUDA runtime headers of the nvidia-cuda-runtime wheel (4.5 MB); without
+    # them it looks for an installed CUDA toolkit, which users don't have
+    shutil.copytree(site / "nvidia" / "cuda_runtime" / "include", OUT / "nvidia" / "cuda_runtime" / "include")
     for name in DIST_INFO:
         for d in site.glob(f"{name}-*.dist-info"):
             shutil.copytree(d, OUT / d.name)
     lic = OUT.parent / "NVIDIA-LICENSES.txt"
-    lic.write_text("SimCaste's GPU acceleration contains NVIDIA CUDA runtime, cuBLAS, cuBLASLt, nvJitLink and cuDSS libraries, "
-                   "redistributed under the NVIDIA Software License Agreement and CUDA EULA "
-                   "(https://docs.nvidia.com/cuda/eula/), and nvmath-python and cuda-python (Apache-2.0 / NVIDIA "
-                   "Software License). The license files of each package are in site-packages/*.dist-info.\n",
+    lic.write_text("SimCaste's GPU acceleration contains NVIDIA CUDA runtime, cuBLAS, cuBLASLt, nvJitLink, cuDSS, NVRTC "
+                   "and cuSPARSE libraries, redistributed under the NVIDIA Software License Agreement and CUDA EULA "
+                   "(https://docs.nvidia.com/cuda/eula/), nvmath-python and cuda-python (Apache-2.0 / NVIDIA "
+                   "Software License), and CuPy with fastrlock (MIT). The license files of each package are in "
+                   "site-packages/*.dist-info.\n",
                    encoding="utf-8")
     size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file()) / 2 ** 20
     print(f"GPU acceleration assembled in {OUT.parent} ({size:.0f} MB)")

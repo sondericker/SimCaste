@@ -138,7 +138,8 @@ related("sim:seam", "eng:fdtd", "panel:solvers")
 add("graph:movie", "The pulse from each driver moving through the air: play it, scrub it, move the plane.", """
 The transient solver works in time, so it can show what the frequency graphs cannot: the sound itself travelling.
 Each driver's cone makes one short push; the movie shows the pressure on a section plane from the moment the cone
-moves until the sound has left the cabinet behind.
+moves until the sound has left the cabinet behind (closely spaced frames), and then on through the next 15 ms or so
+while the box rings and the sound settles (frames further apart; the time label always shows the real time).
 
 ## What to look for
 - The wavefront leaving the cone, and the **edge diffraction**: a second, weaker wave starting at each cabinet edge

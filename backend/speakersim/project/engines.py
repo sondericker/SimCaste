@@ -252,7 +252,8 @@ def _opening_field(op, f, pts_groups, box_lo, box_hi):
 
 def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None, status=None):
     """The full sweep: the FEM result below the cut-over, the engines above it, blended across the cut-over.
-    doc: the project document (the transient solver needs the enclosure's files); status(text): progress text."""
+    doc: the project document (the transient solver needs the enclosure's files); status(text[, fraction]): progress
+    of the transient solver (fraction of its steps done, when known)."""
     from ..constants import C0
     from ..fem.analytic import hf_transfer, radiation_impedance
     from ..fem.simulation import SweepResult, image_points
@@ -481,7 +482,7 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
     from ..fdtd.grid import build_grid
     from .pipeline import probes_for
     project = doc.project
-    say = status or (lambda _t: None)
+    say = status or (lambda _t, _f=-1.0: None)
     o = fd.get("options") or DEFAULTS["fdtd"]
     gpu = bool(fd.get("gpu"))
     top = float(f_an[-1])
@@ -511,7 +512,7 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
                  window=float(fd.get("window") or FP.WINDOW), use_gpu=gpu,
                  continuation=bool(o.get("continuation", True)), warp=bool(o.get("warp", True)),
                  field_freqs=ff, field_points=FIELD_POINTS, movie_frames=MOVIE_FRAMES if o.get("movie", True) else 0,
-                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, wall_losses=wall, progress=lambda d, n, m: say(f"transient solver: {m}"))
+                 movie_points=MOVIE_POINTS if gpu else MOVIE_POINTS_CPU, wall_losses=wall, progress=lambda d, n, m: say(f"transient solver: {m}", d / max(n, 1)))
     # probe rows in the FEM's layout
     nrows = sweep.G.shape[1] if sweep.G is not None else 0
     G = np.zeros((len(f_an), nrows, len(placements)), complex)

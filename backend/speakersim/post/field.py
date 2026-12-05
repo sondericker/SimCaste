@@ -145,13 +145,17 @@ class FdtdField:
 
 
 class FdtdMovie:
-    """The transient solver's time movie (fdtd_movie.npz): pressure on sampled cubes at evenly spaced moments
-    after each driver's pulse starts."""
+    """The transient solver's time movie (fdtd_movie.npz): pressure on sampled cubes at moments after each driver's
+    pulse starts: closely spaced while the pulse passes the cabinet, then further apart while the box rings and the
+    sound settles (frame times in `times`; older movies are evenly spaced by dt)."""
 
     def __init__(self, path):
         z = np.load(path)
         self.frames = z["frames"]                  # (ns, nt, nx, ny, nz) float16
         self.dt = float(z["dt"])
+        nt = self.frames.shape[1]
+        t = np.asarray(z["times"], float) if "times" in z.files else np.zeros(0)
+        self.times = t if len(t) == nt else np.arange(nt) * self.dt
         self.origin = np.asarray(z["origin"], float)
         self.spacing = float(z["spacing"])
         self.solid = np.asarray(z["solid"], bool)
@@ -165,4 +169,4 @@ class FdtdMovie:
         return self.frames.shape[1]
 
     def time_ms(self, k):
-        return (k * self.dt - self.t_start) * 1000
+        return (self.times[int(k)] - self.t_start) * 1000
