@@ -6,6 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PY=${PYTHON:-python3.12}
+# Homebrew's Python is built for this Mac's macOS only, so the app it bundles won't open on older Macs
+VPY=.venv/bin/python; [ -x "$VPY" ] || VPY=$PY
+if "$VPY" -c "import sys; sys.exit(not sys.base_prefix.startswith(('/opt/homebrew', '/usr/local/Cellar')))"; then
+  echo "WARNING: building with Homebrew Python; the app will only open on this Mac's macOS version or newer."
+  echo "         Use Python 3.12 from python.org and delete .venv to build for other Macs."
+fi
 if [ ! -x .venv/bin/python ]; then
   "$PY" -m venv .venv
 fi
@@ -20,6 +26,22 @@ grep -v -i -E "^(pywin32|pefile|pywin32-ctypes|mkl|intel-|pypardiso|tbb|tcmlib|u
 .venv/bin/python -m pytest -q -m "not slow"             # sanity check before packaging
 .venv/bin/python -m PyInstaller --noconfirm --clean --distpath dist --workpath build packaging/speakersim.spec
 
+# every bundled binary must load on the oldest macOS the app declares (LSMinimumSystemVersion). A Python built on this
+# Mac (Homebrew, pyenv) targets this Mac's macOS, and on older systems the app then dies silently with no window.
+MINOS=$(/usr/libexec/PlistBuddy -c "Print LSMinimumSystemVersion" dist/SimCaste.app/Contents/Info.plist)
+TOO_NEW=$(find dist/SimCaste.app/Contents -type f \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) -print0 |
+  while IFS= read -r -d '' f; do
+    v=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/{print $2; exit}')
+    [ -n "$v" ] && [ "$(printf '%s\n%s\n' "$v" "$MINOS" | sort -V | tail -1)" != "$MINOS" ] && echo "  needs macOS $v: ${f#dist/}"
+  done || true)
+if [ -n "$TOO_NEW" ]; then
+  echo "ERROR: these bundled files need a newer macOS than $MINOS (the app would not open there):"
+  echo "$TOO_NEW" | head -20
+  echo "Build with Python 3.12 from python.org: PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12"
+  echo "(and delete .venv first so it is recreated from that Python)."
+  exit 1
+fi
+
 # smoke test: the frozen app must start, load the example and render
 dist/SimCaste.app/Contents/MacOS/SimCaste --example --screenshot build/smoke.png
 test -f build/smoke.png
@@ -31,7 +53,7 @@ mkdir -p "$STAGE"
 cp -R dist/SimCaste.app "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 cat > "$STAGE/How to open SimCaste.txt" <<'EOF'
-Installing SimCaste (Apple Silicon Macs: M1 or newer)
+Installing SimCaste (Apple Silicon Macs: M1 or newer, macOS 26 Tahoe or newer)
 
 1. Drag SimCaste onto the Applications folder in this window.
 2. Open SimCaste from Applications. macOS will say it "cannot verify" the app
