@@ -885,8 +885,8 @@ class MovieView(_Base):
         path = doc.results_dir(ds.run_id) / "fdtd_movie.npz"
         if not path.exists():
             self.movie = None
-            self.info.setText("This run has no time movie: choose the Transient configuration on the Simulate page "
-                              "(Engine settings ▸ Time movie).")
+            self.info.setText("This run has no time movie: choose the Transient solver on the Simulate page and run "
+                              "again.")
             return
         from speakersim.post.field import FdtdMovie
         self.movie = FdtdMovie(path)

@@ -101,6 +101,29 @@ def learn_speed(timings: dict) -> None:
         pass
 
 
+# The six solver configurations, slowest (most complete) to fastest: (name, speed, solvers used, what it does)
+SOLVER_ORDER = ("all3d", "fdtd", "detail", "lines", "fast", "instant")
+SOLVERS = {
+    "all3d": ("All 3D", "slowest, most exact", "3D FEM",
+              "The full 3D simulation over the whole range. Exact, but very slow and memory-hungry at high "
+              "frequencies; best for subwoofers and short ranges."),
+    "fdtd": ("Transient", "slow, the whole cabinet to the top", "3D FEM + transient solver",
+             "3D in the bass, then the transient solver for the whole cabinet up to Stop: box resonances, ports, "
+             "slots, diffraction and damping, plus 3D pictures and the Sound in motion movie. Minutes on an NVIDIA "
+             "GPU, much longer on a CPU or a Mac."),
+    "detail": ("Full detail", "medium", "3D FEM + 1D network + BEM + piston",
+               "3D below the 3D limit; above it the box and lines as a 1D network, sound radiated from the real "
+               "cabinet shape (BEM), then each cone as a piston."),
+    "lines": ("Ports & lines", "fast", "3D FEM + 1D network + piston",
+              "3D below the 3D limit; above it the box, ports and lines as a 1D network (their pipe resonances "
+              "included) and each cone as a piston on its baffle."),
+    "fast": ("Fast", "faster, recommended", "3D FEM + piston",
+             "3D below the 3D limit; above it each cone as a piston on its baffle. The everyday choice."),
+    "instant": ("Instant", "fastest, seconds", "1D network + piston",
+                "No 3D at all: the box, ports and lines as a 1D network and each cone as a piston on its baffle, "
+                "like a classic box calculator but with standing waves. For quick ideas."),
+}
+
 _ENG_SHORT = {"fem": "3D FEM", "fdtd": "transient", "line+piston": "1D network + piston", "line+bem": "1D + BEM",
               "piston": "piston", "bem": "BEM", "line": "1D network"}
 
@@ -168,77 +191,54 @@ class SimulatePage(QScrollArea):
         grid = QGridLayout(); grid.setHorizontalSpacing(14); grid.setVerticalSpacing(14)
         col.addLayout(grid)
 
-        # ---- the simulation plan: frequencies, configuration tiles, the engine lanes, coverage
-        from speakersim.project.engines import FDTD_CUBES, FDTD_WINDOWS, PRESETS
-        from .plan_widgets import AspectBars, PlanBands, PlanExplorer, PlanTile
-        c1 = self._card("Simulation plan")
-        c1.layout().addWidget(_label("Which solver covers which frequencies. Pick a configuration, drag the "
-                                     "hand-overs, or let the explorer below pick the best plan for the time you have.",
-                                     "dim"))
-        self.solver = QComboBox()          # the configuration (the tiles drive it)
-        for k, (name, _d, _l, _b) in PRESETS.items():
-            self.solver.addItem(name, k)
-        self.solver.setVisible(False)
+        # ---- the simulation setup: frequencies, mesh and one of six solver configurations
+        from speakersim.project.engines import PRESETS
+        c1 = self._card("Simulation setup")
         self.f_min = _hz(1, 20000, 1)
         self.cut = _hz(20, 20000, 0, 50)
-        self.cut.setToolTip("Full 3D below this, the next solver above")
+        self.cut.setToolTip("Full 3D below this, a faster solver above")
         self.f_max = _hz(20, 40000, 0, 1000)
         self.f_max.setToolTip("End of the sweep")
-        self.fd_top = _hz(500, 40000, 0, 500)
-        self.fd_top.setToolTip("Transient solver up to here, baffled pistons above")
-        self.ppo = QSpinBox(); self.ppo.setRange(2, 96); self.ppo.setSuffix(" per octave"); self.ppo.setMinimumWidth(130)
+        self.ppo = QSpinBox(); self.ppo.setRange(2, 96); self.ppo.setMinimumWidth(90)
         self.quality = QComboBox(); self.quality.addItems(list(est.QUALITY))
-        top = QHBoxLayout(); top.setSpacing(10)
-        for lab, w in (("Start", self.f_min), ("Stop", self.f_max), ("Points", self.ppo), ("3D mesh", self.quality)):
-            top.addWidget(_label(lab, "dim", False)); top.addWidget(w)
-            top.addSpacing(8)
-        top.addStretch(1)
-        self.b_reset = QPushButton("Reset to suggested"); self.b_reset.setAutoDefault(False)
+        self.cut_label = _label("3D limit", "dim", False)
+        fg = QGridLayout(); fg.setHorizontalSpacing(14); fg.setVerticalSpacing(4)
+        for i, (lab, w) in enumerate(((_label("Start", "dim", False), self.f_min), (self.cut_label, self.cut),
+                                      (_label("Stop", "dim", False), self.f_max))):
+            fg.addWidget(lab, 0, i); fg.addWidget(w, 1, i)
+        for i, (lab, w) in enumerate((("Points per octave", self.ppo), ("3D mesh", self.quality))):
+            fg.addWidget(_label(lab, "dim", False), 2, i); fg.addWidget(w, 3, i)
+        fg.setRowMinimumHeight(2, 26)
+        self.b_reset = QPushButton("Suggested"); self.b_reset.setAutoDefault(False)
+        self.b_reset.setToolTip("The suggested range and mesh for this design")
         self.b_reset.clicked.connect(self._reset)
         self.b_full = QPushButton("Full range"); self.b_full.setAutoDefault(False)
         self.b_full.setToolTip("20 Hz to 20 kHz")
         self.b_full.clicked.connect(lambda: self._apply({"f_min": 20.0, "f_max": 20000.0}))
-        top.addWidget(self.b_full); top.addWidget(self.b_reset)
-        c1.layout().addLayout(top)
-        tiles = QHBoxLayout(); tiles.setSpacing(10)
-        self.tiles = {}
-        blurbs = {k: d for k, (_n, d, _l, _b) in PRESETS.items()}
-        short = {"instant": "Instant", "fast": "Fast", "lines": "Ports & lines", "detail": "Full detail",
-                 "fdtd": "Transient", "all3d": "All 3D"}
-        for k in PRESETS:
-            tile = PlanTile(k, short.get(k, k), blurbs[k])
-            tile.clicked.connect(self._tile_clicked)
-            tiles.addWidget(tile, 1)
-            self.tiles[k] = tile
-        c1.layout().addLayout(tiles)
-        self.bands = PlanBands()
-        self.bands.handleMoved.connect(self._handle_moved)
-        c1.layout().addWidget(self.bands)
-        hand = QHBoxLayout(); hand.setSpacing(10)
-        self.cut_label = QLabel("3D up to")
-        self.fd_label = QLabel("Transient up to")
-        for w in (self.cut_label, self.cut, self.fd_label, self.fd_top):
-            hand.addWidget(w)
-        hand.addStretch(1)
-        c1.layout().addLayout(hand)
-        self.plan_note = _label("", "dim")
+        bb = QHBoxLayout(); bb.setSpacing(8); bb.addWidget(self.b_full); bb.addWidget(self.b_reset)
+        fg.addLayout(bb, 3, 2)
+        for i in range(3):
+            fg.setColumnStretch(i, 1)
+        c1.layout().addLayout(fg)
+        c1.layout().addSpacing(6)
+        c1.layout().addWidget(_label("Solver", "dim", False))
+        self.solver = QComboBox()          # slowest (most complete) to fastest
+        for k in SOLVER_ORDER:
+            name, speed, _uses, _desc = SOLVERS[k]
+            self.solver.addItem(f"{name}   ·   {speed}", k)
+        self.solver.setMinimumHeight(34)
+        c1.layout().addWidget(self.solver)
+        self.plan_note = _label("", None)
         self.plan_note.setTextFormat(Qt.RichText)
         c1.layout().addWidget(self.plan_note)
-        self.aspects = AspectBars()
-        c1.layout().addWidget(self.aspects)
         self.cut_note = _label("", "dim")
         self.cut_note.setVisible(False)
-        # engine settings
-        self.adv_toggle = QPushButton("Engine settings ▸"); self.adv_toggle.setObjectName("link")
+        # more options (3D details most people never touch)
+        self.adv_toggle = QPushButton("More options ▸"); self.adv_toggle.setObjectName("link")
         self.adv_toggle.setFlat(True); self.adv_toggle.setAutoDefault(False)
         self.adv_toggle.clicked.connect(self._toggle_adv)
         c1.layout().addWidget(self.adv_toggle, 0, Qt.AlignLeft)
-        self.adv = QWidget(); ag = QGridLayout(self.adv); ag.setContentsMargins(0, 0, 0, 0); ag.setHorizontalSpacing(28)
-        g1 = QFormLayout(); g1.setHorizontalSpacing(12); g1.setVerticalSpacing(8)
-        g2 = QFormLayout(); g2.setHorizontalSpacing(12); g2.setVerticalSpacing(8)
-        ag.addWidget(_label("3D FEM", "eyebrow", False), 0, 0); ag.addLayout(g1, 1, 0)
-        ag.addWidget(_label("Transient solver", "eyebrow", False), 0, 1); ag.addLayout(g2, 1, 1)
-        ag.setColumnStretch(0, 1); ag.setColumnStretch(1, 1)
+        self.adv = QWidget(); af = QFormLayout(self.adv); af.setContentsMargins(0, 0, 0, 0); af.setHorizontalSpacing(14)
         self.sphere = QSpinBox(); self.sphere.setRange(0, 2000); self.sphere.setSingleStep(64)
         self.sphere.setSpecialValueText("off"); self.sphere.setToolTip("For sound power, DI and the balloon")
         self.losses = QCheckBox("Air friction and heat loss at the walls")
@@ -252,54 +252,15 @@ class SimulatePage(QScrollArea):
         self.ext.setToolTip("How the 3D model handles sound leaving it")
         self.modes_cb = QCheckBox("Find the box's resonances")
         self.modes_cb.setToolTip("Eigenmodes from the 3D model, shown in Analyze results")
-        g1.addRow("Outside air", self.ext)
-        g1.addRow("Full-sphere points", self.sphere)
-        g1.addRow("3D field at", self.snaps)
-        g1.addRow("", self.losses)
-        g1.addRow("", self.modes_cb)
-        self.fd_window = QComboBox()
-        for k, (_s, lab) in FDTD_WINDOWS.items():
-            self.fd_window.addItem(lab, k)
-        self.fd_window.setToolTip("How long each pulse is followed")
-        self.fd_cube = QComboBox()
-        for k, (_m, lab) in FDTD_CUBES.items():
-            self.fd_cube.addItem(lab, k)
-        self.fd_cont = QCheckBox("Resonance continuation (sharp resonances from a short run)")
-        self.fd_warp = QCheckBox("Dispersion correction (keeps high frequencies in place)")
-        self.fd_damp = QCheckBox("Include box damping (lining, fill)")
-        self.fd_fields = QCheckBox("3D pressure fields (animate in Analyze)")
-        self.fd_movie = QCheckBox("Time movie of the pulse (Sound in motion)")
-        self.fd_device = _label("", "dim")
-        g2.addRow("Window", self.fd_window)
-        g2.addRow("Cubes", self.fd_cube)
-        for w in (self.fd_cont, self.fd_warp, self.fd_damp, self.fd_fields, self.fd_movie):
-            g2.addRow("", w)
-        g2.addRow("Runs on", self.fd_device)
+        af.addRow("Outside air", self.ext)
+        af.addRow("Full-sphere points", self.sphere)
+        af.addRow("3D field at", self.snaps)
+        af.addRow("", self.losses)
+        af.addRow("", self.modes_cb)
         self.adv.setVisible(False)
         c1.layout().addWidget(self.adv)
-        col.insertWidget(2, c1)
-
-        # ---- plan explorer
-        cx = self._card("Plan explorer")
-        cx.layout().addWidget(_label("Every plan that makes sense for this design, by run time and fidelity. The "
-                                     "dashed line joins the best plan for each amount of time; the ring is your "
-                                     "plan, the star the recommendation. Drag the dotted line to the time you can "
-                                     "wait; click any dot to use that plan.", "dim"))
-        self.explorer = PlanExplorer()
-        self.explorer.planPicked.connect(self._plan_picked)
-        self.explorer.budgetChanged.connect(self._budget_changed)
-        cx.layout().addWidget(self.explorer)
-        self.rec_text = _label("", None)
-        self.rec_text.setTextFormat(Qt.RichText)
-        cx.layout().addWidget(self.rec_text)
-        rr = QHBoxLayout()
-        self.b_rec = QPushButton("Use the recommended plan"); self.b_rec.setAutoDefault(False)
-        self.b_rec.clicked.connect(self._use_recommended)
-        rr.addWidget(self.b_rec); rr.addStretch(1)
-        self.machine_note = _label("", "dim")
-        cx.layout().addLayout(rr)
-        cx.layout().addWidget(self.machine_note)
-        grid.addWidget(cx, 0, 0)
+        c1.layout().addStretch(1)
+        grid.addWidget(c1, 0, 0)
 
         # ---- size / estimate card
         c2 = self._card("This simulation")
@@ -314,7 +275,7 @@ class SimulatePage(QScrollArea):
         c2.layout().addWidget(self.e_note)
         c2.layout().addStretch(1)
         grid.addWidget(c2, 0, 1)
-        grid.setColumnStretch(0, 3); grid.setColumnStretch(1, 2)
+        grid.setColumnStretch(0, 1); grid.setColumnStretch(1, 1)
 
         # ---- run card
         c3 = self._card("Run")
@@ -387,16 +348,8 @@ class SimulatePage(QScrollArea):
         self._clock = QTimer(self); self._clock.setInterval(500); self._clock.timeout.connect(self._tick)
         self._debounce = QTimer(self); self._debounce.setSingleShot(True); self._debounce.setInterval(600)
         self._debounce.timeout.connect(self._measure)
-        for w in (self.f_min, self.cut, self.f_max, self.fd_top):
+        for w in (self.f_min, self.cut, self.f_max):
             w.valueChanged.connect(self._edited)
-        for w in (self.fd_window, self.fd_cube):
-            w.currentIndexChanged.connect(self._edited)
-        for w in (self.fd_cont, self.fd_warp, self.fd_damp, self.fd_fields, self.fd_movie):
-            w.toggled.connect(self._edited)
-        self._explore_timer = QTimer(self); self._explore_timer.setSingleShot(True); self._explore_timer.setInterval(350)
-        self._explore_timer.timeout.connect(self._update_explorer)
-        self._plans = []
-        self._mach = None
         self._extent = {}
         _apply_learned_rates()
         self.solver.currentIndexChanged.connect(self._edited)
@@ -418,12 +371,7 @@ class SimulatePage(QScrollArea):
                      (self.p_stage, "sim:progress"), (self.p_time, "sim:progress"), (self.b_design, "setup:preflight"),
                      (self.ready, "setup:preflight"), (self.solver, "panel:solvers"),
                      (self.plan_note, "panel:solvers"), (self.cut_label, "sweep:fem_fmax"),
-                     (self.modes_cb, "eng:modes"), (self.ext, "eng:exterior"), (self.bands, "panel:solvers"),
-                     (self.aspects, "sim:fidelity"), (self.explorer, "sim:explorer"), (self.rec_text, "sim:explorer"),
-                     (self.b_rec, "sim:explorer"), (self.fd_top, "eng:fdtd"), (self.fd_label, "eng:fdtd"),
-                     (self.fd_window, "eng:fdtd"), (self.fd_cube, "eng:fdtd"), (self.fd_cont, "eng:fdtd"),
-                     (self.fd_warp, "eng:fdtd"), (self.fd_damp, "eng:fdtd"), (self.fd_fields, "eng:fdtd"),
-                     (self.fd_movie, "graph:movie"), (self.machine_note, "eng:fdtd")):
+                     (self.modes_cb, "eng:modes"), (self.ext, "eng:exterior")):
             tag(w, k)
 
     # ------------------------------------------------------------------ building blocks
@@ -461,13 +409,6 @@ class SimulatePage(QScrollArea):
         self.cut.setValue(self._last_cut)
         self.ext.setCurrentIndex(max(self.ext.findData(getattr(s, "exterior", "auto") or "auto"), 0))
         self.modes_cb.setChecked(bool(st["modes"]["on"]))
-        fo = st["fdtd"]
-        self.fd_top.setValue(float(fo.get("top") or 0) or float(s.f_max))
-        self.fd_window.setCurrentIndex(max(self.fd_window.findData(fo["window"]), 0))
-        self.fd_cube.setCurrentIndex(max(self.fd_cube.findData(fo["cube"]), 0))
-        for w, k in ((self.fd_cont, "continuation"), (self.fd_warp, "warp"), (self.fd_damp, "damping"),
-                     (self.fd_fields, "fields"), (self.fd_movie, "movie")):
-            w.setChecked(bool(fo.get(k, True)))
         self._sync_solver_ui()
         self.ppo.setValue(int(s.points_per_octave))
         q = min(est.QUALITY, key=lambda k: abs(est.QUALITY[k] - m.elements_per_wavelength))
@@ -505,11 +446,6 @@ class SimulatePage(QScrollArea):
         md.update(on=bool(self.modes_cb.isChecked()))
         md.setdefault("count", 12)
         eng["modes"] = md
-        top = float(self.fd_top.value())
-        eng["fdtd"] = {"top": 0.0 if top >= s.f_max / 1.01 else top, "window": self.fd_window.currentData(),
-                       "cube": self.fd_cube.currentData(), "continuation": self.fd_cont.isChecked(),
-                       "warp": self.fd_warp.isChecked(), "damping": self.fd_damp.isChecked(),
-                       "fields": self.fd_fields.isChecked(), "movie": self.fd_movie.isChecked()}
         s.engines = eng
         self._sync_solver_ui()
         s.points_per_octave = int(self.ppo.value())
@@ -530,10 +466,21 @@ class SimulatePage(QScrollArea):
         no_cut = pre in ("all3d", "instant")
         self.cut.setEnabled(not no_cut and not self._running)
         self.cut_label.setEnabled(not no_cut)
-        fd = pre == "fdtd"
-        for w in (self.fd_top, self.fd_label):
-            w.setVisible(fd)
-        self.fd_top.setEnabled(fd and not self._running)
+
+    def _solver_text(self, eng):
+        """The chosen configuration: speed, what it does, and which solver covers which frequencies here."""
+        t = theme.current()
+        k = self.solver.currentData() or "fast"
+        name, speed, uses, desc = SOLVERS[k]
+        level = SOLVER_ORDER.index(k) + 1                 # 1 = slowest ... 6 = fastest
+        dots = (f"<span style='color:{theme.BRAND_RED}'>{'●' * level}</span>"
+                f"<span style='color:{t.border}'>{'●' * (len(SOLVER_ORDER) - level)}</span>")
+        head = (f"<span style='font-family:{theme.SERIF}; font-size:14pt'>{name}</span> &nbsp; "
+                f"<span style='font-size:11pt'>{dots}</span> &nbsp; <span style='color:{t.text_dim}'>"
+                f"{'slower' if level < 4 else 'faster'} · {uses}</span>")
+        lines = self._plan_text(eng).replace("<br>", "<br>• ")
+        return (f"{head}<br><span style='color:{t.text}'>{desc}</span><br>"
+                f"<span style='color:{t.text_dim}'>• {lines}</span>")
 
     def _plan_text(self, eng):
         """One plain line per frequency band: which solver covers it."""
@@ -541,6 +488,9 @@ class SimulatePage(QScrollArea):
             return f"{f / 1000:.1f} kHz".replace(".0 kHz", " kHz") if f >= 1000 else f"{f:.0f} Hz"
         p = self.doc.project
         s = p.sweep
+        if eng.get("no_fem"):
+            return (f"{hz(s.f_min)} – {hz(s.f_max)}: the 1D box & line model inside the box (ports, lines, standing "
+                    f"waves) and each cone as a piston on its baffle")
         if not eng["hybrid"]:
             extra = (" (the fast solver would start above Stop, so it is not needed)"
                      if self.solver.currentData() != "all3d" and eng["cut"] > 0 else "")
@@ -574,170 +524,6 @@ class SimulatePage(QScrollArea):
         if self.modes_cb.isChecked():
             out.append(f"Box resonances up to {hz(eng['modes']['fmax'])}.")
         return "<br>".join(rows + out)
-
-    # ------------------------------------------------------------------ plan designer
-    def _tile_clicked(self, preset):
-        if self._running:
-            return
-        i = self.solver.findData(preset)
-        if i >= 0 and i != self.solver.currentIndex():
-            self.solver.setCurrentIndex(i)
-
-    def _handle_moved(self, key, f):
-        w = {"cut": self.cut, "fdtd_top": self.fd_top}.get(key)
-        if w is not None and not self._running:
-            w.setValue(f)
-
-    def _update_plan_view(self, eng):
-        """The lanes, the tiles' state and the coverage bars for the current settings."""
-        from speakersim.project import simplan as SP
-        p = self.doc.project
-        try:
-            d = SP.describe(p, eng)
-        except Exception as e:  # noqa: BLE001
-            import logging
-            logging.getLogger("speakersim.app").warning("plan view: %s", e)
-            return
-        self.bands.set_plan(p.sweep.f_min, p.sweep.f_max, d["outside"], d["inside"], d["fields"], d["handles"],
-                            d["seam"])
-        self.aspects.set_values(d["score"], d["aspects"], d["weights"])
-        self._cur_score = d["score"]
-        self._refresh_tiles()
-        self._explore_timer.start()
-
-    def _machine(self):
-        if self._mach is None:
-            from speakersim.project import simplan as SP
-            self._mach = SP.machine()
-        return self._mach
-
-    def _budget(self) -> float:
-        try:
-            return float(QSettings(COMPANY, PRODUCT).value("sim/budget_s", 600.0))
-        except (TypeError, ValueError):
-            return 600.0
-
-    def _ndofs_ref(self):
-        sizes = getattr(self, "_sizes", {}).get(self._geo_key(), [])
-        if not sizes:
-            return None
-        top, epw, n, vol = sizes[-1]
-        return (n, top, epw, vol) if vol > 0 else None
-
-    def _update_explorer(self):
-        """All candidate plans, their times on this computer and fidelity; the recommendation."""
-        if self.doc is None or not self.isVisible():
-            return
-        from speakersim.project import simplan as SP
-        from .panels.preferences import solver_choice
-        p = self.doc.project
-        try:
-            mach = self._machine()
-            self._plans = SP.candidates(p, self._lib, ndofs_ref=self._ndofs_ref(),
-                                        extent=self._extent.get(self._geo_key()),
-                                        speed=machine_speed(solver_choice()), mach=mach)
-        except Exception as e:  # noqa: BLE001
-            import logging
-            logging.getLogger("speakersim.app").warning("plan explorer: %s", e)
-            self._plans = []
-            return
-        self._show_explorer()
-
-    def _current_key(self):
-        """The candidate matching the current settings (nearest hand-over), for the ring in the explorer."""
-        p = self.doc.project
-        s = p.sweep
-        pre = self.solver.currentData()
-        same = [x for x in self._plans if x.preset == pre]
-        if not same:
-            return None
-        cut = float(s.fem_fmax or 0)
-        top = float(self.fd_top.value())
-        win = self.fd_window.currentData()
-
-        def dist(x):
-            d = abs(np.log((x.cut or 1) / (cut or 1)))
-            if pre == "fdtd":
-                d += abs(np.log((x.fdtd_top or 1) / (top or 1))) + (0 if x.window == win else 0.3)
-            return d
-        return min(same, key=dist).key
-
-    def _show_explorer(self):
-        from speakersim.project import simplan as SP
-        from .plan_widgets import fmt_s
-        t = theme.current()
-        budget = self._budget()
-        rec = SP.recommend(self._plans, budget)
-        self._rec = rec
-        front = SP.pareto(self._plans)
-        self.explorer.set_plans(self._plans, self._current_key(), rec.key if rec else None, budget, front)
-        mach = self._machine()
-        if rec is not None:
-            chain = " → ".join(f"{_ENG_SHORT.get(k, k)} {_fhz(lo)}–{_fhz(hi)}" for k, lo, hi in rec.chain)
-            why = SP.reasons(self.doc.project, rec, mach, self._lib)
-            self.rec_text.setText(
-                f"<span style='font-family:{theme.SERIF}; font-size:13pt'>Recommended for up to {fmt_s(budget)}: "
-                f"<b style='color:{theme.BRAND_RED}'>{rec.title}</b></span> &nbsp; ≈ {fmt_s(rec.seconds)} · "
-                f"fidelity {rec.score:.0f}<br><span style='color:{t.text_dim}'>{chain}</span>"
-                + "".join(f"<br>• {w}" for w in why))
-        else:
-            self.rec_text.setText("No plan is practical on this computer for this design; try a lower Stop "
-                                  "frequency or a smaller 3D range.")
-        if mach["gpu"]:
-            dev = f"NVIDIA GPU: {mach['gpu_name']} ({mach['gpu_mem_gb']:.0f} GB)"
-        else:
-            dev = (f"CPU, {mach['cpu_threads']} threads" + ("" if mach["cpu_compiled"] else " (NumPy, slow)")
-                   + (" · Macs have no NVIDIA GPU: the transient solver runs on the CPU and is practical up to a few "
-                      "kHz; plans that would take too long are faded, and you can still pick them"
-                      if mach["mac"] else " · no usable NVIDIA GPU (" + mach["gpu_reason"] + ")"))
-        self.machine_note.setText(f"This computer: {dev}. Times are learned from your runs.")
-        self.fd_device.setText(dev.split(" · ")[0])
-        self._refresh_tiles()
-
-    def _refresh_tiles(self):
-        """Each tile shows its best plan within the budget (or its fastest) and whether it is recommended."""
-        if self.doc is None:
-            return
-        s = self.doc.project.sweep
-        budget = self._budget()
-        rec = getattr(self, "_rec", None)
-        eng = None
-        for k, tile in self.tiles.items():
-            mine = [x for x in self._plans if x.preset == k and x.available]
-            best = None
-            if mine:
-                inb = [x for x in mine if x.practical and x.seconds <= budget]
-                best = max(inb, key=lambda x: x.score) if inb else min(mine, key=lambda x: x.seconds)
-            if best is None:
-                if eng is None:
-                    eng = self._plan()
-                reason = {"instant": eng.get("instant", {}).get("reason", ""), "lines": eng["line"]["reason"],
-                          "detail": eng["bem"]["reason"], "fdtd": eng["fdtd"]["reason"]}.get(k, "")
-                tile.set_state([], s.f_min, s.f_max, 0, 0, False, not self._plans, reason or
-                               ("calculating…" if not self._plans else "not available for this design"),
-                               self.solver.currentData() == k)
-                continue
-            tile.set_state(best.chain, s.f_min, s.f_max, best.seconds, best.score,
-                           rec is not None and rec.preset == k, True,
-                           "" if best.practical else f"Not practical here: {best.reason} (you can still choose it)",
-                           self.solver.currentData() == k)
-
-    def _plan_picked(self, plan):
-        if self._running or self.doc is None:
-            return
-        from speakersim.project import simplan as SP
-        SP.apply(self.doc.project, plan)
-        self.changed.emit("sweep")
-        self.refresh()
-
-    def _use_recommended(self):
-        rec = getattr(self, "_rec", None)
-        if rec is not None:
-            self._plan_picked(rec)
-
-    def _budget_changed(self, seconds):
-        QSettings(COMPANY, PRODUCT).setValue("sim/budget_s", float(np.clip(seconds, 10, 4 * 86400)))
-        self._show_explorer()
 
     def _plan(self):
         from speakersim.drivers import DriverLibrary
@@ -862,9 +648,7 @@ class SimulatePage(QScrollArea):
         eng = self._plan()
         pl = est.plan(s.f_min, s.f_max, s.points_per_octave,
                       float(s.f_min) if eng.get("no_fem") else float(getattr(s, "fem_fmax", 0) or 0))
-        self._update_plan_view(eng)
-        from speakersim.project.engines import PRESETS
-        self.plan_note.setText(f"<i>{PRESETS[self.solver.currentData() or 'fast'][1]}.</i><br>" + self._plan_text(eng))
+        self.plan_note.setText(self._solver_text(eng))
         fd = eng.get("fdtd") or {}
         if eng.get("no_fem"):
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the 1D network and the baffled piston (no 3D)")
@@ -883,6 +667,15 @@ class SimulatePage(QScrollArea):
                                  f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} above it ({', '.join(above)})")
         else:
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {pl['fem_top']:.0f} Hz)")
+        if eng.get("no_fem"):            # nothing to mesh or wait for
+            self._est_total, self._mem_need = 5.0, None
+            self.e_mesh.setText("none (no 3D)")
+            self.e_time.setText("<b>a few seconds</b>")
+            self.e_mem.setText("under 1 GB")
+            self.e_cplx.setText(f'<span style="color:{t.ok}">●</span> {est.complexity(5.0)[0]}')
+            self.e_note.setText("")
+            self._update_ready()
+            return
         h = est.cell_size(pl["fem_top"], p.mesh.elements_per_wavelength)
         from .units import fmt_len
         got = self._ndofs.get(self._mesh_key()) if self.doc else None

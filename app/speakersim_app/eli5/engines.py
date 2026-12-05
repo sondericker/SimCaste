@@ -1,6 +1,5 @@
-"""Teaching pages for the simulation plan designer: the engines, the transient solver and its new methods, the plan
-explorer and fidelity score, the smart seam and the Sound in motion view. Loaded after solvers.py, so its
-panel:solvers page replaces the older one."""
+"""Teaching pages for the solver configurations: the engines, the transient solver and its methods, the smart seam
+and the Sound in motion view. Loaded after solvers.py, so its panel:solvers page replaces the older one."""
 from ..explain_kb import T, _t
 from . import add, related
 
@@ -12,10 +11,6 @@ for key, title, plain, why in (
      "real shape, slots, ports, damping and 3D pictures."),
     ("eng:instant", "Instant", "No 3D at all: the box and its ports or lines as a 1D network, each cone as a piston.",
      "Answers in a second or two, like a classic box calculator but with the standing waves in ports and lines."),
-    ("sim:explorer", "Plan explorer", "Every sensible plan for this design, by run time and fidelity.",
-     "Shows what more time buys you, and picks the best plan for the time you have."),
-    ("sim:fidelity", "Fidelity", "How completely a plan captures the physics that matters for this design (0-100).",
-     "A quick way to compare plans without running them all."),
     ("sim:seam", "Smart seam", "Where the 3D and transient results are joined: the frequency where they agree best.",
      "A seamless join, and a built-in check that two independent methods agree."),
     ("graph:movie", "Sound in motion (3D)", "The transient solver's pulse moving through the air, frame by frame.",
@@ -24,37 +19,26 @@ for key, title, plain, why in (
     if key not in T:
         _t(key, title, plain, why, "")
 
-add("panel:solvers", "The simulation plan: which engine covers which frequencies. Pick a tile, drag the hand-overs.", """
+add("panel:solvers", "Six solver configurations, from the slowest and most complete to the fastest.", """
 A loudspeaker simulation has two jobs: what the air does **inside** the box (ports, lines, chambers, standing
 waves, damping) and how the sound gets **outside** to you (radiation, diffraction, directivity). No single method is
-best at every frequency, so SimCaste chains engines: each covers the range where it is accurate and affordable, and
-neighbours are blended where they meet.
+best at every frequency, so each configuration uses the full [[eng:fem|3D simulation]] up to the **3D limit** and a
+faster method above it, blended where they meet. You only pick the configuration; SimCaste sets the rest.
 
-## The plan diagram
-Three lanes over the frequency range: **Sound outside**, **Inside the box** and **3D pictures** (where the pressure
-field animation is available). Each coloured block is an engine; hover over it for what it does. The pink handles
-are the hand-overs: drag them, or type the values below the diagram. Above the lanes, **smart seam** marks where the
-[[sim:seam|3D and transient results are joined]].
+## The six configurations (slowest to fastest)
+- **All 3D**: 3D everywhere. The most exact, very slow at high frequencies. Good for subwoofers.
+- **Transient**: 3D in the bass, then the [[eng:fdtd|transient solver]] for the whole cabinet up to Stop: box resonances, ports, slots, diffraction and damping, plus 3D pictures and the [[graph:movie|Sound in motion]] movie. Minutes on an NVIDIA GPU, much longer on a CPU or a Mac.
+- **Full detail**: 3D, then the [[eng:line|1D network]] inside the box and [[eng:bem|BEM radiation]] from the cabinet shape.
+- **Ports & lines**: 3D, then the 1D network for ports and lines plus the [[eng:piston|baffled piston]].
+- **Fast**: 3D, then the baffled piston. The everyday choice.
+- **Instant**: no 3D: the 1D network and the baffled piston. A second or two.
 
-## The configurations (tiles)
-- **Instant**: no 3D: the [[eng:line|1D network]] and the [[eng:piston|baffled piston]]. A second or two.
-- **Fast**: [[eng:fem|3D]] in the bass, then the baffled piston.
-- **Ports & lines**: 3D, then the 1D network for ports and lines plus the piston.
-- **Full detail**: 3D, the 1D network and [[eng:bem|BEM radiation]] from the cabinet shape.
-- **Transient**: 3D in the bass, then the [[eng:fdtd|transient solver]] for the whole cabinet, up to the top or up
-  to a frequency you choose (the piston above it).
-- **All 3D**: 3D everywhere. The reference; very slow at high frequencies.
-
-Each tile shows its best plan for your time budget: the estimated time on this computer and the
-[[sim:fidelity|fidelity]]. **Recommended** marks the explorer's choice.
-
-## Below the diagram
-The bars show how well the plan covers each piece of physics for this design, and the big number is its fidelity.
-**Engine settings ▸** has the 3D solver's options (outside air, wall losses, snapshots, box resonances) and the
-transient solver's (window, cubes, resonance continuation, dispersion correction, damping, 3D fields, time movie).
+Under the drop-down, the dots show the speed (more pink = faster) and the lines below say which method covers which
+frequencies for this design. **More options** has the 3D solver's details (outside air, wall losses, snapshots, box
+resonances).
 """)
-related("panel:solvers", "sim:explorer", "eng:fem", "eng:fdtd", "eng:line", "eng:bem", "eng:piston", "eng:instant",
-        "sim:seam", "sim:fidelity", "eng:modes")
+related("panel:solvers", "eng:fem", "eng:fdtd", "eng:line", "eng:bem", "eng:piston", "eng:instant", "sim:seam",
+        "eng:modes")
 
 add("eng:fem", "The full 3D simulation: exact for everything the mesh resolves, slow at high frequencies.", """
 The 3D finite-element method divides the air inside and around the cabinet into small tetrahedra and solves the
@@ -62,7 +46,7 @@ wave equation at each frequency, with the drivers' electrical and mechanical beh
 lining and fill are included. It is the reference the other engines are validated against.
 
 Its cost grows steeply with frequency: the cells must be a fraction of a wavelength, so twice the frequency means
-about eight times the cells. That is why the plan uses it in the bass and midrange and hands over above.
+about eight times the cells. That is why the configurations use it in the bass and midrange and hands over above.
 """)
 related("eng:fem", "panel:solvers", "eng:exterior", "mesh:quality")
 
@@ -92,20 +76,15 @@ damping material. It also produces **3D pressure fields** for the animation and 
   agrees with the 3D solver to 0.16 dB (median); a lining test against a fully meshed foam layer is the most
   faithful of all models.
 
-## Settings (Engine settings ▸ Transient solver)
-- **Window**: how long each pulse is followed (Fast 10 ms, Standard 15 ms, Sharp 30 ms). With continuation on, Fast
-  is usually enough.
-- **Cubes**: automatic gives 9.5 cubes per wavelength at the top; Draft is about 3x faster, Fine about 2.5x slower.
-- **Transient up to**: stop the transient solver below the top and use the piston above it; 6 kHz instead of
-  20 kHz is about 15x faster.
+Its settings are automatic: 9.5 cubes per wavelength at Stop, a 15 ms window, damping, 3D fields and the time movie
+all on. To make it faster, lower Stop.
 
 ## Where it runs
 On an NVIDIA GPU it covers a bookshelf speaker to 18 kHz in about 4 minutes. Without one (every Mac, PCs without
-NVIDIA) it runs on all CPU cores with compiled kernels, about 5-10x slower than a GPU: practical up to a few kHz. The
-plan explorer estimates the time for this computer, fades plans that would take too long, and you can still choose
-them. Compression drivers are not supported yet.
+NVIDIA) it runs on all CPU cores with compiled kernels, about 5-10x slower than a GPU: practical up to a few kHz. This
+simulation shows the estimated time for this computer before you run. Compression drivers are not supported yet.
 """)
-related("eng:fdtd", "panel:solvers", "sim:explorer", "sim:seam", "graph:movie", "graph:field", "damp:panel")
+related("eng:fdtd", "panel:solvers", "sim:seam", "graph:movie", "graph:field", "damp:panel")
 
 add("eng:instant", "1D network plus baffled piston over the whole range: a second or two, no 3D.", """
 Instant skips the 3D simulation entirely. The box, ports and lines become a network of one-dimensional ducts with
@@ -117,45 +96,6 @@ Use it while sketching a design, then run a 3D plan for the real answer. Wizard 
 chambers and ports).
 """)
 related("eng:instant", "panel:solvers", "eng:line", "eng:piston")
-
-add("sim:explorer", "Every plan by run time and fidelity; drag the budget line, click a dot to use that plan.", """
-## Reading the chart
-Each dot is one plan: a configuration with particular hand-over frequencies (for the transient solver also its top
-frequency and window). Left to right is the estimated run time **on this computer** (logarithmic: each step is
-several times longer), bottom to top the [[sim:fidelity|fidelity]]. Colours match the configuration tiles.
-
-The **dashed line** joins the best plans: for each amount of time, nothing beats them. Plans below the line are
-dominated: another plan is both faster and more faithful. The **ring** is your current plan, the **star** the
-recommendation. Faded dots would take too long or need too much memory here; you can still choose them.
-
-## The budget
-Drag the dotted pink line to the longest you are willing to wait. The recommendation is the most faithful plan
-within it (a point of fidelity is not worth doubling the time). **Use the recommended plan** applies it; clicking
-any dot applies that plan.
-
-## Where the times come from
-The 3D solver's time is scaled from the mesh measured for this design; the transient solver's from its cube count
-and steps. Both learn from your finished runs, so the estimates sharpen as you use SimCaste.
-""")
-related("sim:explorer", "sim:fidelity", "panel:solvers", "eng:fdtd", "sim:estimate")
-
-add("sim:fidelity", "How completely a plan captures the physics that matters for this design (0-100).", """
-The fidelity score weighs seven pieces of physics by how much they matter for **this** design and **where** in the
-frequency range they matter:
-
-- **Box resonances** (up to a few kHz), **Ports & lines** (only when the design has them), **Cabinet shape & edges**
-  (baffle step and diffraction, from the midrange up), **Slots & odd shapes** (imported CAD and drivers behind
-  panels), **Damping material** (only when there is lining or fill), **Directivity** (above about 1 kHz) and **3D
-  pictures**.
-
-Each engine has a quality for each of them, taken from SimCaste's validation runs (for example the transient solver
-is within a few tenths of a dB of the 3D solver on box and port behaviour, the baffled piston knows nothing about the
-inside of the box). The score is the weighted average over the frequency range: 100 = everything as the full 3D
-solver would see it.
-
-It ranks plans; it is not a promise of a particular error in dB.
-""")
-related("sim:fidelity", "sim:explorer", "panel:solvers")
 
 add("sim:seam", "The 3D and transient results are joined where they agree best, and the agreement is reported.", """
 The transient solver produces every frequency of its band from one run, so it can start well below the 3D hand-over
@@ -183,10 +123,11 @@ moves until the sound has left the cabinet behind.
 
 ## Controls
 **Driver** picks whose pulse to watch, **Plane** and the slider place the section, **Time** scrubs (the label says
-how far sound has travelled), Play/Pause and speed. Colours use a square-root scale so faint reflections stay visible
-next to the strong wave at the cone; pink and blue are compression and suction, black is the undisturbed air.
+how far sound has travelled), Play/Pause and speed. Colours are compressed so faint reflections stay visible next to
+the strong wave at the cone; pink and blue are compression and suction, black is the undisturbed air. The movie
+shows sound up to the frequency its frame can draw (shown top right).
 
-Switch it on in Simulate ▸ Engine settings ▸ Transient solver ▸ Time movie (on by default).
+Every run with the Transient configuration makes it.
 """)
 related("graph:movie", "eng:fdtd", "graph:field")
 
@@ -195,7 +136,6 @@ import re as _re  # noqa: E402
 
 from . import DEEP as _DEEP  # noqa: E402
 
-for _k in ("panel:solvers", "eng:fem", "eng:fdtd", "eng:instant", "sim:explorer", "sim:fidelity", "sim:seam",
-           "graph:movie"):
+for _k in ("panel:solvers", "eng:fem", "eng:fdtd", "eng:instant", "sim:seam", "graph:movie"):
     if _k in _DEEP:
         _DEEP[_k] = _re.sub(r"\n {2,}(?=\S)", " ", _DEEP[_k])

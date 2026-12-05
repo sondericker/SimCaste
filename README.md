@@ -33,19 +33,17 @@ Center, from "what is a decibel" to how the solvers work.
 ## Solvers
 
 The full 3D simulation is exact but its cost grows steeply with frequency, so you pick a configuration and the
-frequencies where faster solvers take over. The **simulation plan** on the Simulate page does this visually: tiles for
-each configuration, a band diagram of which engine covers which frequencies (drag the hand-overs), a fidelity score
-with the physics each plan captures, and a **plan explorer** that charts every sensible plan by run time and fidelity
-on *this* computer and recommends the best one for the time you are willing to wait.
+frequency where faster solvers take over (the **3D limit**). The Simulate page offers six configurations in one
+drop-down, slowest and most complete first:
 
 | Configuration | Up to the hand-over | Above it |
 |---|---|---|
-| **Instant** (1D network / baffled piston) | (no 3D) | the box, ports and lines as a 1D network, each cone a piston on its baffle: seconds |
-| **Fast** (3D FEM / baffled piston) | 3D FEM | each cone as a piston on its baffle, with edge diffraction |
-| **Ports & lines** (3D FEM / 1D duct network / baffled piston) | 3D FEM | 1D duct network inside the box (ports, lines, standing waves) + piston |
-| **Full detail** (3D FEM / 1D duct network / BEM / baffled piston) | 3D FEM | 1D network + boundary-element radiation from the real cabinet shape |
 | **All 3D** (3D FEM over the full band) | 3D FEM everywhere | |
-| **Transient** (3D FEM / FDTD to the top) | 3D FEM | time-domain FDTD of the whole cabinet (box resonances, ports, slots, diffraction, damping), optionally handing over to the piston above a chosen frequency; NVIDIA GPU, or compiled multi-core CPU kernels (every Mac) |
+| **Transient** (3D FEM / FDTD to the top) | 3D FEM | time-domain FDTD of the whole cabinet (box resonances, ports, slots, diffraction, damping); NVIDIA GPU, or compiled multi-core CPU kernels (every Mac) |
+| **Full detail** (3D FEM / 1D duct network / BEM / baffled piston) | 3D FEM | 1D network + boundary-element radiation from the real cabinet shape |
+| **Ports & lines** (3D FEM / 1D duct network / baffled piston) | 3D FEM | 1D duct network inside the box (ports, lines, standing waves) + piston |
+| **Fast** (3D FEM / baffled piston) | 3D FEM | each cone as a piston on its baffle, with edge diffraction |
+| **Instant** (1D network / baffled piston) | (no 3D) | the box, ports and lines as a 1D network, each cone a piston on its baffle: seconds |
 
 Under the hood:
 

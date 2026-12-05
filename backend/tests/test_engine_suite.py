@@ -1,5 +1,5 @@
 """The advanced engine suite: resonance continuation, dispersion correction, porous cubes, compiled CPU kernels,
-displaced-air lining correction, smart seam, the Instant preset and the simulation-plan explorer."""
+displaced-air lining correction, smart seam and the Instant preset."""
 import numpy as np
 import pytest
 
@@ -160,24 +160,3 @@ def test_instant_preset_runs_without_a_3d_sweep():
     assert time.time() - t < 60
     res = SweepResult.load(doc.results_dir(rec.id))
     assert len(res.freqs) > 20 and np.all(np.isfinite(np.abs(res.H)))
-
-
-def test_plans_rank_practical_and_respect_the_budget():
-    from speakersim.drivers import DriverLibrary
-    from speakersim.project import simplan as SP
-    doc = _example("ported_12")
-    mach = {"os": "Darwin", "mac": True, "gpu": False, "gpu_name": "", "gpu_mem_gb": 0.0, "gpu_reason": "no GPU",
-            "cpu_threads": 8, "cpu_compiled": True, "ram_gb": 16.0, "fdtd_rate": 0.5e9}
-    plans = SP.candidates(doc.project, DriverLibrary(), mach=mach)
-    assert plans and all(0 <= p.score <= 100 and p.seconds > 0 for p in plans)
-    presets = {p.preset for p in plans}
-    assert {"instant", "fast", "fdtd"} <= presets
-    front = SP.pareto(plans)
-    assert front and all(p.practical for p in front)
-    quick = SP.recommend(plans, 30.0)
-    slow = SP.recommend(plans, 3 * 3600.0)
-    assert quick is not None and slow is not None and slow.score >= quick.score
-    # on a Mac without NVIDIA the transient plans run on the CPU and say so
-    assert all(p.where == "CPU" for p in plans if p.preset == "fdtd")
-    SP.apply(doc.project, slow)
-    assert doc.project.sweep.engines["preset"] == slow.preset
