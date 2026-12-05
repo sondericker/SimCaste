@@ -425,7 +425,7 @@ deep("mesh:f_max", """
 The highest frequency the mesh is built to handle. The element size is chosen so waves at this frequency are drawn by enough points.
 
 ## How it is set
-Automatically: SimCaste builds the mesh for the top of the **3D** range, that is the [[sweep:fem_fmax|3D solver switchover]] (or the end of the sweep if that is lower). The fast analytic model above the switchover needs no mesh. [[mesh:quality|Mesh quality]] decides how fine the mesh is at that frequency.
+Automatically: SimCaste builds the mesh for the top of the **3D** range, that is the [[sweep:fem_fmax|3D limit]] (or the end of the sweep if that is lower). The faster methods above it need no tetrahedral mesh. The [[mesh:quality|3D mesh]] setting decides how fine the mesh is at that frequency.
 
 ## The cost
 Wavelength shrinks as frequency rises, so elements must shrink too. In 3D, doubling f max means elements half the size, which is about 8 times as many elements and much longer solves. Simulate only as high as you need: for a subwoofer 200-300 Hz is plenty; for a midrange, a little above its crossover.

@@ -47,7 +47,7 @@ add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; re
 Builds the mesh, solves the coupled driver and air model at every frequency, and stores the results as a run in the project.
 
 ## What to expect
-Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress shows in the Log. When finished, Simulate ▸ Results opens and the Show pressure bar becomes available in Design.
+Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress and the solver console show on the Simulate page. When finished, Simulate ▸ Analyze results opens and the Show pressure bar becomes available in Design.
 """)
 add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the cancelled run is kept.")
 add("act:explain", "Explains whatever you last clicked or focused (F1). Flashes when an explanation exists.", """

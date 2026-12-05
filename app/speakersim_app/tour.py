@@ -44,7 +44,7 @@ PAGES = [
      "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
     ("topbar", "STEP 3 · SIMULATE", "Open Simulate and press Run",
      "<b>Design → Simulate → Measure</b> (top right). The crossover is part of the design: select "
-     "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, check the "
+     "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, pick a <b>Solver</b>, check the "
      "estimated size and time, choose CPU or GPU and press <b>Run simulation</b> (F5). The console shows every "
      "step; simple enclosures take seconds, big folded designs a minute or two."),
     ("analysis", "STEP 4 · ANALYSE", "Dive into the results",

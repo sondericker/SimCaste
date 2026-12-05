@@ -15,7 +15,7 @@ NEW = [
     ("xo:crossover", "Crossover", "Splits the music into a low part for the woofers and a high part for the tweeter."),
     ("xo:drivers", "Channel drivers", "Which drivers belong to this crossover channel."),
     ("xo:wiring", "Channel wiring", "How the drivers in one channel connect: parallel or series."),
-    ("sweep:fem_fmax", "3D FEM solver up to", "The highest frequency the full 3D simulation covers. Faster solvers take over above it (Solvers card)."),
+    ("sweep:fem_fmax", "3D limit", "The highest frequency the full 3D simulation covers. A faster method, set by the Solver choice, takes over above it."),
 ]
 for key, title, plain in NEW:
     if key not in T:
@@ -163,27 +163,30 @@ With more than one driver in a channel, this sets how they connect to that ampli
 
 The impedance graph shows the channel's total as a thicker line: that is what the amplifier has to drive.
 """),
-    "sweep:fem_fmax": ("Highest frequency for the full 3D solver; faster solvers (1D model, BEM, baffled piston) cover the rest.", """
+    "sweep:fem_fmax": ("Highest frequency for the full 3D solver; the chosen Solver covers the rest.", """
 ## In plain words
 The full 3D simulation (FEM) is very accurate, but the work grows roughly with the **cube of the frequency**: doubling the top frequency means about 8× the mesh and time. Running a tweeter's range to 20 kHz in 3D can take hours and lots of memory.
 
 So SimCaste is a **hybrid**:
-- **Below the cut-over**, the full 3D solver does the work. It captures everything: box modes, ports, lines, the room.
-- **Above it**, each driver is modelled as a **piston on its baffle**, plus **edge diffraction** from the box outline (the baffle step and the familiar ripples), the drivers' radiation loading, and coupling between drivers. That takes seconds.
-- Around the cut-over the two are **blended smoothly**.
+- **Below the 3D limit**, the full 3D solver does the work. It captures everything: box modes, ports, lines, the room.
+- **Above it**, the method depends on the [[panel:solvers|Solver]]: each cone as a **piston on its baffle** with **edge diffraction** (Fast), plus the 1D network for ports and lines (Ports & lines), plus BEM radiation (Full detail), or the transient solver for the whole cabinet (Transient).
+- Around the 3D limit the two are **blended smoothly**.
+
+All 3D ignores the 3D limit (3D everywhere) and Instant ignores it too (no 3D at all), so the field is greyed out for those two.
 
 ## Choosing a value
 - **Automatic** (default): chosen from the box type, leaning fast. **250 Hz** for sealed and ported boxes (nearly everything they do happens below it), **400 Hz** for bandpass, **500 Hz** for transmission lines and para-flex (their line resonances sit in the low midrange, and only the 3D solver sees them).
 - **1000 Hz**: also the upper bass and the box's higher internal resonances and port pipe resonances. Roughly 8× the time of 500 Hz and 60× the time of 250 Hz.
-- Above the cut-over the box's insides, the port and line output, and box damping are not included: if a curve looks suspiciously smooth up there, that's why.
 - **2000 Hz**: 3D through a typical 2 kHz crossover. Roughly 8-10× the time and memory.
 - **Higher (4-8 kHz)**: slower again, and needs a lot of memory for big boxes.
-- **0 = everything**: 3D all the way to the top of the sweep. Accurate but long: the "long painful sim".
+- **Everything in 3D**: choose the **All 3D** solver. Accurate but long: the "long painful sim".
+
+With **Fast**, the box's insides, the port and line output and box damping are not included above the 3D limit: if a curve looks suspiciously smooth up there, that's why. Ports & lines and Transient keep them.
 
 Set the default for new projects in **Settings…**; change it per project on the **Simulate** page.
 
-## What the analytic part leaves out
-Above the cut-over it ignores the box's other faces, internal resonances and port output. These matter mostly in the bass, where the 3D solver is used.
+## What the faster methods leave out
+The baffled piston ignores the box's other faces, internal resonances and port output; the 1D network adds ports and lines but not standing waves across a chamber; the transient solver includes all of it. These things matter mostly in the bass, where the 3D solver is used.
 """),
 }
 for key, (tip, body) in PAGES.items():

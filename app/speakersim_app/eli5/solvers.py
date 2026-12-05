@@ -1,4 +1,4 @@
-"""Teaching pages for the Solvers card (Simulate page) and the Box resonances graph."""
+"""Teaching pages for the solver engines (outside air, 1D network, BEM, piston, box resonances). The panel:solvers page itself lives in engines.py."""
 from ..explain_kb import T, _t
 from . import add, img, related
 
@@ -20,41 +20,6 @@ for key, title, plain, why in (
 ):
     if key not in T:
         _t(key, title, plain, why, "")
-
-add("panel:solvers", "Pick a solver configuration, then where the fast solver takes over (Fast solver from).", """
-A loudspeaker simulation has two jobs: what happens to the air **inside** the box (ports, lines, chambers, standing
-waves), and how the sound gets **outside** to you (radiation, diffraction, directivity). The full 3D simulation does
-both exactly, but its cost climbs steeply with frequency: twice the frequency is about eight times the work. So you
-choose a configuration and the frequency where SimCaste hands over to faster solvers (**Fast solver from**). The line
-under the settings says who covers which frequencies.
-
-## The configurations
-- **Fast (recommended)**: the full 3D simulation, then each cone as a [[eng:piston|piston on its baffle]]. Quick and
-  clean. Above the hand-over it ignores what happens inside the box, so the response there is smooth.
-- **Ports & lines**: adds the [[eng:line|1D box & line model]] above the hand-over: port pipe resonances, line
-  output and the box's front-to-back standing wave stay in the results. Practically no extra time.
-- **Full detail**: also [[eng:bem|BEM radiation]] from the real cabinet shape (every face and edge). Slower.
-- **All 3D**: the full 3D simulation over the whole range. The most exact; slow at high frequencies.
-
-Bandpass and para-flex designs always use the 1D model above the hand-over (the driver is inside the box, so all sound
-leaves through the port or mouth).
-
-## Peaks and dips above the hand-over
-With **Ports & lines** or **Full detail** you may see narrow dip-and-peak pairs, for example around 500 Hz and 1 kHz.
-They are real: a port is also a pipe with its own resonances (at about 343 / (2 × port length) Hz and multiples), and
-a box has front-to-back standing waves. A full 3D check on a ported example shows the same peaks within 1-2 dB.
-Lining and fill ([[damp:panel|Box damping]]) tame them, in the box and in the simulation. **Fast** does not show them
-because it ignores the inside of the box up there.
-
-## Other settings
-- **Find the box's resonances**: [[eng:modes|eigenmodes]] from the 3D model, shown in Analyze results.
-- **More options ▸ Outside air**: how the 3D model ends ([[eng:exterior|exact boundary]] by default).
-
-> **Try this:** run once with Fast, once with Ports & lines, and compare the runs. Where they differ, the inside of the
-> box is at work.
-""")
-related("panel:solvers", "sweep:fem_fmax", "eng:exterior", "eng:line", "eng:bem", "eng:piston", "eng:modes",
-        "sim:estimate")
 
 add("eng:exterior", "How the 3D model ends. Automatic = the exact boundary: the least air to calculate, fastest.", """
 The 3D simulation calculates the air inside the box and a ball of air around it. Sound leaving that ball must not
@@ -109,7 +74,7 @@ real position of a rear port. It matters most for narrow or deep cabinets, rear 
 
 ## Cost and limit
 The surface is divided into small triangles, about 7 per wavelength, so the work grows quickly with frequency. Each
-cabinet therefore has a top frequency (shown on the card); above it the baffled piston takes over. Expect a few
+cabinet therefore has a top frequency (shown under the Solver drop-down); above it the baffled piston takes over. Expect a few
 seconds per frequency near the top.
 """)
 related("eng:bem", "panel:solvers", "eng:piston", "graph:hmap")
@@ -119,7 +84,7 @@ Each cone is treated as a flat circular piston in its baffle. Its beaming (narro
 frequencies) is exact for a piston, and sound bending around the baffle's edges adds the baffle step and the familiar
 diffraction ripple. With the 1D model on, port and mouth output is added the same way.
 
-Its "up to" value is the end of the whole sweep.
+It covers everything up to Stop.
 
 It ignores the cabinet's other faces and anything inside the box, which matter mostly at lower frequencies where the
 3D model, the 1D model or the BEM are in charge.
@@ -162,7 +127,7 @@ runs ("across the height", "across the width and depth").
   speed between the pressure maxima for fill).
 - A brace or a different box proportion moves the resonances; compare runs to see them move.
 
-Switch it on in Simulate ▸ Solvers ▸ Box resonances.
+Switch it on in Simulate ▸ More options ▸ Find the box's resonances.
 """)
 related("graph:modes", "eng:modes", "graph:field", "damp:panel", "graph:spl")
 
@@ -171,6 +136,6 @@ import re as _re  # noqa: E402
 
 from . import DEEP as _DEEP  # noqa: E402
 
-for _k in ("panel:solvers", "eng:exterior", "eng:line", "eng:bem", "eng:piston", "eng:modes", "graph:modes"):
+for _k in ("eng:exterior", "eng:line", "eng:bem", "eng:piston", "eng:modes", "graph:modes"):
     if _k in _DEEP:
         _DEEP[_k] = _re.sub(r"\n {2,}(?=\S)", " ", _DEEP[_k])

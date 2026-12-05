@@ -413,8 +413,8 @@ for key, tip, text in (
      "## What it is\nVirtual microphones and flow meters placed in the air: disc probes in ports and mouths measure volume flow and air speed; point probes record pressure; line probes record pressure along a channel.\n\n## Why you should care\nWithout a probe in a port, SimCaste can't report port air speed or port noise limits. Wizard boxes add probes automatically; imported models need you to mark each opening (and optionally trace lines)."),
     ("setup:placement", "Room boundaries for the simulation: free space, floor, floor + wall, or corner, with distances.",
      "## What it is\nRigid planes (floor, back wall, side wall) added to the far-field calculation by the image method.\n\n## Why you should care\nReal speakers sit on floors and near walls; each boundary adds bass and creates interference dips. Comparing presets shows how placement changes the bass you will actually hear."),
-    ("setup:simulation", "Simulation settings live on the Simulate page: frequencies, switchover and mesh quality.",
-     "## Where they are\nOn the [[panel:simulate|Simulate page]] (the step between Design and Analyze): the frequency range, where the 3D solver hands over to the fast model, points per octave, mesh quality and more.\n\n## Why you should care\nThey decide what is calculated and how long it takes. The Simulate page shows the size and estimated time before you run."),
+    ("setup:simulation", "Simulation settings live on the Simulate page: frequencies, 3D limit, 3D mesh and solver.",
+     "## Where they are\nOn the [[panel:simulate|Simulate page]] (the step between Design and Analyze): the frequency range, the 3D limit (where the full 3D simulation hands over to a faster method), points per octave, the 3D mesh and the solver.\n\n## Why you should care\nThey decide what is calculated and how long it takes. The Simulate page shows the size and estimated time before you run."),
     ("setup:preflight", "The final check before running. Red items block the run; yellow ones are warnings.",
      "## What it is\nAn automatic list of problems: missing drivers, unknown driver ids, probes outside the air, and so on.\n\n## Why you should care\nIt catches mistakes before you wait minutes for a simulation that can't be right."),
 ):
@@ -428,7 +428,7 @@ SimCaste fills the air with small tetrahedra (the mesh) and solves the wave equa
 ## Why you should care
 Too coarse and high-frequency results become wrong (resonances shift, wiggles appear). Too fine and solves take long. The presets are tuned for good accuracy; use Fine to confirm a result you will build from.
 """)
-add("mesh:f_max", "Highest frequency the mesh is built for. Must be at least the sweep's top frequency.", """
+add("mesh:f_max", "Highest frequency the 3D mesh is built for: the 3D limit, or Stop if that is lower.", """
 ## What it is
 The frequency the mesh element size is designed for.
 

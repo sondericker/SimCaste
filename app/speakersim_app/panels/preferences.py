@@ -113,8 +113,8 @@ class PreferencesDialog(QDialog):
         self.cut.setValue(float(s0.value("sim/fem_fmax", DEFAULT_FEM_FMAX)))
         self.cut.setEnabled(not self.auto_cut.isChecked())
         self.auto_cut.toggled.connect(lambda on: self.cut.setEnabled(not on))
-        self.cut.setToolTip("Above this the fast analytic model takes over")
-        form.addRow("3D FEM solver up to", self.cut)
+        self.cut.setToolTip("Full 3D below this, the chosen solver above")
+        form.addRow("3D limit", self.cut)
         v.addLayout(form)
         anote = QLabel("Automatic: sealed and ported boxes 250 Hz (nearly everything they do is below it); "
                        "bandpass 400 Hz; transmission lines and para-flex 500 Hz (their line resonances sit in the "
@@ -123,12 +123,13 @@ class PreferencesDialog(QDialog):
         v.addWidget(anote)
         v.addSpacing(6)
         note = QLabel(
-            "SimCaste is a hybrid solver. Below this frequency the full 3D (FEM) simulation is used: it captures "
-            "the box, port, line and room exactly. Above it, faster solvers take over (the 1D box & line model "
-            "inside the box; BEM or a baffled piston for the sound outside), blended smoothly across the cut-over. "
-            "Choose them per project on the Simulate page's Solvers card.\n\n"
-            "Raise it, or set it to 0 for “everything”, to run the 3D solver higher. It is more accurate "
-            "but the run time and memory grow roughly with the frequency cubed: a 20 kHz 3D run can take hours.")
+            "SimCaste is a hybrid solver. Below the 3D limit the full 3D (FEM) simulation is used: it captures "
+            "the box, port, line and room exactly. Above it, the Solver chosen on the Simulate page takes over "
+            "(baffled piston, 1D box & line model, BEM radiation or the transient solver), blended smoothly."
+            "\n\n"
+            "Raise it to run the 3D solver higher (or choose the All 3D solver for 3D everywhere). It is more "
+            "accurate but the run time and memory grow roughly with the frequency cubed: a 20 kHz 3D run can take "
+            "hours.")
         note.setWordWrap(True); note.setStyleSheet(f"color:{theme.current().text_dim}")
         v.addWidget(note)
         # ---- NVIDIA GPU (optional installer component)

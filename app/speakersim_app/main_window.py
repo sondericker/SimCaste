@@ -1319,9 +1319,9 @@ class MainWindow(QMainWindow):
         what = f"These {runs} simulations are" if runs > 1 else "This simulation is"
         cut = float(getattr(self.doc.project.sweep, "fem_fmax", 0) or 0)
         now = f"{cut:.0f} Hz" if cut else "everything"
-        tips = [f"lower <b>3D FEM solver up to</b> (now {now}). The time grows roughly with its cube: halving it makes "
+        tips = [f"lower the <b>3D limit</b> (now {now}). The time grows roughly with its cube: halving it makes "
                 "the run about 8 times faster",
-                "choose a coarser <b>Mesh quality</b>", "use fewer <b>points per octave</b>"]
+                "choose a coarser <b>3D mesh</b>", "use fewer <b>points per octave</b>", "choose a faster <b>Solver</b>"]
         if runs > 1:
             tips.append("sweep fewer values")
         box = QMessageBox(QMessageBox.Warning, "Long simulation",

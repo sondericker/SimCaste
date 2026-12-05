@@ -6,7 +6,7 @@ from . import add, img, related
 
 NEW = [
     # key, title, plain words
-    ("view:layout", "Graph layout", "How many graph tiles Simulate ▸ Results shows at once, and how they are arranged."),
+    ("view:layout", "Graph layout", "How many graph tiles Simulate ▸ Analyze results shows at once, and how they are arranged."),
     ("view:preset", "Graph presets", "Ready-made sets of graphs for a common question: overview, directivity, ports and limits, time domain and more."),
     ("view:run", "Run selector", "Which simulation run is the main one shown in every graph."),
     ("view:compare", "Compare with", "Other runs to overlay on the main run, so you can see what a change did."),
@@ -447,4 +447,6 @@ mesh, the bigger the gain.
 - If the card runs out of memory on a very large mesh, SimCaste finishes the run on the CPU automatically and
   says so in the console.
 - macOS and computers without an NVIDIA card simply use the CPU.
+- The switch is for the 3D solver. The [[eng:fdtd|transient solver]] always uses an NVIDIA card when one is
+  available (about 10x faster than all CPU cores together) and the CPU otherwise.
 """)

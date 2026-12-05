@@ -31,14 +31,14 @@ record pressure inside.</li>
 </ul>
 
 <h3 style="color:{accent}">3 · Simulate</h3>
-<p>Click <b>Simulate</b> at the top right. Set the frequency range (or press <b>Reset to suggested</b>), check the
-estimated size and time, choose CPU or GPU, and press <b>Run simulation</b> (F5). The progress bar and the console show
-what the solver is doing; when it finishes the run is added to the <b>Runs</b> list and <b>Results</b> opens on it. For
-speakers with more than one driver, set up the crossover first: select <b>Crossover</b> in the project tree (Design).</p>
+<p>Click <b>Simulate</b> at the top right. Set the frequency range and 3D limit (or press <b>Suggested</b>), pick a
+<b>Solver</b> (Fast is the everyday choice), check the estimated size and time, and press <b>Run simulation</b> (F5). The progress bar and the console show
+what the solver is doing; when it finishes the run is added to the <b>Runs</b> list and <b>Analyze results</b> opens on it. For
+speakers with more than one driver, set up the crossover first: select <b>Filters &amp; crossover</b> in the project tree (Design).</p>
 
 <h3 style="color:{accent}">4 · Analyse</h3>
 <ul>
-<li><b>Simulate ▸ Results</b> has more than 35 graph types: response, phase, group delay, spinorama, polar maps,
+<li><b>Simulate ▸ Analyze results</b> has more than 35 graph types: response, phase, group delay, spinorama, polar maps,
 balloon, impedance, excursion, port air speed, maximum SPL, impulse, step, waterfall, 3D pressure field and more.</li>
 <li>Tools on every graph: hover cursor (linked across graphs), <b>A|B</b> cursors with differences, <b>Peaks</b>
 (with Q), <b>Band</b> statistics (mean, ripple, slope), <b>Ref</b> line, markers (double-click), zoom (drag a box).</li>

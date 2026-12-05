@@ -239,7 +239,7 @@ class FEMModel:
                 if self.ndofs > self.CPU_FALLBACK_MAX:
                     raise RuntimeError(
                         f"The GPU solver failed ({type(e).__name__}: {e}) and this {self.ndofs:,}-unknown simulation "
-                        "is too big to finish safely on the CPU. Lower '3D solver up to' or the mesh quality on the "
+                        "is too big to finish safely on the CPU. Lower the 3D limit or choose a coarser 3D mesh on the "
                         "Simulate page and run it again.") from e
                 logging.getLogger("speakersim.solver").warning(
                     "GPU factorisation failed (%s: %s); continuing on the CPU", type(e).__name__, e)

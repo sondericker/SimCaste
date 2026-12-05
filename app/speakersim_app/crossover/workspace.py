@@ -4,7 +4,7 @@ Templates give a starting point (active DSP filters or passive networks synthesi
 Every value can then be adjusted: filter types and frequencies, levels, delay and polarity, or each part of a passive
 network. The graphs update instantly, from the instant box model or from a finished 3D simulation.
 
-Edits go to project.crossover, the same crossover Simulate ▸ Results and the 3D field use.
+Edits go to project.crossover, the same crossover Simulate ▸ Analyze results and the 3D field use.
 """
 from __future__ import annotations
 

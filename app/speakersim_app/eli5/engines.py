@@ -35,9 +35,25 @@ faster method above it, blended where they meet. You only pick the configuration
 
 Under the drop-down, the dots show the speed (more pink = faster) and the lines below say which method covers which
 frequencies for this design. **More options** has the 3D solver's details (outside air, wall losses, snapshots, box
-resonances).
+resonances). Bandpass and para-flex designs always use the 1D network above the 3D limit (the driver is inside the
+box, so all sound leaves through the port or mouth).
+
+## Which one?
+Start with **Fast**. Use **Ports & lines** for ported boxes, lines and para-flex designs, **Transient** when you want
+the whole cabinet right up to the treble (and the 3D pictures and movie there), **All 3D** for subwoofers and short
+ranges, **Instant** while sketching.
+
+## Peaks and dips above the 3D limit
+With **Ports & lines**, **Full detail** or **Transient** you may see narrow dip-and-peak pairs, for example around
+500 Hz and 1 kHz. They are real: a port is also a pipe with its own resonances (at about 343 / (2 × port length) Hz
+and multiples), and a box has front-to-back standing waves. A full 3D check on a ported example shows the same peaks
+within 1-2 dB. Lining and fill ([[damp:panel|Box damping]]) tame them, in the box and in the simulation. **Fast**
+does not show them because it ignores the inside of the box above the 3D limit.
+
+> **Try this:** run once with Fast, once with Ports & lines, and compare the runs. Where they differ, the inside of
+> the box is at work.
 """)
-related("panel:solvers", "eng:fem", "eng:fdtd", "eng:line", "eng:bem", "eng:piston", "eng:instant", "sim:seam",
+related("panel:solvers", "sweep:fem_fmax", "eng:fem", "eng:fdtd", "eng:line", "eng:bem", "eng:piston", "eng:instant", "sim:seam",
         "eng:modes")
 
 add("eng:fem", "The full 3D simulation: exact for everything the mesh resolves, slow at high frequencies.", """
@@ -46,14 +62,14 @@ wave equation at each frequency, with the drivers' electrical and mechanical beh
 lining and fill are included. It is the reference the other engines are validated against.
 
 Its cost grows steeply with frequency: the cells must be a fraction of a wavelength, so twice the frequency means
-about eight times the cells. That is why the configurations use it in the bass and midrange and hands over above.
+about eight times the cells. That is why the configurations use it in the bass and midrange, up to the 3D limit, and hand over above.
 """)
 related("eng:fem", "panel:solvers", "eng:exterior", "mesh:quality")
 
 add("eng:fdtd", "Time-domain simulation of the whole cabinet on cubes, on an NVIDIA GPU or the CPU.", """
 ## How it works
 The cabinet and the air around it become millions of small cubes (2 mm for 18 kHz). Each cone gives one short
-push; the solver steps the pressure and air velocity forward in time, a few million times per second of sound, and
+push; the solver steps the pressure and air velocity forward in time, about 300,000 times per second of sound, and
 records what arrives at the listening positions and at a closed surface around the cabinet. A Fourier transform
 turns that one run into every frequency at once, and the surface gives the far field in every direction.
 
@@ -73,15 +89,15 @@ damping material. It also produces **3D pressure fields** for the animation and 
   where they belong (about 0.5 % at the top).
 - **Porous damping in the time domain.** Lining and fill become cubes of a lossy fluid whose density, flow
   resistance and stiffness are fitted to the same porous model the 3D solver uses, over the transient band. Fill
-  agrees with the 3D solver to 0.16 dB (median); a lining test against a fully meshed foam layer is the most
-  faithful of all models.
+  agrees with the 3D solver to 0.16 dB (median). Against a reference with the foam layer fully meshed, the
+  transient solver's lining came closest of all the models.
 
 Its settings are automatic: 9.5 cubes per wavelength at Stop, a 15 ms window, damping, 3D fields and the time movie
 all on. To make it faster, lower Stop.
 
 ## Where it runs
 On an NVIDIA GPU it covers a bookshelf speaker to 18 kHz in about 4 minutes. Without one (every Mac, PCs without
-NVIDIA) it runs on all CPU cores with compiled kernels, about 5-10x slower than a GPU: practical up to a few kHz. This
+NVIDIA) it runs on all CPU cores with compiled kernels, about 10x slower than a GPU: practical up to a few kHz. This
 simulation shows the estimated time for this computer before you run. Compression drivers are not supported yet.
 """)
 related("eng:fdtd", "panel:solvers", "sim:seam", "graph:movie", "graph:field", "damp:panel")
@@ -92,20 +108,20 @@ wall losses and fill (the [[eng:line|1D network]]), and each cone radiates as a 
 It is the classic box-calculator approach with one difference: the ducts are real transmission lines, so pipe
 resonances in ports and standing waves along lines are in the result.
 
-Use it while sketching a design, then run a 3D plan for the real answer. Wizard designs only (it must know the
+Use it while sketching a design, then run one of the 3D configurations (Fast or slower) for the real answer. Wizard designs only (it must know the
 chambers and ports).
 """)
 related("eng:instant", "panel:solvers", "eng:line", "eng:piston")
 
 add("sim:seam", "The 3D and transient results are joined where they agree best, and the agreement is reported.", """
-The transient solver produces every frequency of its band from one run, so it can start well below the 3D hand-over
-at no extra cost. Between the hand-over divided by 1.5 and the hand-over, both engines have answers. SimCaste
+The transient solver produces every frequency of its band from one run, so it can start well below the 3D limit
+at no extra cost. Between the 3D limit divided by 1.5 and the 3D limit, both engines have answers. SimCaste
 compares them (on-axis level and cone loading) and places the join where they agree best, blending over about a
 sixth of an octave either side.
 
-The run log reports the agreement, for example "agree best at 268 Hz (0.38 dB there, 0.37 dB median over the
+The [[sim:console|console]] reports the agreement, for example "agree best at 268 Hz (0.38 dB there, 0.37 dB median over the
 overlap)". Two completely different methods agreeing that closely is a strong check on both. A large number points
-at a problem worth a look (a very coarse mesh, or a resonance right at the hand-over).
+at a problem worth a look (a very coarse mesh, or a resonance right at the 3D limit).
 """)
 related("sim:seam", "eng:fdtd", "panel:solvers")
 

@@ -162,8 +162,8 @@ class GpuMemoryError(MemoryError):
 def too_big_message(need_gb: float, gpu_gb: float, ram_free_gb: float) -> str:
     return (f"This simulation is too big for this computer: one frequency group needs about {need_gb:.0f} GB for the "
             f"3D solver, and this PC has {gpu_gb:.0f} GB on the graphics card and {ram_free_gb:.0f} GB of free RAM. "
-            "Lower '3D solver up to' on the Simulate page (the fast analytic model covers the higher frequencies) "
-            "or choose a coarser mesh quality, then run it again.")
+            "Lower the 3D limit on the Simulate page (the chosen solver covers the higher frequencies) "
+            "or choose a coarser 3D mesh, then run it again.")
 
 
 class GpuLU:

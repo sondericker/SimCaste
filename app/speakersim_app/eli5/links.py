@@ -211,7 +211,7 @@ Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. 
     ("act:top", "## Tip\nUseful for checking that drivers and probes are centred left-right.", ("act:iso", "act:front", "act:side")),
     ("act:side", "## Tip\nThe pressure field's side section is seen best from here.", ("act:section", "field:mode", "act:iso")),
     ("act:fit", "## Tip\nPress it whenever you lose the model after zooming or panning.", ("panel:viewport", "act:iso")),
-    ("act:cancel", "## Tip\nCancelling is safe: your design is untouched. Lower the mesh quality or frequency range if runs take too long.", ("act:run", "mesh:quality")),
+    ("act:cancel", "## Tip\nCancelling is safe: your design is untouched. If runs take too long, choose a coarser 3D mesh, a lower 3D limit or a faster solver.", ("act:run", "mesh:quality")),
 ):
     more(key, body)
     related(key, *rel)

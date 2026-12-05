@@ -139,7 +139,7 @@ class Inspector(QScrollArea):
         elif kind == "run":
             r = next(x for x in p.runs if x.id == key)
             ms, tm = r.mesh_summary, r.timings
-            lay, form = self._page(r.name, "Stored results. Simulate ▸ Results explores them.")
+            lay, form = self._page(r.name, "Stored results. Simulate ▸ Analyze results explores them.")
             self._ro(form, "Created", r.created.replace("T", " "))
             self._ro(form, "Unknowns (DOFs)", f"{tm.get('ndofs', 0):,}")
             self._ro(form, "Mesh", f"{ms.get('nodes', 0):,} nodes · {ms.get('tets', 0):,} tets")
@@ -674,11 +674,11 @@ class Inspector(QScrollArea):
         cut = QDoubleSpinBox(); cut.setRange(0, 20000); cut.setDecimals(0); cut.setSingleStep(250)
         cut.setSuffix(" Hz"); cut.setSpecialValueText("everything (slow)"); cut.setValue(s.fem_fmax or 0)
         cut.setKeyboardTracking(False)
-        cut.setToolTip("Above this the fast analytic model takes over")
+        cut.setToolTip("Full 3D below this, the chosen solver above")
         cut.valueChanged.connect(lambda v: self._set(s, "sweep", fem_fmax=float(v)))
         from ..explain import tag as _tg
         _tg(cut, "sweep:fem_fmax")
-        form.addRow("3D FEM solver up to", cut)
+        form.addRow("3D limit", cut)
         n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1
         self._ro(form, "Frequencies", f"{n}")
         sph = QSpinBox(); sph.setRange(0, 2000); sph.setSingleStep(64); sph.setValue(s.sphere_points)
@@ -705,8 +705,8 @@ class Inspector(QScrollArea):
         from speakersim.project.pipeline import fem_top
         top = fem_top(p)
         if top < s.f_max:
-            w = QLabel(f"Hybrid: the 3D solver covers up to {s.fem_fmax:.0f} Hz; above that a fast analytic piston + "
-                       "baffle-diffraction model is used.")
+            w = QLabel(f"Hybrid: the 3D solver covers up to {s.fem_fmax:.0f} Hz; above that the solver chosen on the "
+                       "Simulate page takes over.")
             w.setWordWrap(True); w.setStyleSheet(f"color:{theme.current().text_dim}")
             lay.addWidget(w)
         if p.mesh.f_max < top:

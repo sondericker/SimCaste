@@ -274,10 +274,10 @@ _t("place:free", "Free space", "The speaker hanging in the air with nothing near
 _t("place:floor", "On the floor", "The floor reflects the bass back up, making it about twice as loud (+6 dB).", "", "")
 _t("place:floor_back", "Floor + wall", "Floor and the wall behind both reflect: up to +12 dB in the deep bass.", "", "")
 _t("place:corner", "Corner", "Three surfaces reflect: the most bass boost (up to +18 dB), but also the most room boom.", "", "")
-_t("mesh:quality", "Mesh quality",
+_t("mesh:quality", "3D mesh",
    "The simulation splits the air into many small pieces. Finer pieces are more accurate but slower.", "", "")
 _t("mesh:f_max", "Resolve up to", "The highest pitch the mesh is fine enough to handle accurately.",
-   "Keep it at least as high as the end of the sweep.", "")
+   "Set automatically from the 3D limit; the faster solvers above it need no mesh.", "")
 _t("sweep:range", "Frequency range", "The lowest and highest pitch the simulation calculates.", "", "")
 _t("sweep:density", "Density", "How many frequencies to calculate per octave. More = smoother curves, slower runs.", "", "")
 _t("sweep:sphere", "Sphere points", "Virtual microphones all around the speaker, used for total sound power and the balloon.", "", "")

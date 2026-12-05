@@ -492,7 +492,7 @@ class SimulatePage(QScrollArea):
             return (f"{hz(s.f_min)} – {hz(s.f_max)}: the 1D box & line model inside the box (ports, lines, standing "
                     f"waves) and each cone as a piston on its baffle")
         if not eng["hybrid"]:
-            extra = (" (the fast solver would start above Stop, so it is not needed)"
+            extra = (" (the 3D limit is above Stop, so the faster solver is not needed)"
                      if self.solver.currentData() != "all3d" and eng["cut"] > 0 else "")
             return f"{hz(s.f_min)} – {hz(s.f_max)}: the full 3D simulation{extra}."
         cut = eng["cut"]
@@ -722,7 +722,7 @@ class SimulatePage(QScrollArea):
                                     f"(likely {est.fmt_range(lo, hi)})</span>")
             else:                           # far too big: no false precision
                 self.e_time.setText(f'<b style="color:{t.error}">{d}</b> <span style="color:{t.text_dim}">'
-                                    "(lower the fast-solver frequency or choose another solver)</span>")
+                                    "(lower the 3D limit or choose a faster solver)</span>")
             mem = est.memory_gb(nd) * 1.2
             self._mem_need = mem
             self.e_mem.setText(f"about {mem:.1f} GB" if mem >= 1 else "under 1 GB")
@@ -775,8 +775,8 @@ class SimulatePage(QScrollArea):
                 errors.append(f"Too big for this computer: this simulation needs roughly {need:.0f} GB of memory and "
                               f"this PC has {ram_total:.0f} GB of RAM" + (f" plus {card:.0f} GB on the graphics card"
                                                                           if card else "")
-                              + ". Lower '3D FEM solver up to' (the fast analytic model covers the higher frequencies) "
-                                "or choose a coarser mesh quality.")
+                              + ". Lower the 3D limit (the chosen solver covers the higher frequencies) "
+                                "or choose a coarser 3D mesh.")
             elif ram_free and need > ram_free + card:
                 warns.append(f"Large: this simulation may need up to about {need:.0f} GB of memory. SimCaste checks the "
                              "exact amount before solving and stops with a message if it can't fit. Close other apps "
