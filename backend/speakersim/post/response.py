@@ -26,7 +26,6 @@ class Drive:
     tf: object = None  # optional complex transfer per frequency (a passive crossover network), multiplied in
 
     def complex_voltage(self, f):
-        s = 1j * f
         v = self.voltage * self.polarity * 10 ** (self.gain_db / 20) * np.exp(-2j * np.pi * f * self.delay_s)
         v = v * np.ones_like(f, dtype=complex)
         if self.hp:
@@ -159,6 +158,7 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         "angles": sweep.obs.angles_deg,
         "contrib_on_axis": {sweep.source_labels[j]: contrib[j, 0] for j in range(len(kinds))},
         "drivers": {},
+        "excitation": excit,        # (nsrc, nf): cone velocity (woofers) or source pressure p_s (compression drivers)
     }
     def unit_current(k):
         """Coil current and voltage of source k in its own unit-voltage case (others shorted)."""
@@ -205,6 +205,9 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
             Zch = np.where(np.abs(I_1) > 0, 1.0 / I_1, np.nan)
         out["channels"][ch["name"]] = {"voltage": Vch, "current": Ich, "impedance": Zch,
                                        "wiring": ch.get("wiring", "parallel"), "drivers": labs}
+    # compression drivers: the electrical power their sensitivity is quoted for, |V|^2 / R (no T/S model)
+    out["cd_power"] = {sweep.source_labels[j]: np.abs(V[j]) ** 2 / (drivers[j].nominal_impedance or 8.0)
+                       for j in cidx}
     out["fem_fmax"] = sweep.timings.get("fem_fmax") if sweep.timings.get("hybrid") else None
     on = [d.voltage for d in drives if d.enabled]
     out["drive_voltage"] = float(max(on)) if on else None   # the amplifier setting, before filters and trims

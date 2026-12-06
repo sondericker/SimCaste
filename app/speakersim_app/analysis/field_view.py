@@ -21,7 +21,6 @@ log = logging.getLogger("speakersim.app.field")
 
 
 def _cmaps():
-    t = theme.current()
     from ..viewport.field_overlay import diverging
     div = diverging()                      # blue - black (zero, the middle) - pink, the same in every view
     seq = LinearSegmentedColormap.from_list("brand_seq", ["#000000", theme.BRAND_DARK, theme.BRAND_DEEP,
@@ -287,7 +286,7 @@ class FieldView(_Base):
         span = self._span()
         self.freq_label.setText(freq_label(span, f) + ("  ·  transient solver" if span.uses_fd(f) else ""))
         if span.uses_fd(f):
-            p = self._fd.pressure(f, self._interp.velocity(f))
+            p = self._fd.pressure(f, self._interp.excitation(f))
             data = self._img
             data.point_data["pr"] = p.real.ravel(order="F")
             data.point_data["pi"] = p.imag.ravel(order="F")

@@ -83,3 +83,100 @@ def test_fdtd_matches_fem_on_a_sealed_box():
     assert np.max(np.abs(db(res.H[:, 0, 0]) - db(fem.H[:, 0, 0]))) < 0.5
     rel = np.abs(res.Za[:, 0, 0] - fem.Za[:, 0, 0]) / np.abs(fem.Za[:, 0, 0])
     assert np.median(rel) < 0.08
+
+
+def _tube(nx=160, pml=4, h=0.01):
+    """A 2 x 2-cube duct along x on a bare grid: a compression driver's throat at its start (the plug is the solid
+    cube before it), the far end running into the absorbing layer. Returns (grid, throat side, duct cells)."""
+    from speakersim.fdtd.grid import ConeSide, Grid
+    n = 2 * pml + 4
+    solid = np.ones((nx, n, n), bool)
+    js = [pml + 1, pml + 2]
+    for j in js:
+        for k in js:
+            solid[pml + 2:, j, k] = False
+    g = Grid(solid, np.zeros(3), h, pml, [])
+    i0 = pml + 2                                       # first air cell; its lower face is the throat
+    cells = np.array([np.ravel_multi_index((i0, j, k), solid.shape) for j in js for k in js])
+    side = ConeSide(np.zeros(4, int), cells, np.ones(4), cells, np.full(4, h * h), 4 * h * h)
+    return g, side, i0
+
+
+@pytest.mark.parametrize("gpu", [False, True])
+def test_compression_driver_throat_is_a_matched_source(gpu):
+    """A matched source p_s into a reflection-free duct gives the plane wave p_s / 2 (rho c behind it, rho c in front),
+    and the throat soaks up a wave coming back down the duct (no echo off the driver)."""
+    from speakersim.fdtd import backend as FB
+    from speakersim.fdtd.engine import COURANT, _Stepper
+    if gpu and not FB.available():
+        pytest.skip("no usable NVIDIA GPU")
+    g, side, i0 = _tube()
+    dt = COURANT * g.h / 343.0
+    st = _Stepper(g, dt, gpu, compiled=False)
+    st.set_sources([])
+    st.set_throats([side], 0)
+    f = 150.0                                          # 15 cubes per wavelength x 15
+    probe = np.ravel_multi_index((i0 + 40, 5, 5), g.shape)
+    nsteps = int(0.04 / dt)
+    rec = []
+    for n in range(nsteps):
+        t = (n + 0.5) * dt
+        ramp = min(1.0, t / 0.01) ** 2
+        st.step(ramp * np.sin(2 * np.pi * f * t))
+        if t > 0.025:
+            p = st.p.get() if gpu else st.p
+            rec.append(float(p[probe]))
+    assert max(np.abs(rec)) == pytest.approx(0.5, rel=0.03)
+    # an echo test: a passive throat (not driven) under a pulse sent from inside the duct must return almost nothing
+    st2 = _Stepper(g, dt, gpu, compiled=False)
+    st2.set_sources([])
+    st2.set_throats([side], None)
+    p0 = np.zeros(g.ncells, np.float32)
+    x = np.arange(g.shape[0])
+    blob = np.exp(-0.5 * ((x - (i0 + 30)) / 4.0) ** 2).astype(np.float32)
+    p3 = p0.reshape(g.shape)
+    p3[:, 5:7, 5:7] = blob[:, None, None]
+    p3[g.solid] = 0
+    st2.p[...] = st2.xp.asarray(p0) if gpu else p0
+    peak, late = 0.0, 0.0
+    mon = np.ravel_multi_index((i0 + 10, 5, 5), g.shape)
+    for n in range(int(0.012 / dt)):
+        st2.step(0.0)
+        v = abs(float((st2.p.get() if gpu else st2.p)[mon]))
+        t = (n + 1) * dt
+        if t < 0.002:
+            peak = max(peak, v)
+        elif t > 0.004:                                 # after the outgoing half has passed back over the monitor
+            late = max(late, v)
+    assert late < 0.03 * peak
+
+
+@pytest.mark.slow
+def test_fdtd_matches_fem_with_a_compression_driver():
+    """Woofer + compression driver on one baffle: the transient solver's throat source (and its rho c load in the
+    woofer's run) agrees with the 3D FEM: both drivers' on-axis response, the woofer's cone load, and D (the force
+    the compression driver puts on the woofer cone)."""
+    from speakersim.fdtd import backend as FB
+    from speakersim.fdtd import engine
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.fem.simulation import SweepResult
+    from speakersim.project import pipeline as pp
+    from speakersim.project.model import DriverInstance
+    doc = _sealed_doc(800.0)
+    p = doc.project
+    p.sweep.f_min = 300.0
+    w = p.drivers[0]
+    c = np.array(w.center, float)
+    p.drivers.append(DriverInstance(label="CD", driver_id="generic-1in-cd", center=list(c - [0, 0.12, 0]),
+                                    axis=list(w.axis)))
+    rec = pp.run(doc, "FEM")
+    fem = SweepResult.load(doc.results_dir(rec.id))
+    pls, drv = pp.resolve_drivers(p)
+    g = build_grid(doc, pls, 0.005)
+    res = engine.run(g, pls, drv, fem.freqs, fem.obs, f_top=2500.0, window=0.02, use_gpu=FB.available())
+    assert res.Za.shape == fem.Za.shape and res.D.shape == fem.D.shape == (len(fem.freqs), 1, 1)
+    db = lambda x: 20 * np.log10(np.abs(x))   # noqa: E731
+    for j in range(2):
+        assert np.max(np.abs(db(res.H[:, 0, j]) - db(fem.H[:, 0, j]))) < 0.6
+    assert np.median(np.abs(res.Za[:, 0, 0] - fem.Za[:, 0, 0]) / np.abs(fem.Za[:, 0, 0])) < 0.08
+    assert np.max(np.abs(res.D[:, 0, 0] - fem.D[:, 0, 0]) / np.abs(fem.D[:, 0, 0])) < 0.1

@@ -823,16 +823,21 @@ class SimulatePage(QScrollArea):
             from .panels.preferences import solver_choice
             ram_total, ram_free = ram_gb()
             card = 0.0
+            host = need   # RAM the solver needs: the CPU solver holds the factorisation in RAM
             if solver_choice() == "gpu":
                 from speakersim.fem import gpu
                 card = float(gpu.status().get("memory_gb") or 0.0)
-            if ram_total and need > 1.6 * (ram_total + card):
-                errors.append(f"Too big for this computer: this simulation needs roughly {need:.0f} GB of memory and "
-                              f"this PC has {ram_total:.0f} GB of RAM" + (f" plus {card:.0f} GB on the graphics card"
-                                                                          if card else "")
+                if card:   # the GPU solver keeps a copy in RAM too, and about twice the factor when it overflows the card
+                    fac = 0.5 * need   # its ordering fills in less than SuperLU's (529k unknowns: 10 GB vs ~25 GB)
+                    host = gpu.host_need_normal(fac) if fac <= 0.85 * card else gpu.host_need_hybrid(fac, 0.4 * fac)
+            if ram_total and host > 1.6 * ram_total:
+                errors.append(f"Too big for this computer: this simulation needs roughly {host:.0f} GB of RAM and "
+                              f"this PC has {ram_total:.0f} GB" + (f" (plus {card:.0f} GB on the graphics card, which "
+                                                                   "doesn't replace RAM)" if card else "")
                               + ". Lower the 3D limit (the chosen solver covers the higher frequencies) "
                                 "or choose a coarser 3D mesh.")
-            elif ram_free and need > ram_free + card:
+            elif ram_free and host > ram_free:
+                need = host
                 warns.append(f"Large: this simulation may need up to about {need:.0f} GB of memory. SimCaste checks the "
                              "exact amount before solving and stops with a message if it can't fit. Close other apps "
                              "first.")

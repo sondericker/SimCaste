@@ -24,6 +24,24 @@ Opens the design wizard: five steps from box type to a finished, simulation-read
 ## When to use it
 Whenever you start a new design and don't already have CAD. It is also a fast way to explore: try the same driver in a sealed, ported and para-flex box and compare.
 """)
+add("act:edit_design", "Reopen the design wizard on this design to change the drivers, box, port or crossover.", """
+## What it does
+Opens the same wizard pages the design was made with, filled in with the current design. The box type is fixed
+(start a new design to change it). You can change:
+- **Driver**: a different woofer, the number of woofers, or add / remove the tweeter;
+- **Tune**: size, tuning, port and the crossover; the dashed curve is the design as it was before this edit, and the button **Back to the design as it was** undoes everything;
+- **Shape & size**: proportions, walls, where the drivers and port sit.
+
+**Review your changes** lists every number before and after, and what will happen to the crossover.
+
+## What stays
+Apply changes updates the box and drivers only. Your crossover parts, drive levels, room placement, probes and
+simulation settings stay. The crossover follows the drivers: a tweeter you add gets a High channel, a removed
+tweeter takes its channel with it, and a crossover frequency, tweeter level or polarity you change in the wizard
+is written into the filters (filters you tuned on the Crossover page are kept otherwise).
+
+Earlier simulation runs stay for comparison but show the old design: run the simulation again to see the change.
+""")
 add("act:new", "Start an empty project (Ctrl+N). You then import CAD or use the wizard.", "## What it does\nCreates a blank project. Unsaved changes in the current one prompt you first.")
 add("act:open", "Open a saved .ssim project with all its designs and results (Ctrl+O).", "## What it does\nOpens a SimCaste project file. The .ssim contains the design, any imported CAD and every simulation run, so it is self-contained and can be shared.")
 add("act:save", "Save the design, imported CAD and all simulation results in one .ssim file (Ctrl+S).", "## What it does\nWrites the project file. Results are stored compactly (drive-independent transfer data), so analysis and crossover changes stay instant after reopening.")

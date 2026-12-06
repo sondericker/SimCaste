@@ -358,6 +358,8 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
             "impedance_peaks": zres, "Z_min": float(np.abs(Z)[zmin_i]), "Z_min_f": float(f[zmin_i]),
             "Re": drv.Re,
         }
+    for P_cd in (res.get("cd_power") or {}).values():      # compression drivers: |V|^2 / R
+        P_tot = P_tot + P_cd
     A["acoustic"]["electrical_power_W"] = P_tot
     A["acoustic"]["efficiency_pct"] = 100 * W_ac / np.maximum(P_tot, 1e-30)
 

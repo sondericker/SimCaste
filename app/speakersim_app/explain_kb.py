@@ -423,6 +423,9 @@ def brief(key: str) -> str:
 # toolbar / menu actions
 _t("act:wizard", "New design wizard", "A step-by-step guide that designs an enclosure for you: pick an enclosure type and a driver, "
    "move a few sliders while watching the predicted sound, and it sizes everything.", "The easiest way to start.", "")
+_t("act:edit_design", "Edit design", "Reopens the design wizard on this design to change its drivers, box, port or "
+   "crossover (Ctrl+Shift+E).", "Shows every number before and after, then keeps your crossover parts and settings.",
+   "")
 _t("act:new", "New project", "Starts an empty project.", "", "")
 _t("act:open", "Open project", "Opens a saved SimCaste project (.ssim file) with its designs and results.", "", "")
 _t("act:save", "Save project", "Saves the design and all simulation results in one .ssim file.", "", "")

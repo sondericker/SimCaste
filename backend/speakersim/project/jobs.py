@@ -51,7 +51,23 @@ def _exit_worker(q, code=0):
         os._exit(code)
 
 
+CRASH_FILE = "crash.txt"
+
+
+def _crash_trace(workdir: str):
+    """Write the Python stack of every thread to <workdir>/crash.txt if native code crashes the worker (a solver
+    library running out of memory, for example), so the parent can tell where it stopped."""
+    import faulthandler
+    try:
+        f = open(Path(workdir) / CRASH_FILE, "w", encoding="utf-8")
+        faulthandler.enable(file=f, all_threads=True)
+        return f   # kept open for the life of the process
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _child(workdir: str, name: str | None, workers: int | None, q, solver: str = "cpu"):
+    _trace = _crash_trace(workdir)  # noqa: F841
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
     root = logging.getLogger()
@@ -77,6 +93,7 @@ def _child(workdir: str, name: str | None, workers: int | None, q, solver: str =
 
 def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int | None, q, solver: str = "cpu"):
     """One worker process runs every step of a parameter sweep in turn."""
+    _trace = _crash_trace(workdir)  # noqa: F841
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
     root = logging.getLogger()
@@ -109,6 +126,30 @@ def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int 
     _exit_worker(q)
 
 
+def crash_message(code, last: str, crash_file: Path | None = None) -> tuple[str, str]:
+    """(plain-language message, technical detail) for a worker process that died without reporting an error."""
+    trace = ""
+    try:
+        if crash_file is not None and crash_file.exists():
+            trace = crash_file.read_text(encoding="utf-8", errors="replace").strip()
+    except Exception:  # noqa: BLE001
+        pass
+    u = (code or 0) & 0xFFFFFFFF
+    native = u in (0xC0000005, 0xC0000409, 0xC0000374, 0xC00000FD) or (code is not None and code < 0) \
+        or trace.startswith(("Windows fatal exception", "Fatal Python error"))
+    where = f" It stopped at: \"{last.strip()[:160]}\"." if last.strip() else ""
+    if native:
+        gpu = "nvmath" in trace or "cudss" in trace.lower() or "gpu" in last.lower() or "hybrid" in last.lower()
+        lib = "the NVIDIA GPU solver library" if gpu else "a solver library"
+        err = f"Windows error 0x{u:08X}" if u > 0xFF else f"exit code {code}"
+        msg = (f"The simulation stopped: {lib} crashed ({err}), almost always because the computer "
+               f"ran out of memory.{where} Lower the 3D limit or choose a coarser 3D mesh on the Simulate page, close "
+               "other apps, and run it again.")
+    else:
+        msg = f"The simulation process exited unexpectedly (code {code}).{where}"
+    return msg, trace
+
+
 class SimulationJob:
     """Start with .start(); poll() returns new messages (non-blocking)."""
 
@@ -125,6 +166,7 @@ class SimulationJob:
         self.error: str | None = None
         self._known_runs = {p.name for p in (doc.workdir / "results").iterdir()}
         self.results: list[RunRecord] = []
+        self._last = ""   # the last progress/log text, to say where a crashed worker stopped
 
     def start(self):
         (self.doc.workdir / PROJECT_JSON).write_text(json.dumps(self.doc.project.to_dict(), indent=2),
@@ -158,11 +200,13 @@ class SimulationJob:
                 self.doc.project.runs.append(self.result)
             elif m[0] == "error":
                 self.error = m[1]
+            elif m[0] in ("log", "progress") and len(m) > 2:
+                self._last = str(m[-1])
             msgs.append(m)
         if not msgs and self.proc is not None and not self.proc.is_alive() and self.result is None \
                 and self.error is None:
-            self.error = f"simulation process exited unexpectedly (code {self.proc.exitcode})"
-            msgs.append(("error", self.error, ""))
+            self.error, trace = crash_message(self.proc.exitcode, self._last, self.doc.workdir / CRASH_FILE)
+            msgs.append(("error", self.error, trace))
         return msgs
 
     def cancel(self):

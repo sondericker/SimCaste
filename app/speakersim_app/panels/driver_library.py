@@ -37,6 +37,13 @@ GROUPS = [
                             ("f_high_Hz", "High corner", "Hz")]),
 ]
 TEXT_FIELDS = {"manufacturer", "model", "id", "kind"}
+KINDS = ["woofer", "tweeter", "compression"]      # Driver.kind values (drivers/model.py)
+
+
+def _fmt_small(v) -> str:
+    """A volume in litres that can be tiny (a tweeter's Vas is a few hundredths of a litre)."""
+    v = float(v)
+    return f"{v:.0f}" if abs(v) >= 10 else (f"{v:.1f}" if abs(v) >= 0.1 else f"{v:.2f}")
 
 
 class DriverLibraryDialog(QDialog):
@@ -108,7 +115,7 @@ class DriverLibraryDialog(QDialog):
             box = QGroupBox(gname); form = QFormLayout(box)
             for key, label, unit in items:
                 if key == "kind":
-                    w = QComboBox(); w.addItems(["woofer", "compression"])
+                    w = QComboBox(); w.addItems(KINDS)
                     w.currentTextChanged.connect(self._changed)
                 else:
                     w = QLineEdit()
@@ -191,7 +198,6 @@ class DriverLibraryDialog(QDialog):
         cat, mk, qual = self.cat.currentIndex(), self.maker.currentIndex(), self.quality.currentIndex()
         self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
-        t = theme.current()
         shown = 0
         for rec in recs:
             name = f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip()
@@ -220,7 +226,7 @@ class DriverLibraryDialog(QDialog):
                 if fm and v is not None:
                     it.setData(Qt.DisplayRole, float(v)) if col not in (2, 8) else it.setText(fm.format(v))
                     if col in (3, 4, 5, 6, 7):
-                        it.setText(fm.format(v)); it.setData(Qt.UserRole + 1, float(v))
+                        it.setText(_fmt_small(v) if col == 5 else fm.format(v)); it.setData(Qt.UserRole + 1, float(v))
                 else:
                     it.setText("" if v is None else str(v))
                 it.setData(Qt.UserRole, rec["id"])
@@ -254,7 +260,11 @@ class DriverLibraryDialog(QDialog):
         for key, w in self.fields.items():
             v = rec.get(key)
             if isinstance(w, QComboBox):
-                w.blockSignals(True); w.setCurrentText(v or "woofer"); w.blockSignals(False)
+                w.blockSignals(True)
+                if (v or "woofer") not in KINDS:          # an unknown kind from an imported file: keep it as is
+                    w.addItem(v)
+                w.setCurrentText(v or "woofer")
+                w.blockSignals(False)
                 w.setEnabled(not read_only)
             else:
                 w.setText("" if v is None else (f"{v:g}" if isinstance(v, (int, float)) else str(v)))
@@ -296,7 +306,8 @@ class DriverLibraryDialog(QDialog):
         if not rec.get("id"):
             base = f"{rec.get('manufacturer', 'user')}-{rec.get('model', 'driver')}".lower()
             rec["id"] = re.sub(r"[^a-z0-9.]+", "-", base).strip("-")
-        rec["generic"] = bool((self.current or {}).get("generic", False)) and self.read_only
+        # placeholder data stays marked as placeholder in copies too (never presented as a real product)
+        rec["generic"] = bool((self.current or {}).get("generic", False))
         rec["verified"] = False
         return rec
 
@@ -319,10 +330,12 @@ class DriverLibraryDialog(QDialog):
         else:
             eb = d.Fs / d.Qes
             fit = "sealed" if eb < 50 else ("ported" if eb > 90 else "sealed or ported")
-            txt = (f"<b>Derived:</b> Qts {d.Qts:.3f} · Vas {d.Vas * 1e3:.1f} L · Mms {d.Mms * 1e3:.1f} g · "
+            txt = (f"<b>Derived:</b> Qts {d.Qts:.3f} · Vas {_fmt_small(d.Vas * 1e3)} L · Mms {d.Mms * 1e3:.1f} g · "
                    f"Cms {d.Cms * 1e3:.3f} mm/N · BL {d.Bl:.2f} T·m · Rms {d.Rms:.2f} kg/s · "
-                   f"piston radius {d.piston_radius * 1e3:.0f} mm · EBP {eb:.0f} (suits {fit})")
-        if d.kind != "compression":
+                   f"piston radius {d.piston_radius * 1e3:.0f} mm")
+            if d.kind == "woofer":     # box alignment only means something for a cone in a box (not a sealed dome)
+                txt += f" · EBP {eb:.0f} (suits {fit})"
+        if d.kind == "woofer":
             try:
                 from speakersim.lumped import preview as pv
                 sb, pb = pv.suggest("sealed", d), pv.suggest("ported", d)

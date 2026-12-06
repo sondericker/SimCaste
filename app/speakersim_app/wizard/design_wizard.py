@@ -14,7 +14,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
-                               QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                                QListWidget, QListWidgetItem, QPushButton, QSlider, QSplitter, QStackedWidget,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
@@ -318,6 +318,22 @@ class DesignWizard(QDialog):
 
     # ================================================================ navigation
     def _goto(self, i):
+        """Show step i. Preparing a step (the prediction, the 3D model) must never leave the wizard stuck: if it
+        fails, the step still opens and says what went wrong (before, Next and the step list silently did nothing)."""
+        try:
+            self._goto_impl(i)
+        except Exception as e:  # noqa: BLE001
+            import logging
+            import traceback
+            logging.getLogger("speakersim.app").error("wizard step %s: %s", i, traceback.format_exc())
+            i = max(1 if self.editing is not None else 0, min(i, len(STEPS) - 1))
+            self.pages.setCurrentIndex(i)
+            self.steps.blockSignals(True); self.steps.setCurrentRow(i); self.steps.blockSignals(False)
+            self.b_back.setEnabled(i > (1 if self.editing is not None else 0))
+            QMessageBox.warning(self, "Design wizard", f"This step could not be prepared: {e}. The details are in "
+                                "the log. Change the design on an earlier step, or Cancel to keep the current one.")
+
+    def _goto_impl(self, i):
         i = max(0, min(i, len(STEPS) - 1))
         if self.editing is not None and i == 0:   # the box type is fixed once a design exists
             i = 1
@@ -336,7 +352,7 @@ class DesignWizard(QDialog):
             self._enter_review()
         self.pages.setCurrentIndex(i)
         self.steps.blockSignals(True); self.steps.setCurrentRow(i); self.steps.blockSignals(False)
-        self.b_back.setEnabled(i > 0)
+        self.b_back.setEnabled(i > (1 if self.editing is not None else 0))   # editing: step 1 (type) is fixed
         last = "Apply changes" if self.editing is not None else "Create design"
         self.b_next.setText(last if i == len(STEPS) - 1 else "Next")
 
@@ -431,7 +447,8 @@ class DesignWizard(QDialog):
     def _build_driver_page(self):
         w = QWidget(); h = QHBoxLayout(w)
         left = QVBoxLayout()
-        left.addWidget(_h("Choose your drivers", "h1"))
+        self.driver_title = _h("Choose your drivers", "h1")
+        left.addWidget(self.driver_title)
         left.addWidget(_dim("Click a woofer to use it. In a sealed or ported enclosure you can also click a tweeter to add "
                             "it (a 2-way speaker). Search by name or size."))
         srow = QHBoxLayout()
@@ -536,7 +553,8 @@ class DesignWizard(QDialog):
             in_box = d.id == (self.drv.id if self.drv else None) or d.id == self._tweeter_id
             vals = [("●  " if in_box else "") + name, KIND_NAMES.get(d.kind, d.kind.title()), size, f"{d.Fs:.1f}",
                     f"{d.Qts:.2f}", f"{d.Vas * 1e3:.1f}" if d.Vas and d.Vas > 5e-5 else "—",
-                    f"{d.Xmax * 1e3:.1f}" if d.Xmax else "—", f"{d.Fs / d.Qes:.0f}" if d.Qes else "—",
+                    f"{d.Xmax * 1e3:.1f}" if d.Xmax else "—",
+                    f"{d.Fs / d.Qes:.0f}" if (d.Qes and d.kind != "tweeter") else "—",
                     "placeholder" if d.generic else "datasheet"]
             for col, v in enumerate(vals):
                 it = QTableWidgetItem(v)
@@ -596,10 +614,23 @@ class DesignWizard(QDialog):
         dlg = DriverLibraryDialog(self, select_id=self.drv.id if self.drv else None)
         if dlg.exec() and dlg.chosen_id:
             self.lib = DriverLibrary()
+            if self.lib.get(dlg.chosen_id).kind == "compression":
+                QMessageBox.information(self, "Compression driver", "Compression drivers need a horn, which the "
+                                        "design wizard does not build. Import a horn model (File ▸ Import enclosure) and "
+                                        "place the driver at its throat instead.")
+                self._fill_drivers()
+                return
+            # the chosen driver must be in the list to be used: clear a search or type filter that hides it
+            for wdg, clear in ((self.search, lambda: self.search.setText("")),
+                               (self.type_filter, lambda: self.type_filter.setCurrentIndex(0))):
+                wdg.blockSignals(True); clear(); wdg.blockSignals(False)
             self._fill_drivers()
             for r in range(self.table.rowCount()):
                 if self.table.item(r, 0).data(Qt.UserRole) == dlg.chosen_id:
+                    self.table.clearSelection()          # re-selecting the current driver must still apply it
                     self.table.selectRow(r)
+                    self.table.scrollToItem(self.table.item(r, 0))
+                    break
         else:
             self.lib = DriverLibrary()
             self._fill_drivers()
@@ -689,8 +720,9 @@ class DesignWizard(QDialog):
         left = QVBoxLayout()
         self.tune_title = _h("Tune the design", "h1")
         left.addWidget(self.tune_title)
-        left.addWidget(_dim("Start from the recommendation, then move the sliders and watch the prediction. "
-                            "The dashed curve is the recommendation, kept for comparison."))
+        self.tune_hint = _dim("Start from the recommendation, then move the sliders and watch the prediction. "
+                              "The dashed curve is the recommendation, kept for comparison.")
+        left.addWidget(self.tune_hint)
         self.tune_form_host = QWidget()
         self.tune_form = QFormLayout(self.tune_form_host)
         self.tune_form.setHorizontalSpacing(14); self.tune_form.setVerticalSpacing(10)
@@ -699,6 +731,12 @@ class DesignWizard(QDialog):
         from ..explain import tag as _tag
         _tag(b, "wiz:reset")
         left.addWidget(b)
+        # editing: back to the design as it was when the wizard opened (drivers too)
+        self.b_undo_edit = QPushButton("Back to the design as it was"); self.b_undo_edit.setAutoDefault(False)
+        self.b_undo_edit.clicked.connect(self._restore_before)
+        self.b_undo_edit.setVisible(False)
+        _tag(self.b_undo_edit, "wiz:reset")
+        left.addWidget(self.b_undo_edit)
         left.addSpacing(8)
         left.addWidget(_h("Checks"))
         self.checks = QLabel(""); self.checks.setWordWrap(True); self.checks.setTextFormat(Qt.RichText)
@@ -761,11 +799,7 @@ class DesignWizard(QDialog):
                     self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
                 elif not new_tw:
                     self.c.tweeter_id = None
-            import copy
-            self.rec = wd.recommended(self.kind, self.drv)
-            if multi:
-                wd.scale_for_woofers(self.rec, self.multi["n"])
-            self.rec_pred = wd.predict(self.rec, self.drv, tw=self.tw)
+            self._set_recommended_for_edit()
             self._sig = sig
         if self.c is None or sig != self._sig:
             self.c = wd.recommended(self.kind, self.drv)
@@ -986,9 +1020,14 @@ class DesignWizard(QDialog):
             return
         self.pred = pr
         f = pr["f"]
-        rp = self.rec_pred
+        before = getattr(self, "before", None)
+        rp = before["pred"] if before is not None else self.rec_pred
         self.p_spl.getPlotItem().clear()
-        self.p_spl.plot(f, rp["spl"], pen=pk.pen(color=t.text_dim, width=1.4, style="dash"), name="Recommended")
+        rspl = rp["spl"]
+        if len(rp["f"]) != len(f) or not np.allclose(rp["f"], f):   # e.g. one is a 2-way (to 20 kHz), one not
+            rspl = np.interp(np.log(f), np.log(rp["f"]), rspl, left=np.nan, right=np.nan)
+        self.p_spl.plot(f, rspl, pen=pk.pen(color=t.text_dim, width=1.4, style="dash"),
+                        name="Before this edit" if before is not None else "Recommended", connect="finite")
         self.p_spl.plot(f, pr["spl"], pen=pk.pen(0, 2.6), name="Your design",
                         fillLevel=float(pr["spl"].min()) - 30, brush=pg.mkBrush(QColor(theme.BRAND_RED).red(), QColor(theme.BRAND_RED).green(), QColor(theme.BRAND_RED).blue(), 22))
         if pr["f3"]:
@@ -1297,14 +1336,16 @@ class DesignWizard(QDialog):
     # ================================================================ 5 review
     def _build_review_page(self):
         w = QWidget(); v = QVBoxLayout(w)
-        v.addWidget(_h("Review & create", "h1"))
+        self.review_title = _h("Review & create", "h1")
+        v.addWidget(self.review_title)
         form = QFormLayout()
         self.name = QLineEdit()
         form.addRow("Project name", self.name)
         v.addLayout(form)
-        v.addWidget(_dim("After you create the design, the next steps follow the bar at the top: Crossover (when "
-                         "the speaker has more than one driver), then Simulate, where you set the frequency range "
-                         "and run the 3D simulation."))
+        self.review_hint = _dim("After you create the design, the next steps follow the bar at the top: Crossover "
+                                "(when the speaker has more than one driver), then Simulate, where you set the "
+                                "frequency range and run the 3D simulation.")
+        v.addWidget(self.review_hint)
         from ..explain import tag as _tag
         _tag(self.name, "wiz:project_name")
         v.addSpacing(10)
@@ -1330,6 +1371,11 @@ class DesignWizard(QDialog):
         items = wd.checks(self.c, self.drv, pr, self.info, self.tw)
         errors = [m for l, m in items if l == "error"]
         self.b_next.setEnabled(not errors)
+        if getattr(self, "before", None) is not None:
+            err = ("<p style='color:%s'>Fix these before applying:<br>%s</p>" % (t.error, "<br>".join(errors))
+                   if errors else "")
+            self.summary.setText(err + self._review_edit(t))
+            return
         self.summary.setText(
             f"<p><b>{TYPE_TEXT[self.kind][0]}</b> with <b>{self._drivers_text()}</b>.</p>"
             + self.dims.text()
@@ -1371,11 +1417,7 @@ class DesignWizard(QDialog):
             self.n_woof.blockSignals(False)
         self.multi = {"n": int(c.n_woofers) if multi else 1, "tweeter": self._tweeter_id}
         self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
-        import copy
-        self.rec = wd.recommended(self.kind, self.drv)
-        if multi:
-            wd.scale_for_woofers(self.rec, self.multi["n"])
-        self.rec_pred = wd.predict(self.rec, self.drv, tw=self.tw)
+        self._set_recommended_for_edit()
         self._fill_drivers()
         for r in range(self.table.rowCount()):
             if self.table.item(r, 0).data(Qt.UserRole) == self.drv.id:
@@ -1385,7 +1427,110 @@ class DesignWizard(QDialog):
             self._sync_multi_ui()
         self._update_driver_verdict()
         self.name.setText(p.name)
+        import copy
+        self.before = {"c": copy.deepcopy(c), "drv": self.drv, "tw": self.tw, "multi": dict(self.multi),
+                       "pred": wd.predict(c, self.drv, tw=self.tw)}
+        self.before["rows"] = self._key_numbers(c, self.drv, self.tw, enc.params, wizard.describe(enc.params),
+                                                self.before["pred"])
+        self.driver_title.setText("Change the drivers")
+        self.tune_hint.setText("Move the sliders and watch the prediction. The dashed curve is your design as it was "
+                               "before this edit.")
+        self.b_undo_edit.setVisible(True)
+        self.review_title.setText("Review your changes")
+        self.review_hint.setText("Apply changes updates the box and drivers of the open project. Everything else you "
+                                 "set up stays: the crossover parts, drive levels, room placement, probes and "
+                                 "simulation settings.")
         self._goto({"driver": 1, "tune": 2, "shape": 3}.get(start or "tune", 2))
+
+    def _key_numbers(self, c, drv, tw, params, info, pred) -> list:
+        """[(label, text)]: the numbers the edit review compares before and after."""
+        u = self.units
+        n = c.n_woofers if wd.supports_multi(c.kind) else 1
+        drivers = (f"{n} × " if n > 1 else "") + f"{drv.manufacturer} {drv.model}"
+        if tw is not None:
+            drivers += f" + {tw.manufacturer} {tw.model}"
+        rows = [("Drivers", drivers),
+                ("Outside (W × H × D)", " × ".join(fmt_len(x, u) for x in wizard.frame(params)["outer"])),
+                ("Net volume", fmt_vol(info["net_volume"], u))]
+        if "fb" in info and np.isfinite(info.get("fb", np.nan)):
+            rows.append(("Tuning", f"{info['fb']:.1f} Hz"))
+        rows += [("Bass down to (−3 dB)", f"{pred['f3']:.0f} Hz" if pred.get("f3") else "—"),
+                 ("Sensitivity", f"{pred['ref']:.1f} dB")]
+        if tw is not None and wd.is_two_way(c):
+            rows.append(("Crossover", f"{c.xo_type.upper()} at {c.xo_freq:.0f} Hz, tweeter {c.tweeter_level_db:+.1f} dB"
+                         + (", inverted" if c.tweeter_polarity < 0 else "")))
+        return rows
+
+    def _restore_before(self):
+        """Editing: put the design back as it was when the wizard opened (box, drivers, crossover settings)."""
+        import copy
+        b = self.before
+        self.c = copy.deepcopy(b["c"])
+        self.drv = b["drv"]
+        self.multi = dict(b["multi"])
+        self._tweeter_id = self.multi.get("tweeter")
+        self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, self.multi["n"] - 1))
+        self.n_woof.blockSignals(False)
+        multi = wd.supports_multi(self.kind)
+        self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
+        self._set_recommended_for_edit()
+        self._sync_multi_ui()
+        self._update_driver_verdict()
+        self._fill_drivers()
+        self._build_tune_controls()
+        self._update_tune()
+
+    def _review_edit(self, t):
+        """The edit review: before / after of the key numbers, and what Apply changes does to the project."""
+        import copy
+
+        from speakersim.project.design_edit import apply_wizard_edit
+        pr = wd.predict(self.c, self.drv, self.params["inner"][0], info=self.info, tw=self.tw)
+        after = dict(self._key_numbers(self.c, self.drv, self.tw, self.params, self.info, pr))
+        rows = []
+        for label, old in self.before["rows"]:
+            new = after.pop(label, "—")
+            col = theme.BRAND_RED if new != old else t.text
+            rows.append(f"<tr><td style='color:{t.text_dim};padding-right:18px'>{label}</td>"
+                        f"<td style='padding-right:18px'>{old}</td><td style='color:{col}'><b>{new}</b></td></tr>")
+        for label, new in after.items():
+            rows.append(f"<tr><td style='color:{t.text_dim};padding-right:18px'>{label}</td><td>—</td>"
+                        f"<td style='color:{theme.BRAND_RED}'><b>{new}</b></td></tr>")
+        html = (f"<table cellspacing='4'><tr><td></td><td style='color:{t.text_dim};padding-right:18px'>BEFORE</td>"
+                f"<td style='color:{t.text_dim}'>AFTER</td></tr>" + "".join(rows) + "</table>")
+        try:     # what happens to the crossover: the same function Apply changes uses, on a copy
+            trial = copy.deepcopy(self.editing)
+            notes = apply_wizard_edit(trial, {"params": self.params, "insts": list(self.insts), "name": "",
+                                              "choice": wd.choice_to_dict(self.c)}, self.lib)
+        except Exception:  # noqa: BLE001
+            notes = []
+        if notes:
+            html += "<p><b>Crossover:</b> " + "; ".join(n.replace("crossover ", "", 1) for n in notes) + ".</p>"
+        else:
+            html += "<p><b>Crossover:</b> unchanged.</p>"
+        nruns = len(self.editing.runs)
+        if nruns:
+            html += (f"<p>Your {nruns} simulation run{'s' if nruns > 1 else ''} stay in the project for comparison, "
+                     "but show the design before this edit: run the simulation again on the <b>Simulate</b> page "
+                     "to see the change.</p>")
+        return html
+
+    def _set_recommended_for_edit(self):
+        """The recommendation to compare an edited design with: the recommended box for the same drivers (woofer
+        count and tweeter too, so both curves cover the same range)."""
+        multi = wd.supports_multi(self.kind)
+        rec = wd.recommended(self.kind, self.drv)
+        tw = self.tw
+        if multi:
+            wd.scale_for_woofers(rec, self.multi["n"])
+            if tw is not None:
+                rec.tweeter_id = tw.id
+                rec.xo_freq = wd.recommended_xo(self.drv, tw)
+                rec.tweeter_level_db = wd.match_tweeter_level(rec, self.drv, tw)
+        if self.kind in ("ported", "bandpass4"):
+            wd.fit_port(rec, self.drv)
+        self.rec = rec
+        self.rec_pred = wd.predict(rec, self.drv, tw=tw)
 
     def _create(self):
         if self.editing is not None:   # apply to the open project instead of making a new one
@@ -1396,19 +1541,10 @@ class DesignWizard(QDialog):
         insts = [DriverInstance(**i) for i in self.insts]
         p = Project(name=self.name.text() or "New design", units=self.units,
                     enclosure=EnclosureSpec(kind="wizard", params=self.params), drivers=insts)
-        two = wd.is_two_way(self.c)
-        woofers = [i for i in insts if self.lib.get(i.driver_id).kind != "tweeter"]
-        tweets = [i for i in insts if self.lib.get(i.driver_id).kind == "tweeter"]
-        if two or len(woofers) > 1:
-            chans = [{"name": "Low (woofers)" if len(woofers) > 1 else "Low (woofer)",
-                      "drivers": [i.id for i in woofers], "wiring": self.c.woofer_wiring,
-                      "hp": None, "lp": wd.xo_spec(self.c, False) if two else None,
-                      "gain_db": 0.0, "delay_s": 0.0, "polarity": 1}]
-            if two:
-                chans.append({"name": "High (tweeter)", "drivers": [i.id for i in tweets], "wiring": "parallel",
-                              "hp": wd.xo_spec(self.c, True), "lp": None, "gain_db": float(self.c.tweeter_level_db),
-                              "delay_s": 0.0, "polarity": int(self.c.tweeter_polarity)})
-            p.crossover = {"enabled": True, "voltage": 2.83, "channels": chans}
+        from speakersim.project.design_edit import wizard_crossover
+        xo = wizard_crossover(self.c, insts, self.lib)
+        if xo:
+            p.crossover = xo
         # simulation settings: the suggested ones (the Simulate page edits them)
         from speakersim.project import estimate
         from speakersim.project.pipeline import fem_top

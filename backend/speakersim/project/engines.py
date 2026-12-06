@@ -108,7 +108,7 @@ def plan(project, lib=None, extent=None) -> dict:
     if not p:
         line["reason"] = "needs a design-wizard enclosure (SimCaste must know its chambers and lines)"
     elif kind not in LINE_TYPES:
-        line["reason"] = f"not available for this enclosure type"
+        line["reason"] = "not available for this enclosure type"
     else:
         line["available"] = True
         line["forced"] = kind in INTERNAL_TYPES or instant
@@ -174,9 +174,6 @@ def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
     h = FP.cell_size(top) * FDTD_CUBES[o["cube"]][0]
     out = {"available": True, "on": bool(on), "reason": "", "gpu": False, "h": h, "top": top,
            "piston_above": top < float(s.f_max) / BLEND, "window": window, "options": dict(o), "estimate": None}
-    if "compression" in _driver_kinds(project, lib):
-        out.update(available=False, on=False, reason="not available with compression drivers yet")
-        return out
     out["gpu"] = FB.available() if on else False
     if not out["gpu"] and on:
         out["reason"] = f"no usable NVIDIA GPU ({FB.reason() or 'not found'}): runs on the CPU, much slower"
@@ -300,6 +297,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     done_bem = 0
 
     Za = np.zeros((len(f_an),) + Za_a.shape[1:], complex)
+    D = D_a.copy()
     H = np.zeros_like(H_a)
     fd_res = None
     fd_extra = None
@@ -316,8 +314,8 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         if ex.any():
             f_ex = ff[ex]
             fd_extra = {"f": f_ex, "Za": fd_res["Za"][ex], "H": fd_res["H"][ex], "G": fd_res["G"][ex],
-                        "D": hf_transfer(placements, kinds, obs, f_ex, box_lo, box_hi, image_points=image_points)[1]}
-        for key in ("Za", "H", "G"):
+                        "D": fd_res["D"][ex]}
+        for key in ("Za", "D", "H", "G"):
             fd_res[key] = fd_res[key][on]
         # above the transient solver's top: the analytic engines (baffled piston, the 1D model when it is forced)
         f_an_loop = f_an[f_an >= top / BLEND] if fd["piston_above"] else f_an[:0]
@@ -401,6 +399,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         for k, i in enumerate(idx):
             w = _weight(f_an[i], top) if fd["piston_above"] else 1.0
             Za[i] = w * fd_res["Za"][k] + (1 - w) * Za[i]
+            D[i] = w * fd_res["D"][k] + (1 - w) * D[i]
             H[i] = w * fd_res["H"][k] + (1 - w) * H[i]
             G_a[i] = w * fd_res["G"][k] + (1 - w) * G_a[i]
         seam, agree = smart_seam(sweep, f_an, H, Za, cut, widx)
@@ -427,7 +426,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         if a is not None and b is not None:
             t = 1.0 if no_fem else float(np.clip((np.log(f) - np.log(lo)) / (np.log(hi) - np.log(lo)), 0, 1))
             Za_o[i] = (1 - t) * sweep.Za[a] + t * Za[b]
-            D_o[i] = (1 - t) * sweep.D[a] + t * D_a[b]
+            D_o[i] = (1 - t) * sweep.D[a] + t * D[b]
             H_o[i] = (1 - t) * sweep.H[a] + t * H[b]
             if G_o is not None:
                 G_o[i] = (1 - t) * sweep.G[a] + t * G_a[b]
@@ -436,7 +435,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             if G_o is not None:
                 G_o[i] = sweep.G[a]
         else:
-            Za_o[i], D_o[i], H_o[i] = Za[b], D_a[b], H[b]
+            Za_o[i], D_o[i], H_o[i] = Za[b], D[b], H[b]
             if G_o is not None:
                 G_o[i] = G_a[b]
     if fd_extra is not None:
@@ -487,10 +486,9 @@ def smart_seam(sweep, f_an, H, Za, cut, widx):
     ia = [int(np.nonzero(ffem == f)[0][0]) for f in common]
     ib = [int(np.nonzero(f_an == f)[0][0]) for f in common]
     db = lambda x: 20 * np.log10(np.abs(x) + 1e-30)   # noqa: E731
-    cols = widx or list(range(H.shape[2]))
-    d = np.mean([np.abs(db(sweep.H[ia, 0, j]) - db(H[ib, 0, j])) for j in cols], axis=0)
-    za = np.mean([np.abs(sweep.Za[ia, r, r] - Za[ib, r, r]) / (np.abs(sweep.Za[ia, r, r]) + 1e-30)
-                  for r in range(len(cols))], axis=0)
+    d = np.mean([np.abs(db(sweep.H[ia, 0, j]) - db(H[ib, 0, j])) for j in range(H.shape[2])], axis=0)
+    za = (np.mean([np.abs(sweep.Za[ia, r, r] - Za[ib, r, r]) / (np.abs(sweep.Za[ia, r, r]) + 1e-30)
+                   for r in range(len(widx))], axis=0) if len(widx) else 0.0)
     score = d + 4.0 * za                               # 25 % cone-load difference counts like 1 dB
     fc = np.asarray(common)
     best, best_s = cut, np.inf
@@ -509,7 +507,7 @@ def smart_seam(sweep, f_an, H, Za, cut, widx):
 def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
     """Za, H and probe rows G over f_an from the transient solver, with the probe rows laid out like the FEM's
     (sweep.probes) so the two blend and every graph reads them the same way; plus the 3D fields and the movie.
-    Returns {"Za", "H", "G", "info", "volume", "movie"}."""
+    Returns {"Za", "D", "H", "G", "info", "volume", "movie"}."""
     import time as _time
     from ..fdtd import engine as FE
     from ..fdtd import plan as FP
@@ -576,7 +574,7 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
             "fdtd_fields": len(ff), "fdtd_movie": bool(res.movie is not None)}
     log.info("transient solver: %.0f - %.0f Hz on %.1f M cubes of %.1f mm in %.0f s", f_an[0], f_an[-1],
              g.ncells / 1e6, h * 1000, info["fdtd_s"])
-    return {"Za": res.Za, "H": res.H, "G": G, "info": info, "volume": res.volume, "movie": res.movie,
+    return {"Za": res.Za, "D": res.D, "H": res.H, "G": G, "info": info, "volume": res.volume, "movie": res.movie,
             "freqs": np.asarray(res.freqs, float)}
 
 

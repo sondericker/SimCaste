@@ -19,19 +19,26 @@ def load_mesh(path) -> AcousticMesh:
 
 def snapshot_pressures(sweep, res) -> list[tuple[float, np.ndarray]]:
     """[(f, p_vertices complex (nverts,))] for each snapshot frequency."""
-    kinds = sweep.source_kinds
-    widx = [j for j, k in enumerate(kinds) if k != "compression"]
-    f = np.asarray(res["freqs"])
+    X = _excitations(sweep, res)
+    lf = np.log(np.asarray(res["freqs"], float))
     out = []
-    labels = sweep.source_labels
     for n, fs in enumerate(sweep.snap_freqs):
-        excit = np.zeros(len(kinds), complex)
-        for j in widx:
-            u = res["drivers"][labels[j]]["velocity"]
-            lf = np.log(f)
+        excit = np.zeros(len(sweep.source_kinds), complex)
+        for j, u in X.items():
             excit[j] = np.interp(np.log(fs), lf, u.real) + 1j * np.interp(np.log(fs), lf, u.imag)
         out.append((float(fs), sweep.snap_fields[n] @ excit))
     return out
+
+
+def _excitations(sweep, res) -> dict:
+    """{source index: excitation per frequency}: cone velocity for cone drivers, source pressure p_s for compression
+    drivers (results evaluated before evaluate() returned "excitation": the cone drivers only)."""
+    kinds = list(sweep.source_kinds)
+    ex = res.get("excitation")
+    if ex is not None and len(ex) == len(kinds):
+        return {j: np.asarray(ex[j]) for j in range(len(kinds))}
+    return {j: np.asarray(res["drivers"][sweep.source_labels[j]]["velocity"])
+            for j, k in enumerate(kinds) if k != "compression"}
 
 
 def balloon_triangles(dirs: np.ndarray) -> np.ndarray:
@@ -56,6 +63,7 @@ class FieldInterpolator:
         self.widx = [j for j, k in enumerate(self.kinds) if k != "compression"]
         self._lf = np.log(np.asarray(res["freqs"], float))
         self._u = {j: np.asarray(res["drivers"][self.labels[j]]["velocity"]) for j in self.widx}
+        self._x = _excitations(sweep, res)
 
     @property
     def fmin(self):
@@ -73,6 +81,13 @@ class FieldInterpolator:
         lf = np.log(f)
         return {j: complex(np.interp(lf, self._lf, u.real) + 1j * np.interp(lf, self._lf, u.imag))
                 for j, u in self._u.items()}
+
+    def excitation(self, f):
+        """{source index: complex excitation at f}: cone velocity, or a compression driver's source pressure (what
+        the stored unit fields are per)."""
+        lf = np.log(f)
+        return {j: complex(np.interp(lf, self._lf, x.real) + 1j * np.interp(lf, self._lf, x.imag))
+                for j, x in self._x.items()}
 
     def excursion(self, f):
         """Complex cone excursion (m) of every woofer source at f: u / (j w)."""
@@ -98,15 +113,16 @@ class FieldInterpolator:
             U = self.fields[i] if t < 1e-6 else (self.fields[i + 1] if t > 1 - 1e-6 else
                                                 (1 - t) * self.fields[i] + t * self.fields[i + 1])
         excit = np.zeros(len(self.kinds), complex)
-        for j, u in self.velocity(f).items():
+        for j, u in self.excitation(f).items():
             excit[j] = u
         return np.asarray(U @ excit)
 
 
 class FdtdField:
     """The transient solver's 3D pressure fields (fdtd_field.npz): unit-velocity fields per source on a regular grid
-    of sampled cubes at a few frequencies per octave above the 3D range. pressure(f, velocities) blends the two
-    nearest stored frequencies in log f like FieldInterpolator and drives them with the cone velocities."""
+    of sampled cubes at a few frequencies per octave above the 3D range. pressure(f, excitation) blends the two
+    nearest stored frequencies in log f like FieldInterpolator and drives them with the cone velocities (and the
+    compression drivers' source pressures: FieldInterpolator.excitation)."""
 
     def __init__(self, path):
         z = np.load(path)

@@ -530,7 +530,6 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
         s = (total * 1.08 / ratios.prod()) ** (1 / 3)
         w, h, d = ratios * s
         w, h = max(w, 2 * sr + 0.04), max(h, 2 * sr + 0.04)
-        A = _port_area(c)
         p = {"type": "bandpass4", "inner": [w, h, d], "wall": t,
              "bandpass": {"rear_fraction": 0.4, "panel": t,
                           "port": {"shape": "round", "radius": c.port_diameter / 2, "length": None, "fb": c.fb,

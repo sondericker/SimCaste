@@ -268,7 +268,6 @@ class AnalysisWorkspace(QWidget):
     def set_layout(self, key):
         rows, cols = LAYOUTS[key]
         n = rows * cols
-        ids = [p.graph_id for p in self.panels]
         defaults = self.DEFAULTS
         while len(self.panels) < n:
             gid = defaults[len(self.panels) % len(defaults)]
@@ -313,7 +312,6 @@ class AnalysisWorkspace(QWidget):
         ds = self.session.primary_data()
         cur = None
         self.catalog.clear()
-        t = theme.current()
         from .graphs import BY_ID
         for cur, ids in self.graph_layout():
             cat = QTreeWidgetItem([cur])

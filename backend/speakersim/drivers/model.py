@@ -1,9 +1,11 @@
 """Driver models.
 
-Two kinds:
+Three kinds:
   * ``woofer``: moving-coil cone driver described by Thiele-Small parameters.
     The cone is a two-sided piston (front + back face) coupled to the FEM air
     load; voice coil Re + jwLe (optionally an L2/R2 semi-inductance branch).
+  * ``tweeter``: the same T/S model as a one-sided piston (a dome with a sealed
+    back chamber).
   * ``compression``: compression driver at a horn throat. Datasheets for these
     rarely give T/S data, so it is modelled as a one-sided pressure source with a
     matched (rho*c) source impedance, i.e. a plane-wave-tube calibrated
@@ -27,7 +29,7 @@ class Driver:
     id: str
     manufacturer: str
     model: str
-    kind: str = "woofer"  # "woofer" | "compression"
+    kind: str = "woofer"  # "woofer" | "tweeter" (one-sided dome, sealed back) | "compression"
     nominal_impedance: Optional[float] = None
     # --- Thiele-Small (woofer) ---
     Re: Optional[float] = None  # ohm

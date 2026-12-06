@@ -111,6 +111,8 @@ class ProjectDocument:
                 rel = f.relative_to(self.workdir)
                 if rel.parts[0] == "measurements" and len(rel.parts) > 1 and rel.parts[1] not in keep:
                     continue        # data of a measurement that was removed
+                if rel.as_posix() == "crash.txt":
+                    continue        # the simulation worker's crash trace (project.jobs) is not part of the project
                 if f.is_file():
                     z.write(f, rel.as_posix())
         os.replace(tmp, path)

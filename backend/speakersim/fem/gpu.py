@@ -99,7 +99,6 @@ def status(refresh: bool = False) -> dict:
     """Detect the GPU libraries and a CUDA device, and prove they work with a tiny solve (cached).
     Runs on the GPU thread: nvmath sets up per-thread state when it is first imported, so it must be imported
     (and always used) on that one thread."""
-    global _STATUS
     if _STATUS is not None and not refresh:
         return _STATUS
     return on_gpu_thread(_status_impl)
@@ -159,23 +158,41 @@ class GpuMemoryError(MemoryError):
     """The factorisation does not fit on this computer (graphics card + RAM). Carries a plain-language message."""
 
 
-def too_big_message(need_gb: float, gpu_gb: float, ram_free_gb: float) -> str:
-    return (f"This simulation is too big for this computer: one frequency group needs about {need_gb:.0f} GB for the "
-            f"3D solver, and this PC has {gpu_gb:.0f} GB on the graphics card and {ram_free_gb:.0f} GB of free RAM. "
+def host_need_normal(peak_dev_gb: float) -> float:
+    """RAM (GB) cuDSS 0.8 uses while factorising entirely on the card: about one copy of the factor (measured on an
+    RTX 4070 Ti, 2026-12-06; its own plan estimate says ~50 MB)."""
+    return 1.1 * peak_dev_gb + 0.5
+
+
+def host_need_hybrid(hybrid_max_gb: float, limit_gb: float) -> float:
+    """RAM (GB) cuDSS 0.8 uses in hybrid memory mode: about 1.8x the whole factor plus the card share again,
+    not just the overflow (measured 2026-12-06: 11.4 GB for a 4.5 GB factor at a 2.45 GB card share, 21.7 / 26.3 GB
+    for a 9.5 GB factor at 4.5 / 9.0 GB). When that much RAM can't be had, cuDSS crashes the process instead of
+    reporting an error, so the budget includes a margin."""
+    return 2.0 * hybrid_max_gb + 1.1 * limit_gb + 0.5
+
+
+def too_big_message(need_gb: float, gpu_gb: float, ram_free_gb: float, hybrid: bool = False) -> str:
+    how = (" (it doesn't fit on the card, and solving partly from RAM needs about that much RAM)" if hybrid else
+           " of RAM next to the graphics card")
+    return (f"This simulation is too big for this computer: the 3D solver needs about {need_gb:.0f} GB{how}, "
+            f"and this PC has {gpu_gb:.0f} GB on the graphics card and {ram_free_gb:.0f} GB of free RAM. "
             "Lower the 3D limit on the Simulate page (the chosen solver covers the higher frequencies) "
-            "or choose a coarser 3D mesh, then run it again.")
+            "or choose a coarser 3D mesh, then run it again. Closing other apps frees RAM too.")
 
 
 class GpuLU:
     """Sparse LU on the GPU (cuDSS, complex128). Same .solve(b) as scipy's SuperLU.
 
     Memory: cuDSS's plan step reports what the factorisation will need before anything big is allocated.
-    If it fits the card's free memory it runs normally; if not but card + free RAM can hold it, cuDSS's hybrid
-    memory mode keeps the overflow in RAM (still computed on the card); if neither, GpuMemoryError is raised
-    with a plain-language message instead of failing deep inside native code."""
+    If it fits the card's free memory it runs normally; if not, cuDSS's hybrid memory mode keeps part of it in RAM
+    (still computed on the card). Both modes need much more RAM than cuDSS's own estimate (host_need_normal,
+    host_need_hybrid), and cuDSS crashes the process (Windows 0xC0000005) when it can't get it, so when the free RAM
+    can't hold that, GpuMemoryError is raised with a plain-language message instead."""
 
     DEVICE_SHARE = 0.85   # of the card's free memory
     RAM_SHARE = 0.80      # of the free RAM
+    HYBRID_MIN_MARGIN = 1.1   # the card share never goes below this times cuDSS's hybrid minimum
 
     def __init__(self, A):
         self._A = sp.csr_matrix(A, dtype=np.complex128)
@@ -200,21 +217,29 @@ class GpuLU:
             dev_total, dev_free = sysinfo.gpu_gb()
             _, ram_free = sysinfo.ram_gb()
             self.need_gb = max(peak_dev, total)
+            ram_ok = ram_free * self.RAM_SHARE if ram_free else float("inf")
             if dev_free and peak_dev > self.DEVICE_SHARE * dev_free:
                 limit = self.DEVICE_SHARE * dev_free
-                overflow = max(total - limit, 0.0)
-                if min_dev > limit or (ram_free and overflow > self.RAM_SHARE * ram_free):
-                    raise GpuMemoryError(too_big_message(self.need_gb, dev_total, ram_free))
+                floor = self.HYBRID_MIN_MARGIN * min_dev
+                # cuDSS's hybrid mode keeps far more than the overflow in RAM (host_need_hybrid); a smaller card share
+                # lowers that, so step it down before giving up. An allocation cuDSS can't get crashes the process.
+                while limit > floor and host_need_hybrid(total, limit) > ram_ok:
+                    limit = max(floor, limit * 0.85)
+                if min_dev > self.DEVICE_SHARE * dev_free or host_need_hybrid(total, limit) > ram_ok:
+                    raise GpuMemoryError(too_big_message(host_need_hybrid(total, max(floor, min_dev)), dev_total,
+                                                         ram_free, hybrid=True))
                 solver.free()
                 solver = None
-                log.info("factorisation needs %.1f GB: using the card's %.1f GB plus %.1f GB of RAM (hybrid mode)",
-                         self.need_gb, limit, overflow)
+                log.info("factorisation needs %.1f GB: using %.1f GB of the card and about %.0f GB of RAM "
+                         "(hybrid mode)", self.need_gb, limit, host_need_hybrid(total, limit))
                 hm = HybridMemoryModeOptions(hybrid_memory_mode=True, hybrid_device_memory_limit=int(limit * 2 ** 30),
                                              register_cuda_memory=False)  # don't pin tens of GB of RAM
                 solver = DirectSolver(self._A, b0, options=_quiet_options(),
                                       execution=ExecutionCUDA(hybrid_memory_mode_options=hm))
                 solver.plan()
                 self.hybrid = True
+            elif host_need_normal(peak_dev) > ram_ok:
+                raise GpuMemoryError(too_big_message(host_need_normal(peak_dev), dev_total, ram_free))
             solver.factorize()
         except BaseException:
             if solver is not None:   # never leave a half-built cuDSS solver behind (native crash on cleanup)

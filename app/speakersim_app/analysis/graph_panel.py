@@ -127,7 +127,6 @@ class GraphPanel(QFrame):
         self._items = {}
         self.polar_freqs = []
 
-        t = theme.current()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setSpacing(4)

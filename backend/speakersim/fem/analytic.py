@@ -101,8 +101,9 @@ def hf_transfer(placements, kinds, obs, freqs, box_lo, box_hi, image_points=None
         edges, ewts = baffle_outline(c, pl.axis, box_lo, box_hi)
         for q in groups:
             H[:, :, j] += _field(c, pl.axis, pl.radius, k, w, np.asarray(q, float), edges, ewts)
-        if kinds[j] == "compression":   # unit throat pressure ~ plane wave: u = p / (rho c)
-            H[:, :, j] /= RHO0 * C0
+        if kinds[j] == "compression":   # unit source pressure p_s behind the matched rho c source impedance,
+            S = np.pi * pl.radius ** 2   # into the throat's radiation load: u = p_s / (rho c + Zr / S)
+            H[:, :, j] /= (RHO0 * C0 + radiation_impedance(pl.radius, k) / S)[:, None]
     Za = np.zeros((nf, len(widx), len(widx)), complex)
     for r_, j in enumerate(widx):
         pl = placements[j]

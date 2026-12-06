@@ -6,7 +6,7 @@ from . import add, related
 for key, title, plain, why in (
     ("eng:fem", "3D FEM", "The full 3D simulation: the air inside and around the cabinet, one frequency at a time.",
      "It is the reference every other engine is checked against."),
-    ("eng:fdtd", "Transient solver", "Fires a short pulse from each cone and follows the sound through the whole "
+    ("eng:fdtd", "Transient solver", "Fires a short pulse from each driver and follows the sound through the whole "
      "cabinet and the air around it, in time.", "One run gives every frequency up to 20 kHz, with the cabinet's "
      "real shape, slots, ports, damping and 3D pictures."),
     ("eng:instant", "Instant", "No 3D at all: the box and its ports or lines as a 1D network, each cone as a piston.",
@@ -111,7 +111,15 @@ all on. To make it faster, lower Stop.
 ## Where it runs
 On an NVIDIA GPU it covers a bookshelf speaker to 18 kHz in about 4 minutes. Without one (every Mac, PCs without
 NVIDIA) it runs on all CPU cores with compiled kernels, about 10x slower than a GPU: practical up to a few kHz. This
-simulation shows the estimated time for this computer before you run. Compression drivers are not supported yet.
+simulation shows the estimated time for this computer before you run.
+
+## Compression drivers and horns
+A [[param:kind|compression driver]] is simulated as it is in the 3D solver: a source at its throat with the air's
+own resistance (rho c) behind it, scaled by its plane-wave-tube sensitivity. In its own pulse it pushes sound into
+the horn; in the other drivers' pulses it soaks up the sound that comes back down the horn, as a real driver's
+diaphragm and phase plug do. The horn's own resonances are found on the throat the way a cone driver's are found on
+the cone. The cubes turn a smooth horn flare into small steps, which is accurate as long as the cubes are much
+smaller than the wavelength, as the automatic 9.5 cubes per wavelength at Stop keeps them.
 """)
 related("eng:fdtd", "panel:solvers", "sim:seam", "graph:movie", "graph:field", "damp:panel")
 

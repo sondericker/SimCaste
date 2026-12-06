@@ -237,7 +237,6 @@ def quality_checks(h, fs, onset, noise, meta, snr_db, floor_db) -> list[tuple[st
         out.append(("warn", "The main peak is negative: the speaker (or the microphone) is wired in inverted "
                             "polarity."))
     # 6 two sound cards = two clocks
-    st = meta.get("settings") or {}
     if meta.get("in_name") and meta.get("out_name") and meta["in_name"] != meta["out_name"]:
         out.append(("warn", "Input and output were different devices (two clocks): small drift can blur the high "
                             "frequencies. One interface for both is more accurate."))

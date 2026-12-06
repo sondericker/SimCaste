@@ -79,6 +79,21 @@ extern "C" __global__ void set_v(float* __restrict__ v, const long long* __restr
     int t = blockDim.x * blockIdx.x + threadIdx.x;
     if (t < m) v[idx[t]] = u * w[t];
 }
+
+extern "C" __global__ void set_z(float* __restrict__ v, const float* __restrict__ p, const long long* __restrict__ idx,
+    const long long* __restrict__ air, const float* __restrict__ w, const float* __restrict__ d, const float u,
+    const int m)
+{
+    int t = blockDim.x * blockIdx.x + threadIdx.x;
+    if (t < m) v[idx[t]] = w[t] * (u * d[t] - 0.5f * p[air[t]]);
+}
+
+extern "C" __global__ void scale_p(float* __restrict__ p, const long long* __restrict__ idx,
+    const float* __restrict__ f, const int m)
+{
+    int t = blockDim.x * blockIdx.x + threadIdx.x;
+    if (t < m) p[idx[t]] *= f[t];
+}
 """
 
 
@@ -131,13 +146,17 @@ class _Stepper:
         from .media import tables
         tA, tB, tK = tables(g, dt)
         self.tA, self.tB, self.tK = xp.asarray(tA), xp.asarray(tB), xp.asarray(tK)
+        self._tK = tK
         z = lambda: xp.zeros(n, xp.float32)   # noqa: E731
         self.p, self.px, self.py, self.pz = z(), z(), z(), z()
         self.v = [z(), z(), z()]
+        self.src = [(None, None, 0)] * 3
+        self.thr = None
         if use_gpu:
             mod = xp.RawModule(code=_KERNELS)
             self.k_v, self.k_p, self.k_s = mod.get_function("upd_v"), mod.get_function("upd_p"), \
                 mod.get_function("set_v")
+            self.k_z, self.k_sc = mod.get_function("set_z"), mod.get_function("scale_p")
             self.block = 256
             self.grid = ((n + self.block - 1) // self.block,)
         elif self.ck is not None:
@@ -183,6 +202,64 @@ class _Stepper:
             w = np.concatenate([s.wv[s.axis == k] for s in sides]) if sides else np.zeros(0)
             self.src.append((xp.asarray(idx.astype(np.int64)), xp.asarray(w.astype(np.float32)), len(idx)))
 
+    def set_throats(self, throats, driven=None):
+        """Compression-driver throats: faces with a matched (rho c) source impedance, v_n = (p_s - p) / (rho c), the
+        driver's model in the 3D solver (fem/solver.py). throats: ConeSide per compression driver (its front);
+        driven: the index into throats whose source sends p_s = u (the others only absorb). The pressure in the
+        face's air cell is taken at the middle of the step, (p^n + p^(n+1)) / 2: the faces get w (u d - p^n / 2)
+        before the pressure update and each such cell is then divided by 1 + beta (beta = kappa / (2 rho c) x its
+        throat area / h^2), which solves the implicit half exactly (unconditionally stable, no half-step lag)."""
+        xp = self.xp
+        self.thr = None
+        if not throats:
+            return
+        h = self.g.h
+        rc = RHO0 * C0
+        idx, air, w, d = ([[] for _ in range(3)] for _ in range(4))
+        cells = {}
+        mc = self.g.mat.ravel()
+        kap = self._tK
+        for t, s in enumerate(throats):
+            for k in range(3):
+                sel = s.axis == k
+                idx[k].append(s.face[sel])
+                air[k].append(s.air[sel])
+                w[k].append(s.wv[sel] / rc)
+                d[k].append(np.full(int(sel.sum()), 1.0 if t == driven else 0.0))
+            kc = np.where(mc[s.air] >= 2, kap[mc[s.air]], float(self.kappa))
+            for a_, b_ in zip(s.air, kc * s.wf / (h * h) / (2 * rc)):
+                cells[int(a_)] = cells.get(int(a_), 0.0) + float(b_)
+        out = []
+        for k in range(3):
+            i_ = np.concatenate(idx[k]).astype(np.int64)
+            out.append((xp.asarray(i_), xp.asarray(np.concatenate(air[k]).astype(np.int64)),
+                        xp.asarray(np.concatenate(w[k]).astype(np.float32)),
+                        xp.asarray(np.concatenate(d[k]).astype(np.float32)), len(i_)))
+        ci = np.array(list(cells), np.int64)
+        cf = 1.0 / (1.0 + np.maximum(np.array([cells[c] for c in ci]), -0.5))
+        self.thr = (out, xp.asarray(ci), xp.asarray(cf.astype(np.float32)), len(ci))
+
+    def _throat_v(self, u):
+        if self.thr is None:
+            return
+        for k in range(3):
+            idx, air, w, d, m = self.thr[0][k]
+            if not m:
+                continue
+            if self.gpu:
+                self.k_z(((m + 255) // 256,), (256,), (self.v[k], self.p, idx, air, w, d, np.float32(u), np.int32(m)))
+            else:
+                self.v[k][idx] = w * (np.float32(u) * d - np.float32(0.5) * self.p[air])
+
+    def _throat_p(self):
+        if self.thr is None:
+            return
+        _, ci, cf, m = self.thr
+        if self.gpu:
+            self.k_sc(((m + 255) // 256,), (256,), (self.p, ci, cf, np.int32(m)))
+        else:
+            self.p[ci] *= cf
+
     def step(self, u):
         g = self.g
         nx, ny, nz = g.shape
@@ -195,10 +272,12 @@ class _Stepper:
                 idx, w, m = self.src[k]
                 if m:
                     self.k_s(((m + 255) // 256,), (256,), (self.v[k], idx, w, np.float32(u), np.int32(m)))
+            self._throat_v(u)
             self.k_p(self.grid, (self.block,), (self.p, self.px, self.py, self.pz, self.v[0], self.v[1], self.v[2],
                                                 self.solid, pr[0][2], pr[0][3], pr[1][2], pr[1][3], pr[2][2],
                                                 pr[2][3], self.tK, self.kappa, np.int32(nx), np.int32(ny), np.int32(nz),
                                                 np.int32(g.pml)))
+            self._throat_p()
             return
         if self.ck is not None:
             kv, kp, ks = self.ck
@@ -208,8 +287,10 @@ class _Stepper:
                 idx, w, m = self.src[k]
                 if m:
                     ks(self.v[k], idx, w, np.float32(u))
+            self._throat_v(u)
             kp(self.p, self.px, self.py, self.pz, self.v[0], self.v[1], self.v[2], self.solid, pr[0][2], pr[0][3],
                pr[1][2], pr[1][3], pr[2][2], pr[2][3], self.tK, np.float32(self.kappa), nx, ny, nz, g.pml)
+            self._throat_p()
             return
         shape = g.shape
         p3 = self.p.reshape(shape)
@@ -228,6 +309,7 @@ class _Stepper:
             idx, w, m = self.src[k]
             if m:
                 self.v[k][idx] = np.float32(u) * w
+        self._throat_v(u)
         dv = []
         for k in range(3):
             v3 = self.v[k].reshape(shape)
@@ -252,6 +334,7 @@ class _Stepper:
             new = c * comps[k] - d * dv[k]
             comps[k][pm] = new[pm]
         p3[pm] = (comps[0] + comps[1] + comps[2])[pm]
+        self._throat_p()
 
 
 CONT_WINDOWS = (1.0, 1.5, 2.0)   # decay rates of the continuation windows, in units of 1 / T
@@ -345,9 +428,13 @@ def continue_with_pole(ys, sig, C, ok, s0=0.0):
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
         movie_frames=0, movie_points=150_000, wall_losses=None, cabinet_loss=0.0, refine=False):
-    """Transfer arrays of every (non-compression) driver at freqs, as a fem.simulation.SweepResult.
+    """Transfer arrays of every driver at freqs, as a fem.simulation.SweepResult (laid out like the 3D solver's:
+    Za between the cone drivers, D = force on each cone per unit source pressure p_s of each compression driver, H
+    and the probe rows G per unit cone velocity or unit p_s).
 
-    kinds: driver kind per placement ("woofer", "tweeter", ...; Driver objects are accepted too).
+    kinds: driver kind per placement ("woofer", "tweeter", "compression", ...; Driver objects are accepted too). A
+    compression driver is a matched source at its throat (Stepper.set_throats): in its own run it sends the pulse
+    as p_s, in the other runs it only absorbs, as its rho c source impedance does in the 3D solver.
     window: time constant T (s) of the exponential window (resonances get a bandwidth of 1 / (pi T) Hz).
     f_top: highest frequency that must be right (sets the pulse width; default max(freqs)).
     continuation: resonance continuation (three windows from the one run, continued to the undamped axis).
@@ -363,8 +450,9 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     from ..fem.simulation import SweepResult, image_points
     t_start = time.time()
     kinds = [getattr(d, "kind", d) for d in kinds]
-    if "compression" in kinds:
-        raise ValueError("compression drivers are not supported by the transient solver yet")
+    is_cd = [k == "compression" for k in kinds]
+    widx = [j for j in range(len(kinds)) if not is_cd[j]]
+    cidx = [j for j in range(len(kinds)) if is_cd[j]]
     use_gpu = B.available() if use_gpu is None else (use_gpu and B.available())
     xp = B.cupy() if use_gpu else np
     g = grid
@@ -464,9 +552,10 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         mov["drive_peak"] = float(np.abs(u_all).max())
         lp_k = float(1.0 - np.exp(-lp_a * dt)) if lp_a else 0.0
     st = _Stepper(g, dt, use_gpu)
+    throats = [g.cones[j]["front"] for j in cidx]
     if use_gpu:
         acc_k = xp.ElementwiseKernel("float32 x, complex64 e", "complex64 acc", "acc += x * e", "fdtd_acc")
-    Za = np.zeros((nf, ns, ns), complex)
+    Za = np.zeros((nf, ns, ns), complex)     # every driver's row (cone force, or the force on a throat) per run
     H = np.zeros((nf, len(obs.points()), ns), complex)
     nG = probe_rows.shape[0] if probe_rows is not None else 0
     G = np.zeros((nf, nG, ns), complex)
@@ -478,7 +567,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     for j in range(ns):
         st.reset()
         c = g.cones[j]
-        st.set_sources([s for s in (c["front"], c["back"]) if s is not None])
+        st.set_sources([] if is_cd[j] else [s for s in (c["front"], c["back"]) if s is not None])
+        st.set_throats(throats, cidx.index(j) if is_cd[j] else None)
         rec = xp.zeros((nrec, nrow), xp.float32)
         # CPU: keep the surface histories and transform them in one matrix product at the end (much faster than
         # running sums there); GPU: running sums
@@ -554,7 +644,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         Pqs = np.array([Pacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])  # (nw, nq, nf)
         Vqs = np.array([Vacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])
         if nw == 3:
-            # the resonances of this run, from the driver's own cone load; every other output shares them
+            # the resonances of this run, from the driver's own cone load (a compression driver's: the force on its
+            # throat, which a horn's resonances bend the same way); every other output shares them
             own, okj, Cj = continue_to_axis(specs[:, :, j], sig, s_wall, pole=True)
             spec, okr = continue_with_pole(specs, sig, Cj[:, None], okj[:, None], s_wall[:, None])
             spec[:, j] = own
@@ -598,7 +689,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
             log.info("FDTD: %d extra frequencies around sharp resonances (from the continuation fits)", len(freqs) - nf)
         nf = len(freqs)
     labels = [pl.label for pl in placements]
-    D = np.zeros((nf, ns, 0), complex)
+    D = Za[:, widx][:, :, cidx]
+    Za = Za[:, widx][:, :, widx]
     summary = {"fdtd": True, "cells": int(g.ncells), "h": h, "shape": list(g.shape)}
     out = SweepResult(freqs, labels, kinds, Za, D, H, obs, np.zeros(0), np.zeros((0, 0, ns), complex), timings,
                       summary, probe_meta, G)

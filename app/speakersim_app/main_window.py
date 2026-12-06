@@ -107,6 +107,8 @@ class MainWindow(QMainWindow):
         self.b_edit_design = _QPB("Edit design…"); self.b_edit_design.setAutoDefault(False)
         self.b_edit_design.setToolTip("Reopen the wizard: drivers and box (type fixed)")
         self.b_edit_design.clicked.connect(lambda: self.edit_design("tune"))
+        from .explain import tag as _tag_ed
+        _tag_ed(self.b_edit_design, "act:edit_design")
         self.b_next_sim = _QPB("Next: Simulate ▸"); self.b_next_sim.setObjectName("primary")
         self.b_next_sim.setAutoDefault(False)
         self.b_next_sim.clicked.connect(lambda: self.set_mode("simulate"))
@@ -261,7 +263,7 @@ class MainWindow(QMainWindow):
         self.a_prefs.setMenuRole(QAction.PreferencesRole)   # macOS: SimCaste ▸ Settings…
         m.addAction(self.a_prefs)
         m = mb.addMenu("&Design")
-        self.a_edit_design = self._act("&Edit design (wizard)…", lambda: self.edit_design("tune"), "Ctrl+E")
+        self.a_edit_design = self._act("&Edit design (wizard)…", lambda: self.edit_design("tune"), "Ctrl+Shift+E")  # Ctrl+E is Example projects
         m.addAction(self.a_edit_design)
         m.addSeparator()
         m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
@@ -1108,28 +1110,15 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Edit design", "Edit design works on wizard designs. For an imported "
                                     "model, change drivers in the Properties panel and the box in your CAD program.")
             return
-        from speakersim.project import DriverInstance
         from .wizard.design_wizard import DesignWizard
         dlg = DesignWizard(units=p.units, parent=self, edit=p, start=start)
         if not dlg.exec() or not dlg.edit_result:
             return
-        r = dlg.edit_result
-        p.enclosure.params = r["params"]
-        p.enclosure.wizard_choice = r["choice"]
-        if r.get("name"):
-            p.name = r["name"]
-        new = [DriverInstance(**i) for i in r["insts"]]
-        old = list(p.drivers)
-        for k, ni in enumerate(new):   # keep the existing instances (and so their crossover channels and drive)
-            if k < len(old):
-                o = old[k]
-                for f in ("label", "driver_id", "center", "axis", "seal_radius", "thickness", "cut_hole", "hole_depth"):
-                    if hasattr(ni, f):
-                        setattr(o, f, getattr(ni, f))
-            else:
-                old.append(ni)
-        p.drivers = old[:len(new)]
-        self._changed("design updated with the wizard", reset_camera=True)
+        from speakersim.drivers import DriverLibrary
+        from speakersim.project.design_edit import apply_wizard_edit
+        notes = apply_wizard_edit(p, dlg.edit_result, DriverLibrary())   # drivers matched by role; crossover kept
+        self._changed("design updated with the wizard" + (f" ({', '.join(notes)})" if notes else ""),
+                      reset_camera=True)
 
     def _build_areas(self):
         """The Design area (3D model | crossover editor) and the Simulate area (set up & run | results)."""

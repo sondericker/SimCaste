@@ -140,7 +140,6 @@ class Viewport(QWidget):
         self.plotter.clear_actors()
         self._actors.clear()
         self.surface = None
-        t = theme.current()
         p = doc.project
         try:
             placements, drivers = resolve_drivers(p) if p.drivers else ([], [])
@@ -198,7 +197,6 @@ class Viewport(QWidget):
     def _add_overlays(self, doc, placements):
         """Listening-axis arrow and probe markers."""
         from speakersim.project import preflight
-        t = theme.current()
         p = doc.project
         b = self._bounds
         size = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) if b else 0.5

@@ -368,9 +368,7 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
     hi = cab_hi + margin + (pml + 1) * h
     solid, origin = _pad_to(solid0, o0, h, lo, hi)
     cones = []
-    for pl in placements:
-        if getattr(pl, "kind", "") == "compression":
-            raise ValueError("compression drivers are not supported by the transient solver yet")
+    for pl in placements:      # a compression driver is one-sided: its front faces are the throat (engine.run)
         solid, plug, lay = _driver(solid, origin, h, pl, log_)
         cones.append((plug, lay))
     out = []
