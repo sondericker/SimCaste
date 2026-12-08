@@ -40,13 +40,13 @@ a = Analysis(
     hiddenimports=hidden,
     # the NVIDIA GPU packages ship only in the separate GPU add-on (not open source: never in the main app)
     excludes=["tkinter", "pytest", "IPython", "notebook", "PyQt5", "PyQt6", "nvmath", "cuda", "nvidia", "cutensor",
-              "cupy", "cupy_backends", "cupyx", "fastrlock"],   # CuPy ships in the optional GPU component only
+              "cupy", "cupy_backends", "cupyx", "fastrlock",    # CuPy ships in the optional GPU component only
+              "sounddevice", "_sounddevice_data"],              # measurement was removed (0.3.1): no audio I/O
     # all platforms: netgen's metadata-based OCCT loader points outside the frozen app
     # (KeyError 'tkernel'); the bundled libTK* resolve via the app folder / @rpath instead
     runtime_hooks=[os.path.join(SPECPATH, "rthook_netgen.py")],
     noarchive=False,
 )
-a.datas = [e for e in a.datas if _portaudio_ok(e)]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
@@ -63,7 +63,7 @@ if sys.platform == "darwin":
     app = BUNDLE(coll, name="SimCaste.app",
                  icon=os.path.join(ROOT, "app", "speakersim_app", "theme", "brand", "app.icns"),
                  bundle_identifier="com.subcastesound.simcaste",
-                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.3.0",
+                 info_plist={"CFBundleDisplayName": "SimCaste", "CFBundleShortVersionString": "0.3.1",
                              "NSHighResolutionCapable": True,
                              # oldest macOS the bundled binaries load on (PySide6 6.12's bindings need 26); on older
                              # systems Finder then says so instead of the app silently dying with no window.
