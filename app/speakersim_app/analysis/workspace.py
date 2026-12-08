@@ -33,8 +33,8 @@ def _section(title):
 
 
 class AnalysisWorkspace(QWidget):
-    """Graph catalogue | tiled graph panels | tools. Subclasses (the Measure workspace) swap the session, the graph
-    list, the presets, the left "source" section and the extra tools on the right."""
+    """Graph catalogue | tiled graph panels | tools. A subclass can swap the session, the graph list, the presets,
+    the left "source" section and the extra tools on the right."""
     driveChanged = Signal()
     SESSION = AnalysisSession
     PRESETS = PRESETS

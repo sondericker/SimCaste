@@ -1,5 +1,5 @@
 """Teaching pages for the Simulate workspace (set up & run, the console, runs, results) after the workflow became
-Design (incl. the crossover) -> Simulate (incl. the results) -> Measure. Loaded last: refines earlier topics."""
+Design (incl. the crossover) -> Simulate (incl. the results). Loaded last: refines earlier topics."""
 from ..explain_kb import T, _t
 from . import add, deep, related
 

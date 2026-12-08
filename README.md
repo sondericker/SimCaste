@@ -4,14 +4,14 @@
 
 <h1 align="center">SimCaste</h1>
 
-<p align="center"><b>The loudspeaker design, simulation and measurement suite by Subcaste Sound.</b><br>
-Windows and macOS · design wizard · full 3D acoustic simulation · measurement · deep analysis</p>
+<p align="center"><b>The loudspeaker design and simulation suite by Subcaste Sound.</b><br>
+Windows and macOS · design wizard · full 3D acoustic simulation · deep analysis</p>
 
 ---
 
 ## What it does
 
-SimCaste takes a loudspeaker from idea to measured prototype:
+SimCaste takes a loudspeaker from idea to a design ready to build:
 
 1. **Design**: a visual wizard builds sealed, ported (round or slot), transmission-line, 4th-order bandpass and
    para-flex enclosures around a driver from the library, with instant predictions while you drag the sliders. Or
@@ -24,8 +24,6 @@ SimCaste takes a loudspeaker from idea to measured prototype:
 3. **Analyze**: more than 40 graphs (response, phase, impedance, excursion, port air speed, polar maps, spinorama,
    waterfall, impulse, box resonances, animated 3D pressure fields), cursors, markers, comparisons between runs, and
    live drive and crossover changes without re-simulating.
-4. **Measure**: MLS measurements through your audio interface (or imported impulse responses), gated, calibrated
-   and overlaid on the simulation.
 
 Every control explains itself: hover for a hint, press **F1** (or the **ELI5** button) for the illustrated Help
 Center, from "what is a decibel" to how the solvers work.

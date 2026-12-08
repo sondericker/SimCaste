@@ -5,12 +5,12 @@
 
 | | |
 |---|---|
-| **Product** | SimCaste, a Subcaste Sound product: loudspeaker design, simulation and measurement suite |
+| **Product** | SimCaste, a Subcaste Sound product: loudspeaker design and simulation suite |
 | **Platforms** | Windows (installer + optional NVIDIA GPU component), macOS (unsigned .dmg) |
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-02 |
+| **Last updated** | 2026-12-08 |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -26,17 +26,16 @@
 
 ## Current status
 
-**Workflow**: Design → Simulate → Measure, with Analyze results inside Simulate.
+**Workflow**: Design → Simulate, with Analyze results inside Simulate. (Measurement was removed on 2026-12-08: SimCaste is a design and simulation tool only.)
 
 | Area | State |
 |---|---|
 | Design | Wizard for sealed, ported (round / slot, front / rear), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import (also a card on the New design page) with **mesh check and surface rebuild** for SketchUp-style STLs and orientation; driver placement with move / rotate about X, Y, Z, click-a-panel (firing out of it or through it from behind), seat-on-wall, fit check, drivers at any angle in STL models; view cube; section bar (cut open along X/Y/Z with a slider, flip, see-through); driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
 | Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **six solver configurations** in one drop-down, slowest to fastest (All 3D / Transient / Full detail / Ports & lines / Fast / Instant) on a simple Simulation setup card (Start, 3D limit, Stop, points per octave, 3D mesh, Full range, Suggested); 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); **transient solver** (FDTD, whole cabinet to 18 kHz on 2 mm cubes; GPU or compiled CPU kernels; porous damping; resonance continuation, dispersion warp, smart seam; 3D fields and time movie); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
 | Analyze | 42 graph types incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
-| Measure | MLS measurements through the audio interface or imported impulse responses; gating, mic calibration, RT60, comparison with simulations |
 | Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
 | Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
-| Tests | 210 tests (`pytest -q`, ~6.5 min; quick `-m "not slow"` ~45 s); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models |
+| Tests | 209 tests (`pytest -q`, ~6.5 min; quick `-m "not slow"` ~45 s); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models |
 
 **Solver accuracy (2026-12-02, against full-3D or exact references)**
 
@@ -165,6 +164,7 @@
 - 2026-12-06: **Quality audit fixes**: the 3D field views and FDTD fields now drive compression drivers too (`evaluate()["excitation"]`, `FieldInterpolator.excitation`; they showed only cone drivers); efficiency counts compression drivers' electrical power |V|^2 / R; driver editor: Type list has "tweeter" (a duplicated tweeter was saved as a woofer or compression driver), copies of placeholder drivers stay marked placeholder (were saved as real data), tweeters no longer get box suggestions / EBP and their tiny Vas shows (was 0); pyflakes clean (unused variables, an f-string). New tests: `test_compression.py`, throat tests in `test_fdtd.py`.
 - 2026-12-06: **Edit design fixes and layout**: Next and the step list did nothing when editing a 2-way design (the tune graph's before-curve had a different length, so `_goto` raised and the page never changed); `_goto` now catches, logs and still switches page with a warning. Apply changes matched driver instances by position (adding a woofer to a 2-way gave the tweeter's id to a woofer); `project/design_edit.py` matches by role and keeps the crossover in step (removed tweeter takes its High channel and the wizard LP; an added one gets a High channel; wizard xo/level/polarity/wiring written only when changed in the wizard). Picking in the driver library from the wizard clears the filters and selects the pick; compression drivers explain they need an imported horn. Edit-mode titles (Change the drivers / Review your changes), a dashed Before this edit curve, a Back to the design as it was button, a before/after review table with crossover and runs notes, Back disabled on step 1, help topic act:edit_design. Edit design is Ctrl+Shift+E (Ctrl+E is Example projects). Tests: `test_design_edit.py`.
 - 2026-12-06: **GPU hybrid-mode crash (0xC0000005)**: a sealed box with the 3D limit at ~3 kHz (529k unknowns, 10 GB factor) crashed the worker inside cuDSS 0.8 `factorize()` in hybrid memory mode. Measured: cuDSS keeps about 1.8x the whole factor plus the card share in RAM in hybrid mode (22-26 GB for a 9.5 GB factor) and about 1x the factor in normal mode, while its plan estimate says ~50 MB; when the RAM isn't there it crashes instead of returning an error (with register_cuda_memory=True it fails cleanly but would pin tens of GB). The old check budgeted only the overflow (0.7 GB). `fem/gpu.py`: `host_need_normal` / `host_need_hybrid` (measured, with margin), the card share steps down to fit the free RAM (a smaller share needs less RAM), otherwise GpuMemoryError with the plain message. cuDSS 1.0 exists but nvmath-python 1.0.1 (latest) requires 0.8. Workers write a faulthandler trace to `crash.txt` (not saved in the .ssim); `jobs.crash_message` turns a native crash into a plain message naming the last step. Simulate page preflight: the card no longer counts as extra RAM. Tests: `test_gpu.py` (RAM budget, share step-down), `test_jobs_crash.py`.
+- 2026-12-08: **Measurement removed** (user: "remove the measurement portion of the application and just have it be a Design and Simulation application ... there are other programs that do that well already. Let's tighten our focus."). Deleted: the Measure workspace (`app/.../measure/`: MLS / sweep capture dialog, audio-interface settings, mic calibration, combine dialog), the engine package `backend/speakersim/measure/` (MLS, log sweep, capture, analysis, combine, WAV/FRD I/O), the measurement graphs (`analysis/mgraphs.py`), every measurement help page (`eli5/measure.py`: guide:mls, meas:*, cap:*, graph:m_*; the MLS concept figure), `test_measure.py`, the Measure button, menu and Ctrl+4, Help ▸ How MLS works, Settings ▸ Audio interface, `--mode measure` and `--audio-check`, and sounddevice / PortAudio (requirements, PyInstaller spec, third-party licences, the macOS microphone permission). The glossary keeps its terms (user). Tagline now "Loudspeaker Design · Simulation" (theme, installer, pyproject, README, tour). Old projects: `measurements` / `measure_settings` are kept as they were in the new `Project.legacy` dict and the `measurements/` folder is zipped back unchanged, so opening and saving never throws measurement data away (`test_old_measurements_survive_open_and_save`).
 
 ---
 

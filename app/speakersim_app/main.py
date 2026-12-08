@@ -22,9 +22,7 @@ def main(argv=None):
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
-    ap.add_argument("--mode", choices=["design", "crossover", "simulate", "analysis", "measure"], help="start in this mode")
-    ap.add_argument("--audio-check", action="store_true",
-                    help="list the audio devices measurements can use, then exit (nothing is played)")
+    ap.add_argument("--mode", choices=["design", "crossover", "simulate", "analysis"], help="start in this mode")
     ap.add_argument("--gpu-check", metavar="OUT.txt",
                     help="detect the optional NVIDIA GPU add-on, write the result to this file, then exit")
     ap.add_argument("--fdtd-check", metavar="OUT.txt",
@@ -52,19 +50,6 @@ def main(argv=None):
         return 0 if st["available"] else 1
     if a.fdtd_check:  # build smoke test: the transient solver's GPU (CuPy) and CPU (numba) kernels in the frozen app
         return _fdtd_check(a.fdtd_check)
-    if a.audio_check:
-        from speakersim.measure import capture
-        try:
-            d = capture.list_devices()
-            print(f"audio OK: {len(d['inputs'])} input(s), {len(d['outputs'])} output(s)")
-            for x in d["inputs"]:
-                print(f"  in : {x['name']} ({x['channels']} ch, {x['fs']:.0f} Hz)")
-            for x in d["outputs"]:
-                print(f"  out: {x['name']} ({x['channels']} ch, {x['fs']:.0f} Hz)")
-            return 0
-        except capture.CaptureError as e:
-            print(f"audio unavailable: {e}")
-            return 1
     from PySide6.QtCore import QSettings, QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication

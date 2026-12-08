@@ -27,8 +27,6 @@ SECTIONS = [
     ("param", "Driver parameters"),
     ("type", "Enclosure types"),
     ("view", "Display options & Analysis"),
-    ("meas", "Measurement"),
-    ("cap", "Measurement"),
     ("tool", "Graph tools"),
     ("drive", "Drive & crossover"),
     ("xo", "Crossover"),
@@ -46,7 +44,7 @@ SECTIONS = [
     ("item", "Project tree"),
 ]
 GUIDE_ORDER = ["guide:start", "guide:quickstart", "guide:acoustics", "guide:drivers", "guide:enclosures",
-               "guide:reading", "guide:theory", "guide:fem", "guide:accuracy", "guide:crossover", "guide:mls", "guide:glossary"]
+               "guide:reading", "guide:theory", "guide:fem", "guide:accuracy", "guide:crossover", "guide:glossary"]
 PARAM_ORDER = ["Fs_Hz", "Qts", "Qes", "Qms", "Vas_L", "Re_ohm", "Le_mH", "Bl_Tm", "Sd_cm2", "Mms_g", "Mmd_g",
                "Cms_mm_per_N", "Rms_kg_s", "Xmax_mm", "Xmech_mm", "EBP", "sensitivity_dB", "power_aes_W",
                "nominal_impedance_ohm"]
@@ -55,15 +53,12 @@ PARAM_ORDER = ["Fs_Hz", "Qts", "Qes", "Qms", "Vas_L", "Re_ohm", "Le_mH", "Bl_Tm"
 def _graph_categories():
     try:
         from .analysis.graphs import CATALOG
-        from .analysis.mgraphs import MEASURE_CATALOG
     except Exception:  # noqa: BLE001
         return {}, []
     cats = OrderedDict()
     for g in CATALOG:
         cats.setdefault(g.category, []).append(f"graph:{g.id}")
-    for g in MEASURE_CATALOG:
-        cats.setdefault(f"Measurement · {g.category}", []).append(f"graph:{g.id}")
-    return cats, [f"graph:{g.id}" for g in CATALOG + MEASURE_CATALOG]
+    return cats, [f"graph:{g.id}" for g in CATALOG]
 
 
 def _section_keys():

@@ -98,9 +98,6 @@ class PreferencesDialog(QDialog):
         sim = QWidget(); v = QVBoxLayout(sim)
         self.tabs.addTab(gen, "General")
         self.tabs.addTab(sim, "Simulation")
-        from ..measure.audio_settings import AudioSettings
-        self.audio = AudioSettings()
-        self.tabs.addTab(self.audio, "Audio interface")
         form = QFormLayout()
         self.auto_cut = QCheckBox("Choose automatically from the box type (recommended)")
         self.auto_cut.setChecked(fem_fmax_auto())

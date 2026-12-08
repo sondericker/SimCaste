@@ -19,7 +19,7 @@ SETTING = "tour/hide"
 # (image, eyebrow, title, body html)
 PAGES = [
     ("__logo__", "WELCOME", "Welcome to SimCaste",
-     "SimCaste is a loudspeaker <b>design, simulation and measurement</b> suite. It designs enclosures, then <b>simulates the real acoustics</b>: the air inside and around "
+     "SimCaste is a loudspeaker <b>design and simulation</b> suite. It designs enclosures, then <b>simulates the real acoustics</b>: the air inside and around "
      "the enclosure is solved in 3D, so ports, folded quarter-wave lines, para-flex designs, baffle edges and "
      "directivity all come out of the physics. No guessing.<br><br>"
      "This tour takes about a minute. You can open it again any time from <b>Help ▸ Welcome tour</b>."),
@@ -43,7 +43,7 @@ PAGES = [
      "Drag to orbit, scroll to zoom, right-drag to pan. Keys <b>0 1 3 7</b> jump to the iso, front, side and "
      "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
     ("topbar", "STEP 3 · SIMULATE", "Open Simulate and press Run",
-     "<b>Design → Simulate → Measure</b> (top right). The crossover is part of the design: select "
+     "<b>Design → Simulate</b> (top right). The crossover is part of the design: select "
      "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, pick a <b>Solver</b>, check the "
      "estimated size and time, choose CPU or GPU and press <b>Run simulation</b> (F5). The console shows every "
      "step; simple enclosures take seconds, big folded designs a minute or two."),

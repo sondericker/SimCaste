@@ -22,8 +22,6 @@ pillow 13.0.0: MIT-CMU  ()
 bempp-cl 0.4.2: Copyright 2019-2020 The Bempp Team (www.bempp.com)  ()
 networkx 3.7: BSD-3-Clause  ()
 rtree 1.4.1: MIT  ()
-sounddevice 0.5.6: MIT  (https://github.com/spatialaudio/python-sounddevice)
-PortAudio V19.7 (bundled with sounddevice): MIT  (https://www.portaudio.com)
 cffi 2.1.1: MIT-0  (https://cffi.readthedocs.io)
 pycparser 3.12: BSD-3-Clause  (https://github.com/eliben/pycparser)
 

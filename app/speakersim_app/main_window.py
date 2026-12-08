@@ -82,10 +82,6 @@ class MainWindow(QMainWindow):
         self.crossover.navigate.connect(self.set_mode)
         self._build_areas()
         self._xo_stale = False
-        from .measure.workspace import MeasureWorkspace
-        self.measure = MeasureWorkspace()
-        self.measure.changedProject.connect(lambda *_: self._mark_dirty())
-        self.stack.addWidget(self.measure)
         self.setCentralWidget(self.stack)
         self.mode = "design"
         self.design_view = "3d"        # Design area: "3d" (the model) or "crossover" (the crossover editor)
@@ -147,7 +143,7 @@ class MainWindow(QMainWindow):
         self.eli5 = ExplainManager(self, self.eli5_btn)
         tag(self.eli5_btn, "act:explain")
         tag(self.viewport, "panel:viewport"); tag(self.tree, "panel:tree"); tag(self.inspector, "panel:properties")
-        tag(self.log_panel, "panel:log"); tag(self.analysis, "panel:analysis"); tag(self.measure, "panel:measure")
+        tag(self.log_panel, "panel:log"); tag(self.analysis, "panel:analysis")
         from .explain import tooltip_for
         for a, k in ((self.a_run, "act:run"), (self.a_xray, "act:xray"), (self.a_clip, "act:section"),
                      (self.a_wizard, "act:wizard"), (self.a_new, "act:new"), (self.a_open, "act:open"),
@@ -164,7 +160,7 @@ class MainWindow(QMainWindow):
                 if isinstance(w, QWidget):
                     tag(w, k)
         tag(self.mode_btns["design"], "act:design")
-        tag(self.mode_btns["simulate"], "act:simulate"); tag(self.mode_btns["measure"], "act:measure")
+        tag(self.mode_btns["simulate"], "act:simulate")
         tag(self.sim_btns["setup"], "act:simulate"); tag(self.sim_btns["results"], "act:analysis")
         self.new_document(example=False)
 
@@ -219,7 +215,6 @@ class MainWindow(QMainWindow):
         self.a_theory = A("Theory of operation", lambda: self.help_center("guide:theory"))
         self.a_fem = A("How the FEM simulation works", lambda: self.help_center("guide:fem"))
         self.a_glossary = A("Glossary of terms", lambda: self.help_center("guide:glossary"))
-        self.a_mls_help = A("How MLS and sweep measurement works", lambda: self.help_center("guide:mls"))
         self.a_xo_help = A("How crossovers work", lambda: self.help_center("guide:crossover"))
         self.a_graphs_help = A("How to read the graphs", lambda: self.help_center("guide:reading"))
         self.a_tour = A("Welcome tour", lambda: self.show_tour(force=True))
@@ -281,11 +276,6 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([self.a_run, self.a_cancel])
         m.addAction(self.a_sweep)
-        m = mb.addMenu("&Measure")
-        self.a_measpage = self._act("Measurement page", lambda: self.set_mode("measure"), "Ctrl+4")
-        self.a_measnew = self._act("New measurement (MLS)…", self._new_measurement)
-        self.a_measimp = self._act("Import impulse response (WAV)…", self._import_measurement)
-        m.addActions([self.a_measpage, self.a_measnew, self.a_measimp])
         m = mb.addMenu("&View")
         m.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
         m.addSeparator()
@@ -297,7 +287,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Help")
         m.addAction(self.a_help)
         m.addSeparator()
-        m.addActions([self.a_guide, self.a_graphs_help, self.a_theory, self.a_fem, self.a_xo_help, self.a_mls_help, self.a_glossary])
+        m.addActions([self.a_guide, self.a_graphs_help, self.a_theory, self.a_fem, self.a_xo_help, self.a_glossary])
         m.addSeparator()
         m.addAction(self.a_tour)
         m.addAction(self.a_about)
@@ -338,9 +328,9 @@ class MainWindow(QMainWindow):
         # their keys (0 1 3 7, F, X, C): they only matter in the Design view, so they don't take toolbar space
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
-        # Design | Simulate | Analyze workspaces (segmented)
+        # Design | Simulate workspaces (segmented)
         self.mode_btns = {}
-        for key, txt in (("design", "Design"), ("simulate", "Simulate"), ("measure", "Measure")):
+        for key, txt in (("design", "Design"), ("simulate", "Simulate")):
             b = QToolButton(); b.setText(txt); b.setCheckable(True); b.setObjectName("segment")
             b.clicked.connect(lambda _=False, k=key: self.set_mode(k, keep=True))
             tb.addWidget(b)
@@ -903,7 +893,6 @@ class MainWindow(QMainWindow):
     def _state(self):
         d = self.doc.project.to_dict()
         d.pop("runs", None)
-        d.pop("measurements", None)     # like runs: data on disk, managed in the Measure workspace (not undoable)
         return d
 
     def _reset_history(self):
@@ -931,10 +920,9 @@ class MainWindow(QMainWindow):
 
     def _restore(self, i):
         st = dict(self._history[i])
-        runs, meas = self.doc.project.runs, self.doc.project.measurements
+        runs = self.doc.project.runs
         self.doc.project = Project.from_dict({**st, "runs": []})
         self.doc.project.runs = runs
-        self.doc.project.measurements = meas
         self._hist_i = i
         self._last_rec = 0
         self._mark_dirty()
@@ -1069,10 +1057,9 @@ class MainWindow(QMainWindow):
         self.viewport.field.set_document(self.doc)
         self.analysis.set_document(self.doc)
         self.simulate.set_document(self.doc)
-        self.measure.set_document(self.doc)
         self.crossover.set_document(self.doc)
-        keep = self.mode if self.mode in ("simulate", "measure") else "design"
-        self.set_mode("welcome" if empty and keep != "measure" else keep, keep=True)
+        keep = self.mode if self.mode == "simulate" else "design"
+        self.set_mode("welcome" if empty else keep, keep=True)
         p = self.doc.project
         self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
         self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
@@ -1153,7 +1140,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.sim_area)
 
     def set_mode(self, mode, keep=False):
-        """Workspaces: welcome | design | simulate | measure. Sub-views: 'crossover' = Design showing the crossover
+        """Workspaces: welcome | design | simulate. Sub-views: 'crossover' = Design showing the crossover
         editor, 'analysis' = Simulate showing the Results. keep=True (the workspace buttons) returns to the
         sub-view you were last on; the old names ('crossover', 'analysis') still work for shortcuts and links."""
         dview = sview = None
@@ -1168,8 +1155,6 @@ class MainWindow(QMainWindow):
         has_runs = bool(self.doc and self.doc.project.runs)
         if mode in ("simulate", "design") and self._is_empty() and (mode == "simulate" or dview == "crossover"):
             mode = "welcome"
-        if mode == "measure" and self.doc is None:
-            mode = "welcome"
         if dview:
             self.design_view = dview
         if sview:
@@ -1182,8 +1167,7 @@ class MainWindow(QMainWindow):
             self.analysis.session.invalidate()
         if mode != "welcome":
             self.mode = mode
-        w = {"welcome": self._welcome_page, "design": self.design_area, "simulate": self.sim_area,
-             "measure": self.measure}[mode]
+        w = {"welcome": self._welcome_page, "design": self.design_area, "simulate": self.sim_area}[mode]
         self.stack.setCurrentWidget(w)
         xo_view = self.design_view == "crossover"
         self.design_area.setCurrentWidget(self.crossover if xo_view else self.viewport)
@@ -1208,7 +1192,7 @@ class MainWindow(QMainWindow):
             self.b_edit_design.setVisible(self._is_wizard_design())
         for k, b in self.mode_btns.items():
             b.setChecked(k == mode)
-            b.setEnabled(mode != "welcome" or k == "measure")
+            b.setEnabled(mode != "welcome")
         if mode == "simulate" and self.sim_view == "setup":
             self.simulate.set_document(self.doc)
         for a in (self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit, self.a_xray, self.a_clip,
@@ -1237,14 +1221,6 @@ class MainWindow(QMainWindow):
         self._mark_dirty()
         self._xo_stale = True
         self.viewport.field.invalidate_drive()
-
-    def _new_measurement(self):
-        self.set_mode("measure")
-        self.measure.new_measurement()
-
-    def _import_measurement(self):
-        self.set_mode("measure")
-        self.measure.import_wav()
 
     def _sim_settings_changed(self, kind):
         """A setting edited on the Simulate page: undoable and saved like any other change."""

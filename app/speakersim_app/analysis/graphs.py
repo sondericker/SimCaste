@@ -565,15 +565,9 @@ def available(gd: GraphDef, ds) -> bool:
         return any(p["kind"] == "line" for p in A["probes"].values())
     if gd.needs == "point":
         return any(p["kind"] == "point" for p in A["probes"].values())
-    if gd.needs == "measure":
-        return "measure" in A
     if gd.needs == "movie":
         return bool(ds.A.get("has_movie"))
     if gd.needs == "modes":
         return len(A.get("modes", {}).get("freqs", [])) > 0
     return True
 
-
-# measurement graphs (the Measure workspace): looked up by id like the others, but not in the simulation catalogue
-from .mgraphs import MEASURE_CATALOG  # noqa: E402
-BY_ID.update({g.id: g for g in MEASURE_CATALOG})
