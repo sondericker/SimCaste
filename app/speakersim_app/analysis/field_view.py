@@ -41,7 +41,15 @@ class _Base(QWidget):
         self.plotter = QtInteractor(self, auto_update=False)
         from ..viewport.lighting import studio_lighting
         studio_lighting(self.plotter)
-        lay.addWidget(self.plotter.interactor, 1)
+        row = QHBoxLayout(); row.setSpacing(0); row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.plotter.interactor, 1)
+        from ..viewport.colorbar import ColorRangeBar
+        self.crange = ColorRangeBar()            # draggable pressure legend (pressure views only)
+        self.crange.setVisible(False)
+        self.crange.rangeChanged.connect(self._range_changed)
+        row.addWidget(self.crange)
+        lay.addLayout(row, 1)
+        self._range_actor = None
         t = theme.current()
         self.plotter.set_background(t.view_bottom, top=t.view_top)
         self.plotter.enable_anti_aliasing("ssaa")
@@ -100,6 +108,32 @@ class _Base(QWidget):
     def hideEvent(self, e):
         self.save_camera()
         super().hideEvent(e)
+
+    # ------------------------------------------------------------------ draggable pressure range
+    def _pressure_mesh(self, mesh, title, auto, peak, **kw):
+        """Add `mesh` coloured by its "value" with the diverging map; the draggable legend sets the range."""
+        div, _seq = _cmaps()
+        self.crange.set_title(title)
+        self.crange.set_auto(auto, peak)
+        self.crange.setVisible(True)
+        R = self.crange.half_range
+        self._range_actor = self.plotter.add_mesh(mesh, scalars="value", cmap=div, clim=(-R, R), name="slice",
+                                                  interpolate_before_map=True, show_scalar_bar=False, **kw)
+        return self._range_actor
+
+    def _no_pressure_range(self):
+        self.crange.setVisible(False)
+        self._range_actor = None
+
+    def _range_changed(self, R):
+        a = self._range_actor
+        if a is None:
+            return
+        try:
+            a.mapper.scalar_range = (-R, R)
+        except Exception:  # noqa: BLE001  (actor gone with the scene)
+            return
+        self.plotter.render()
 
     def _label(self, txt):
         lab = QLabel(txt)
@@ -324,10 +358,9 @@ class FieldView(_Base):
             amax = amax or 1.0
             from ..viewport.field_overlay import cycle
             sl.point_data["value"] = (pc * cycle(self._X, self._phase)).real
-            self.plotter.add_mesh(sl, scalars="value", cmap=div, clim=(-amax, amax), name="slice",
-                                  interpolate_before_map=True,
-                                  scalar_bar_args=dict(title="Pressure (Pa)", color=t.text, fmt="%.2g"))
+            self._pressure_mesh(sl, "Pressure (Pa)", amax, float(np.abs(pc).max()))
         elif mode == 1:
+            self._no_pressure_range()
             spl = 20 * np.log10(np.abs(pc) / 20e-6 + 1e-12)
             spl = np.where(fin, spl, np.nan)
             hi_db = float(np.nanpercentile(spl, 99.5))
@@ -335,6 +368,7 @@ class FieldView(_Base):
             self.plotter.add_mesh(sl, scalars="value", cmap=seq, clim=(hi_db - 40, hi_db), name="slice",
                                   scalar_bar_args=dict(title="SPL (dB)", color=t.text, fmt="%.0f"))
         else:
+            self._no_pressure_range()
             sl.point_data["value"] = np.degrees(np.angle(pc))
             self.plotter.add_mesh(sl, scalars="value", cmap="twilight", clim=(-180, 180), name="slice",
                                   scalar_bar_args=dict(title="Phase (°)", color=t.text, fmt="%.0f"))
@@ -780,13 +814,11 @@ class ModeView(_Base):
         self._slice = sl
         self._pc = sl.point_data["mr"] + 1j * sl.point_data["mi"]
         self.plotter.clear_actors()
-        div, _seq = _cmaps()
         if not self._keep_phase:
             self._phase = 0.0                    # each resonance starts at its moment of peak pressure
         self._keep_phase = False
         sl.point_data["value"] = (self._pc * np.cos(self._phase)).real
-        self.plotter.add_mesh(sl, scalars="value", cmap=div, clim=(-1, 1), name="slice", interpolate_before_map=True,
-                              scalar_bar_args=dict(title="Pressure (relative)", color=t.text, fmt="%.1f"))
+        self._pressure_mesh(sl, "Pressure (rel.)", 1.0, float(np.abs(self._pc).max()))
         if self.walls.isChecked():
             tris = self.mesh.walls()
             if len(tris):
@@ -916,11 +948,8 @@ class MovieView(_Base):
         # which grid points the slice samples: probe once, then each frame is a gather
         self._probe = self._slice.points
         self.plotter.clear_actors()
-        div, _seq = _cmaps()
         self._slice.point_data["value"] = np.zeros(self._slice.n_points, np.float32)
-        self.plotter.add_mesh(self._slice, scalars="value", cmap=div, clim=(-1, 1), name="slice",
-                              interpolate_before_map=True,
-                              scalar_bar_args=dict(title="Pressure (relative, compressed)", color=t.text, fmt="%.1f"))
+        self._pressure_mesh(self._slice, "Pressure (rel.)", 1.0, 1.0)
         if self.walls.isChecked() and self.mesh is not None:
             tris = self.mesh.walls()
             if len(tris):

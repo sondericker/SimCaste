@@ -191,6 +191,8 @@ class PressureField:
         self._interp = None
         self._cone_meshes = []   # (moving PolyData, rest points, unit axis, source index)
         self.timer.timeout.connect(self._tick)
+        self._actor = None
+        viewport.crange.rangeChanged.connect(self._range_changed)
         b = bar
         b.toggled.connect(self.set_active)
         b.run.currentIndexChanged.connect(self._run_changed)
@@ -328,7 +330,19 @@ class PressureField:
             self._clear()
             self.vp.plotter.render()
 
+    def _range_changed(self, R):
+        """The colour legend was dragged: recolour without rebuilding."""
+        if self._actor is None or not self.active:
+            return
+        try:
+            self._actor.mapper.scalar_range = (-R, R)
+        except Exception:  # noqa: BLE001
+            return
+        self.vp.plotter.render()
+
     def _clear(self):
+        self.vp.crange.setVisible(False)
+        self._actor = None
         pl = self.vp.plotter
         for name in ("field", "field_cone", "field_bar"):
             pl.remove_actor(name, render=False)
@@ -444,12 +458,14 @@ class PressureField:
         ds.point_data["value"] = (pc * cycle(getattr(self, "_X", {}), self._phase)).real
         self._ds, self._pc = ds, pc
         pl = self.vp.plotter
-        t = theme.current()
-        self._remove_bar()  # pyvista shares bars by title: a stale one would keep the old colour range
-        pl.add_mesh(ds, scalars="value", cmap=diverging(), clim=(-amax, amax), name="field", pickable=False,
-                    smooth_shading=False, show_scalar_bar=True, interpolate_before_map=True,
-                    scalar_bar_args=dict(title="Pressure (Pa)\n", color=t.text, fmt="%.0f", n_labels=3, vertical=True,
-                                         position_x=0.9, position_y=0.25, height=0.5, width=0.05))
+        self._remove_bar()  # (older versions drew a VTK scalar bar; the draggable Qt legend replaces it)
+        cr = self.vp.crange
+        cr.set_title("Pressure (Pa)")
+        cr.set_auto(amax, float(np.abs(pc).max()))
+        cr.setVisible(True)
+        R = cr.half_range
+        self._actor = pl.add_mesh(ds, scalars="value", cmap=diverging(), clim=(-R, R), name="field", pickable=False,
+                                  smooth_shading=False, show_scalar_bar=False, interpolate_before_map=True)
         self._cone_meshes = []
         for i, ((c, ax), j) in enumerate(zip(self._cones[:8], self._cone_src[:8])):
             moving = c.copy()

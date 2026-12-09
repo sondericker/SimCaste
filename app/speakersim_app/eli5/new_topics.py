@@ -409,6 +409,7 @@ Sound is the cone pushing and pulling the air, over and over. One complete push 
 
 ## What to look for
 - **Sealed box**: when the cone is pushed **out**, the box air is stretched (blue, suction); pulled **in**, it is squeezed (pink, compression). The box is a spring.
+- **Outside the box at low frequencies**: the *same* colour as inside, which surprises people. Outside, the air can slip sideways out of the way, so moving it at a steady speed takes no push; only **speeding it up or slowing it down** does. The pressure in front of the cone follows the cone's **acceleration**, not its position. At 0° the cone is fully out and being pulled back hardest, so it pulls away from the air in front: blue, like the box. At 180° it shoves outward hardest: pink. At 90° and 270° the cone passes the middle at full speed and the outside goes black. Inside, the trapped air can't escape, so it follows the cone's **position** (a spring). At higher frequencies, where the box is no longer small next to the wavelength, the outside shifts towards the cone's speed and the match fades.
 - **Ported box, above the tuning**: the same as a sealed box.
 - **Ported box, just below the tuning**: surprise. The box is **compressed while the cone moves out**, because the air in the port is swinging the other way. That is why the port and cone cancel below the tuning and the bass falls off steeply.
 - **Lines and para-flex designs**: at a line resonance you can watch the pressure maximum stay at the closed end while the mouth "breathes" a quarter cycle later.

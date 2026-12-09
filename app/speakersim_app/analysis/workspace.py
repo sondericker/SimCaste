@@ -55,6 +55,7 @@ class AnalysisWorkspace(QWidget):
     LAYOUT = None                     # [(category, [graph ids])]; None = the simulation catalogue
     DEFAULTS = ["spl", "z", "x", "maxspl"]
     FIRST_PRESET = "Overview"
+    START_GRAPH = "spl"               # shown alone when the workspace opens; None = keep the first preset
     SHOW_CONTRIBUTIONS = True
 
     def __init__(self, parent=None):
@@ -93,15 +94,15 @@ class AnalysisWorkspace(QWidget):
         lab = QLabel("Layout"); lab.setObjectName("dim")
         bar.addWidget(lab)
         self.layout_group = QButtonGroup(self)
+        self.layout_btns = {}
         for key, txt in (("1", "1"), ("2", "1×2"), ("2v", "2×1"), ("3", "1×3"), ("4", "2×2")):
             b = QPushButton(txt); b.setCheckable(True); b.setMinimumWidth(58)
             b.setStyleSheet("QPushButton { padding: 4px 6px; } QPushButton:checked { border-color: %s; }"
                             % theme.BRAND_RED)
             b.clicked.connect(lambda _=False, k=key: self.set_layout(k))
             self.layout_group.addButton(b)
+            self.layout_btns[key] = b
             bar.addWidget(b)
-            if key == "4":
-                b.setChecked(True)
         bar.addSpacing(16)
         lab = QLabel("Preset"); lab.setObjectName("dim")
         bar.addWidget(lab)
@@ -198,8 +199,21 @@ class AnalysisWorkspace(QWidget):
         self.session.markersChanged.connect(self._refresh_markers)
         self.role = ""
         self.session.changed.connect(self._refresh_catalog)
-        self.set_layout("4")
         self.apply_preset(self.FIRST_PRESET)
+        self.start_single()
+
+    def start_single(self):
+        """Open on one big graph (SPL). The other panels are ready behind it: 1×2 or 2×2 adds the overview
+        graphs (key metrics, impedance, excursion) without repeating SPL."""
+        if self.START_GRAPH is None or len(self.panels) < 2:
+            return
+        ids = [p.graph_id for p in self.panels]
+        if self.START_GRAPH in ids and ids.index(self.START_GRAPH) > 0:
+            k = ids.index(self.START_GRAPH)
+            self.panels[k].set_graph(ids[0])
+        self.panels[0].set_graph(self.START_GRAPH)
+        self.set_layout("1")
+        self.preset.setCurrentIndex(-1)     # no preset is showing
 
     # ------------------------------------------------------------------ overridable sections
     def _build_source(self, lv):
@@ -219,7 +233,7 @@ class AnalysisWorkspace(QWidget):
         self.b_delete.clicked.connect(lambda: self._act_on_current("delete"))
         row.addWidget(self.b_rename); row.addWidget(self.b_delete); row.addStretch(1)
         lv.addLayout(row)
-        self.runs_hint = QLabel("Click a run to show it. Tick other runs to overlay them for comparison.")
+        self.runs_hint = QLabel("Click a run to show it. Tick the box of another run to overlay it for comparison.")
         self.runs_hint.setObjectName("dim"); self.runs_hint.setWordWrap(True)
         lv.addWidget(self.runs_hint)
 
@@ -333,6 +347,9 @@ class AnalysisWorkspace(QWidget):
     # ------------------------------------------------------------------ panels
     def set_layout(self, key):
         rows, cols = LAYOUTS[key]
+        b = getattr(self, "layout_btns", {}).get(key)
+        if b is not None:
+            b.setChecked(True)
         n = rows * cols
         defaults = self.DEFAULTS
         while len(self.panels) < n:
@@ -379,7 +396,7 @@ class AnalysisWorkspace(QWidget):
         self.preset.clear()
         self.preset.addItems(list(self.presets()))
         i = self.preset.findText(cur)
-        self.preset.setCurrentIndex(max(i, 0))
+        self.preset.setCurrentIndex(max(i, 0) if cur else -1)
         self.preset.blockSignals(False)
         for p in self.panels:
             p.set_role(role)

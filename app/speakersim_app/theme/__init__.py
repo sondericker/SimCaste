@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
@@ -194,6 +194,48 @@ class _CalmStyle(QProxyStyle):
         if hint == QStyle.SH_ToolTip_FallAsleepDelay:
             return 400
         return super().styleHint(hint, option, widget, returnData)
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        """Tick boxes with a visible box: Fusion draws its box in the panel colour, so an unticked box (in a
+        list of runs, a display option) is invisible on the dark theme and nobody knows it can be ticked."""
+        if element in (QStyle.PE_IndicatorCheckBox, QStyle.PE_IndicatorItemViewItemCheck):
+            draw_check_box(painter, option.rect, bool(option.state & QStyle.State_On),
+                           enabled=bool(option.state & QStyle.State_Enabled),
+                           hover=bool(option.state & QStyle.State_MouseOver),
+                           partial=bool(option.state & QStyle.State_NoChange))
+            return
+        super().drawPrimitive(element, option, painter, widget)
+
+
+def draw_check_box(p, rect, checked: bool, enabled: bool = True, hover: bool = False, partial: bool = False):
+    """The app's tick box in `rect` (QRect/QRectF): an outlined rounded square, filled with the accent and a
+    white tick when on. Shared by Qt check boxes, list items and the graph legends."""
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QPainterPath, QPen
+    t = current()
+    r = QRectF(rect)
+    s = min(r.width(), r.height(), 16.0)
+    box = QRectF(r.center().x() - s / 2 + 0.5, r.center().y() - s / 2 + 0.5, s - 1, s - 1)
+    p.save()
+    p.setRenderHint(p.RenderHint.Antialiasing)
+    on = checked or partial
+    edge = QColor(t.accent if (on or hover) and enabled else (t.text_dim if enabled else t.border))
+    p.setPen(QPen(edge, 1.3))
+    p.setBrush(QColor(t.accent) if on and enabled else (QColor(t.raised) if on else Qt.NoBrush))
+    p.drawRoundedRect(box, 3, 3)
+    if on:
+        pen = QPen(QColor(t.accent_text if enabled else t.text_dim), max(1.6, s / 8))
+        pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
+        p.setPen(pen); p.setBrush(Qt.NoBrush)
+        x, y, w = box.x(), box.y(), box.width()
+        if partial and not checked:
+            p.drawLine(QPointF(x + w * .25, y + w * .5), QPointF(x + w * .75, y + w * .5))
+        else:
+            path = QPainterPath(QPointF(x + w * .22, y + w * .52))
+            path.lineTo(QPointF(x + w * .42, y + w * .72))
+            path.lineTo(QPointF(x + w * .78, y + w * .30))
+            p.drawPath(path)
+    p.restore()
 
 
 def apply(app: QApplication, name: str = "dark") -> Theme:

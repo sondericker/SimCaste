@@ -192,3 +192,28 @@ Overlaid runs are drawn in other colours on every graph. Switch on "Show overlay
 changed. See [[sim:runs]].
 """)
 add("view:layout", "How many graph tiles Analysis shows at once, and how they are arranged.")
+
+# ---------------------------------------------------------------- the draggable pressure legend
+_t("field:range", "Pressure colour range", "The colour legend next to a pressure view: drag it to change the range.")
+add("field:range", "Drag a value on the legend to change the colour range; black is always zero pressure.", """
+## What it is
+The colour legend beside every animated pressure view (Design ▸ Show pressure, the 3D pressure field, box
+resonances and Sound in motion). Black in the middle is zero pressure (air at rest), pink is compression, blue is
+suction. The colours span −R to +R.
+
+## How to use it
+- **Drag a value**: grab any number on the bar and drag it. The value follows the mouse, so pulling the top label
+  toward the middle narrows the range and the weak pressures elsewhere in the speaker become visible; pushing it
+  outward widens the range.
+- **Mouse wheel** over the bar zooms the range in or out.
+- **Double-click** or **Auto** goes back to the automatic range.
+- Small triangles at the ends mean the strongest pressure is beyond the range: those places show in the end
+  colours (saturated).
+
+The range you set stays while you change the frequency, the cycle or the cut, so you can compare like for like.
+
+## Why you should care
+The pressure right at a cone or inside a small chamber is often 20-40 dB above the rest of the field. With the full
+range the rest looks black; narrowing it shows the waves in the line, at the port and around the cabinet.
+""")
+related("field:range", "field:phase")

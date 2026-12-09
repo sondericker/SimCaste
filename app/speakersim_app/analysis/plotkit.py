@@ -86,6 +86,78 @@ def legend_brush():
     return pg.mkBrush(c)
 
 
+class CheckSample(pg.ItemSample):
+    """Legend entry with a tick box in front of the line sample. It makes clear that a click hides or shows the
+    trace. Hidden traces keep their entry: unticked box, faint line, dimmed name."""
+    BOX, GAP, LINE = 14, 6, 22
+
+    def __init__(self, item):
+        super().__init__(item)
+        w = self.BOX + self.GAP + self.LINE
+        self.setFixedWidth(w)
+        self._shown = None
+        self.label = None   # set by CheckLegend
+
+    def boundingRect(self):
+        from PySide6.QtCore import QRectF
+        return QRectF(0, 0, self.BOX + self.GAP + self.LINE, 20)
+
+    def paint(self, p, *args):
+        from PySide6.QtCore import QRectF
+        visible = self.item.isVisible()
+        theme.draw_check_box(p, QRectF(0, 3, self.BOX, self.BOX), visible)
+        opts = self.item.opts
+        pn = pg.mkPen(opts.get("pen"))
+        if not visible:
+            c = QColor(pn.color()); c.setAlpha(70); pn.setColor(c)
+        p.setRenderHint(p.RenderHint.Antialiasing)
+        p.setPen(pn)
+        x0 = self.BOX + self.GAP
+        p.drawLine(x0, 10, x0 + self.LINE, 10)
+        if visible != self._shown:
+            self._shown = visible
+            self._sync_label()
+
+    def _sync_label(self):
+        if self.label is not None:
+            t = theme.current()
+            self.label.setText(self.label.text, color=t.text if self._shown else t.text_dim)
+
+    def mouseClickEvent(self, event):
+        super().mouseClickEvent(event)
+        self._shown = self.item.isVisible()
+        self._sync_label()
+
+
+class CheckLegend(pg.LegendItem):
+    """Legend whose entries carry tick boxes; a click on the name toggles too (a bigger target than the box)."""
+
+    def __init__(self, **kw):
+        kw.setdefault("sampleType", CheckSample)
+        super().__init__(**kw)
+
+    def addItem(self, item, name):
+        super().addItem(item, name)
+        sample, label = self.items[-1]
+        if isinstance(sample, CheckSample):
+            sample.label = label
+            label.mouseClickEvent = sample.mouseClickEvent
+            label.setCursor(Qt.PointingHandCursor)
+            sample.setCursor(Qt.PointingHandCursor)
+            sample.setToolTip("Click to hide or show this trace")
+            label.setToolTip("Click to hide or show this trace")
+
+
+def add_legend(pi: pg.PlotItem) -> pg.LegendItem:
+    """The app's legend (lower left, see-through, tick boxes) on plot item `pi`."""
+    t = theme.current()
+    if pi.legend is None:
+        pi.legend = CheckLegend(offset=(8, -8), labelTextColor=t.text, brush=legend_brush())
+        pi.legend.setParentItem(pi.vb)
+        pi.legend.setLabelTextSize("8pt")
+    return pi.legend
+
+
 def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
     t = theme.current()
     axis = LogFreqAxis(orientation="bottom") if log else LinFreqAxis(orientation="bottom")
@@ -96,8 +168,7 @@ def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
     if log:
         pi.setLabel("bottom", "Frequency (Hz)", color=t.text_dim)
     pi.getViewBox().setMouseMode(pg.ViewBox.RectMode)
-    legend = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=legend_brush())
-    legend.setLabelTextSize("8pt")
+    add_legend(pi)
     return pw
 
 

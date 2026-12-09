@@ -383,9 +383,7 @@ class GraphPanel(QFrame):
         else:
             pw = pg.PlotWidget(background=t.plot_bg)
             pk.style_plot(pw.getPlotItem(), None, spec.xlabel, spec.ylabel, spec.yunit)
-            leg = pw.getPlotItem().addLegend(offset=(8, -8), labelTextColor=t.text,
-                                            brush=pk.legend_brush())
-            leg.setLabelTextSize("8pt")
+            pk.add_legend(pw.getPlotItem())
             pw.getPlotItem().getViewBox().setMouseMode(pg.ViewBox.RectMode)
         pi = pw.getPlotItem()
         self._set_body(pw)
@@ -787,8 +785,7 @@ class GraphPanel(QFrame):
             lab = pg.TextItem(f"{a if a <= 180 else a - 360}°", color=t.text_dim, anchor=(0.5, 0.5))
             lab.setFont(QFont(theme.SANS, 7)); lab.setPos(1.1 * R * np.sin(ar), 1.1 * R * np.cos(ar))
             pi.addItem(lab)
-        leg = pi.addLegend(offset=(8, -8), labelTextColor=t.text, brush=pk.legend_brush())
-        leg.setLabelTextSize("8pt")
+        pk.add_legend(pi)
         for ds in dsets:
             cs = spec.curves if ds.primary else gd.build(ds, o).curves
             for c in cs:

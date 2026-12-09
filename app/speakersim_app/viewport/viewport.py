@@ -111,7 +111,13 @@ class Viewport(QWidget):
         self.placement_bar.setVisible(False)
         lay.addWidget(self.placement_bar)
         self.plotter = QtInteractor(self, auto_update=False)
-        lay.addWidget(self.plotter.interactor, 1)
+        row = QHBoxLayout(); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0)
+        row.addWidget(self.plotter.interactor, 1)
+        from .colorbar import ColorRangeBar
+        self.crange = ColorRangeBar()           # the pressure field's draggable colour legend
+        self.crange.setVisible(False)
+        row.addWidget(self.crange)
+        lay.addLayout(row, 1)
         from .field_overlay import FieldBar, PressureField
         self.field_bar = FieldBar(self)
         self.field_bar.setVisible(False)
