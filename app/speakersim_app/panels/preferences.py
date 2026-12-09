@@ -121,7 +121,7 @@ class PreferencesDialog(QDialog):
         v.addSpacing(6)
         note = QLabel(
             "SimCaste is a hybrid solver. Below the 3D limit the full 3D (FEM) simulation is used: it captures "
-            "the box, port, line and room exactly. Above it, the Solver chosen on the Simulate page takes over "
+            "the box, port, line and room exactly. Above it, the Solver chosen on the Simulation page takes over "
             "(baffled piston, 1D box & line model, BEM radiation or the transient solver), blended smoothly."
             "\n\n"
             "Raise it to run the 3D solver higher (or choose the All 3D solver for 3D everywhere). It is more "

@@ -17,7 +17,8 @@ Sections
   ports      volume velocity, peak air velocity, Mach number, port SPL share
   limits     max SPL vs frequency (excursion / thermal / port velocity)
   time       impulse, step, energy-time curve, cumulative spectral decay
-  metrics    F3/F6/F10, sensitivity, ripple, resonances (f, Q), Zmin, fb
+  metrics    F3/F6/F10 (and the upper -3/-6/-10 dB points), sensitivity, ripple, resonances (f, Q), Zmin,
+             fb, coverage angle H/V and DI over the passband, max SPL in the band and at its low edge
 """
 from __future__ import annotations
 
@@ -39,6 +40,10 @@ class AnalysisOptions:
     smoothing_oct: float = 0.0  # fractional-octave smoothing applied to magnitude curves (0 = none)
     csd_slices: int = 40
     csd_span_ms: float | None = None  # default: scales with lowest frequency
+    # what the speaker is for (project/role.py: "sub", "full", "bassmid", "mid", "top"; "" = treat as a sub, the
+    # behaviour before roles existed) and its band edges from the crossover / user (Hz, None = open)
+    role: str = ""
+    passband: tuple = (None, None)
 
 
 def _db_pow_avg(curves):
@@ -225,20 +230,32 @@ def _cross(f, z, level):
 
 
 def corner_frequencies(f, spl_db, ref_band, drops=(3, 6, 10)):
+    """Reference level (log-weighted mean over ref_band), the -d dB points below (F3...) and above (F3_hi...)
+    the band, and the ripple in it. Each search starts from the band's first (last) point that is still above
+    the level, so a band that begins on a slope still finds its edge."""
     lo, hi = ref_band
     m = (f >= lo) & (f <= hi)
     from .refine import log_weights
     ref = float(np.average(spl_db[m], weights=log_weights(f)[m])) if m.any() else float(np.max(spl_db))
     out = {"reference_db": ref}
-    i_start = int(np.argmax(m)) if m.any() else int(np.argmax(spl_db))
+    idx = np.where(m)[0] if m.any() else np.array([int(np.argmax(spl_db))])
     for d in drops:
         level = ref - d
+        above = idx[spl_db[idx] >= level]
         fc = None
-        for i in range(i_start, 0, -1):
-            if spl_db[i - 1] < level <= spl_db[i]:
-                fc = float(np.exp(np.interp(level, [spl_db[i - 1], spl_db[i]], np.log([f[i - 1], f[i]]))))
-                break
+        if len(above):
+            for i in range(int(above[0]), 0, -1):
+                if spl_db[i - 1] < level <= spl_db[i]:
+                    fc = float(np.exp(np.interp(level, [spl_db[i - 1], spl_db[i]], np.log([f[i - 1], f[i]]))))
+                    break
         out[f"F{d}"] = fc
+        fc = None
+        if len(above):   # the upper roll-off
+            for i in range(int(above[-1]), len(f) - 1):
+                if spl_db[i + 1] < level <= spl_db[i]:
+                    fc = float(np.exp(np.interp(level, [spl_db[i + 1], spl_db[i]], np.log([f[i + 1], f[i]]))))
+                    break
+        out[f"F{d}_hi"] = fc
     out["ripple_db"] = float(np.ptp(spl_db[m])) if m.any() else None
     return out
 
@@ -358,6 +375,14 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
             "impedance_peaks": zres, "Z_min": float(np.abs(Z)[zmin_i]), "Z_min_f": float(f[zmin_i]),
             "Re": drv.Re,
         }
+        if d.get("Za_self") is not None and drv.Sd:
+            # acoustic load on the cone (both sides), normalised to rho c Sd^2 (= 1 for one side of a large piston):
+            # the resistance is the share that becomes sound, the reactance the air mass / box spring it carries
+            z0 = RHO0 * C0 * drv.Sd ** 2
+            for key, tag in (("Za_self", "load"), ("Za_eff", "load_eff")):
+                Zl = np.asarray(d.get(key), complex) / z0
+                A["drivers"][lab][tag + "_R"] = Zl.real
+                A["drivers"][lab][tag + "_X"] = Zl.imag
     for P_cd in (res.get("cd_power") or {}).values():      # compression drivers: |V|^2 / R
         P_tot = P_tot + P_cd
     A["acoustic"]["electrical_power_W"] = P_tot
@@ -398,7 +423,7 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     A["time"] = time_domain(f, on, opts.csd_slices, opts.csd_span_ms)
 
     # ---- summary metrics --------------------------------------------------------
-    band = opts.ref_band or default_ref_band(f, A)
+    band = opts.ref_band or default_ref_band(f, A, opts.role, opts.passband)
     cf = corner_frequencies(f, spl_on, band)
     # the amplifier level: the largest drive across drivers and frequencies (with a crossover the first driver
     # may be filtered to ~0 V at the lowest frequency, which used to read "0.00 V")
@@ -407,7 +432,9 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     A["metrics"] = {**cf, "ref_band": band,
                     "sensitivity_db": cf["reference_db"],
                     "drive_voltage": vmax,
-                    "max_spl_db": float(np.nanmax(A["limits"]["spl_max"])) if A["limits"] else None}
+                    "max_spl_db": float(np.nanmax(A["limits"]["spl_max"])) if A["limits"] else None,
+                    "role": opts.role, "passband_edges": tuple(opts.passband or (None, None))}
+    A["metrics"].update(band_metrics(f, A, cf, band))
     for lab, d in A["drivers"].items():
         peaks = d["impedance_peaks"]
         if len(peaks) >= 2:  # vented: tuning = impedance minimum between the two lowest peaks
@@ -420,17 +447,89 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     return A
 
 
-def default_ref_band(f, A):
-    """Passband reference: the octave starting at 2.5x the lowest system resonance
-    (impedance peak), which sits above the alignment's roll-off for sealed and
-    vented boxes alike; falls back to the upper third of the range (log)."""
+def default_ref_band(f, A, role: str = "", passband=(None, None)):
+    """The reference band that sensitivity, ripple and the -3 dB points refer to.
+
+    Subwoofer (and no role): the octave starting at 2.5x the lowest system resonance (impedance peak), which sits
+    above the alignment's roll-off for sealed and vented boxes alike, kept below a low-pass.
+    Other roles: the passband between the filters (1.5x the high-pass to the low-pass / 1.5), or where an edge is
+    open the typical span of the role from the resonance (full range and tops up to 10 kHz, mid-bass two octaves,
+    midrange three). Falls back to the upper third of the range (log)."""
+    f0, f1 = float(f[0]), float(f[-1])
+    lo_e, hi_e = (tuple(passband or ()) + (None, None))[:2]
     peaks = [d["impedance_peaks"][0]["f"] for d in A["drivers"].values() if d["impedance_peaks"]]
-    if peaks:
+    fallback = (float(np.exp(np.log(f0) + 2 / 3 * np.log(f1 / f0))), f1)
+    if role in ("", "sub"):
+        if not peaks:
+            return fallback
         lo = 2.5 * min(peaks)
-        hi = min(2 * lo, f[-1])
-        if hi > lo * 1.2:
-            return (float(lo), float(hi))
-    return (float(np.exp(np.log(f[0]) + 2 / 3 * np.log(f[-1] / f[0]))), float(f[-1]))
+        hi = min(2 * lo, f1, hi_e / 1.5 if hi_e else np.inf)
+        if hi <= lo * 1.2 and hi_e:     # low-passed close to the resonance: the octave below the low-pass
+            lo = max(hi / 2, f0)
+        return (float(lo), float(hi)) if hi > lo * 1.2 else fallback
+    if lo_e:
+        lo = 1.5 * lo_e
+    elif peaks:
+        lo = 2.5 * min(peaks)
+    else:                              # compression drivers only: no impedance peak to go by
+        lo = max(2 * f0, 1000.0 if role == "top" else f0)
+    if hi_e:
+        hi = hi_e / 1.5
+    else:
+        hi = {"bassmid": 4 * lo, "mid": 8 * lo}.get(role, 10000.0)
+    lo, hi = max(lo, f0), min(hi, f1)
+    if hi > lo * 1.2:
+        return (float(lo), float(hi))
+    c = np.sqrt(max(lo, f0) * min(max(hi, lo), f1)) if lo < f1 else np.sqrt(f0 * f1)   # too narrow: 1/2 octave
+    lo, hi = max(c / 2 ** 0.25, f0), min(c * 2 ** 0.25, f1)
+    return (float(lo), float(hi)) if hi > lo * 1.1 else fallback
+
+
+def _band_mask(f, lo, hi):
+    m = (f >= lo) & (f <= hi)
+    if m.sum() < 2:                     # very narrow band: the nearest points
+        i = int(np.argmin(np.abs(np.log(f / np.sqrt(lo * hi)))))
+        m = np.zeros(len(f), bool)
+        m[max(i - 1, 0):i + 2] = True
+    return m
+
+
+def band_metrics(f, A, cf, band) -> dict:
+    """Numbers over the usable passband (between the -3 dB points, else the reference band): coverage angle,
+    directivity index, max SPL across the band and at its low edge, group delay at the low edge."""
+    lo = cf.get("F3") or band[0]
+    hi = cf.get("F3_hi") or band[1]
+    lo, hi = max(lo, float(f[0])), min(hi, float(f[-1]))
+    if hi <= lo:
+        lo, hi = band
+    m = _band_mask(f, lo, hi)
+    out = {"usable_band": (float(lo), float(hi))}
+    D = A["directivity"]
+    for k in ("h", "v"):
+        bw = np.asarray(D["beamwidth_" + k])[m]
+        bw = bw[np.isfinite(bw)]
+        if len(bw):
+            out[f"coverage_{k}"] = float(np.median(bw))
+            out[f"coverage_{k}_range"] = (float(np.percentile(bw, 10)), float(np.percentile(bw, 90)))
+    di = np.asarray(D["di"])[m]
+    di = di[np.isfinite(di)]
+    if len(di):
+        out["di_avg"] = float(np.mean(di))
+        out["di_range"] = (float(np.min(di)), float(np.max(di)))
+    L = A.get("limits") or {}
+    if L.get("spl_max") is not None:
+        sm = np.asarray(L["spl_max"], float)
+        if np.isfinite(sm[m]).any():
+            out["max_spl_band"] = float(np.nanmin(sm[m]))
+            out["max_spl_band_f"] = float(f[m][int(np.nanargmin(sm[m]))])
+        ok = np.isfinite(sm)
+        if ok.sum() >= 2:
+            out["max_spl_low_edge"] = float(np.interp(np.log(lo), np.log(f[ok]), sm[ok]))
+    gd = np.asarray(A["frequency"]["group_delay_ms"])
+    if cf.get("F3") and np.isfinite(gd).sum() >= 2:
+        ok = np.isfinite(gd)
+        out["gd_at_F3_ms"] = float(np.interp(np.log(cf["F3"]), np.log(f[ok]), gd[ok]))
+    return out
 
 
 def max_spl(f, spl_on, res, drivers, labels, A, opts) -> dict:

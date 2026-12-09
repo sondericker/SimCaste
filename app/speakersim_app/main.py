@@ -22,6 +22,7 @@ def main(argv=None):
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")
     ap.add_argument("--screenshot", help="save a window screenshot to this PNG and exit")
+    ap.add_argument("--select", help="select this Design tree item at start, e.g. role, crossover (developer aid)")
     ap.add_argument("--mode", choices=["design", "crossover", "simulate", "analysis"], help="start in this mode")
     ap.add_argument("--gpu-check", metavar="OUT.txt",
                     help="detect the optional NVIDIA GPU add-on, write the result to this file, then exit")
@@ -80,6 +81,8 @@ def main(argv=None):
         w.set_mode(a.mode)
     if a.preset:
         w.analysis.apply_preset(a.preset)
+    if a.select:
+        w.tree.select(a.select)
     w.show()
     splash.finish(w)
 

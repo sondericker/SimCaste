@@ -28,6 +28,7 @@ class Inspector(QScrollArea):
     requestAction = Signal(str)  # setup-panel action ids (axis_pick, axis_driver, port_probe, ...)
     placementChanged = Signal(dict)  # room placement edited on its page
     dampingChanged = Signal(dict)    # box damping (lining / fill) edited on its page
+    roleChanged = Signal(str, list)  # speaker role ("auto" or a role) and band [low Hz | None, high Hz | None]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -118,6 +119,8 @@ class Inspector(QScrollArea):
             self._placement(p, u)
         elif kind == "damping":
             self._damping(p)
+        elif kind == "role":
+            self._role(p)
         elif kind == "crossover":
             xo = p.crossover or {}
             lay, form = self._page("Crossover", "The crossover editor is open in the main area: pick a template "
@@ -139,7 +142,7 @@ class Inspector(QScrollArea):
         elif kind == "run":
             r = next(x for x in p.runs if x.id == key)
             ms, tm = r.mesh_summary, r.timings
-            lay, form = self._page(r.name, "Stored results. Simulate ▸ Analyze results explores them.")
+            lay, form = self._page(r.name, "Stored results. Analysis explores them.")
             self._ro(form, "Created", r.created.replace("T", " "))
             self._ro(form, "Unknowns (DOFs)", f"{tm.get('ndofs', 0):,}")
             self._ro(form, "Mesh", f"{ms.get('nodes', 0):,} nodes · {ms.get('tets', 0):,} tets")
@@ -205,6 +208,75 @@ class Inspector(QScrollArea):
         self.changed.emit("enclosure")
 
     # ------------------------------------------------------------------ box damping
+    def _role(self, p):
+        from PySide6.QtWidgets import QDoubleSpinBox
+        from speakersim.project import role as R
+        lay, form = self._page("Speaker role", "What this speaker is for. It decides which key metrics and graphs "
+                                               "Analysis shows and the frequency range a new simulation covers. "
+                                               "It describes the band the speaker plays, not how it is built: a "
+                                               "horn-loaded woofer is a sub or a mid-bass, not a top.")
+        auto_role, why = R.infer_role(p, self._lib)
+        combo = QComboBox()
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(14)
+        combo.addItem(f"Automatic: {R.LABEL[auto_role]}", "auto")
+        combo.setItemData(0, f"Worked out from the design: {why}", Qt.ToolTipRole)
+        for k in R.ROLES:
+            combo.addItem(R.LABEL[k], k)
+            combo.setItemData(combo.count() - 1, R.EXAMPLES[k], Qt.ToolTipRole)
+        combo.setCurrentIndex(max(combo.findData(p.role if p.role in R.ROLES else "auto"), 0))
+        form.addRow("Role", combo)
+        eff = p.role if p.role in R.ROLES else auto_role
+        if p.role not in R.ROLES:
+            w = QLabel(f"Suggested because of: {why}."); w.setObjectName("dim"); w.setWordWrap(True)
+            form.addRow(w)
+        ex = QLabel(R.EXAMPLES[eff]); ex.setWordWrap(True)
+        form.addRow(ex)
+
+        lo_f, hi_f = R.filter_edges(p)
+        band = list(p.band or [None, None]) + [None, None]
+
+        def edge_box(val, from_filters, what):
+            b = QDoubleSpinBox()
+            b.setRange(0, 40000); b.setDecimals(0); b.setSuffix(" Hz"); b.setSingleStep(10)
+            b.setSpecialValueText(f"From the filters ({from_filters:.0f} Hz)" if from_filters else "Open (no filter)")
+            b.setValue(val or 0)
+            b.setToolTip(f"The {what} edge of the band the speaker is meant to cover. Leave it at the lowest value "
+                         "to use the crossover / filters. Sensitivity, ripple and coverage are measured inside it.")
+            return b
+        lo_b = edge_box(band[0], lo_f, "lower")
+        hi_b = edge_box(band[1], hi_f, "upper")
+        form.addRow("Band from", lo_b)
+        form.addRow("Band to", hi_b)
+        changes = {
+            "sub": "Key metrics: F3, F6 and F10 (how deep it goes), max SPL in the band, group delay at F3, port "
+                   "air speed. Graphs for full-range speakers (spinorama, early reflections, beamwidth, energy-time) "
+                   "are hidden; polar plots stay for cardioid and end-fire arrays.",
+            "full": "Key metrics: both −3 dB band edges, ripple, coverage angle H/V, directivity index, max SPL in "
+                    "the band. All graphs, including the CTA-2034 spinorama.",
+            "bassmid": "Key metrics: both −3 dB band edges, ripple, coverage near the top of the band (beaming), "
+                       "max SPL in the band. The spinorama is hidden (it is meant for the whole speaker).",
+            "mid": "Key metrics: both −3 dB band edges, coverage angle H/V, directivity index, max SPL in the band "
+                   "and at its low edge. The spinorama is hidden.",
+            "top": "Key metrics: both −3 dB band edges, coverage angle H/V, directivity index, max SPL at the "
+                   "low edge (where excursion or power runs out first). The spinorama is hidden.",
+        }
+        ch = QLabel("<b>In Analysis</b><br>" + changes[eff]); ch.setTextFormat(Qt.RichText); ch.setWordWrap(True)
+        ch.setObjectName("dim")
+        lay.addSpacing(8); lay.addWidget(ch)
+        lay.addStretch(1)
+
+        def emit():
+            lo, hi = lo_b.value() or None, hi_b.value() or None
+            if lo and hi and hi <= lo * 1.05:
+                hi_b.setStyleSheet(f"color: {theme.current().error};")
+                hi_b.setToolTip("The upper edge must be above the lower edge")
+                return
+            self.roleChanged.emit(combo.currentData(), [lo, hi])
+        combo.currentIndexChanged.connect(lambda *_: emit())
+        lo_b.editingFinished.connect(lambda: emit() if (lo_b.value() or None) != band[0] else None)
+        hi_b.editingFinished.connect(lambda: emit() if (hi_b.value() or None) != band[1] else None)
+
     def _damping(self, p):
         from speakersim.materials import damping as D
         lay, form = self._page("Box damping", "How lossy the cabinet walls are, plus lining and fibre fill, the way "
@@ -714,7 +786,7 @@ class Inspector(QScrollArea):
         top = fem_top(p)
         if top < s.f_max:
             w = QLabel(f"Hybrid: the 3D solver covers up to {s.fem_fmax:.0f} Hz; above that the solver chosen on the "
-                       "Simulate page takes over.")
+                       "Simulation page takes over.")
             w.setWordWrap(True); w.setStyleSheet(f"color:{theme.current().text_dim}")
             lay.addWidget(w)
         if p.mesh.f_max < top:

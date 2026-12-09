@@ -30,13 +30,24 @@ def diverging():
 FREQ_STEPS = 1000   # fine frequency slider: positions across the stored range (log-spaced)
 
 
+def cycle(X: dict, phase: float) -> complex:
+    """The factor that puts every complex quantity (pressure, excursions) at this point of the cone cycle.
+
+    The cycle is counted from the cone, not from the drive signal: 0° is the cone of the driver moving most pushed
+    fully out, 90° moving in, 180° pulled fully in, 270° moving out, at every frequency. (Counted from the signal,
+    the cone lags by a frequency-dependent angle, so the same slider position showed the cone somewhere else at each
+    frequency.)"""
+    ref = np.angle(X[max(X, key=lambda j: abs(X[j]))]) if X else 0.0
+    return complex(np.exp(1j * (phase - ref)))
+
+
 def cone_state(X: dict, phase: float) -> str:
-    """'90°  ·  cone moving out' for the cycle label, from the drivers' complex excursions X at this phase."""
+    """'90°  ·  cone moving in' for the cycle label, from the drivers' complex excursions X at this phase."""
     deg = int(round(np.rad2deg(phase))) % 360
     if not X:
         return f"{deg}°"
     j0 = max(X, key=lambda j: abs(X[j]))
-    e = np.exp(1j * phase)
+    e = cycle(X, phase)
     a = abs(X[j0]) or 1.0
     x_now, v_now = (X[j0] * e).real / a, (1j * X[j0] * e).real / a
     if x_now > 0.8:
@@ -360,27 +371,16 @@ class PressureField:
         """Show the field and the cone positions at the current phase of the cycle."""
         if self._ds is None:
             return
-        e = np.exp(1j * self._phase)
-        self._ds.point_data["value"] = (self._pc * e).real
         X = getattr(self, "_X", {})
+        e = cycle(X, self._phase)
+        self._ds.point_data["value"] = (self._pc * e).real
         xmax = max((abs(x) for x in X.values()), default=0.0) or 1.0
         amp = 0.035 * getattr(self, "_size", 0.3)      # exaggerated travel, so the motion is visible
         for pd, rest, ax, j in self._cone_meshes:
             d = amp * (X.get(j, 0.0) * e).real / xmax
             pd.points = rest + d * ax
         deg = int(round(np.rad2deg(self._phase))) % 360
-        if X:
-            j0 = max(X, key=lambda j: abs(X[j]))
-            x_now, v_now = (X[j0] * e).real / abs(X[j0]), (1j * X[j0] * e).real / abs(X[j0])
-            if x_now > 0.8:
-                what = "cone pushed out"
-            elif x_now < -0.8:
-                what = "cone pulled in"
-            else:
-                what = "cone moving out" if v_now > 0 else "cone moving in"
-            self.bar.phase_label.setText(f"{deg}°  ·  {what}")
-        else:
-            self.bar.phase_label.setText(f"{deg}°")
+        self.bar.phase_label.setText(cone_state(X, self._phase))
         if self.bar.phase.value() != deg:
             self.bar.phase.blockSignals(True); self.bar.phase.setValue(deg); self.bar.phase.blockSignals(False)
 
@@ -441,7 +441,7 @@ class PressureField:
             ref = np.abs(pc[out]) if out.sum() > 10 else np.abs(pc)
             amax = float(np.percentile(ref, 95)) or 1.0
         self._amax = amax
-        ds.point_data["value"] = (pc * np.exp(1j * self._phase)).real
+        ds.point_data["value"] = (pc * cycle(getattr(self, "_X", {}), self._phase)).real
         self._ds, self._pc = ds, pc
         pl = self.vp.plotter
         t = theme.current()

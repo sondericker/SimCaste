@@ -66,7 +66,28 @@ def suggested(project, lib=None, fem_fmax=None) -> dict:
         if enc.params.get("paraflex", {}).get("fb"):
             lows.append(float(enc.params["paraflex"]["fb"]))
     f_lo = max(10.0, float(round(0.5 * min(lows)))) if lows else 20.0
-    return {"f_min": f_lo, "f_max": 20000.0, "fem_fmax": float(fem_fmax), "points_per_octave": 12,
+    # the speaker's role (project/role.py) trims the range to its band, with room either side to see the roll-off
+    from .role import effective_role, passband
+    role = effective_role(project, lib)
+    lo_e, hi_e = passband(project)
+    f_hi = 20000.0
+    if role == "sub":
+        f_hi = float(min(20000.0, max(1000.0, 4 * hi_e))) if hi_e else 1000.0
+    elif role == "bassmid":
+        f_hi = float(min(20000.0, max(2000.0, 4 * hi_e))) if hi_e else 8000.0
+    elif role in ("mid", "top"):
+        hf = []
+        for inst in project.drivers:
+            try:
+                d = lib.get(inst.driver_id)
+            except KeyError:
+                continue
+            if d.kind == "tweeter" and d.Fs:
+                hf.append(d.Fs)
+        floor = lo_e / 4 if lo_e else (0.5 * min(hf) if hf and role == "top" else (300.0 if role == "top" else 0.0))
+        f_lo = max(f_lo, float(round(floor)))
+    f_lo = min(f_lo, f_hi / 8)
+    return {"f_min": float(f_lo), "f_max": f_hi, "fem_fmax": float(fem_fmax), "points_per_octave": 12,
             "elements_per_wavelength": QUALITY["Standard"]}
 
 

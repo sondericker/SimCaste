@@ -162,7 +162,6 @@ class SimulatePage(QScrollArea):
     designRequested = Signal()
     changed = Signal(str)          # project setting edited ("sweep" / "mesh")
     analyzeRequested = Signal(str)  # run id: open it in Results
-    runAction = Signal(str, str)    # (rename | delete | compare, run id)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -252,7 +251,7 @@ class SimulatePage(QScrollArea):
             self.ext.addItem(EXTERIORS[k], k)
         self.ext.setToolTip("How the 3D model handles sound leaving it")
         self.modes_cb = QCheckBox("Find the box's resonances")
-        self.modes_cb.setToolTip("Eigenmodes from the 3D model, shown in Analyze results")
+        self.modes_cb.setToolTip("Eigenmodes from the 3D model, shown in Analysis")
         self.air = QDoubleSpinBox(); self.air.setKeyboardTracking(False)
         self.air.setSpecialValueText("Automatic")
         self.air.setToolTip("Air between the cabinet and the edge of the 3D model")
@@ -338,10 +337,9 @@ class SimulatePage(QScrollArea):
         self.console.setPlaceholderText("Messages from the solver appear here while a simulation runs.")
         c3.layout().addWidget(self.console)
         col.addWidget(c3)
-        # ---- runs: every finished simulation, analysed right here
-        self.c_runs = self._card("Runs")
-        self.runs_note = _label("Finished simulations appear here. Analyze opens one in Analyze results; Compare overlays "
-                                "it with the others.", "dim")
+        # ---- results: finished runs live in the Analysis workspace (show, compare, rename, delete)
+        self.c_runs = self._card("Results")
+        self.runs_note = _label("No runs yet: press Run simulation above.", "dim")
         self.c_runs.layout().addWidget(self.runs_note)
         self.runs_box = QVBoxLayout(); self.runs_box.setSpacing(6)
         self.c_runs.layout().addLayout(self.runs_box)
@@ -903,6 +901,7 @@ class SimulatePage(QScrollArea):
 
     # ------------------------------------------------------------------ runs list
     def _fill_runs(self):
+        """The latest run and a way into Analysis, where every run is shown, compared, renamed and deleted."""
         while self.runs_box.count():
             it = self.runs_box.takeAt(0)
             w = it.widget()
@@ -912,33 +911,28 @@ class SimulatePage(QScrollArea):
                 lay = it.layout()
                 while lay.count():
                     sub = lay.takeAt(0).widget()
-                    if sub is not None:   # the run-row buttons: one of them may be the one being clicked
+                    if sub is not None:
                         sub.hide(); sub.deleteLater()
         runs = list(self.doc.project.runs) if self.doc else []
-        self.runs_note.setText("Finished simulations appear here. Analyze opens one in Analyze results; Compare overlays "
-                               "it with the others." if runs else "No runs yet: press Run simulation above.")
+        n = len(runs)
+        self.runs_note.setText(
+            (f"{n} finished run{'s' if n != 1 else ''}. Open them in the Analysis tab to see the graphs, compare "
+             "runs, rename or delete them.") if runs else "No runs yet: press Run simulation above.")
+        if not runs:
+            return
         t = theme.current()
-        for r in reversed(runs):
-            tm = r.timings or {}
-            row = QHBoxLayout(); row.setSpacing(8)
-            info = _label(f"<b>{r.name}</b><br><span style='color:{t.text_dim}'>{r.created[:16].replace('T', ' ')}"
-                          f" · {tm.get('ndofs', 0):,} unknowns · {est.fmt_duration(tm.get('wall_s', 0) or 0)}"
-                          f" · {str(tm.get('backend', 'cpu')).upper()}</span>")
-            info.setTextFormat(Qt.RichText)
-            row.addWidget(info, 1)
-            for txt, act, primary in (("Analyze ▸", "analyse", True), ("Compare", "compare", False),
-                                      ("Rename", "rename", False), ("Delete", "delete", False)):
-                b = QPushButton(txt); b.setAutoDefault(False)
-                if primary:
-                    b.setObjectName("primary")
-                if act == "analyse":
-                    b.clicked.connect(lambda _=False, rid=r.id: self.analyzeRequested.emit(rid))
-                else:
-                    b.clicked.connect(lambda _=False, a=act, rid=r.id: self.runAction.emit(a, rid))
-                if act == "compare" and len(runs) < 2:
-                    b.setEnabled(False)
-                row.addWidget(b)
-            self.runs_box.addLayout(row)
+        r = runs[-1]
+        tm = r.timings or {}
+        row = QHBoxLayout(); row.setSpacing(8)
+        info = _label(f"<b>Latest: {r.name}</b><br><span style='color:{t.text_dim}'>{r.created[:16].replace('T', ' ')}"
+                      f" · {tm.get('ndofs', 0):,} unknowns · {est.fmt_duration(tm.get('wall_s', 0) or 0)}"
+                      f" · {str(tm.get('backend', 'cpu')).upper()}</span>")
+        info.setTextFormat(Qt.RichText)
+        row.addWidget(info, 1)
+        b = QPushButton("Open in Analysis ▸"); b.setAutoDefault(False); b.setObjectName("primary")
+        b.clicked.connect(lambda _=False, rid=r.id: self.analyzeRequested.emit(rid))
+        row.addWidget(b)
+        self.runs_box.addLayout(row)
 
     def _toggle_console(self):
         vis = not self.console.isVisible()

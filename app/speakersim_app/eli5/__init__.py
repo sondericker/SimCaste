@@ -137,3 +137,4 @@ from . import sim_guide  # noqa: E402,F401  (workflow pages; loaded last so it r
 from . import damping  # noqa: E402,F401  (box damping: lining and fill)
 from . import solvers  # noqa: E402,F401  (solver engines and box resonances)
 from . import engines  # noqa: E402,F401  (solver configurations, transient solver, Sound in motion)
+from . import roles  # noqa: E402,F401  (speaker role, its metrics, the load graph; Design | Simulation | Analysis)

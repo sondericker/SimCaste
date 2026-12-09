@@ -207,31 +207,43 @@ def write_report(doc, run_id: str, path: str, opts=None):
         rows += [("Simulation", f"{dict(sim['rows'])['Solver'].split(' (')[0]} · {len(f)} frequencies "
                                 f"{_hz(f[0])}–{_hz(f[-1])} · {rec.timings.get('wall_s', 0):.0f} s (details on the last page)"),
                  ("Drive", f"{m.get('drive_voltage', 0):.2f} V rms per driver")]
+        from ..project.role import describe
+        role = m.get("role", "")
+        rows.insert(1, ("Speaker role", describe(doc.project)))
         y = 0.88
         for k, v in rows:
             fig.text(0.07, y, k, color=DIM, fontsize=9)
             fig.text(0.34, y, v, color=INK, fontsize=9)
             y -= 0.022
-        cards = [("Sensitivity", m.get("sensitivity_db"), "dB"), ("F3", m.get("F3"), "Hz"), ("F6", m.get("F6"), "Hz"),
-                 ("F10", m.get("F10"), "Hz"), ("Max SPL", m.get("max_spl_db"), "dB"),
-                 ("Ripple", m.get("ripple_db"), "dB")]
+        if role in ("", "sub"):
+            cards = [("Sensitivity", m.get("sensitivity_db"), "dB"), ("F3", m.get("F3"), "Hz"),
+                     ("F6", m.get("F6"), "Hz"), ("F10", m.get("F10"), "Hz"),
+                     ("Max SPL in band", m.get("max_spl_band", m.get("max_spl_db")), "dB"),
+                     ("Ripple", m.get("ripple_db"), "dB")]
+        else:
+            cards = [("Sensitivity", m.get("sensitivity_db"), "dB"), ("Low −3 dB", m.get("F3"), "Hz"),
+                     ("High −3 dB", m.get("F3_hi"), "Hz"), ("Coverage H", m.get("coverage_h"), "°"),
+                     ("Coverage V", m.get("coverage_v"), "°"),
+                     ("Max SPL at low edge", m.get("max_spl_low_edge"), "dB") if role in ("mid", "top") else
+                     ("Directivity index", m.get("di_avg"), "dB")]
         y -= 0.02
         for i, (k, v, u) in enumerate(cards):
             x = 0.07 + (i % 3) * 0.29
             yy = y - (i // 3) * 0.075
             fig.add_artist(plt.Line2D([x, x], [yy - 0.05, yy + 0.008], color=BRAND, lw=2.5))
             fig.text(x + 0.012, yy, k.upper(), color=BRAND, fontsize=7.5, fontweight="bold")
-            txt = "—" if v is None else f"{v:.1f}"
+            txt = "—" if v is None else (f"{v:.0f}" if u in ("°", "Hz") and v >= 100 else f"{v:.1f}")
             fig.text(x + 0.012, yy - 0.035, txt, fontsize=20, family="serif", color=INK)
             if v is not None:
                 fig.text(x + 0.018 + 0.022 * len(txt), yy - 0.035, u, fontsize=9, color=DIM)
         ax = fig.add_axes([0.1, 0.08, 0.83, 0.33])
         ax.plot(f, A["frequency"]["spl"], color=BRAND, lw=2.2, label="On-axis SPL")
         ax.fill_between(f, A["frequency"]["spl"], A["frequency"]["spl"].min() - 20, color=BRAND, alpha=0.08)
-        for k in ("F3", "F6", "F10"):
+        marks = (("F3", "F3"), ("F6", "F6"), ("F10", "F10")) if role in ("", "sub") else             (("F3", "−3 dB"), ("F3_hi", "−3 dB"))
+        for k, lab in marks:
             if m.get(k):
                 ax.axvline(m[k], color=DIM, ls=":", lw=1)
-                ax.text(m[k], A["frequency"]["spl"].max() + 2, k, color=DIM, fontsize=7, ha="center")
+                ax.text(m[k], A["frequency"]["spl"].max() + 2, lab, color=DIM, fontsize=7, ha="center")
         _freq_axis(ax)
         ax.set_ylabel("SPL (dB, 1 m)")
         ax.set_ylim(A["frequency"]["spl"].max() - 35, A["frequency"]["spl"].max() + 5)
@@ -266,11 +278,25 @@ def write_report(doc, run_id: str, path: str, opts=None):
         D = A["directivity"]
         fig = _page(pdf, "Directivity and ports", sub)
         ax = fig.add_axes([0.1, 0.62, 0.83, 0.26])
-        for i, (k, lab) in enumerate((("on_axis", "On-axis"), ("listening_window", "Listening window"),
-                                      ("early_reflections", "Early reflections"), ("sound_power", "Sound power"),
-                                      ("pir", "Predicted in-room"))):
-            ax.plot(f, D[k], color=SERIES[i % len(SERIES)], lw=2 if i == 0 else 1.2, label=lab)
-        _freq_axis(ax); ax.legend(loc="lower right"); ax.set_ylabel("SPL (dB)"); ax.set_title("Spinorama (CTA-2034-A)")
+        if role in ("", "full"):     # the CTA-2034 curves describe a whole speaker in a room
+            for i, (k, lab) in enumerate((("on_axis", "On-axis"), ("listening_window", "Listening window"),
+                                          ("early_reflections", "Early reflections"), ("sound_power", "Sound power"),
+                                          ("pir", "Predicted in-room"))):
+                ax.plot(f, D[k], color=SERIES[i % len(SERIES)], lw=2 if i == 0 else 1.2, label=lab)
+            ax.set_ylabel("SPL (dB)"); ax.set_title("Spinorama (CTA-2034-A)")
+        elif role == "sub" and A.get("limits"):
+            ax.plot(f, A["limits"]["spl_max"], color=BRAND, lw=2, label="Max SPL (first limit)")
+            for i, (k, v) in enumerate(A["limits"]["spl_max_by_limit"].items()):
+                ax.plot(f, v, color=SERIES[(i + 1) % len(SERIES)], lw=1, ls="--", label=k.replace("_", " "))
+            ax.set_ylabel("SPL (dB, 1 m)"); ax.set_title("Maximum SPL")
+            ax.set_ylim(np.nanmax(A["limits"]["spl_max"]) - 40, np.nanmax(A["limits"]["spl_max"]) + 5)
+        else:                        # sections and tops: coverage
+            ax.plot(f, D["beamwidth_h"], color=SERIES[0], lw=2, label="Horizontal −6 dB")
+            ax.plot(f, D["beamwidth_v"], color=SERIES[1], lw=2, label="Vertical −6 dB")
+            if m.get("usable_band"):
+                ax.axvspan(*m["usable_band"], color=BRAND, alpha=0.06)
+            ax.set_ylim(0, 370); ax.set_ylabel("Beamwidth (°)"); ax.set_title("Coverage (beamwidth)")
+        _freq_axis(ax); ax.legend(loc="lower right")
         ax2 = fig.add_axes([0.1, 0.33, 0.73, 0.22])
         ang = D["angles"]
         order = np.argsort(ang)

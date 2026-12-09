@@ -65,7 +65,7 @@ add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; re
 Builds the mesh, solves the coupled driver and air model at every frequency, and stores the results as a run in the project.
 
 ## What to expect
-Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress and the solver console show on the Simulate page. When finished, Simulate ▸ Analyze results opens and the Show pressure bar becomes available in Design.
+Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress and the solver console show on the Simulation page. When finished, Analysis opens and the Show pressure bar becomes available in Design.
 """)
 add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the cancelled run is kept.")
 add("act:explain", "Explains whatever you last clicked or focused (F1). Flashes when an explanation exists.", """
@@ -76,7 +76,7 @@ Opens the ELI5 card for the thing you picked: a field, a graph, a button, a pane
 F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Shift+F1 opens the quick-start guide; Help ▸ Welcome tour replays the tour.
 """)
 add("act:design", "Design workspace: the 3D model, setup checklist and properties.", "## What it is\nWhere you build and set up the speaker, and watch the pressure field after a run.")
-add("act:analysis", "Analyze results: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
+add("act:analysis", "Analysis: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")
 add("act:examples", "Open ready-made projects with 3D models and finished results.", "## What it does\nOpens the examples gallery. Each example is a complete project you can modify and re-run; the 3D models (STEP/STL) are included.")
 add("act:report", "Export a PDF report of the selected run: key numbers, the main graphs and how it was simulated.", """
 ## What it does
@@ -87,7 +87,7 @@ Writes a five-page PDF of the selected run, ready to share:
 - **Phase and time domain**: phase, group delay, impulse and step response.
 - **How it was simulated**: the solver configuration, the 3D limit, which engine covered which frequencies, the 3D mesh and outside air, damping, placement, the transient solver and the smart seam agreement (when used), the box resonances found, and the run time.
 
-Everything comes from the run as it was made, even if the design has changed since. The graphs use the current drive and crossover settings of Analyze results.
+Everything comes from the run as it was made, even if the design has changed since. The graphs use the current drive and crossover settings of Analysis.
 """)
 add("act:import", "Load your own enclosure from STEP (exact) or STL (auto-repaired).", """
 ## What it does

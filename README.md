@@ -4,7 +4,7 @@
 
 <h1 align="center">SimCaste</h1>
 
-<p align="center"><b>The loudspeaker design and simulation suite by Subcaste Sound.</b><br>
+<p align="center"><b>The loudspeaker design, simulation and analysis suite by Subcaste Sound.</b><br>
 Windows and macOS · design wizard · full 3D acoustic simulation · deep analysis</p>
 
 ---

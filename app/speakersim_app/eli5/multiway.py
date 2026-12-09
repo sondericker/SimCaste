@@ -183,7 +183,7 @@ All 3D ignores the 3D limit (3D everywhere) and Instant ignores it too (no 3D at
 
 With **Fast**, the box's insides, the port and line output and box damping are not included above the 3D limit: if a curve looks suspiciously smooth up there, that's why. Ports & lines and Transient keep them.
 
-Set the default for new projects in **Settings…**; change it per project on the **Simulate** page.
+Set the default for new projects in **Settings…**; change it per project on the **Simulation** page.
 
 ## What the faster methods leave out
 The baffled piston ignores the box's other faces, internal resonances and port output; the 1D network adds ports and lines but not standing waves across a chamber; the transient solver includes all of it. These things matter mostly in the bass, where the 3D solver is used.

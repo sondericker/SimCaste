@@ -112,7 +112,7 @@ sharp each one is (its Q) and the shape of its standing wave.
 
 ## Why it helps
 A peak or notch in the response is often one of these resonances. The **[[graph:modes|Box resonances]]** graph in
-Analyze results shows each one in 3D, so you can see where it lives: that is where damping material or a brace does
+Analysis shows each one in 3D, so you can see where it lives: that is where damping material or a brace does
 the most good.
 
 ## Good to know
@@ -140,7 +140,7 @@ runs ("across the height", "across the width and depth").
   speed between the pressure maxima for fill).
 - A brace or a different box proportion moves the resonances; compare runs to see them move.
 
-Switch it on in Simulate ▸ More options ▸ Find the box's resonances.
+Switch it on in Simulation ▸ More options ▸ Find the box's resonances.
 """)
 related("graph:modes", "eng:modes", "graph:field", "damp:panel", "graph:spl")
 

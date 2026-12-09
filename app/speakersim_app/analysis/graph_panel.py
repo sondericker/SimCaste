@@ -18,7 +18,7 @@ from speakersim.post.analysis import find_resonances, smooth_oct
 from .. import theme
 from ..theme.icons import icon
 from . import plotkit as pk
-from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Modes3D, Movie3D, Polar, Surface3D, Waterfall, available
+from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Modes3D, Movie3D, Polar, Surface3D, Waterfall, available, offered
 
 log = logging.getLogger("speakersim.app.graph")
 
@@ -200,20 +200,33 @@ class GraphPanel(QFrame):
         session.markersChanged.connect(self._draw_markers)
 
     # ------------------------------------------------------------------ chrome
+    def set_role(self, role):
+        """Offer only the graphs that mean something for this kind of speaker (graphs.offered)."""
+        if role == getattr(self, "_role", ""):
+            return
+        self._role = role
+        if self.graph_id in BY_ID and not offered(BY_ID[self.graph_id], role):
+            self.graph_id = "spl"
+        self._fill_combo()
+
     def _fill_combo(self):
+        from ..eli5 import TIP
+        from ..explain_kb import brief
+        role = getattr(self, "_role", "")
         self.combo.blockSignals(True)
         self.combo.clear()
         for cat, ids in self.layout_spec:
+            ids = [gid for gid in ids if offered(BY_ID[gid], role)]
+            if not ids:
+                continue
             self.combo.addItem(f"— {cat} —")
             idx = self.combo.count() - 1
             self.combo.model().item(idx).setEnabled(False)
             for gid in ids:
                 g = BY_ID[gid]
                 self.combo.addItem("   " + g.title, g.id)
-            from ..eli5 import TIP
-            from ..explain_kb import brief
-            self.combo.setItemData(self.combo.count() - 1, TIP.get(f"graph:{g.id}") or brief(f"graph:{g.id}"),
-                                   Qt.ToolTipRole)
+                self.combo.setItemData(self.combo.count() - 1, TIP.get(f"graph:{g.id}") or brief(f"graph:{g.id}"),
+                                       Qt.ToolTipRole)
         i = self.combo.findData(self.graph_id)
         self.combo.setCurrentIndex(max(i, 0))
         self.combo.blockSignals(False)
@@ -282,11 +295,15 @@ class GraphPanel(QFrame):
             self._show_message("No results yet. Run a simulation to analyse it here.")
             return
         if not available(gd, dsets[0]):
-            need = {"sphere": "a full-sphere far field (Simulate page ▸ More options ▸ Full-sphere points)",
+            need = {"sphere": "a full-sphere far field (Simulation ▸ More options ▸ Full-sphere points)",
                     "port": "a port probe (ported wizard enclosures add one automatically)",
                     "line": "a line probe along the enclosure path", "point": "an interior point probe",
-                    "modes": "the box resonances (Simulate page ▸ Solvers ▸ Box resonances, then run again)"}
-            self._show_message(f"{gd.title} needs {need.get(gd.needs, gd.needs)}.")
+                    "modes": "the box resonances (Simulation ▸ Solvers ▸ Box resonances, then run again)",
+                    "cone": "a cone driver (compression drivers have no cone model)"}
+            if not offered(gd, getattr(self, "_role", "")):
+                self._show_message(f"{gd.title} isn't shown for this kind of speaker (Design ▸ Speaker role).")
+            else:
+                self._show_message(f"{gd.title} needs {need.get(gd.needs, gd.needs)}.")
             return
         o = GOpts(self.session.view.show_contributions, self.polar_freqs)
         try:

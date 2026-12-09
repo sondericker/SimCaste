@@ -74,7 +74,7 @@ Everything in your project, as a list: the enclosure, the drivers, the listening
 ## The items
 [[item:enclosure]] · [[item:driver]] · [[item:axis]] · [[item:probes]] · [[item:run]]
 
-The simulation settings (frequencies, mesh) are on the [[panel:simulate|Simulate page]].
+The simulation settings (frequencies, mesh) are on the [[panel:simulate|Simulation page]].
 """)
 related("panel:tree", "panel:properties", "item:run", "setup:enclosure")
 
@@ -173,11 +173,11 @@ See and edit all probes: port and line-mouth discs (air speed), interior points 
 """, ("setup:probes", "act:port_probe", "act:point_probe", "act:line_probe")),
     ("item:mesh", """
 ## What you can do
-Mesh settings are on the [[panel:simulate|Simulate page]]: [[mesh:quality]] (the top frequency follows the 3D range automatically). **Design ▸ Preview mesh** (M) shows the mesh in 3D.
+Mesh settings are on the [[panel:simulate|Simulation page]]: [[mesh:quality]] (the top frequency follows the 3D range automatically). **Design ▸ Preview mesh** (M) shows the mesh in 3D.
 """, ("mesh:quality", "mesh:f_max", "act:preview_mesh", "guide:fem")),
     ("item:sweep", """
 ## What you can do
-On the [[panel:simulate|Simulate page]]: the [[sweep:range|frequency range]], [[sweep:density|density]], [[sweep:sphere|far-field sphere]], [[sweep:losses|wall losses]] and [[sim:snaps|3D field frequencies]].
+On the [[panel:simulate|Simulation page]]: the [[sweep:range|frequency range]], [[sweep:density|density]], [[sweep:sphere|far-field sphere]], [[sweep:losses|wall losses]] and [[sim:snaps|3D field frequencies]].
 """, ("setup:simulation", "sweep:range", "sweep:density")),
     ("item:run", """
 ## What you can do
@@ -195,7 +195,7 @@ for key, body, rel in (
 A [[setup:preflight|preflight check]] lists anything missing or doubtful. Red items must be fixed; yellow ones are warnings.
 
 ## What happens
-Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. Run it from the [[panel:simulate|Simulate page]], which shows the progress and the time left.
+Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. Run it from the [[panel:simulate|Simulation page]], which shows the progress and the time left.
 
 @img concept_pipeline | The stages of a run.
 """, ("guide:theory", "setup:preflight", "act:cancel", "panel:simulate", "sim:progress")),

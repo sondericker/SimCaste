@@ -94,7 +94,7 @@ A real driver is not a perfect piston: the air pushes back on it, and that chang
 ## Step 5: store, then analyse instantly
 The run stores compact "transfer" data: how each source makes pressure at every listening point, and how the air loads every cone. Then, when you change the [[drive:voltage|drive voltage]], [[drive:gain|gain]], [[drive:delay|delay]], [[drive:polarity|polarity]] or [[drive:hp|crossover filters]], every graph updates **instantly**, with no new simulation.
 
-From the stored data SimCaste derives everything in Simulate ▸ Analyze results: on-axis response, polars and spinorama, impedance, excursion, port air speed, max SPL, impulse and step responses, waterfalls and the 3D pressure field. See [[guide:reading]].
+From the stored data SimCaste derives everything in Analysis: on-axis response, polars and spinorama, impedance, excursion, port air speed, max SPL, impulse and step responses, waterfalls and the 3D pressure field. See [[guide:reading]].
 
 ## What the sound outside looks like
 Pressure at 1 m, 2 m or on a polar arc is computed from the sphere's surface with the **Kirchhoff-Helmholtz integral**: if you know the pressure and air movement on a closed surface, you can calculate the sound anywhere outside it. Room boundaries (floor, wall, corner) are added with **mirror images**: each hard surface acts like a mirror, so a second, mirrored speaker is added behind it. See [[setup:placement]].
@@ -137,7 +137,7 @@ A wave must be drawn by enough points to look like a wave. The rule is a minimum
 
 @img concept_wavelength | Short waves (high frequency) need small elements; long bass waves are easy.
 
-> **Try this:** press **Preview mesh** (key M) in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Choose a finer 3D mesh on the Simulate page and watch both grow.
+> **Try this:** press **Preview mesh** (key M) in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Choose a finer 3D mesh on the Simulation page and watch both grow.
 
 ## What the FEM gives you
 - The full 3D pressure inside and outside the box (see [[graph:field]]).
@@ -448,7 +448,7 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "PML": ("Perfectly matched layer: an absorbing shell around the simulated air that soaks up outgoing sound like an anechoic wedge.", "eng:exterior"),
     "1D network": ("The box, ports and lines as a chain of tubes and chambers: fast, and keeps their pipe resonances.", "eng:line"),
     "Smart seam": ("Where the 3D and transient results are joined: the frequency where they agree best.", "sim:seam"),
-    "Solver": ("The calculation method. On the Simulate page you pick one of six configurations, from All 3D to Instant.", "panel:solvers"),
+    "Solver": ("The calculation method. On the Simulation page you pick one of six configurations, from All 3D to Instant.", "panel:solvers"),
     "Transient solver": ("Follows one short pulse from each cone through the whole cabinet in time and gets every frequency from that one run.", "eng:fdtd"),
 }
 add("guide:glossary", "Every acronym and technical word in one place.", "")

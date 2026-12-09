@@ -3,8 +3,8 @@ from ..explain_kb import T, _t
 from . import add, related
 
 NEW = [
-    ("panel:simulate", "Simulate page", "Where you choose the frequencies to simulate, see how big the job is, and run it."),
-    ("act:simulate", "Simulate", "Opens the Simulate page: the step between designing the speaker and analysing the results."),
+    ("panel:simulate", "Simulation page", "Where you choose the frequencies to simulate, see how big the job is, and run it."),
+    ("act:simulate", "Simulate", "Opens the Simulation page: the step between designing the speaker and analysing the results."),
     ("sim:reset", "Suggested", "Puts the frequency range, 3D limit and mesh back to the values suggested for this design."),
     ("sim:snaps", "3D field frequencies", "The frequencies whose full pressure field is stored for the animated 3D view."),
     ("sim:estimate", "Simulation size", "How many frequencies, how big the mesh is, and roughly how long and how much memory the run will take."),
@@ -17,8 +17,8 @@ for key, title, plain in NEW:
 add("panel:simulate", "Set the frequencies, check the job's size and time, then run (or cancel) the simulation.", """
 ## The three steps of SimCaste
 1. **Design**: build the enclosure, place the drivers, set the listening axis, probes and room placement.
-2. **Simulate** (this page): choose what to calculate and run it.
-3. **Analyze**: explore the results in more than 35 graphs and the 3D views.
+2. **Simulation** (this page): choose what to calculate and run it.
+3. **Analysis**: explore the runs in more than 40 graphs and the 3D views; compare, rename and delete runs.
 
 ## On this page
 - **Simulation setup**: [[sweep:range|Start and Stop]], the [[sweep:fem_fmax|3D limit]] (where the full 3D simulation hands over to a faster method), [[sweep:density|points per octave]] and the [[mesh:quality|3D mesh]]. **Full range** sets 20 Hz – 20 kHz; **Suggested** puts back the values recommended for this design.
@@ -30,11 +30,11 @@ When a run finishes, SimCaste opens it in **Analyze**.
 """)
 related("panel:simulate", "sim:estimate", "sim:progress", "sweep:range", "sweep:fem_fmax", "act:run")
 
-add("act:simulate", "The Simulate page: set the frequencies and run the simulation (Ctrl+3).", """
+add("act:simulate", "The Simulation page: set the frequencies and run the simulation (Ctrl+3).", """
 ## What it does
-Switches to the [[panel:simulate|Simulate page]]: the frequency settings, the size and estimated time of the run, and the **Run** button with live progress.
+Switches to the [[panel:simulate|Simulation page]]: the frequency settings, the size and estimated time of the run, and the **Run** button with live progress.
 
-The order is **Design → Simulate → Analyze**. Nothing on the Simulate page changes the geometry.
+The order is **Design → Simulation → Analysis**. Nothing on the Simulation page changes the geometry.
 """)
 related("act:simulate", "panel:simulate", "act:design", "act:analysis")
 

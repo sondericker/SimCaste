@@ -2,7 +2,7 @@
 ; Built by tools\build_windows.ps1 after PyInstaller has produced dist\SimCaste.
 
 #define AppName "SimCaste"
-#define AppVersion "0.3.1"
+#define AppVersion "0.3.2"
 #define Company "Subcaste Sound"
 
 [Setup]
@@ -10,7 +10,7 @@ AppId={{6E2C1B57-3F0A-4C8E-9A3B-5B9D2E7F1C40}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#Company}
-AppComments=The loudspeaker design and simulation suite
+AppComments=The loudspeaker design, simulation and analysis suite
 DefaultDirName={autopf}\{#Company}\{#AppName}
 DefaultGroupName={#Company}
 OutputDir=..\dist\installer

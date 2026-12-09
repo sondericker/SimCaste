@@ -6,7 +6,7 @@ from . import add, img, related
 
 NEW = [
     # key, title, plain words
-    ("view:layout", "Graph layout", "How many graph tiles Simulate ▸ Analyze results shows at once, and how they are arranged."),
+    ("view:layout", "Graph layout", "How many graph tiles Analysis shows at once, and how they are arranged."),
     ("view:preset", "Graph presets", "Ready-made sets of graphs for a common question: overview, directivity, ports and limits, time domain and more."),
     ("view:run", "Run selector", "Which simulation run is the main one shown in every graph."),
     ("view:compare", "Compare with", "Other runs to overlay on the main run, so you can see what a change did."),
@@ -402,6 +402,7 @@ Sound is the cone pushing and pulling the air, over and over. One complete push 
 ## How to use it
 - **Drag the slider** (or click it and use the arrow keys for 1° steps): the animation pauses, and the view shows the pressure at exactly that moment.
 - **The cone moves too**: the pink cone slides in and out along its axis as you drag (its travel is exaggerated so you can see it), and the label says what it is doing: *pushed out*, *moving in*, *pulled in*, *moving out*.
+- **The cycle is counted from the cone**: **0°** is the cone pushed fully out, **90°** moving in, **180°** pulled fully in and **270°** moving out, at every frequency. Changing the frequency doesn't move the cone; the colours show what the air does at that moment of the cone's motion. (With several drivers, the cycle follows the one that moves the most.)
 - **Play** starts the animation again; the slider follows it round.
 
 @img concept_phase | Phase is the position within one cycle: 0° to 360°.

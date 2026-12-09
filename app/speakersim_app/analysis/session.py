@@ -55,13 +55,19 @@ class AnalysisSession(QObject):
 
     # ------------------------------------------------------------------ setup
     def set_document(self, doc, run_id=None):
-        if doc is not self.doc:
+        same = doc is self.doc
+        if not same:
             self.hidden.clear()      # hidden traces belong to one project
             self.cameras = {}        # remembered 3D view cameras too (another box)
         self.doc = doc
         self._cache.clear()
         runs = [r.id for r in doc.project.runs] if doc else []
-        self.primary = run_id if run_id in runs else (runs[-1] if runs else None)
+        if run_id in runs:
+            self.primary = run_id
+        elif same and self.primary in runs:      # the same project refreshed (e.g. a run renamed): keep the view
+            pass
+        else:
+            self.primary = runs[-1] if runs else None
         self.overlays = [o for o in self.overlays if o in runs and o != self.primary]
         self.markers.clear()
         self.changed.emit()
@@ -102,7 +108,16 @@ class AnalysisSession(QObject):
     def _key(self, run_id):
         drives = [asdict(d.drive) for d in self.doc.project.drivers]
         xo = json.dumps(self.doc.project.crossover or {}, sort_keys=True, default=str)
-        return run_id, json.dumps(drives, sort_keys=True), xo, json.dumps(asdict(self.opts), sort_keys=True, default=str)
+        role = (self.doc.project.role, json.dumps(self.doc.project.band))    # the role picks the reference band
+        return (run_id, json.dumps(drives, sort_keys=True), xo, json.dumps(asdict(self.opts), sort_keys=True, default=str),
+                role)
+
+    def role(self) -> str:
+        """The speaker's role (project/role.py) for choosing graphs and metrics; "full" with no project."""
+        if not self.doc:
+            return "full"
+        from speakersim.project.role import effective_role
+        return effective_role(self.doc.project, self.lib)
 
     def get(self, run_id):
         k = self._key(run_id)

@@ -516,7 +516,7 @@ deep("sweep:param", """
 "What if it were a bit longer?" A parameter sweep answers that for you: it simulates the same design several times, changing one value step by step, and shows all the results overlaid.
 
 ## How to use it
-1. Open **Simulation ▸ Parameter sweep…** (Ctrl+Shift+P), or the **Parameter sweep…** button on the Simulate page.
+1. Open **Simulation ▸ Parameter sweep…** (Ctrl+Shift+P), or the **Parameter sweep…** button on the Simulation page.
 2. Pick a value to vary: a line length, box depth, port tuning, wall distance or driver position.
 3. Set **From**, **To** and the number of [[sweep:steps|Steps]].
 4. The dialog checks which steps fit geometrically and estimates the total time.

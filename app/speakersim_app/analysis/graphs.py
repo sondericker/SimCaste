@@ -131,8 +131,9 @@ class GraphDef:
     build: object  # (Dataset, GraphOptions) -> XY | Map | ...
     kind: str = "xy"
     blurb: str = ""
-    needs: str = ""  # "sphere", "port", "line", "point" -> greyed out when absent
+    needs: str = ""  # "sphere", "port", "line", "point", "cone" -> greyed out when absent
     freq_param: bool = False  # uses the panel's selected frequency (polar plots, line profiles)
+    roles: tuple = ()  # speaker roles (project/role.py) it is offered for; () = every role
 
 
 def _f(ds):
@@ -153,7 +154,12 @@ def g_spl(ds, o):
     for i, (k, pt) in enumerate(ds.A["ports"].items()):   # (no data above the 3D range: the line just stops)
         cs.append(Curve(f"{k} (monopole est.)", _f(ds), pt["spl_monopole"], 1, 1.3, "dash", db=True, main=False))
     m = ds.A["metrics"]
-    v = [(m[k], k, None) for k in ("F3", "F6", "F10") if m.get(k)]
+    if role_of(ds) in ("", "sub"):   # bass extension: how far down it goes
+        v = [(m[k], k, None) for k in ("F3", "F6", "F10") if m.get(k)]
+        if m.get("F3_hi") and (m.get("passband_edges") or (None, None))[1]:
+            v.append((m["F3_hi"], "Upper −3 dB", None))
+    else:                            # a band: both edges
+        v = [(m[k], lab, None) for k, lab in (("F3", "Low −3 dB"), ("F3_hi", "High −3 dB")) if m.get(k)]
     return XY(cs, "SPL", "dB", vlines=v, shade=[(m["ref_band"][0], m["ref_band"][1], "reference band", None)],
               note=f"{m.get('drive_voltage', 0):.2f} V · 1 m · free field")
 
@@ -222,9 +228,35 @@ def g_power(ds, o):
 
 
 def g_beam(ds, o):
-    D = ds.A["directivity"]
+    D, m = ds.A["directivity"], ds.A["metrics"]
+    ub = m.get("usable_band")
+    hl = [(m[k], f"{n} coverage {m[k]:.0f}°", None) for k, n in (("coverage_h", "H"), ("coverage_v", "V"))
+          if m.get(k) and m[k] < 359]
     return XY([Curve("Horizontal −6 dB", _f(ds), D["beamwidth_h"], 0, 2.2),
-               Curve("Vertical −6 dB", _f(ds), D["beamwidth_v"], 1, 2.2)], "Beamwidth", "°", yrange=(0, 370))
+               Curve("Vertical −6 dB", _f(ds), D["beamwidth_v"], 1, 2.2)], "Beamwidth", "°", yrange=(0, 370),
+              hlines=hl, shade=[(ub[0], ub[1], "usable band", None)] if ub else [],
+              note="Coverage = median −6 dB angle over the usable band (between the −3 dB points)")
+
+
+def g_load(ds, o):
+    """Acoustic load on each cone (front and back together) in dB re rho c Sd^2: 0 dB = one side of a large piston.
+    The resistance R sets the output for a given cone velocity (power = R u^2), so +3 dB of R is +3 dB of sound;
+    |X| (air mass or box spring) is stored and given back, not radiated."""
+    def db(x):
+        return 10 * np.log10(np.maximum(np.abs(np.asarray(x, float)), 1e-4))
+    cs = []
+    drv = {k: d for k, d in _drv(ds).items() if "load_R" in d}
+    if not drv:
+        raise LookupError("this run has no acoustic load data; run the simulation again")
+    for i, (lab, d) in enumerate(drv.items()):
+        cs.append(Curve(f"R {lab}", _f(ds), db(d["load_eff_R"]), i, 2.4))
+        cs.append(Curve(f"|X| {lab}", _f(ds), db(d["load_eff_X"]), i, 1.3, "dash", main=False))
+        if len(drv) > 1:   # the cone alone, without its neighbours' push
+            cs.append(Curve(f"R {lab} (alone)", _f(ds), db(d["load_R"]), i, 1.2, "dot", main=False))
+    return XY(cs, "Load", "dB re ρc·Sd²", yrange=(-30, 30),
+              hlines=[(0.0, "one side of a large piston", None)],
+              note="Acoustic load on the cone. R (solid): the part that becomes sound, +3 dB of R = +3 dB output at "
+                   "the same cone speed. |X| (dashed): air mass or box spring, stored, not radiated.")
 
 
 def g_hmap(ds, o):
@@ -458,32 +490,83 @@ def g_line3d(ds, o):
 
 
 def g_dashboard(ds, o):
+    """Headline numbers, chosen for the speaker's role: bass extension (F3/F6/F10) for subs; both band edges,
+    coverage and directivity for everything else."""
     m, A = ds.A["metrics"], ds.A
+    role = role_of(ds)
+    f = A["freqs"]
+
     def fmt(v, u="", p=1):
-        return (f"{v:.{p}f}", u) if isinstance(v, (int, float)) and v is not None else ("—", "")
-    cards = [("Sensitivity", *fmt(m.get("sensitivity_db"), "dB"), f"{m.get('drive_voltage', 0):.2f} V / 1 m, ref. band "
-              f"{m['ref_band'][0]:.0f}–{m['ref_band'][1]:.0f} Hz"),
-             ("F3", *fmt(m.get("F3"), "Hz"), "−3 dB re passband"),
-             ("F6", *fmt(m.get("F6"), "Hz"), "−6 dB re passband"),
-             ("F10", *fmt(m.get("F10"), "Hz"), "−10 dB re passband"),
-             ("Passband ripple", *fmt(m.get("ripple_db"), "dB"), "peak-to-peak in the reference band"),
-             ("Max SPL", *fmt(m.get("max_spl_db"), "dB"), "best frequency, first limit reached")]
+        return (f"{v:.{p}f}", u) if isinstance(v, (int, float)) and v is not None and np.isfinite(v) else ("—", "")
+
+    def edge(v, lo):
+        """A -3 dB point, or why there is none."""
+        if v:
+            return fmt(v, "Hz", 0 if v >= 100 else 1)
+        return (f"<{f[0]:.0f}" if lo else f">{f[-1]:.0f}", "Hz")
+
+    def nodata(lo):
+        return f"below the simulated range ({f[0]:.0f} Hz)" if lo else f"above the simulated range ({f[-1]:.0f} Hz)"
+
+    rb = m["ref_band"]
+    cards = [("Sensitivity", *fmt(m.get("sensitivity_db"), "dB"), f"{m.get('drive_voltage', 0):.2f} V / 1 m, average "
+              f"{rb[0]:.0f}–{rb[1]:.0f} Hz")]
+    if role in ("", "sub"):
+        cards += [("F3", *edge(m.get("F3"), True), "−3 dB re passband" if m.get("F3") else nodata(True)),
+                  ("F6", *edge(m.get("F6"), True), "−6 dB re passband" if m.get("F6") else nodata(True)),
+                  ("F10", *edge(m.get("F10"), True), "−10 dB: in a room often the real limit" if m.get("F10")
+                   else nodata(True))]
+        if (m.get("passband_edges") or (None, None))[1]:
+            cards.append(("Upper −3 dB", *edge(m.get("F3_hi"), False), "where the low-pass takes over"
+                          if m.get("F3_hi") else nodata(False)))
+        cards.append(("Passband ripple", *fmt(m.get("ripple_db"), "dB"), "peak-to-peak in the reference band"))
+        if m.get("max_spl_band") is not None:
+            cards.append(("Max SPL in band", *fmt(m["max_spl_band"], "dB"),
+                          f"lowest across {m['usable_band'][0]:.0f}–{m['usable_band'][1]:.0f} Hz, at "
+                          f"{m['max_spl_band_f']:.0f} Hz"))
+        cards.append(("Max SPL", *fmt(m.get("max_spl_db"), "dB"), "best frequency, first limit reached"))
+        if m.get("gd_at_F3_ms") is not None:
+            cards.append(("Group delay at F3", *fmt(m["gd_at_F3_ms"], "ms"), "how late the deepest bass arrives"))
+    else:
+        ub = m.get("usable_band") or rb
+        cards += [("Low −3 dB", *edge(m.get("F3"), True), "lower band edge" if m.get("F3") else nodata(True)),
+                  ("High −3 dB", *edge(m.get("F3_hi"), False), "upper band edge" if m.get("F3_hi") else nodata(False)),
+                  ("Passband ripple", *fmt(m.get("ripple_db"), "dB"), f"peak-to-peak, {rb[0]:.0f}–{rb[1]:.0f} Hz")]
+        for k, n in (("h", "horizontal"), ("v", "vertical")):
+            c = m.get(f"coverage_{k}")
+            if c is not None:
+                lo, hi = m.get(f"coverage_{k}_range", (c, c))
+                cards.append((f"Coverage {k.upper()}", *fmt(c, "°", 0),
+                              "no pattern control (all round)" if c >= 359 else
+                              f"{n} −6 dB, {lo:.0f}–{hi:.0f}° over {ub[0]:.0f}–{ub[1]:.0f} Hz"))
+        if m.get("di_avg") is not None:
+            lo, hi = m.get("di_range", (m["di_avg"], m["di_avg"]))
+            cards.append(("Directivity index", *fmt(m["di_avg"], "dB"), f"average in band ({lo:.1f}–{hi:.1f} dB)"))
+        if m.get("max_spl_band") is not None:
+            cards.append(("Max SPL in band", *fmt(m["max_spl_band"], "dB"),
+                          f"lowest across the band, at {m['max_spl_band_f']:.0f} Hz"))
+        if role in ("mid", "top") and m.get("max_spl_low_edge") is not None:
+            cards.append(("Max SPL at low edge", *fmt(m["max_spl_low_edge"], "dB"),
+                          f"at {ub[0]:.0f} Hz, where excursion or power runs out first"))
     for lab, d in A["drivers"].items():
         cards.append((f"Zmin {lab}", *fmt(d["Z_min"], "Ω", 2), f"at {d['Z_min_f']:.0f} Hz"))
         if m.get("fb_" + lab):
             cards.append(("Tuning fb", *fmt(m["fb_" + lab], "Hz"), "impedance minimum between peaks"))
-        for k, pk in enumerate(d["impedance_peaks"][:3]):
-            cards.append((f"Z peak {k + 1}", *fmt(pk["f"], "Hz"), f"{pk['value']:.1f} Ω, Q {pk['Q']:.1f}" if pk["Q"] else f"{pk['value']:.1f} Ω"))
+        peaks = d["impedance_peaks"][:(1 if role in ("mid", "top") else 3)]
+        for k, pk in enumerate(peaks):
+            cards.append(("Resonance" if role in ("mid", "top") else f"Z peak {k + 1}", *fmt(pk["f"], "Hz"),
+                          f"{pk['value']:.1f} Ω, Q {pk['Q']:.1f}" if pk["Q"] else f"{pk['value']:.1f} Ω"))
         xm = d["excursion_mm"]
-        cards.append((f"Max excursion {lab}", *fmt(float(xm.max()), "mm", 2),
-                      f"at {A['freqs'][int(np.argmax(xm))]:.0f} Hz" + (f", Xmax {d['xmax_mm']:g} mm" if d["xmax_mm"] else "")))
+        cards.append((f"Max excursion {lab}", *fmt(float(np.nanmax(xm)), "mm", 2),
+                      f"at {f[int(np.nanargmax(xm))]:.0f} Hz" + (f", Xmax {d['xmax_mm']:g} mm" if d["xmax_mm"] else "")))
     for k, p in A["ports"].items():
         u = p["velocity_peak_ms"]
         if np.isfinite(u).any():
             cards.append((f"{k} max air velocity", *fmt(float(np.nanmax(u)), "m/s", 2),
-                          f"at {A['freqs'][int(np.nanargmax(u))]:.0f} Hz"))
+                          f"at {f[int(np.nanargmax(u))]:.0f} Hz"))
     eff = A["acoustic"]["efficiency_pct"]
-    cards.append(("Peak efficiency", *fmt(float(np.nanmax(eff)), "%", 2), f"at {A['freqs'][int(np.nanargmax(eff))]:.0f} Hz"))
+    if np.isfinite(eff).any():
+        cards.append(("Peak efficiency", *fmt(float(np.nanmax(eff)), "%", 2), f"at {f[int(np.nanargmax(eff))]:.0f} Hz"))
     return Dashboard(cards)
 
 
@@ -509,23 +592,26 @@ CATALOG: list[GraphDef] = [
     GraphDef("phase", "Phase", "Frequency response", g_phase, blurb="Wrapped, minimum and excess phase"),
     GraphDef("phase_u", "Phase (unwrapped)", "Frequency response", g_phase_unwrapped),
     GraphDef("gd", "Group delay", "Frequency response", g_gd, blurb="Total and excess group delay"),
-    GraphDef("spin", "Spinorama (CTA-2034)", "Directivity", g_spin, blurb="LW, ER, SP, PIR, DI curves"),
-    GraphDef("er", "Early reflections", "Directivity", g_er),
+    GraphDef("spin", "Spinorama (CTA-2034)", "Directivity", g_spin, blurb="LW, ER, SP, PIR, DI curves",
+             roles=("full",)),
+    GraphDef("er", "Early reflections", "Directivity", g_er, roles=("full",)),
     GraphDef("di", "Directivity index", "Directivity", g_di),
     GraphDef("power", "Sound power", "Directivity", g_power, needs="sphere"),
-    GraphDef("beam", "Beamwidth (−6 dB)", "Directivity", g_beam),
+    GraphDef("beam", "Beamwidth (−6 dB)", "Directivity", g_beam, roles=("full", "bassmid", "mid", "top")),
     GraphDef("hmap", "Horizontal polar map", "Directivity", g_hmap, "map"),
     GraphDef("vmap", "Vertical polar map", "Directivity", g_vmap, "map"),
     GraphDef("polar_h", "Horizontal polar plot", "Directivity", g_polar_h, "polar", freq_param=True),
     GraphDef("polar_v", "Vertical polar plot", "Directivity", g_polar_v, "polar", freq_param=True),
-    GraphDef("z", "Impedance", "Electrical", g_z, blurb="Magnitude and phase"),
-    GraphDef("nyquist", "Impedance locus (R + jX)", "Electrical", g_nyquist),
-    GraphDef("current", "Current", "Electrical", g_current),
+    GraphDef("z", "Impedance", "Electrical", g_z, blurb="Magnitude and phase", needs="cone"),
+    GraphDef("nyquist", "Impedance locus (R + jX)", "Electrical", g_nyquist, needs="cone"),
+    GraphDef("current", "Current", "Electrical", g_current, needs="cone"),
     GraphDef("epower", "Power", "Electrical", g_epower),
     GraphDef("eff", "Efficiency", "Electrical", g_eff),
-    GraphDef("x", "Cone excursion", "Mechanical", g_x, blurb="Peak excursion vs Xmax"),
-    GraphDef("v", "Cone velocity", "Mechanical", g_v),
-    GraphDef("acc", "Cone acceleration", "Mechanical", g_acc),
+    GraphDef("x", "Cone excursion", "Mechanical", g_x, blurb="Peak excursion vs Xmax", needs="cone"),
+    GraphDef("v", "Cone velocity", "Mechanical", g_v, needs="cone"),
+    GraphDef("acc", "Cone acceleration", "Mechanical", g_acc, needs="cone"),
+    GraphDef("load", "Acoustic load on the cone", "Mechanical", g_load,
+             blurb="Radiation resistance and reactance on each cone: how well the box or horn loads it", needs="cone"),
     GraphDef("port_v", "Port air velocity", "Ports & lines", g_port_v, needs="port"),
     GraphDef("port_mach", "Port Mach number", "Ports & lines", g_port_mach, needs="port"),
     GraphDef("port_cone", "Port vs total output", "Ports & lines", g_port_vs_cone, needs="port"),
@@ -536,7 +622,7 @@ CATALOG: list[GraphDef] = [
     GraphDef("vmax", "Maximum drive voltage", "Limits", g_vmax),
     GraphDef("impulse", "Impulse response", "Time domain", g_impulse),
     GraphDef("step", "Step response", "Time domain", g_step),
-    GraphDef("etc", "Energy-time curve", "Time domain", g_etc),
+    GraphDef("etc", "Energy-time curve", "Time domain", g_etc, roles=("full", "bassmid", "mid", "top")),
     GraphDef("csd", "Waterfall (CSD)", "Time domain", g_csd, "waterfall"),
     GraphDef("csd_map", "Spectral decay map", "Time domain", g_csd_map, "map"),
     GraphDef("csd3d", "Waterfall (3D)", "3D field", g_csd3d, "surface3d", "Spectral decay as a 3D landscape"),
@@ -553,10 +639,24 @@ CATALOG: list[GraphDef] = [
 BY_ID = {g.id: g for g in CATALOG}
 
 
+def role_of(ds) -> str:
+    """The speaker role the run was analysed for ("" = none: every graph, sub-style metrics)."""
+    return (ds.A.get("metrics") or {}).get("role", "") if ds is not None else ""
+
+
+def offered(gd: GraphDef, role: str) -> bool:
+    """Whether a graph means anything for this kind of speaker (hidden otherwise, not just greyed out)."""
+    return not gd.roles or not role or role in gd.roles
+
+
 def available(gd: GraphDef, ds) -> bool:
     if ds is None:
         return False
     A = ds.A
+    if not offered(gd, role_of(ds)):
+        return False
+    if gd.needs == "cone":
+        return bool(A["drivers"])
     if gd.needs == "sphere":
         return "balloon_spl" in A["directivity"]
     if gd.needs == "port":

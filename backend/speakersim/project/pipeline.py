@@ -609,6 +609,16 @@ def _jsonable(x):
     return x
 
 
+def role_options(project: Project, opts=None, lib: DriverLibrary | None = None):
+    """Analysis options with the project's role and passband filled in (the caller's other choices kept)."""
+    import dataclasses
+    from ..post.analysis import AnalysisOptions
+    from .role import effective_role, passband
+    opts = opts or AnalysisOptions()
+    return dataclasses.replace(opts, role=opts.role or effective_role(project, lib),
+                               passband=tuple(passband(project)) if opts.passband == (None, None) else opts.passband)
+
+
 def analyze_run(doc: ProjectDocument, run_id: str, opts=None, lib: DriverLibrary | None = None, drives=None):
     """(evaluated response, full analysis) for a stored run with the current drive settings."""
     from ..post.analysis import analyze
@@ -618,7 +628,7 @@ def analyze_run(doc: ProjectDocument, run_id: str, opts=None, lib: DriverLibrary
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     labels = [i.label for i in snap.drivers]
     drivers = [lib.get(i.driver_id) for i in snap.drivers]
-    A = analyze(res, drivers, labels, opts)
+    A = analyze(res, drivers, labels, role_options(doc.project, opts, lib))
     mp = doc.results_dir(run_id) / "modes.npz"
     if mp.exists():                 # box resonances found by the eigenmode engine (shapes are loaded by the 3D view)
         from ..fem.modes import ModeSet

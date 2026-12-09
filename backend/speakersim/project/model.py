@@ -148,6 +148,11 @@ class Project:
     # {"enabled": bool, "voltage": V rms, "channels": [{"name", "drivers": [instance ids], "wiring": "parallel"|
     #   "series", "hp": [type, order, fc] | None, "lp": [...] | None, "gain_db", "delay_s", "polarity"}]}
     crossover: dict = field(default_factory=dict)
+    # what the speaker is for (project/role.py): "auto" (worked out from the drivers and filters) or one of
+    # "sub", "full", "bassmid", "mid", "top". It picks the key metrics, graphs and default frequency range.
+    role: str = "auto"
+    # the band the speaker is meant to cover [low Hz, high Hz]; None = from the crossover / filters (or open)
+    band: list = field(default_factory=lambda: [None, None])
     # data from features this version no longer has (the measurements of SimCaste 0.3 and older), kept as it was
     # so opening and saving an old project never throws it away
     legacy: dict = field(default_factory=dict)
@@ -172,6 +177,8 @@ class Project:
             runs=[_build(RunRecord, x) for x in d.get("runs", [])],
             notes=d.get("notes", ""),
             crossover=dict(d.get("crossover") or {}),
+            role=str(d.get("role") or "auto"),
+            band=_band(d.get("band")),
             legacy=_legacy(d),
             version=FORMAT_VERSION,
         )
@@ -190,6 +197,18 @@ class Project:
             if d.id == instance_id:
                 return d
         raise KeyError(instance_id)
+
+
+def _band(b) -> list:
+    """[low, high] in Hz, each None (open) or a positive number."""
+    b = list(b or [])[:2] + [None, None]
+    out = []
+    for v in b[:2]:
+        try:
+            out.append(float(v) if v is not None and float(v) > 0 else None)
+        except (TypeError, ValueError):
+            out.append(None)
+    return out
 
 
 def _legacy(d: dict) -> dict:

@@ -241,7 +241,7 @@ class FieldView(_Base):
         self.snaps = snapshot_pressures(self.sweep, ds.res)
         if not self.snaps:
             self._interp = None
-            self.info.setText("No 3D snapshots stored for this run (set them on the Simulate page ▸ More options ▸ 3D field at).")
+            self.info.setText("No 3D snapshots stored for this run (set them on the Simulation page ▸ More options ▸ 3D field at).")
             return
         self._interp = FieldInterpolator(self.sweep, ds.res)
         if first:
@@ -322,7 +322,8 @@ class FieldView(_Base):
             # exterior majority so the outgoing wave is visible (cavity saturates)
             amax = float(np.percentile(np.abs(pc[fin]), 70)) * 2.0 if fin.any() else 1.0
             amax = amax or 1.0
-            sl.point_data["value"] = (pc * np.exp(1j * self._phase)).real
+            from ..viewport.field_overlay import cycle
+            sl.point_data["value"] = (pc * cycle(self._X, self._phase)).real
             self.plotter.add_mesh(sl, scalars="value", cmap=div, clim=(-amax, amax), name="slice",
                                   interpolate_before_map=True,
                                   scalar_bar_args=dict(title="Pressure (Pa)", color=t.text, fmt="%.2g"))
@@ -363,11 +364,11 @@ class FieldView(_Base):
 
     def _apply_phase(self, render=True):
         """Field (pressure mode) and cones at the current phase; the cycle label and slider follow."""
-        from ..viewport.field_overlay import cone_state
-        e = np.exp(1j * self._phase)
+        from ..viewport.field_overlay import cone_state, cycle
+        X = self._X
+        e = cycle(X, self._phase)
         if self._slice is not None and self.qty.currentIndex() == 0:
             self._slice.point_data["value"] = (self._pc * e).real
-        X = self._X
         xmax = max((abs(x) for x in X.values()), default=0.0) or 1.0
         amp = 0.035 * getattr(self, "_box_size", 0.3)   # exaggerated cone travel, so the motion is visible
         for pd, rest, axv, j in self._cones:
@@ -884,7 +885,7 @@ class MovieView(_Base):
         path = doc.results_dir(ds.run_id) / "fdtd_movie.npz"
         if not path.exists():
             self.movie = None
-            self.info.setText("This run has no time movie: choose the Transient solver on the Simulate page and run "
+            self.info.setText("This run has no time movie: choose the Transient solver on the Simulation page and run "
                               "again.")
             return
         from speakersim.post.field import FdtdMovie

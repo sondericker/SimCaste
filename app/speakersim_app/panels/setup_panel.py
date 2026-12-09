@@ -158,7 +158,7 @@ class SetupPanel(QScrollArea):
         self.c_pre = _Card(6, "Ready to simulate?")
         # the next step follows the workspaces: Design -> Crossover -> Simulate (set per design in refresh())
         self._next_keys = ["simulate", "crossover"]
-        self.b_run = self.c_pre.add_button("Next: Simulate ▸", lambda: self.action.emit(self._next_keys[0]),
+        self.b_run = self.c_pre.add_button("Next: Simulation ▸", lambda: self.action.emit(self._next_keys[0]),
                                            primary=True)
         self.b_alt = self.c_pre.add_button("Crossover ▸", lambda: self.action.emit(self._next_keys[1]))
         from ..explain import tag
@@ -283,15 +283,15 @@ class SetupPanel(QScrollArea):
         else:
             self.c_pre.title.setText("Ready to simulate?")
             self._next_keys = ["simulate", "crossover"]
-            self.b_run.setText("Next: Simulate ▸")
+            self.b_run.setText("Next: Simulation ▸")
             self.b_alt.setText("Crossover ▸")
         if not issues:
             if multi:
                 self.c_pre.set_state("ok", "The design is ready. Next, share the frequencies between the drivers on the "
                                            "crossover editor" + (" (a starting crossover is already set)" if xo_set else "")
-                                     + ", then run the simulation on the Simulate page.")
+                                     + ", then run the simulation on the Simulation page.")
             else:
-                self.c_pre.set_state("ok", "The design is ready. Set the frequencies and run it on the Simulate page. "
+                self.c_pre.set_state("ok", "The design is ready. Set the frequencies and run it on the Simulation page. "
                                            "A single driver needs no crossover; add a low-pass or high-pass filter on "
                                            "the crossover editor if you like.")
         else:

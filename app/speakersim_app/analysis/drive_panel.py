@@ -1,93 +1,96 @@
-"""Drive & crossover controls. Edits update the project's crossover (channels of drivers with a shared filter and
-wiring) or the per-driver DriveSpec and re-evaluate instantly (no FEM solve)."""
+"""Levels: quick what-if changes to how the speaker is driven, re-evaluated instantly (no FEM solve).
+
+Analysis only changes the drive: each driver on or off, amplifier voltage, level, delay and polarity (per crossover
+channel when the crossover is on). Filters, crossover channels and wiring are part of the design and are edited in
+Design ▸ Filters & crossover; here they are shown read-only."""
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QDoubleSpinBox, QFormLayout, QFrame, QLabel, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 FILTERS = [("None", None), ("Butterworth 1st", ("bw", 1)), ("Butterworth 2nd", ("bw", 2)),
            ("Butterworth 3rd", ("bw", 3)), ("Butterworth 4th", ("bw", 4)), ("Linkwitz-Riley 2nd", ("lr", 2)),
            ("Linkwitz-Riley 4th", ("lr", 4)), ("Linkwitz-Riley 8th", ("lr", 8))]
+_SHORT = {"bw": "BW", "lr": "LR"}
 
 
 def _spin(lo, hi, val, suffix, dec=2, step=0.5):
     s = QDoubleSpinBox()
     s.setRange(lo, hi); s.setDecimals(dec); s.setSingleStep(step); s.setValue(val); s.setSuffix(suffix)
     s.setKeyboardTracking(False)
+    s.setMinimumWidth(44); s.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     return s
 
 
+def filter_text(hp, lp) -> str:
+    """'LR4 high-pass 30 Hz · BW2 low-pass 80 Hz' or 'no filters'."""
+    out = []
+    for spec, name in ((hp, "high-pass"), (lp, "low-pass")):
+        if spec:
+            out.append(f"{_SHORT.get(spec[0], spec[0])}{int(spec[1])} {name} {float(spec[2]):.0f} Hz")
+    return " · ".join(out) or "no filters"
+
+
+def _dim(text):
+    lab = QLabel(text); lab.setObjectName("dim"); lab.setWordWrap(True)
+    lab.setMinimumWidth(40); lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # wrap, never widen
+    return lab
+
+
+def _check(text):
+    from ..wrapcheck import WrapCheckBox
+    return WrapCheckBox(text)
+
+
 class _DriverDrive(QFrame):
+    """One driver: on/off always; voltage, level, delay and polarity when no crossover channel drives it."""
     changed = Signal()
 
-    def __init__(self, inst):
+    def __init__(self, inst, channel=None):
         super().__init__()
         self.inst = inst
         d = inst.drive
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 4, 0, 8)
-        title = QLabel(f"<b>{inst.label}</b>")
-        v.addWidget(title)
+        v.addWidget(QLabel(f"<b>{inst.label}</b>"))
         form = QFormLayout()
         form.setHorizontalSpacing(10)
-        self.enabled = QCheckBox("Enabled"); self.enabled.setChecked(d.enabled)
-        self.volt = _spin(0.01, 400, d.voltage, " V rms", 2, 0.5)
-        self.gain = _spin(-60, 30, d.gain_db, " dB", 1, 0.5)
-        self.pol = QCheckBox("Invert polarity"); self.pol.setChecked(d.polarity < 0)
-        self.delay = _spin(0, 100, d.delay_s * 1e3, " ms", 3, 0.1)
+        self.enabled = _check("Plays (switch off to hear the others alone)"); self.enabled.setChecked(d.enabled)
         form.addRow(self.enabled)
-        form.addRow("Voltage", self.volt)
-        form.addRow("Gain", self.gain)
-        form.addRow("Delay", self.delay)
-        form.addRow(self.pol)
-        self.hp_type, self.hp_f = self._filter_row(form, "High-pass", d.hp, 30.0)
-        self.lp_type, self.lp_f = self._filter_row(form, "Low-pass", d.lp, 80.0)
+        self.volt = self.gain = self.delay = self.pol = None
+        if channel is None:
+            self.volt = _spin(0.01, 400, d.voltage, " V rms", 2, 0.5)
+            self.gain = _spin(-60, 30, d.gain_db, " dB", 1, 0.5)
+            self.delay = _spin(0, 100, d.delay_s * 1e3, " ms", 3, 0.1)
+            self.pol = _check("Invert polarity"); self.pol.setChecked(d.polarity < 0)
+            form.addRow("Voltage", self.volt)
+            form.addRow("Level", self.gain)
+            form.addRow("Delay", self.delay)
+            form.addRow(self.pol)
+            if d.hp or d.lp:     # set in an older version, where filters were edited here
+                form.addRow("Filters", _dim(filter_text(d.hp, d.lp) + " (from an older version of the project)"))
+        else:
+            form.addRow(_dim(f"Driven by the {channel} channel."))
         v.addLayout(form)
-        for w in (self.volt, self.gain, self.delay, self.hp_f, self.lp_f):
-            w.valueChanged.connect(self._emit)
-        from PySide6.QtWidgets import QSizePolicy
-        for w in (self.volt, self.gain, self.delay, self.hp_type, self.hp_f, self.lp_type, self.lp_f):
-            w.setMinimumWidth(44); w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         from ..explain import tag
-        for w, k in ((self.enabled, "drive:enabled"), (self.volt, "drive:voltage"), (self.gain, "drive:gain"), (self.delay, "drive:delay"),
-                     (self.pol, "drive:polarity"), (self.hp_type, "drive:hp"), (self.hp_f, "drive:hp"),
-                     (self.lp_type, "drive:lp"), (self.lp_f, "drive:lp")):
-            tag(w, k)
-        for w in (self.enabled, self.pol):
-            w.toggled.connect(self._emit)
-        for w in (self.hp_type, self.lp_type):
-            w.currentIndexChanged.connect(self._emit)
-
-    def _filter_row(self, form, label, spec, default_f):
-        row = QWidget(); h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0)
-        combo = QComboBox()
-        for txt, val in FILTERS:
-            combo.addItem(txt, val)
-        f = _spin(1, 40000, spec[2] if spec else default_f, " Hz", 0, 1)
-        if spec:
-            for i, (_, val) in enumerate(FILTERS):
-                if val and val[0] == spec[0] and val[1] == spec[1]:
-                    combo.setCurrentIndex(i)
-        h.addWidget(combo, 1); h.addWidget(f)
-        form.addRow(label, row)
-        return combo, f
+        tag(self.enabled, "drive:enabled")
+        self.enabled.toggled.connect(self._emit)
+        for w, k in ((self.volt, "drive:voltage"), (self.gain, "drive:gain"), (self.delay, "drive:delay")):
+            if w is not None:
+                tag(w, k); w.valueChanged.connect(self._emit)
+        if self.pol is not None:
+            tag(self.pol, "drive:polarity"); self.pol.toggled.connect(self._emit)
 
     def _emit(self, *_):
         d = self.inst.drive
         d.enabled = self.enabled.isChecked()
-        d.voltage = self.volt.value()
-        d.gain_db = self.gain.value()
-        d.delay_s = self.delay.value() / 1e3
-        d.polarity = -1 if self.pol.isChecked() else 1
-        hp, lp = self.hp_type.currentData(), self.lp_type.currentData()
-        d.hp = [hp[0], hp[1], self.hp_f.value()] if hp else None
-        d.lp = [lp[0], lp[1], self.lp_f.value()] if lp else None
+        if self.volt is not None:
+            d.voltage = self.volt.value()
+            d.gain_db = self.gain.value()
+            d.delay_s = self.delay.value() / 1e3
+            d.polarity = -1 if self.pol.isChecked() else 1
         self.changed.emit()
-
-
-WIRINGS = [("Parallel", "parallel"), ("Series", "series"), ("Series-parallel (2 strings)", "series_parallel")]
-MAX_CHANNELS = 2
 
 
 def default_crossover(project, lib=None):
@@ -111,156 +114,50 @@ def default_crossover(project, lib=None):
 
 
 class _Channel(QFrame):
-    """One crossover channel: which drivers, how they are wired, filters, level, delay, polarity."""
+    """One crossover channel: level (active crossovers), delay and polarity; its drivers and filters read-only."""
     changed = Signal()
-    membership = Signal(int, str, bool)    # channel index, driver id, on
 
-    def __init__(self, idx, ch, drivers, owner_of):
+    def __init__(self, ch, drivers, passive):
         super().__init__()
-        self.idx, self.ch = idx, ch
+        self.ch = ch
         v = QVBoxLayout(self); v.setContentsMargins(0, 4, 0, 8)
-        v.addWidget(QLabel(f"<b>{ch.get('name', f'Channel {idx + 1}')}</b> channel"))
+        v.addWidget(QLabel(f"<b>{ch.get('name', 'Channel')}</b> channel"))
         form = QFormLayout(); form.setHorizontalSpacing(10)
-        box = QWidget(); bl = QVBoxLayout(box); bl.setContentsMargins(0, 0, 0, 0); bl.setSpacing(2)
-        self.members = {}
-        for inst in drivers:
-            cb = QCheckBox(inst.label)
-            cb.setChecked(inst.id in ch.get("drivers", []))
-            other = owner_of.get(inst.id)
-            if other is not None and other != idx:
-                cb.setToolTip("Ticking it moves it from the other channel")
-            cb.toggled.connect(lambda on, i=inst.id: self.membership.emit(self.idx, i, on))
-            bl.addWidget(cb); self.members[inst.id] = cb
-        form.addRow("Drivers", box)
-        self.wiring = QComboBox()
-        for t, k in WIRINGS:
-            self.wiring.addItem(t, k)
-        self.wiring.setCurrentIndex({"series": 1, "series_parallel": 2}.get(ch.get("wiring"), 0))
-        form.addRow("Wiring", self.wiring)
-        self.gain = _spin(-60, 30, ch.get("gain_db", 0.0), " dB", 1, 0.5)
+        names = [i.label for i in drivers if i.id in ch.get("drivers", [])]
+        form.addRow("Drivers", _dim(", ".join(names) or "none"))
+        if passive:
+            n = len([q for q in ch.get("network") or [] if q.get("on", True)])
+            form.addRow("Filters", _dim(f"passive network, {n} part{'s' if n != 1 else ''}"))
+        else:
+            form.addRow("Filters", _dim(filter_text(ch.get("hp"), ch.get("lp"))))
+        self.gain = None
+        if not passive:     # a passive network sets its own level (L-pad)
+            self.gain = _spin(-60, 30, ch.get("gain_db", 0.0), " dB", 1, 0.5)
+            form.addRow("Level", self.gain)
+            self.gain.valueChanged.connect(self._emit)
         self.delay = _spin(0, 100, ch.get("delay_s", 0.0) * 1e3, " ms", 3, 0.01)
-        self.pol = QCheckBox("Invert polarity"); self.pol.setChecked(ch.get("polarity", 1) < 0)
-        form.addRow("Level", self.gain)
+        self.pol = _check("Invert polarity"); self.pol.setChecked(ch.get("polarity", 1) < 0)
         form.addRow("Delay", self.delay)
         form.addRow(self.pol)
-        self.hp_type, self.hp_f = _DriverDrive._filter_row(self, form, "High-pass", ch.get("hp"), 2500.0)
-        self.lp_type, self.lp_f = _DriverDrive._filter_row(self, form, "Low-pass", ch.get("lp"), 2500.0)
         v.addLayout(form)
-        for w in (self.gain, self.delay, self.hp_f, self.lp_f):
-            w.valueChanged.connect(self._emit)
-        for w in (self.wiring, self.hp_type, self.lp_type):
-            w.currentIndexChanged.connect(self._emit)
+        self.delay.valueChanged.connect(self._emit)
         self.pol.toggled.connect(self._emit)
         from ..explain import tag
-        for w, k in ((box, "xo:drivers"), (self.wiring, "xo:wiring"), (self.gain, "drive:gain"),
-                     (self.delay, "drive:delay"), (self.pol, "drive:polarity"), (self.hp_type, "drive:hp"),
-                     (self.hp_f, "drive:hp"), (self.lp_type, "drive:lp"), (self.lp_f, "drive:lp")):
-            tag(w, k)
+        for w, k in ((self.gain, "drive:gain"), (self.delay, "drive:delay"), (self.pol, "drive:polarity")):
+            if w is not None:
+                tag(w, k)
 
     def _emit(self, *_):
-        ch = self.ch
-        ch["wiring"] = self.wiring.currentData()
-        ch["gain_db"] = self.gain.value()
-        ch["delay_s"] = self.delay.value() / 1e3
-        ch["polarity"] = -1 if self.pol.isChecked() else 1
-        hp, lp = self.hp_type.currentData(), self.lp_type.currentData()
-        ch["hp"] = [hp[0], hp[1], self.hp_f.value()] if hp else None
-        ch["lp"] = [lp[0], lp[1], self.lp_f.value()] if lp else None
+        if self.gain is not None:
+            self.ch["gain_db"] = self.gain.value()
+        self.ch["delay_s"] = self.delay.value() / 1e3
+        self.ch["polarity"] = -1 if self.pol.isChecked() else 1
         self.changed.emit()
-
-
-class CrossoverBox(QFrame):
-    """Crossover on/off, amplifier voltage and up to two channels."""
-    changed = Signal()
-    rebuild = Signal()
-
-    def __init__(self, project):
-        super().__init__()
-        self.project = project
-        xo = project.crossover or {}
-        v = QVBoxLayout(self); v.setContentsMargins(0, 0, 0, 8)
-        from ..wrapcheck import WrapCheckBox
-        self.on = WrapCheckBox("Use a crossover (channels of drivers)")
-        self.on.setChecked(bool(xo.get("enabled") and xo.get("channels")))
-        v.addWidget(self.on)
-        from ..explain import tag
-        tag(self.on, "xo:crossover"); tag(self, "xo:crossover")
-        self.on.toggled.connect(self._toggle)
-        if not self.on.isChecked():
-            return
-        form = QFormLayout(); form.setHorizontalSpacing(10)
-        self.volt = _spin(0.01, 400, float(xo.get("voltage", 2.83)), " V rms", 2, 0.5)
-        self.volt.valueChanged.connect(self._volt)
-        tag(self.volt, "drive:voltage")
-        form.addRow("Amplifier", self.volt)
-        v.addLayout(form)
-        owner = {}
-        for c, ch in enumerate(xo["channels"]):
-            for did in ch.get("drivers", []):
-                owner[did] = c
-        for c, ch in enumerate(xo["channels"][:MAX_CHANNELS]):
-            w = _Channel(c, ch, project.drivers, owner)
-            if xo.get("type") == "passive":    # a passive network: its parts live in the crossover editor
-                for x in (w.gain, w.hp_type, w.hp_f, w.lp_type, w.lp_f):
-                    x.setEnabled(False)
-                n = len([q for q in ch.get("network") or [] if q.get("on", True)])
-                note = QLabel(f"Passive network ({n} part{'s' if n != 1 else ''}): edit it in the crossover editor.")
-                note.setObjectName("dim"); note.setWordWrap(True)
-                w.layout().addWidget(note)
-            w.changed.connect(self.changed)
-            w.membership.connect(self._member)
-            v.addWidget(w)
-        row = QHBoxLayout()
-        from PySide6.QtWidgets import QPushButton
-        if len(xo["channels"]) < MAX_CHANNELS:
-            add = QPushButton("Add channel"); add.setAutoDefault(False); add.clicked.connect(self._add)
-            row.addWidget(add)
-        elif len(xo["channels"]) > 1:
-            rm = QPushButton("Remove last channel"); rm.setAutoDefault(False); rm.clicked.connect(self._remove)
-            row.addWidget(rm)
-        row.addStretch(1)
-        v.addLayout(row)
-        lab = QLabel("Drivers in a channel share its filters, level and delay. Drivers in no channel use their own "
-                     "settings below.")
-        lab.setObjectName("dim"); lab.setWordWrap(True)
-        v.addWidget(lab)
-
-    def _toggle(self, on):
-        p = self.project
-        if on and not (p.crossover or {}).get("channels"):
-            p.crossover = default_crossover(p)
-        p.crossover = {**(p.crossover or {}), "enabled": bool(on)}
-        self.changed.emit(); self.rebuild.emit()
-
-    def _volt(self, v):
-        self.project.crossover["voltage"] = float(v)
-        self.changed.emit()
-
-    def _member(self, c, did, on):
-        chans = self.project.crossover["channels"]
-        for k, ch in enumerate(chans):
-            ids = ch.setdefault("drivers", [])
-            if k == c and on and did not in ids:
-                ids.append(did)
-            elif (k != c and on) or (k == c and not on):
-                if did in ids:
-                    ids.remove(did)
-        self.changed.emit(); self.rebuild.emit()
-
-    def _add(self):
-        chans = self.project.crossover["channels"]
-        chans.append({"name": "High" if chans and chans[0].get("name") == "Low" else f"Channel {len(chans) + 1}",
-                      "drivers": [], "wiring": "parallel", "hp": ["lr", 4, 2500.0], "lp": None, "gain_db": 0.0,
-                      "delay_s": 0.0, "polarity": 1})
-        self.changed.emit(); self.rebuild.emit()
-
-    def _remove(self):
-        self.project.crossover["channels"].pop()
-        self.changed.emit(); self.rebuild.emit()
 
 
 class DrivePanel(QWidget):
     changed = Signal()
+    editCrossover = Signal()      # "Edit filters & crossover in Design"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -280,22 +177,37 @@ class DrivePanel(QWidget):
                 w.deleteLater()
         self._doc = doc
         p = doc.project
-        if p.drivers:
-            xb = CrossoverBox(p)
-            xb.changed.connect(self._timer.start)
-            xb.rebuild.connect(lambda: QTimer.singleShot(0, lambda: self.set_document(self._doc)))
-            self.v.addWidget(xb)
+        if not p.drivers:
+            self.v.addWidget(_dim("No drivers in this project."))
+            return
         xo = p.crossover or {}
-        in_ch = {did: ch.get("name", "") for ch in xo.get("channels", []) for did in ch.get("drivers", [])} \
-            if xo.get("enabled") else {}
-        for inst in doc.project.drivers:
-            w = _DriverDrive(inst)
-            if inst.id in in_ch:   # the channel drives it: only its own on/off switch still applies
-                for c in (w.volt, w.gain, w.delay, w.pol, w.hp_type, w.hp_f, w.lp_type, w.lp_f):
-                    c.setEnabled(False)
-                w.setToolTip(f"Driven by the {in_ch[inst.id]} channel")
+        on = bool(xo.get("enabled") and xo.get("channels"))
+        self.v.addWidget(_dim("Try levels, delay, polarity and switching drivers off: every graph updates at once, "
+                              "and the changes are saved with the project. Filters and the crossover are part of "
+                              "the design."))
+        b = QPushButton("Edit in Design ▸"); b.setAutoDefault(False)
+        b.setToolTip("Edit filters, channels and wiring in the crossover editor")
+        b.clicked.connect(self.editCrossover)
+        from ..explain import tag
+        tag(b, "xo:crossover")
+        self.v.addWidget(b)
+        in_ch = {}
+        if on:
+            box = QWidget(); form = QFormLayout(box); form.setContentsMargins(0, 8, 0, 0); form.setHorizontalSpacing(10)
+            kind = "passive" if xo.get("type") == "passive" else "active"
+            form.addRow("Crossover", _dim(f"{kind}, {len(xo['channels'])} channel{'s' if len(xo['channels']) != 1 else ''}"))
+            volt = _spin(0.01, 400, float(xo.get("voltage", 2.83)), " V rms", 2, 0.5)
+            volt.valueChanged.connect(lambda val: (xo.__setitem__("voltage", float(val)), self._timer.start()))
+            tag(volt, "drive:voltage")
+            form.addRow("Amplifier", volt)
+            self.v.addWidget(box)
+            for ch in xo["channels"]:
+                w = _Channel(ch, p.drivers, xo.get("type") == "passive")
+                w.changed.connect(self._timer.start)
+                self.v.addWidget(w)
+                for did in ch.get("drivers", []):
+                    in_ch[did] = ch.get("name", "")
+        for inst in p.drivers:
+            w = _DriverDrive(inst, in_ch.get(inst.id))
             w.changed.connect(self._timer.start)
             self.v.addWidget(w)
-        if not doc.project.drivers:
-            lab = QLabel("No drivers in this project."); lab.setObjectName("dim")
-            self.v.addWidget(lab)

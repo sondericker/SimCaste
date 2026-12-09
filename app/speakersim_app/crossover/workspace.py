@@ -4,7 +4,7 @@ Templates give a starting point (active DSP filters or passive networks synthesi
 Every value can then be adjusted: filter types and frequencies, levels, delay and polarity, or each part of a passive
 network. The graphs update instantly, from the instant box model or from a finished 3D simulation.
 
-Edits go to project.crossover, the same crossover Simulate ▸ Analyze results and the 3D field use.
+Edits go to project.crossover, the same crossover Analysis and the 3D field use.
 """
 from __future__ import annotations
 
@@ -249,7 +249,7 @@ class CrossoverWorkspace(QWidget):
         head = QHBoxLayout()
         self.b_back = QPushButton("◂ Design"); self.b_back.setAutoDefault(False)
         self.b_back.clicked.connect(lambda: self.navigate.emit("design"))
-        self.b_next = QPushButton("Next: Simulate ▸"); self.b_next.setObjectName("primary")
+        self.b_next = QPushButton("Next: Simulation ▸"); self.b_next.setObjectName("primary")
         self.b_next.setAutoDefault(False)
         self.b_next.clicked.connect(lambda: self.navigate.emit("simulate"))
         head.addWidget(self.b_back); head.addWidget(self.b_next); head.addStretch(1)

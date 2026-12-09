@@ -30,6 +30,11 @@ class ProjectTree(QTreeWidget):
         root = QTreeWidgetItem([p.name])
         f = root.font(0); f.setBold(True); root.setFont(0, f)
         self.addTopLevelItem(root)
+        from speakersim.project import role as _role
+        r = p.role if p.role in _role.ROLES else _role.infer_role(p)[0]
+        ro = QTreeWidgetItem(root, [f"Speaker role · {_role.LABEL[r]}" + ("" if p.role in _role.ROLES else " (auto)")])
+        ro.setIcon(0, icon("chart", t.text_dim))
+        ro.setData(0, ROLE, ("role", None))
         enc = p.enclosure
         etxt = {"wizard": f"Enclosure · {enc.params.get('type', 'none')} (wizard)",
                 "step": f"Enclosure · {enc.asset} (STEP)", "stl": f"Enclosure · {enc.asset} (STL)"}.get(enc.kind, "Enclosure")
@@ -93,7 +98,7 @@ class ProjectTree(QTreeWidget):
                                   "axis": "item:axis", "probes": "item:probes", "probe": "item:probes",
                                   "mesh": "item:mesh", "sweep": "item:sweep", "run": "item:run",
                                   "runs": "item:run", "damping": "damp:panel",
-                                  "placement": "setup:placement"}.get(kind, "panel:tree"))
+                                  "placement": "setup:placement", "role": "setup:role"}.get(kind, "panel:tree"))
         self.selected.emit(*(k if k else (None, None)))
 
     def contextMenuEvent(self, e):

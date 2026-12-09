@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
 COMPANY = "Subcaste Sound"
 PRODUCT = "SimCaste"
-TAGLINE = "Loudspeaker Design · Simulation"
+TAGLINE = "Loudspeaker Design · Simulation · Analysis"
 BRAND_RED = "#f2449a"  # primary accent (Subcaste pink; name kept for compatibility)
 BRAND_HOVER = "#ff6db3"
 BRAND_DEEP = "#7d1a4f"  # gradients, pressed states

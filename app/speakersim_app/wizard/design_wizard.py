@@ -1343,7 +1343,7 @@ class DesignWizard(QDialog):
         form.addRow("Project name", self.name)
         v.addLayout(form)
         self.review_hint = _dim("After you create the design, the next steps follow the bar at the top: Crossover "
-                                "(when the speaker has more than one driver), then Simulate, where you set the "
+                                "(when the speaker has more than one driver), then Simulation, where you set the "
                                 "frequency range and run the 3D simulation.")
         v.addWidget(self.review_hint)
         from ..explain import tag as _tag
@@ -1378,17 +1378,32 @@ class DesignWizard(QDialog):
             return
         self.summary.setText(
             f"<p><b>{TYPE_TEXT[self.kind][0]}</b> with <b>{self._drivers_text()}</b>.</p>"
-            + self.dims.text()
+            + self.dims.text() + self._role_text()
             + ("<p style='color:%s'>Fix these before creating:<br>%s</p><p>Use <b>Back</b> (or click a step on the "
                "left) to change the design; on <b>Shape &amp; size</b>, <b>Make the port fit automatically</b> fixes a "
                "round port that is too long.</p>" % (t.error, "<br>".join(errors)) if errors else
                # same rule as the Setup checklist: more than one driver -> the Crossover step comes next
                ("<p>Next, set up the crossover on the <b>Crossover</b> page: how the drivers share the frequency "
                 "range (templates, active or passive, every part adjustable). Then the 3D simulation on the "
-                "<b>Simulate</b> page computes the real acoustic behaviour.</p>" if len(self.insts or []) > 1 else
-                "<p>Next, on the <b>Simulate</b> page, the 3D simulation computes the real acoustic behaviour "
+                "<b>Simulation</b> page computes the real acoustic behaviour.</p>" if len(self.insts or []) > 1 else
+                "<p>Next, on the <b>Simulation</b> page, the 3D simulation computes the real acoustic behaviour "
                 "(enclosure resonances, baffle and port effects, directivity). A single driver needs no crossover; "
                 "you can still add a low-pass or high-pass filter on the <b>Crossover</b> page.</p>")))
+
+    def _role_text(self) -> str:
+        """The speaker role the new design will get (project/role.py), worked out like the app does."""
+        try:
+            from speakersim.project import role as R
+            from speakersim.project.design_edit import wizard_crossover
+            insts = [DriverInstance(**i) for i in (self.insts or [])]
+            p = Project(enclosure=EnclosureSpec(kind="wizard", params=self.params or {}), drivers=insts)
+            p.crossover = wizard_crossover(self.c, insts, self.lib) or {}
+            r, why = R.infer_role(p, self.lib)
+        except Exception:  # noqa: BLE001
+            return ""
+        return (f"<p>Speaker role: <b>{R.LABEL[r]}</b> ({why}). It picks the key metrics and graphs in Analysis "
+                "and the simulated frequency range; change it any time under <b>Speaker role</b> in the Design "
+                "panel.</p>")
 
     def _load_for_edit(self, start):
         """Open the wizard on an existing design: its choices, drivers and name; the box type locked."""
@@ -1511,7 +1526,7 @@ class DesignWizard(QDialog):
         nruns = len(self.editing.runs)
         if nruns:
             html += (f"<p>Your {nruns} simulation run{'s' if nruns > 1 else ''} stay in the project for comparison, "
-                     "but show the design before this edit: run the simulation again on the <b>Simulate</b> page "
+                     "but show the design before this edit: run the simulation again on the <b>Simulation</b> page "
                      "to see the change.</p>")
         return html
 
@@ -1545,7 +1560,7 @@ class DesignWizard(QDialog):
         xo = wizard_crossover(self.c, insts, self.lib)
         if xo:
             p.crossover = xo
-        # simulation settings: the suggested ones (the Simulate page edits them)
+        # simulation settings: the suggested ones (the Simulation page edits them)
         from speakersim.project import estimate
         from speakersim.project.pipeline import fem_top
         from ..panels.preferences import fem_fmax_default

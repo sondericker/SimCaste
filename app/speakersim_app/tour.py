@@ -19,7 +19,7 @@ SETTING = "tour/hide"
 # (image, eyebrow, title, body html)
 PAGES = [
     ("__logo__", "WELCOME", "Welcome to SimCaste",
-     "SimCaste is a loudspeaker <b>design and simulation</b> suite. It designs enclosures, then <b>simulates the real acoustics</b>: the air inside and around "
+     "SimCaste is a loudspeaker <b>design, simulation and analysis</b> suite. It designs enclosures, then <b>simulates the real acoustics</b>: the air inside and around "
      "the enclosure is solved in 3D, so ports, folded quarter-wave lines, para-flex designs, baffle edges and "
      "directivity all come out of the physics. No guessing.<br><br>"
      "This tour takes about a minute. You can open it again any time from <b>Help ▸ Welcome tour</b>."),
@@ -38,17 +38,18 @@ PAGES = [
      "The <b>Design</b> panel on the left lists everything in your speaker. <b>Edit design…</b> reopens the "
      "wizard pages to change the driver or box sizes; <b>Filters &amp; crossover</b> adds filters (the controls "
      "appear in Properties on the right); <b>Room placement</b> puts it on the floor, a wall or in a corner. "
-     "When it looks right, press <b>Next: Simulate</b>."),
+     "When it looks right, press <b>Next: Simulation</b>."),
     ("design", "STEP 2 · SET IT UP", "Look around in 3D",
      "Drag to orbit, scroll to zoom, right-drag to pan. Keys <b>0 1 3 7</b> jump to the iso, front, side and "
      "top views; <b>X</b> makes the enclosure see-through and <b>C</b> cuts it in half so you can see folds and lines."),
-    ("topbar", "STEP 3 · SIMULATE", "Open Simulate and press Run",
-     "<b>Design → Simulate</b> (top right). The crossover is part of the design: select "
-     "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulate ▸ Set up &amp; run</b> set the frequency range, pick a <b>Solver</b>, check the "
+    ("topbar", "STEP 3 · SIMULATE", "Open Simulation and press Run",
+     "<b>Design → Simulation → Analysis</b> (top right). The crossover is part of the design: select "
+     "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulation</b> set the frequency range, pick a <b>Solver</b>, check the "
      "estimated size and time, choose CPU or GPU and press <b>Run simulation</b> (F5). The console shows every "
      "step; simple enclosures take seconds, big folded designs a minute or two."),
     ("analysis", "STEP 4 · ANALYSE", "Dive into the results",
-     "<b>Simulate ▸ Analyze results</b> (or <b>Analyze</b> on a run) has more than 35 graphs: response, phase, impedance, "
+     "<b>Analysis</b> opens on each finished run. Pick the run, compare it with others, rename or delete runs on "
+     "the left. It has more than 35 graphs, chosen to suit the speaker's role: response, phase, impedance, "
      "excursion, port air "
      "speed, polar maps, spinorama, waterfall and more. Every graph has cursors, peak finding and band "
      "statistics. Change levels, delays and crossovers and the graphs update instantly, with no re-simulation."),

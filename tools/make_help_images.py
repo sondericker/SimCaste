@@ -55,12 +55,14 @@ def make_graphs(only=None):
     OUT.mkdir(parents=True, exist_ok=True)
     sessions = {}
 
-    def session_for(name):
-        if name not in sessions:
+    def session_for(name, role=""):
+        """role: force a speaker role (graphs offered only for some roles, e.g. the spinorama for full range)."""
+        if (name, role) not in sessions:
             s = AnalysisSession()
+            s.opts.role = role
             s.set_document(ProjectDocument.open(EX / name / f"{name}.ssim"))
-            sessions[name] = s
-        return sessions[name]
+            sessions[name, role] = s
+        return sessions[name, role]
 
     def grab_3d(s, kind):
         """3D views: VTK renders outside Qt's grab, so composite its own screenshot onto the widget grab."""
@@ -179,9 +181,9 @@ def make_graphs(only=None):
                     continue
                 # directivity needs the widest band to show beaming: prefer the 800 Hz para-flex mid
                 order = (["paraflex_mid"] + EXAMPLE_ORDER) if gd.category == "Directivity" or \
-                    gd.id in ("balloon", "hmap3d", "vmap3d") else EXAMPLE_ORDER
+                    gd.id in ("balloon", "hmap3d", "vmap3d", "load") else EXAMPLE_ORDER
                 for name in order:
-                    s = session_for(name)
+                    s = session_for(name, "full" if gd.roles and "full" in gd.roles else "")
                     ds = s.primary_data()
                     if ds is not None and available(gd, ds):
                         break

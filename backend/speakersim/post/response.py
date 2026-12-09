@@ -168,6 +168,8 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
             return I, Ze[k] * I + Bl[k] * U1[c, k]
         return (1.0 - Bl[k] * U1[c, k]) / Ze[k], np.ones(nf, complex)
 
+    Za = np.asarray(sweep.Za) if nw else None          # (nf, nw, nw) acoustic load on the cones (both sides)
+    Zu = np.einsum("fkl,lf->kf", Za, u) if nw else None   # load force per cone with all cones moving
     for k, j in enumerate(widx):
         if k in in_series:   # the group's current; this coil's share of the channel voltage
             I = Iser[in_series[k]]
@@ -181,6 +183,10 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         out["drivers"][sweep.source_labels[j]] = {
             "velocity": u[k], "excursion": u[k] / (1j * w), "current": I, "impedance": Z,
             "power_in": np.real(Vk * np.conj(I)), "voltage": Vk,
+            # self load (this cone alone) and effective load (with the other cones moving as driven: their air
+            # pushes on this cone too, e.g. two woofers into one horn throat)
+            "Za_self": Za[:, k, k],
+            "Za_eff": np.where(np.abs(u[k]) > 1e-30, Zu[k] / np.where(np.abs(u[k]) > 1e-30, u[k], 1.0), Za[:, k, k]),
         }
     # what the amplifier channel sees: total current and impedance per crossover channel
     out["channels"] = {}

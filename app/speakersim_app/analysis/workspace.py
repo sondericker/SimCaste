@@ -9,15 +9,27 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBo
 from .. import theme
 from .drive_panel import DrivePanel
 from .graph_panel import GraphPanel, catalog_layout
-from .graphs import CATALOG, available
+from .graphs import CATALOG, available, offered
 from .session import AnalysisSession
+
+# presets that change with the speaker's role (project/role.py); the rest are the same for every role
+ROLE_PRESETS = {
+    "sub": {"Overview": ["dashboard", "spl", "maxspl", "x"],
+            "Directivity": ["polar_h", "hmap", "vmap", "di"]},
+    "full": {},
+    "bassmid": {"Directivity": ["beam", "hmap", "vmap", "di"]},
+    "mid": {"Overview": ["dashboard", "spl", "beam", "maxspl"],
+            "Directivity": ["beam", "hmap", "vmap", "di"]},
+    "top": {"Overview": ["dashboard", "spl", "beam", "hmap"],
+            "Directivity": ["beam", "hmap", "vmap", "di"]},
+}
 
 LAYOUTS = {"1": (1, 1), "2": (1, 2), "2v": (2, 1), "3": (1, 3), "4": (2, 2)}
 PRESETS = {
     "Overview": ["dashboard", "spl", "z", "x"],
     "Frequency & phase": ["spl", "phase", "gd", "maxspl"],
     "Directivity": ["spin", "hmap", "vmap", "polar_h"],
-    "Electrical & mechanical": ["z", "nyquist", "x", "eff"],
+    "Electrical & mechanical": ["z", "load", "x", "eff"],
     "Ports & limits": ["port_v", "maxspl", "port_cone", "vmax"],
     "Time domain": ["impulse", "step", "csd", "etc"],
     "3D field": ["field", "balloon"],
@@ -36,6 +48,8 @@ class AnalysisWorkspace(QWidget):
     """Graph catalogue | tiled graph panels | tools. A subclass can swap the session, the graph list, the presets,
     the left "source" section and the extra tools on the right."""
     driveChanged = Signal()
+    editCrossover = Signal()          # the Levels panel's "Edit filters & crossover in Design"
+    runAction = Signal(str, str)      # (rename | delete, run id): the main window asks and updates the project
     SESSION = AnalysisSession
     PRESETS = PRESETS
     LAYOUT = None                     # [(category, [graph ids])]; None = the simulation catalogue
@@ -173,7 +187,7 @@ class AnalysisWorkspace(QWidget):
         from ..explain import tag
         for b in self.layout_group.buttons():
             tag(b, "view:layout")
-        for w, k in ((self.preset, "view:preset"), (self.run_combo, "view:run"), (self.overlay_list, "view:compare"),
+        for w, k in ((self.preset, "view:preset"), (self.run_list, "view:run"),
                      (self.marker_list, "view:markers"), (self.b_clear_markers, "view:markers")):
             tag(w, k)
         self._tag_source()
@@ -182,31 +196,70 @@ class AnalysisWorkspace(QWidget):
                      (self.catalog, "panel:catalog")):
             tag(w, k)
         self.session.markersChanged.connect(self._refresh_markers)
+        self.role = ""
         self.session.changed.connect(self._refresh_catalog)
         self.set_layout("4")
         self.apply_preset(self.FIRST_PRESET)
 
     # ------------------------------------------------------------------ overridable sections
     def _build_source(self, lv):
-        """Left, above the graph list: what is shown (the run) and what it's compared with."""
-        lv.addWidget(_section("Run"))
-        self.run_combo = QComboBox()
-        self.run_combo.currentIndexChanged.connect(self._run_changed)
-        lv.addWidget(self.run_combo)
-        lv.addWidget(_section("Compare with"))
-        self.overlay_list = QListWidget()
-        self.overlay_list.setMaximumHeight(110)
-        self.overlay_list.itemChanged.connect(self._overlays_changed)
-        lv.addWidget(self.overlay_list)
+        """Left, above the graph list: the runs. Click one to show it, tick others to overlay (compare) them;
+        rename and delete them here."""
+        lv.addWidget(_section("Runs"))
+        self.run_list = QListWidget()
+        self.run_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.run_list.customContextMenuRequested.connect(self._run_menu)
+        self.run_list.currentItemChanged.connect(self._run_changed)
+        self.run_list.itemChanged.connect(self._overlays_changed)
+        lv.addWidget(self.run_list)
+        row = QHBoxLayout(); row.setSpacing(6)
+        self.b_rename = QPushButton("Rename…"); self.b_rename.setAutoDefault(False)
+        self.b_rename.clicked.connect(lambda: self._act_on_current("rename"))
+        self.b_delete = QPushButton("Delete…"); self.b_delete.setAutoDefault(False)
+        self.b_delete.clicked.connect(lambda: self._act_on_current("delete"))
+        row.addWidget(self.b_rename); row.addWidget(self.b_delete); row.addStretch(1)
+        lv.addLayout(row)
+        self.runs_hint = QLabel("Click a run to show it. Tick other runs to overlay them for comparison.")
+        self.runs_hint.setObjectName("dim"); self.runs_hint.setWordWrap(True)
+        lv.addWidget(self.runs_hint)
+
+    def _act_on_current(self, action):
+        if self.session.primary:
+            self.runAction.emit(action, self.session.primary)
+
+    def _run_menu(self, pos):
+        from PySide6.QtWidgets import QMenu
+        it = self.run_list.itemAt(pos)
+        rid = it.data(Qt.UserRole) if it else None
+        if not rid:
+            return
+        m = QMenu(self)
+        if rid != self.session.primary:
+            m.addAction("Show this run", lambda: self.run_list.setCurrentItem(it))
+            m.addAction("Compare with the shown run" if it.checkState() != Qt.Checked else "Stop comparing",
+                        lambda: it.setCheckState(Qt.Unchecked if it.checkState() == Qt.Checked else Qt.Checked))
+            m.addSeparator()
+        m.addAction("Compare with all other runs", lambda: self.compare_all(rid))
+        m.addSeparator()
+        m.addAction("Rename…", lambda: self.runAction.emit("rename", rid))
+        m.addAction("Delete…", lambda: self.runAction.emit("delete", rid))
+        m.exec(self.run_list.viewport().mapToGlobal(pos))
+
+    def compare_all(self, rid):
+        """Show run `rid` with every other run overlaid."""
+        self.session.set_primary(rid)
+        self.session.set_overlays([r.id for r in self.doc.project.runs if r.id != rid])
+        self._fill_overlays()
 
     def _tag_source(self):
         pass
 
     def _build_tools(self, tv):
         """Right, below the display options."""
-        tv.addWidget(_section("Drive & crossover"))
+        tv.addWidget(_section("Levels"))
         self.drive = DrivePanel()
         self.drive.changed.connect(self._drive_changed)
+        self.drive.editCrossover.connect(lambda: self.editCrossover.emit())
         tv.addWidget(self.drive)
 
     def graph_layout(self):
@@ -215,46 +268,59 @@ class AnalysisWorkspace(QWidget):
     # ------------------------------------------------------------------ document
     def set_document(self, doc, run_id=None):
         self.doc = doc
-        self.run_combo.blockSignals(True)
-        self.run_combo.clear()
-        for r in doc.project.runs:
-            self.run_combo.addItem(r.name, r.id)
-        self.run_combo.blockSignals(False)
         self.drive.set_document(doc)
         self.session.set_document(doc, run_id)
-        if self.session.primary:
-            self.run_combo.setCurrentIndex(self.run_combo.findData(self.session.primary))
         self._fill_overlays()
 
     def _fill_overlays(self):
-        self.overlay_list.blockSignals(True)
-        self.overlay_list.clear()
-        for r in self.doc.project.runs:
-            if r.id == self.session.primary:
-                continue
+        """The run list: the shown run selected and in bold (no tick box), the others tickable for overlay."""
+        from .. import theme as _th
+        lst = self.run_list
+        lst.blockSignals(True)
+        lst.clear()
+        runs = list(self.doc.project.runs) if getattr(self, "doc", None) else []
+        cur = None
+        for r in reversed(runs):          # newest first
+            tm = r.timings or {}
             it = QListWidgetItem(r.name)
             it.setData(Qt.UserRole, r.id)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if r.id in self.session.overlays else Qt.Unchecked)
-            self.overlay_list.addItem(it)
-        self.overlay_list.blockSignals(False)
-        if not self.overlay_list.count():
-            it = QListWidgetItem("(run more designs to compare)")
+            it.setToolTip(f"{r.name}\n{r.created[:16].replace('T', ' ')} · {tm.get('ndofs', 0):,} unknowns · "
+                          f"{tm.get('wall_s', 0) or 0:.0f} s · {str(tm.get('backend', 'cpu')).upper()}")
+            if r.id == self.session.primary:
+                f = it.font(); f.setBold(True); it.setFont(f)
+                it.setText("▸ " + r.name)
+                cur = it
+            else:
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Checked if r.id in self.session.overlays else Qt.Unchecked)
+            lst.addItem(it)
+        if cur is not None:
+            lst.setCurrentItem(cur)
+        if not runs:
+            it = QListWidgetItem("(no runs yet: run a simulation)")
             it.setFlags(Qt.NoItemFlags)
-            self.overlay_list.addItem(it)
+            lst.addItem(it)
+        lst.blockSignals(False)
+        lst.setFixedHeight(min(max(lst.count(), 1), 6) * max(lst.sizeHintForRow(0), 22) + 8)
+        for b in (self.b_rename, self.b_delete):
+            b.setEnabled(bool(runs))
+        self.runs_hint.setVisible(len(runs) > 1)
 
-    def _run_changed(self):
-        rid = self.run_combo.currentData()
+    def _run_changed(self, item, _prev=None):
+        rid = item.data(Qt.UserRole) if item is not None else None
         if rid and rid != self.session.primary:
             self.session.set_primary(rid)
+            self.session.set_overlays([o for o in self.session.overlays if o != rid])
             self._fill_overlays()
 
-    def _overlays_changed(self):
+    def _overlays_changed(self, *_):
         ids = []
-        for i in range(self.overlay_list.count()):
-            it = self.overlay_list.item(i)
-            if it.data(Qt.UserRole) and it.checkState() == Qt.Checked:
-                ids.append(it.data(Qt.UserRole))
+        for i in range(self.run_list.count()):
+            it = self.run_list.item(i)
+            rid = it.data(Qt.UserRole)
+            if rid and rid != self.session.primary and (it.flags() & Qt.ItemIsUserCheckable) \
+                    and it.checkState() == Qt.Checked:
+                ids.append(rid)
         self.session.set_overlays(ids)
 
     def _norm_changed(self):
@@ -272,6 +338,7 @@ class AnalysisWorkspace(QWidget):
         while len(self.panels) < n:
             gid = defaults[len(self.panels) % len(defaults)]
             p = GraphPanel(self.session, gid, layout=self.graph_layout())
+            p.set_role(self.role)
             p.focused.connect(self._set_focus)
             self.panels.append(p)
         for p in self.panels:
@@ -291,8 +358,34 @@ class AnalysisWorkspace(QWidget):
         for p in self.panels[:n]:
             p.redraw()
 
+    def presets(self) -> dict:
+        """The presets for the current role, each without the graphs that mean nothing for it."""
+        from .graphs import BY_ID
+        out = {}
+        for name, ids in self.PRESETS.items():
+            ids = ROLE_PRESETS.get(self.role, {}).get(name, ids) if self.PRESETS is PRESETS else ids
+            ids = [g for g in ids if g not in BY_ID or offered(BY_ID[g], self.role)]
+            if ids:
+                out[name] = ids
+        return out
+
+    def _set_role(self, role):
+        """The speaker's role changed (or a run of another kind was opened): offer only the graphs that suit it."""
+        if role == self.role:
+            return
+        self.role = role
+        self.preset.blockSignals(True)
+        cur = self.preset.currentText()
+        self.preset.clear()
+        self.preset.addItems(list(self.presets()))
+        i = self.preset.findText(cur)
+        self.preset.setCurrentIndex(max(i, 0))
+        self.preset.blockSignals(False)
+        for p in self.panels:
+            p.set_role(role)
+
     def apply_preset(self, name):
-        ids = self.PRESETS[name]
+        ids = self.presets().get(name) or self.PRESETS[name]
         self.set_layout({1: "1", 2: "2", 3: "3", 4: "4"}[len(ids)])
         for p, gid in zip(self.panels, ids):
             p.set_graph(gid)
@@ -310,6 +403,9 @@ class AnalysisWorkspace(QWidget):
 
     def _refresh_catalog(self):
         ds = self.session.primary_data()
+        from .graphs import role_of
+        if ds is not None:
+            self._set_role(role_of(ds))
         cur = None
         self.catalog.clear()
         from .graphs import BY_ID
@@ -318,6 +414,10 @@ class AnalysisWorkspace(QWidget):
             f = cat.font(0); f.setBold(True); cat.setFont(0, f)
             cat.setFlags(Qt.ItemIsEnabled)
             self.catalog.addTopLevelItem(cat)
+            ids = [gid for gid in ids if offered(BY_ID[gid], self.role)]
+            if not ids:
+                self.catalog.takeTopLevelItem(self.catalog.indexOfTopLevelItem(cat))
+                continue
             for gid in ids:
                 g = BY_ID[gid]
                 it = QTreeWidgetItem(cat, [g.title])
