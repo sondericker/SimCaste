@@ -171,7 +171,7 @@ class PlugDialog(QDialog):
         row = QHBoxLayout()
         self.run_btn = QPushButton("Preview the response")
         self.run_btn.setObjectName("primary")
-        self.run_btn.setToolTip("Bare vs with the plug, flat baffle (about 15 s, 8 s after the first)")
+        self.run_btn.setToolTip("Bare vs with the plug, flat baffle (about 15 s)")
         self.run_btn.clicked.connect(self._run_preview)
         self.status = QLabel(""); self.status.setObjectName("dim")
         row.addWidget(self.run_btn); row.addWidget(self.status, 1)

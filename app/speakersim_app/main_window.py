@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(welcome_scroll)
         self.analysis = AnalysisWorkspace()
         self.analysis.driveChanged.connect(self._mark_dirty)
+        self.analysis.session.projectEdited.connect(self._mark_dirty)
         self.analysis.driveChanged.connect(lambda *_: self.viewport.field.invalidate_drive())
         self.analysis.runAction.connect(lambda act, rid: self._run_action(act, rid))
         self.analysis.editCrossover.connect(lambda: self.set_mode("crossover"))

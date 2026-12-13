@@ -155,6 +155,8 @@ class Project:
     role: str = "auto"
     # the band the speaker is meant to cover [low Hz, high Hz]; None = from the crossover / filters (or open)
     band: list = field(default_factory=lambda: [None, None])
+    # measured / datasheet curves (FRD, ZMA) drawn over the simulated SPL and impedance: post/reference.py records
+    references: list = field(default_factory=list)
     # data from features this version no longer has (the measurements of SimCaste 0.3 and older), kept as it was
     # so opening and saving an old project never throws it away
     legacy: dict = field(default_factory=dict)
@@ -181,6 +183,7 @@ class Project:
             crossover=dict(d.get("crossover") or {}),
             role=str(d.get("role") or "auto"),
             band=_band(d.get("band")),
+            references=_references(d.get("references")),
             legacy=_legacy(d),
             version=FORMAT_VERSION,
         )
@@ -221,6 +224,11 @@ def _mesh_dict(m: dict) -> dict:
     if m["cone_model"] not in ("auto", "real", "flat"):
         m["cone_model"] = "auto"
     return m
+
+
+def _references(refs) -> list:
+    from ..post.reference import check
+    return [r for r in (check(x) for x in (refs or [])) if r is not None]
 
 
 def _legacy(d: dict) -> dict:

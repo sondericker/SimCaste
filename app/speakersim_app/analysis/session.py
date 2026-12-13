@@ -39,6 +39,7 @@ class AnalysisSession(QObject):
     changed = Signal()  # data or options changed: graphs redraw
     cursorMoved = Signal(float)  # linked frequency cursor (Hz)
     markersChanged = Signal()
+    projectEdited = Signal()  # the analysis changed the project itself (measured curves): it needs saving
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -79,6 +80,11 @@ class AnalysisSession(QObject):
 
     def set_overlays(self, ids):
         self.overlays = [i for i in ids if i != self.primary]
+        self.changed.emit()
+
+    def references_edited(self):
+        """Measured curves added, lined up or removed."""
+        self.projectEdited.emit()
         self.changed.emit()
 
     def invalidate(self):

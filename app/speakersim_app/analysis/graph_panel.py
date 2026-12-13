@@ -11,13 +11,17 @@ import pyqtgraph.exporters  # noqa: F401
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMenu, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QMenu, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout,
+                               QWidget)
 
+from speakersim.post import reference
 from speakersim.post.analysis import find_resonances, smooth_oct
 
 from .. import theme
 from ..theme.icons import icon
 from . import plotkit as pk
+REF_GRAPHS = {"spl": "spl", "z": "z"}        # graph id -> the kind of measured curve drawn on it
+
 from .graphs import BY_ID, CATALOG, XY, Balloon, Curve, Dashboard, Field3D, Map, Modes3D, Movie3D, Polar, Surface3D, Waterfall, available, offered
 
 log = logging.getLogger("speakersim.app.graph")
@@ -255,6 +259,10 @@ class GraphPanel(QFrame):
         m.addAction("Export SPL as FRD (frequency, dB, phase)…", lambda: self.export_frd("spl"))
         m.addAction("Export impedance as ZMA (frequency, Ω, phase)…", lambda: self.export_frd("z"))
         m.addSeparator()
+        m.addAction("Add a measured curve (FRD or ZMA)…", self.add_reference)
+        m.addAction("Line up measured levels with this run", self.align_references)
+        m.addAction("Remove the measured curves", self.remove_references)
+        m.addSeparator()
         m.addAction("Clear markers on this graph", lambda: self.session.clear_markers(self.graph_id))
         m.addAction("Reset zoom", self.reset_zoom)
         return m
@@ -315,6 +323,8 @@ class GraphPanel(QFrame):
             log.exception("graph %s failed", gd.id)
             self._show_message(f"{gd.title} failed: {e}")
             return
+        if isinstance(spec, XY) and gd.id in REF_GRAPHS:
+            self._add_references(gd, spec, dsets[0])
         self._spec = spec
         self.note.setText(getattr(spec, "note", ""))
         if isinstance(spec, XY):
@@ -958,6 +968,75 @@ class GraphPanel(QFrame):
             w.writerow(["x"] + [c.name for c, _ in self._curves])
             for i, x in enumerate(x0):
                 w.writerow([f"{x:.6g}"] + [f"{self._interp(c, x):.6g}" for c, _ in self._curves])
+
+    # ------------------------------------------------------------------ measured curves
+    def _add_references(self, gd, spec, ds):
+        """The project's measured curves of this graph's kind, drawn over the simulation (within its range)."""
+        doc = self.session.doc
+        refs = [r for r in (doc.project.references if doc else []) if r["kind"] == REF_GRAPHS[gd.id]]
+        if not refs:
+            return
+        t = theme.current()
+        f_sim = ds.A["freqs"]
+        lo, hi = float(f_sim[0]) / 1.05, float(f_sim[-1]) * 1.05
+        for k, r in enumerate(refs):
+            f, y = reference.curve(r)
+            sel = (f >= lo) & (f <= hi)
+            if sel.sum() < 2:
+                continue
+            col = t.text if k == 0 else 5 + k
+            name = f"Measured: {r['name']}"
+            if r["kind"] == "spl" and abs(r.get("offset_db") or 0.0) >= 0.05:
+                name += f" ({r['offset_db']:+.1f} dB)"
+            spec.curves.append(Curve(name, f[sel], y[sel], col, 1.8, "dashdot", db=r["kind"] == "spl", main=False))
+            if r["kind"] == "z" and r.get("phase") and spec.ylabel_right:
+                ph = np.asarray(r["phase"], float)[sel]
+                spec.curves.append(Curve(f"Measured phase: {r['name']}", f[sel], ph, col, 1.2, "dot", main=False,
+                                         right=True))
+
+    def add_reference(self):
+        doc = self.session.doc
+        if not doc:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Add a measured curve", "",
+                                              "Measurements (*.frd *.zma *.txt *.csv);;All files (*)")
+        if not path:
+            return
+        try:
+            rec = reference.load(path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Add a measured curve", f"Couldn't read {path}: {e}")
+            return
+        doc.project.references.append(rec)
+        self.session.references_edited()
+        if rec["kind"] == "spl":
+            self.align_references(quiet=True)
+
+    def align_references(self, quiet: bool = False):
+        """Offsets that put every measured SPL curve at the simulation's level over its reference band."""
+        doc = self.session.doc
+        dsets = self.session.datasets()
+        refs = [r for r in (doc.project.references if doc else []) if r["kind"] == "spl"]
+        if not refs or not dsets:
+            if not quiet:
+                QMessageBox.information(self, "Line up measured levels",
+                                        "Add a measured SPL curve (FRD) and run a simulation first.")
+            return
+        A = dsets[0].A
+        for r in refs:
+            try:
+                r["offset_db"] = round(reference.level_offset(r, A["freqs"], A["frequency"]["spl"],
+                                                              A["metrics"]["ref_band"]), 2)
+            except ValueError as e:
+                if not quiet:
+                    QMessageBox.warning(self, "Line up measured levels", f"{r['name']}: {e}")
+        self.session.references_edited()
+
+    def remove_references(self):
+        doc = self.session.doc
+        if doc and doc.project.references:
+            doc.project.references.clear()
+            self.session.references_edited()
 
     def export_frd(self, what):
         ds = self.session.primary_data()

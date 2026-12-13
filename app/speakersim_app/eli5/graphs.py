@@ -37,6 +37,9 @@ It is the closest single graph to "what you will hear" on-axis. Use it to judge 
 - Free-field results have less bass than a real room: rooms add a lot below about 100-200 Hz. Use the placement presets (floor, wall, corner) to see boundary gain.
 - 1 m, 2.83 V is a reference; real listening is further away and louder.
 - Very sharp, narrow features at high frequency can come from the mesh resolution; check with a finer mesh before worrying.
+
+## Comparing with a measurement
+The graph's **⋯** menu has **Add a measured curve (FRD or ZMA)…**. Pick a text file from your measurement software (REW, ARTA and others export FRD) or a driver maker's download. FRD curves are drawn here as a white dash-dot line, ZMA curves on the Impedance graph, and both are saved in the project. A measurement's level depends on its voltage, mic distance and calibration, so an SPL curve is lined up with the simulation over its reference band when you add it; the legend shows the offset. **Line up measured levels with this run** does it again after a new run, and **Remove the measured curves** clears them. Compare the shape, not the absolute level, and remember a measurement includes the room unless it was gated or taken outdoors.
 """)
 
 add("graph:phase", "Timing of each frequency in degrees (wrapped to ±180°). Shows where sources arrive in or out of step.", """

@@ -250,6 +250,11 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
     temperature. Presets: audioXpress bench, IEC baffle, 2π.
   - Reference curves (FRD/ZMA, digitised datasheet graphs via `tools/digitize_curve.py`) for overlay and
     calibration only, no capture.
+    - [x] 2026-12-13: `post/reference.py` (FRD/ZMA parser: any separator, headers/comments skipped, thinned to 2000
+      log-spaced points), `Project.references` (saved, bad records dropped on load), graph ⋯ menu: add / line up
+      levels (median difference over the reference band) / remove; dash-dot overlays on SPL and Impedance (with
+      measured phase on the right axis); help on `graph:spl`. Tests `test_reference.py`.
+    - [ ] Digitiser for datasheet graphs; overlay in the plug designer preview; delta view.
   - Breakup velocity-profile fit (2–3 parameters) to the bare driver's datasheet curve; labels: physics only /
     calibrated to datasheet / to your measurement. Delta view (with device minus bare).
   - Gate: RS180P-8 on the bench setup below about 2 kHz within the two-sample spread + 1 dB; impedance peak 3 %.
