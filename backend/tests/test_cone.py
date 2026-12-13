@@ -223,10 +223,13 @@ def test_cone_flex_ring_frequency_and_weights():
     drv = DriverLibrary().get("generic-6.5-mid")
     g = cone.resolve(drv.cone_shape(), drv.Sd)
     assert g.ring_areas().sum() == pytest.approx(drv.Sd, rel=1e-9)
-    lo, hi = g.ring_weights(0.2 * g.flex_onset()), g.ring_weights(2 * g.flex_onset())
-    assert np.all(np.abs(lo) > 0.99) and abs(hi[-1]) < 0.3 and abs(hi[0]) == 1.0
+    lo, hi = g.ring_weights(0.1 * g.flex_onset()), g.ring_weights(4 * g.flex_onset())
+    assert np.all(np.abs(np.abs(lo) - 1) < 0.02) and np.all(np.abs(np.angle(lo)) < 0.15)    # rigid, a small lag
+    assert abs(hi[-1]) < 0.1 and abs(hi[0]) == 1.0
+    assert np.all(g.ring_weights(g.flex_onset()).imag <= 1e-12)                       # lags: the cone absorbs
     rec = g.flex_record()
-    assert abs(cone.flex_mass_factor(rec, 50.0)[0] - 1) < 1e-3
-    assert cone.FLEX_RIGID < abs(cone.flex_mass_factor(rec, 3 * g.flex_full())[0]) < 0.5
+    assert abs(cone.flex_mass_factor(rec, 50.0)[0] - 1) < 0.02                    # ~rigid at 50 Hz
+    m_hi = cone.flex_mass_factor(rec, 4 * g.flex_full())[0]
+    assert cone.FLEX_RIGID < abs(m_hi) < 0.5 and m_hi.imag < 0
     with pytest.raises(ValueError):
         cone.ConeShape(depth=0.01, cap_radius=0.01, cap_height=0, material="unobtainium").check()

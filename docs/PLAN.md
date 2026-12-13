@@ -189,6 +189,18 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       (`ConeShape.material` / `wave_speed`). Checks: FEM vs FDTD with flex from 550 Hz agree within 0.4 dB while
       flex moves the response 5 dB (slow test); axisymmetric 8NDL51 (estimated shape): flex fills the rigid
       cone's -4..-17 dB holes at 2.5-5 kHz. Analysis SPL graph marks "Cone flex" at the onset; help mesh:cone_flex.
+    - [x] Passivity fix (found on the user's plugtest case): weighting the force on the coil with the ring motion
+      itself (w^T Z w) turned the box's reactive load into negative resistance (-56 ohm at 754 Hz) once the rings
+      lag. Forces now use the conjugate weights (power-consistent, w^H Z w: Re >= 0), and the coil's mass factor
+      is complex (the flexing cone absorbs energy). A mass-on-spring ring model (transmissibility) was tried and
+      dropped: it keeps the outer cone coupled (|mass factor| 0.7 at 6.5 kHz, > 1 near the onset), unlike Adams's
+      measurements; the Butterworth roll-off decouples at -12 dB/octave.
+    - [x] User's plugtest re-run (FDTD to 8 kHz, 4.5 mm cubes): real+flex vs flat within +-2.5 dB to 5 kHz (cavity
+      lift +2.3 dB at 1 kHz), the plug +2.5 dB at 1.6-2.2 kHz, roll-off above 6 kHz; bass within 0.1 dB.
+      Cube convergence (4.5/3/2.25 mm): real-flat within 1-2 dB to 6.4 kHz.
+    - [x] Accumulated phase / group delay / impulse: `response.unwrap_phase` takes the bulk delay out before
+      unwrapping (the 1 m flight time turns ~1050 deg/kHz, > 180 deg per step at 12/oct above ~2.5 kHz; the old
+      unwrap lost 17 turns by 8 kHz). This was the "accumulated phase doesn't compare" symptom, flat runs too.
     - Why (user's plugtest.ssim, 2026-12-12): rigid real cone + plug vs flat in the transient solver collapsed
       above 2.4 kHz (-11 dB at 3 kHz, -23 dB at 6-8 kHz) and the phase climbed; the axisymmetric solver
       reproduced the same holes, so it was the rigid-cone model, not the solver.

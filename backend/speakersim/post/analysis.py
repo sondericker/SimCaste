@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..constants import C0, P_REF, RHO0
-from .response import impulse_response, spl
+from .response import impulse_response, spl, unwrap_phase
 
 SQ2 = np.sqrt(2.0)
 
@@ -318,7 +318,7 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
 
     # ---- frequency response ---------------------------------------------------
     spl_on = spl(on)
-    ph = np.unwrap(np.angle(on))
+    ph = unwrap_phase(f, on)
     mph = minimum_phase(f, np.abs(on))
     exc = ph - mph
     exc -= exc[0]

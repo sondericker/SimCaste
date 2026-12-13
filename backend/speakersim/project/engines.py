@@ -33,6 +33,8 @@ FDTD_WINDOWS = {"fast": (0.010, "Fast (10 ms)"), "standard": (0.015, "Standard (
                 "sharp": (0.030, "Sharp resonances (30 ms)")}
 FDTD_CUBES = {"draft": (1.4, "Draft (bigger cubes, ~3x faster)"), "auto": (1.0, "Automatic (9.5 per wavelength)"),
               "fine": (0.8, "Fine (smaller cubes, ~2.5x slower)")}
+FDTD_GAP_CUBES = 4       # a loading device's narrowest gap must be at least this many transient-solver cubes across
+FDTD_GAP_MIN_H = 0.0015  # ...but cubes no smaller than this (memory and time); finer gaps get a warning
 SEAM_RANGE = 1.5          # the smart seam may move down to cut / 1.5 where the engines agree best
 # solver configurations (the Simulate page offers these; each sets which engines run above the 3D range)
 PRESETS = {
@@ -68,10 +70,34 @@ def settings(project) -> dict:
         out["fdtd"]["window"] = "standard"
     if out["fdtd"]["cube"] not in FDTD_CUBES:
         out["fdtd"]["cube"] = "auto"
+    # a loading device (phase plug) must be solved by an engine that sees it: above the 3D range that is the
+    # transient solver (the 1D model, BEM and the baffled piston model the cone as a bare piston)
+    out["device_forced"] = False
+    if out["preset"] not in ("fdtd", "all3d") and has_device(project):
+        out["preset"] = "fdtd"
+        out["device_forced"] = True
     # the configuration decides which engines run above the 3D range
     _n, _d, line, bem = PRESETS[out["preset"]]
     out["line"]["on"], out["bem"]["on"] = line, bem
     return out
+
+
+def has_device(project) -> bool:
+    return any(getattr(d, "device", None) for d in project.drivers)
+
+
+def device_gap(project, lib=None):
+    """Narrowest gap (m) between a loading device and its cone over all drivers, or None without devices."""
+    if not has_device(project):
+        return None
+    from .pipeline import resolve_drivers
+    try:
+        placements, _ = resolve_drivers(project, lib)
+    except (KeyError, ValueError):
+        return None
+    gaps = [pl.device.min_gap(pl.cone) for pl in placements
+            if getattr(pl, "device", None) is not None and getattr(pl, "cone", None) is not None]
+    return min(gaps) if gaps else None
 
 
 def _wizard(project):
@@ -172,8 +198,16 @@ def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
     top = min(top, float(s.f_max))
     window = FDTD_WINDOWS[o["window"]][0]
     h = FP.cell_size(top) * FDTD_CUBES[o["cube"]][0]
+    gap = device_gap(project, lib) if on else None
+    gap_note = ""
+    if gap is not None and gap / FDTD_GAP_CUBES < h:       # resolve the device's narrowest gap
+        h = max(gap / FDTD_GAP_CUBES, FDTD_GAP_MIN_H)
+        gap_note = (f"cubes of {h * 1000:.1f} mm for the {gap * 1000:.1f} mm gap at the loading device"
+                    + ("" if gap / h >= FDTD_GAP_CUBES - 1e-9 else
+                       f" (only {gap / h:.1f} cubes across: finer cubes would not fit; the gap is approximate)"))
     out = {"available": True, "on": bool(on), "reason": "", "gpu": False, "h": h, "top": top,
-           "piston_above": top < float(s.f_max) / BLEND, "window": window, "options": dict(o), "estimate": None}
+           "piston_above": top < float(s.f_max) / BLEND, "window": window, "options": dict(o), "estimate": None,
+           "device_gap": gap, "gap_note": gap_note}
     out["gpu"] = FB.available() if on else False
     if not out["gpu"] and on:
         out["reason"] = f"no usable NVIDIA GPU ({FB.reason() or 'not found'}): runs on the CPU, much slower"

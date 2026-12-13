@@ -448,6 +448,16 @@ def continue_with_pole(ys, sig, C, ok, s0=0.0):
     return np.where(good, val, y1), good
 
 
+def _ring_filter(f_r, dt):
+    """Digital form (bilinear, prewarped at f_r) of a ring's roll-off 1 / (1 - x^2 + 2 j z x) (geometry/cone.py)."""
+    from scipy.signal import bilinear
+    from ..geometry.cone import FLEX_ZETA
+    w0 = 2 * np.pi * f_r
+    k = w0 / np.tan(w0 * dt / 2)                     # prewarp: exact at f_r
+    b, a = bilinear([1.0], [1.0 / w0 ** 2, 2 * FLEX_ZETA / w0, 1.0], fs=k / 2)
+    return b, a
+
+
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
         movie_frames=0, movie_points=150_000, wall_losses=None, cabinet_loss=0.0, refine=False):
@@ -595,17 +605,17 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     for j, gm in enumerate(flexg):
         if gm is None:
             continue
-        from scipy.signal import butter, lfilter
+        from scipy.signal import lfilter
         fr = gm.ring_frequency(gm.ring_nodes())
         sigs = []
-        for f_r in fr:              # the coil pulse through each ring's 2nd-order Butterworth roll-off
+        for f_r in fr:              # the coil pulse through each ring's roll-off (geometry/cone.py)
             if not np.isfinite(f_r) or f_r > 0.45 / dt:
                 sigs.append(u_all)
             else:
-                b_, a_ = butter(2, f_r, fs=1.0 / dt)
+                b_, a_ = _ring_filter(f_r, dt)
                 sigs.append(lfilter(b_, a_, u_all))
         ring_drive[j] = np.array(sigs).T.astype(np.float32)              # (nsteps, K)
-        ring_w[j] = np.array([gm.ring_weights(f) for f in freqs])       # (nf, K)
+        ring_w[j] = np.conj([gm.ring_weights(f) for f in freqs])        # (nf, K): force weights (conjugate)
     if use_gpu:
         acc_k = xp.ElementwiseKernel("float32 x, complex64 e", "complex64 acc", "acc += x * e", "fdtd_acc")
     Za = np.zeros((nf, ns, ns), complex)     # every driver's row (cone force, or the force on a throat) per run

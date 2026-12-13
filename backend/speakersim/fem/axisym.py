@@ -382,12 +382,14 @@ class AxiModel:
             return y - Z @ (c * lu_solve(S_lu, U.T @ y))
         return solve
 
-    def source_load(self, s, f):
-        """Front minus back load of source s at f (with flex: the rings weighted by their motion at f)."""
+    def source_load(self, s, f, force: bool = False):
+        """Front minus back load of source s at f (with flex: the rings weighted by their motion at f; force: the
+        conjugate weights, power-consistent)."""
         out = []
         for nm in (f"cone_front_{s.index}", f"cone_back_{s.index}"):
             if s.flex is not None and nm in self.ring_load:
-                out.append(self.ring_load[nm] @ s.flex.ring_weights(f))
+                wk = s.flex.ring_weights(f)
+                out.append(self.ring_load[nm] @ (np.conj(wk) if force else wk))
             else:
                 out.append(self.load[nm])
         return out[0] - out[1]
@@ -404,7 +406,8 @@ class AxiModel:
         """F[i, j]: force on source i (on its voice coil, by reciprocity through the same ring weights) per unit
         velocity of source j (Za). f: the frequency P was solved at (default: the last solve)."""
         f = self._f if f is None else f
-        return np.array([[self.source_load(s, f) @ P[:, j] for j in range(P.shape[1])] for s in self.sources])
+        return np.array([[self.source_load(s, f, force=True) @ P[:, j] for j in range(P.shape[1])]
+                         for s in self.sources])
 
     def far_field(self, P, f, r, theta):
         """Pressure at distance r (>= R) and polar angles theta (rad, 0 = on axis, +z) per unit velocity:

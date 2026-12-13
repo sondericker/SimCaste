@@ -278,8 +278,36 @@ def spl(p):
     return 20 * np.log10(np.abs(p) / P_REF + 1e-30)
 
 
+def bulk_delay(f, p, t_max: float = 0.02) -> float:
+    """The delay (s) that best lines up the phase of p over all frequencies: the peak of |sum exp(j(angle p +
+    w tau))| (the flight time to the microphone plus the driver's own delay)."""
+    f = np.asarray(f, float)
+    ok = np.abs(p) > 0
+    if ok.sum() < 3:
+        return 0.0
+    u = np.exp(1j * np.angle(np.asarray(p)[ok]))
+    w = 2 * np.pi * f[ok]
+    best = 0.0
+    for step in (t_max / 400, None):                 # coarse grid, then fine around the best
+        taus = (np.linspace(0.0, t_max, 401) if step and best == 0.0 else
+                np.linspace(best - t_max / 400, best + t_max / 400, 201))
+        score = np.abs(np.exp(1j * np.outer(taus, w)) @ u)
+        best = float(taus[int(np.argmax(score))])
+    return max(best, 0.0)
+
+
+def unwrap_phase(f, p, tau: float = None):
+    """Continuous (accumulated) phase of p in radians. A plain unwrap fails where the phase turns more than half a
+    turn between samples, which the flight time alone does above a few kHz on a log grid (1 m: ~1050 deg per kHz):
+    the bulk delay is taken out first and added back exactly afterwards."""
+    f = np.asarray(f, float)
+    tau = bulk_delay(f, p) if tau is None else tau
+    w = 2 * np.pi * f
+    return np.unwrap(np.angle(np.asarray(p) * np.exp(1j * w * tau))) - w * tau
+
+
 def group_delay(f, p):
-    ph = np.unwrap(np.angle(p))
+    ph = unwrap_phase(f, p)
     return -np.gradient(ph, 2 * np.pi * f)
 
 
@@ -300,7 +328,7 @@ def impulse_response(f, p, fs=None, n=None):
     n = min(n, 2 ** 20)
     fl = np.fft.rfftfreq(n, 1 / fs)
     lmag = np.log(np.maximum(np.abs(p), 1e-30))
-    ph = np.unwrap(np.angle(p))
+    ph = unwrap_phase(f, p)
     k = max(np.polyfit(np.log(f[:4]), lmag[:4], 1)[0], 1.0)  # low-end slope, at least 6 dB/oct
     lm = np.interp(fl, f, lmag)
     lo = fl < f[0]

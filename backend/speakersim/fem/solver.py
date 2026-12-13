@@ -283,12 +283,15 @@ class FEMModel:
     CPU_FALLBACK_MAX = 300_000   # unknowns: above this a failed GPU run is not retried on the CPU
     CPU_PARALLEL_MAX = 150_000   # unknowns: above this CPU factorisations take turns
 
-    def src_load(self, s, f: float):
+    def src_load(self, s, f: float, force: bool = False):
         """Front minus back load of woofer s at f: with a flexing real cone, the rings weighted by their motion per
-        unit voice-coil velocity (geometry/cone.ConeGeometry.ring_weights), else the rigid load."""
+        unit voice-coil velocity (geometry/cone.ConeGeometry.ring_weights), else the rigid load. force: the
+        weights for the force on the voice coil, conjugated (power-consistent: F u* = integral of p v* dS)."""
         i = s.index
         if i in self.flex:
             wk = self.flex[i].ring_weights(f)
+            if force:
+                wk = np.conj(wk)
             return self.ring_load[f"front_{i}"] @ wk - self.ring_load[f"back_{i}"] @ wk
         return self.load[f"front_{i}"] - self.load[f"back_{i}"]
 
@@ -359,7 +362,7 @@ class FEMModel:
                 continue
             if s.index in self.flex and f is None:
                 raise ValueError("piston_forces: a flexing cone needs the frequency")
-            F[r] = (self.src_load(s, f) if s.index in self.flex else
+            F[r] = (self.src_load(s, f, force=True) if s.index in self.flex else
                     self.load[f"front_{s.index}"] - self.load[f"back_{s.index}"]) @ P
         return F
 

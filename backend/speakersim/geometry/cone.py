@@ -37,6 +37,8 @@ CAP_TYPES = ("dome", "inverted", "flat", "none")
 MATERIALS = {"paper": 1800.0, "polypropylene": 1400.0, "aluminium": 5400.0}
 FLEX_RIGID = 0.35   # share of the moving mass that never decouples (voice coil, former, dust cap): a model
 #                     assumption until calibrated against measurements
+FLEX_ZETA = 0.707   # damping of each ring's roll-off (Butterworth: flat, no peak; the real fine structure of
+#                     break-up peaks is averaged out; an assumption to calibrate)
 PROFILES = ("straight", "curved")
 SOURCES = ("measured", "datasheet", "estimated")
 CURVED_EXP = 1.6          # curvilinear cone: recess = depth (1 - t)^1.6 (steep at the coil, flat at the rim)
@@ -245,9 +247,11 @@ class ConeGeometry:
         return A * (self.Sd / A.sum())
 
     def ring_weights(self, f, nodes=None):
-        """Complex velocity of each ring per unit voice-coil velocity at frequency f (Hz): 1 below the ring's ring
-        frequency (membrane-stiff), then lagging and falling off above it (a second-order Butterworth roll-off at the
-        ring frequency: flat below, -12 dB/octave above; a model choice to be calibrated against measurements)."""
+        """Complex velocity of each ring per unit voice-coil velocity at frequency f (Hz): a second-order roll-off at
+        the ring's ring frequency, 1 / (1 - x^2 + 2 j z x), x = f / f_R, z = FLEX_ZETA: 1 below (membrane-stiff),
+        decoupling at -12 dB/octave above (Adams: the region beyond the transition stops radiating), always
+        lagging. Passive with the matching complex mass on the coil (flex_mass_factor) and the conjugate weights
+        for the force on the coil (power-consistent)."""
         return flex_weights({"fr": [None if not np.isfinite(x) else x
                                     for x in self.ring_frequency(self.ring_nodes() if nodes is None else nodes)]},
                             [f])[0]
@@ -485,13 +489,14 @@ def flex_weights(rec: dict, f) -> np.ndarray:
     f = np.atleast_1d(np.asarray(f, float))
     fr = np.array([np.inf if x is None else float(x) for x in rec["fr"]])
     x = np.where(np.isfinite(fr)[None, :], f[:, None] / np.where(np.isfinite(fr), fr, 1.0)[None, :], 0.0)
-    return 1.0 / (1.0 + 1j * np.sqrt(2.0) * x - x * x)
+    return 1.0 / (1.0 - x * x + 2j * FLEX_ZETA * x)
 
 
 def flex_mass_factor(rec: dict, f) -> np.ndarray:
-    """Share of the moving mass the voice coil still carries at f: rigid + (1 - rigid) * (area-weighted mean ring
-    weight) (Adams: the effective mass falls in proportion to the effective radiating area). Real: the size of the
-    mean motion; the losses of the cone and surround are already in the driver's Rms (Qms)."""
+    """Complex share of the moving mass the voice coil carries at f: rigid + (1 - rigid) * (area-weighted mean ring
+    transmissibility). Its size falls as the edge decouples (Adams: the effective mass falls in proportion to the
+    effective radiating area); its phase is the energy the flexing cone absorbs (j w M m has a positive real part,
+    Im <= 0), small well below the onset (a few % of a typical Rms at Fs)."""
     A = np.asarray(rec["area"], float)
-    a = np.abs(flex_weights(rec, f) @ A / A.sum())
+    a = flex_weights(rec, f) @ A / A.sum()
     return rec["rigid"] + (1.0 - rec["rigid"]) * a

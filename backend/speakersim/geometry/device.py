@@ -102,6 +102,27 @@ class PhasePlug:
         a = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
         return pts if a > 0 else pts[::-1]
 
+    def min_gap(self, geom) -> float:
+        """Narrowest air gap (m) between the plug and the moving cone at rest (the cone's front profile): what a
+        solver has to resolve across."""
+        prof = np.array([q for _n, seg in geom.segments(n_cone=41, n_roll=21, n_cap=21) for q in seg])
+        # the profile as dense points (segments subdivided) against the plug outline (also dense)
+        def dense(P, step):
+            out = [P[0]]
+            for a_, b_ in zip(P[:-1], P[1:]):
+                n = max(1, int(np.ceil(np.hypot(*(b_ - a_)) / step)))
+                out += [a_ + (b_ - a_) * (k / n) for k in range(1, n + 1)]
+            return np.array(out)
+        step = max(1e-4, 0.01 * self.base_radius)
+        C = dense(prof, step)
+        P = dense(np.array(self.polygon(geom, n=48)), step)
+        if self.mount == "pole":        # the pole piece itself is not the gap: only the moving surface counts
+            C = C[C[:, 0] > geom.r_hole - 1e-9]
+        if not len(C):
+            return float("inf")
+        d = np.sqrt(((P[:, None, :] - C[None, :, :]) ** 2).sum(-1))
+        return float(d.min())
+
     # ---------------------------------------------------------------- checks
     def fit(self, geom, xmax: float = 0.0) -> list[str]:
         """Problems with this plug on this cone (empty = fits). xmax: the driver's one-way excursion (m)."""
