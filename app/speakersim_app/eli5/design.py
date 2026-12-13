@@ -530,6 +530,7 @@ radiating area shrinks; that is why real drivers keep playing above break-up and
   against measurements.
 """)
 related("mesh:cone_flex", "mesh:real_cones", "device:phase_plug")
+related("device:phase_plug", "guide:devices")
 add("device:phase_plug", "A fixed solid in front of the cone that smooths its high-frequency response.", """
 ## What it is
 A phase plug is a solid shape, often a bullet, that sits in front of a cone driver and does not move. It is
@@ -654,7 +655,7 @@ Vanes thinner than the transient solver's cubes are drawn one cube thick there (
 - A throat narrower than the driver covers part of it; a much wider one leaves a step that reflects sound.
 - Below where its mouth takes control a horn can't hold its angle: a bigger mouth beams more in its own plane.
 """)
-related("device:horn", "device:phase_plug", "act:plans")
+related("device:horn", "device:phase_plug", "act:plans", "guide:devices")
 add("device:cover", "A plate with slots a little in front of the driver: slot loading.", """
 ## What it is
 A slotted cover is a plate held a few millimetres in front of a driver by a spacer ring. The sound has to leave
@@ -694,7 +695,7 @@ drawing, a 1:1 template of the plate and an STL for a 3D printer.
 - Ring slots need bridges to hold the rings; the 3D run and the STL include them, the quick preview leaves them out.
 - Very narrow slots (a few millimetres) add friction losses the 3D solvers only roughly include.
 """)
-related("device:cover", "device:horn", "device:phase_plug", "act:plans")
+related("device:cover", "device:horn", "device:phase_plug", "act:plans", "guide:devices")
 related("mesh:real_cones", "device:phase_plug")
 add("device:compression_driver", "Design your own compression driver: diaphragm, chamber, phase plug, throat.", """
 ## What it is
@@ -712,10 +713,11 @@ matches the light diaphragm to the air, which is why these drivers are so effici
 - **The slots and the exit bore** add their own small resonances and friction losses.
 
 ## How to use it
-In the driver library press **Design a compression driver…**. Set the diaphragm diameter, chamber depth,
+In the driver library press **Design a compression driver…**. Set the diaphragm diameter, the dome height (0 for a
+flat diaphragm; a dome bulges toward the plug, and the plug's underside follows it at the chamber depth), chamber depth,
 compression ratio and number of ring slots (0 gives one central exit), the plug length, throat diameter and the
-straight exit bore. The slots are placed by Smith's rule automatically; the read-out lists their radii and widths,
-the ideal chamber knee, the first chamber mode and the throat's own compression. Enter your motor values
+straight exit bore. The slots are placed by Smith's rule automatically (on a dome, the version for the dome's own
+modes); the read-out lists their radii and widths, the chamber volume, the ideal chamber knee, the first chamber mode and the throat's own compression. Enter your motor values
 (Re, Le, BL, moving mass, Fs, Qms, rear chamber). **Preview the response** solves the chamber and plug in 2D with
 the losses in the narrow gaps and shows the level in an endless plane-wave tube at 1 mW, next to the ideal
 chamber model, and the impedance. **Save to my library** stores the solved design: put it on any horn like a
@@ -723,11 +725,14 @@ catalogue driver.
 
 ## Watch out for
 - The result is a simulated design, not a product, and the library marks it so.
-- Only flat diaphragms and ring slots are modelled for now; dome diaphragms, radial slots, the voice-coil gap and
-  the rear chamber's lining are not.
+- Only flat and dome diaphragms with ring slots are modelled for now; ring (annular) diaphragms, radial slots, the
+  voice-coil gap and the rear chamber's lining are not.
+- On a dome no slot layout cancels a chamber mode completely: the chamber's springiness puts the slots' flow a
+  little out of step with the dome. Smith's positions for the dome are the best choice at low frequency; near the
+  mode the best place moves slightly outward.
 - The motor values are yours: the defaults are an example, not a real driver's data.
 """)
-related("device:compression_driver", "device:horn", "panel:driver_library")
+related("device:compression_driver", "device:horn", "panel:driver_library", "guide:devices")
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is
 A parameter sweep: pick a design value (a line length, box depth, port tuning, wall distance), a range and a number of steps. SimCaste simulates each variant in turn and opens the results overlaid in Results.

@@ -261,14 +261,24 @@ def apply(s: Setup, f, H, a: float, accel=None, angles=(0.0,), progress=None, fa
 
 def splice(f, near, far, f_s: float, width_oct: float = 1.0 / 3.0):
     """near below f_s, far above, near's level matched to far's at f_s (per column), crossfaded over width_oct
-    (raised cosine in log frequency). The level match uses the curves' magnitudes at f_s; near keeps its phase."""
+    (raised cosine in log frequency). The level match uses the curves' magnitudes at f_s. Level (in log) and
+    unwrapped phase are blended separately, near's phase shifted by whole turns to meet far's at f_s, so two curves
+    out of phase in the band don't cancel into a false notch."""
     f = np.asarray(f, float)
+    near = np.asarray(near, complex)
+    far = np.asarray(far, complex)
     lf = np.log2(f / f_s)
-    k = np.empty(near.shape[1])
+    tiny = 1e-300
+    out = np.empty_like(far)
+    t = np.clip(lf / width_oct + 0.5, 0.0, 1.0)
+    wf = 0.5 - 0.5 * np.cos(np.pi * t)                    # 0 below the band, 1 above
     for j in range(near.shape[1]):
         a = np.interp(0.0, lf, np.abs(far[:, j]))
         b = np.interp(0.0, lf, np.abs(near[:, j]))
-        k[j] = a / b if b > 0 else 1.0
-    t = np.clip(lf / width_oct + 0.5, 0.0, 1.0)
-    wf = (0.5 - 0.5 * np.cos(np.pi * t))[:, None]          # 0 below the band, 1 above
-    return (1 - wf) * near * k[None, :] + wf * far
+        k = a / b if b > 0 else 1.0
+        ln = np.log(np.maximum(np.abs(near[:, j]) * k, tiny))
+        lfar = np.log(np.maximum(np.abs(far[:, j]), tiny))
+        pn, pf = np.unwrap(np.angle(near[:, j])), np.unwrap(np.angle(far[:, j]))
+        pn = pn + 2 * np.pi * np.round((np.interp(0.0, lf, pf) - np.interp(0.0, lf, pn)) / (2 * np.pi))
+        out[:, j] = np.exp((1 - wf) * ln + wf * lfar + 1j * ((1 - wf) * pn + wf * pf))
+    return out

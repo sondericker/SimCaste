@@ -588,6 +588,17 @@ class DriverLibraryDialog(QDialog):
         dlg = CDDialog(units, self, record=rec)
         if not dlg.exec() or not dlg.saved:
             return
+        new_id = dlg.saved["id"]
+        clash = next((r for r in self.lib.records() if r.get("id") == new_id), None)
+        if clash is not None and (rec is None or rec.get("id") != new_id):
+            if clash.get("builtin"):
+                QMessageBox.warning(self, "Compression driver designer",
+                                    f"“{clash.get('model', new_id)}” is a built-in entry: pick another name.")
+                return
+            if QMessageBox.question(self, "Compression driver designer",
+                                    f"Your library already has “{clash.get('model', new_id)}”. Replace it?") \
+                    != QMessageBox.Yes:
+                return
         try:
             self.lib.add(dlg.saved)
         except Exception as e:  # noqa: BLE001

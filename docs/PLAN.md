@@ -33,9 +33,10 @@
 | Design | Wizard for sealed, ported (round / slot, front / rear), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import (also a card on the New design page) with **mesh check and surface rebuild** for SketchUp-style STLs and orientation; driver placement with move / rotate about X, Y, Z, click-a-panel (firing out of it or through it from behind), seat-on-wall, fit check, drivers at any angle in STL models; view cube; section bar (cut open along X/Y/Z with a slider, flip, see-through); driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
 | Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **six solver configurations** in one drop-down, slowest to fastest (All 3D / Transient / Full detail / Ports & lines / Fast / Instant) on a simple Simulation setup card (Start, 3D limit, Stop, points per octave, 3D mesh, Full range, Suggested); 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); **transient solver** (FDTD, whole cabinet to 18 kHz on 2 mm cubes; GPU or compiled CPU kernels; porous damping; resonance continuation, dispersion warp, smart seam; 3D fields and time movie); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
 | Analysis | 43 graph types (role-filtered; new: acoustic load on the cone) incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
+| Loading devices (milestone in progress) | Phase plugs, horns and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
 | Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
 | Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
-| Tests | 209 tests (`pytest -q`, ~6.5 min; quick `-m "not slow"` ~45 s); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models |
+| Tests | 344 tests (quick `-m "not slow"`: 323, ~5 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models |
 
 **Solver accuracy (2026-12-02, against full-3D or exact references)**
 
@@ -542,8 +543,28 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       values (an example, labelled as design inputs), true-scale section, preview (~3 s: PWT SPL at 1 mW vs the
       ideal chamber into the throat, impedance), Save only after a preview of the unchanged design; reopening a
       designed entry edits it. Help page `device:compression_driver`.
-    - [ ] Next: dome diaphragms; ring (annular) diaphragms; rear chamber + foam; voice-coil gap / suspension
-      chamber leaks; Panzer pattern; excursion in the preview.
+    - [x] Dome diaphragms (`dome_height`, convex toward the plug, a spherical cap; the plug's underside the
+      concentric sphere a depth further out): one r-z `layout()` for the 2D model and the drawing; the thin
+      spherical layer's modes (`cap_modes`, FE in the polar angle: hemisphere kR = sqrt(6), sqrt(20), sqrt(42) to
+      2e-4, the disc's Bessel zeros for a shallow cap); Smith for a dome (`smith_radii_dome`): the axially moving
+      dome's normal velocity cos t is not orthogonal to the modes, so sum q_i psi_m(t_i) = int cos t psi_m dA /
+      int cos t dA (1 slot, h = 0.55 a: 0.659 vs flat 0.628); the ideal model with the effective depth V / Sd.
+      Gates: low end within 0.1 dB; the 2D solve's mode-1 null at low frequency at x = 0.670 (dome rule 0.659,
+      flat 0.628). Finding: no slot nulls a dome's mode at all frequencies (the chamber's compliance puts the slot
+      flow out of phase, Q = Sd v / (1 + j f / f_knee)); near the mode the best position drifts outward (~0.70);
+      the max mode-1 amplitude over 0.75-1.35 f1 is ~16 % lower at the dome rule than at the flat one, but the
+      worst PWT deviation from the ideal is a little smaller at the flat one (4.7 vs 5.3 dB). Dialog: "Dome height".
+    - [x] Bug pass 2026-12-13: preview reuses the two-port's rho c solve (a third solve less); a new design
+      no longer silently replaces a library entry of the same name (asks; built-ins refused); near-field splice
+      blends log level and unwrapped phase (complex crossfade of curves out of phase cut a false notch); angle
+      guess no longer reads "@ 2.83V" / "@1m" as angles; help renderer joins indented continuation lines to their
+      bullet and renders *italic* (both showed wrong on ~20 pages); help `guide:devices` (how loading devices are
+      simulated and checked), `guide:accuracy` no longer says the cone is always a rigid piston.
+      Open: an intermittent native abort in the threaded 2D sweep (`axisym.sweep`, SuperLU / BLAS in 4 threads)
+      seen once in a full quick-suite run (test_mid_horn_templates; passes alone, 323 passed on the rerun), plus
+      the known segfault at interpreter exit. If it recurs: serialise `factor()` with a lock and measure the cost.
+    - [ ] Next: ring (annular) diaphragms; rear chamber + foam; voice-coil gap / suspension chamber leaks; Panzer
+      pattern; excursion in the preview.
 - [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
   mount), slant-plate and perforated lenses; plans PDF (sections, disc-stack cut list, 1:1 lathe template) + STL/STEP
   export; condensing the device region; reduced models; examples.

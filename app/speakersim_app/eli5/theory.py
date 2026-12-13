@@ -29,6 +29,9 @@ for key, title, plain in (
     ("guide:accuracy", "How accurate is it? Limits and good practice",
      "What the simulation includes, what it leaves out, how it was validated, and the settings that matter for "
      "trustworthy results."),
+    ("guide:devices", "How phase plugs, horns and compression drivers are simulated",
+     "Real cone shapes, cone bending, losses in narrow gaps and the exact device shape in every solver, plus the "
+     "exact solutions and measurements it was checked against."),
     ("guide:quickstart", "Quick start: your first simulation",
      "Five steps from nothing to results: create a box, set it up, run, analyse, and change things."),
     ("guide:glossary", "Glossary of terms",
@@ -56,6 +59,7 @@ add("guide:start", "Start here: how the Help Center is organised.", """
 - [[guide:theory]]: what happens when you press Run.
 - [[guide:fem]]: the finite element method, explained without equations (and then with a few).
 - [[guide:accuracy]]: how far you can trust the numbers.
+- [[guide:devices]]: how phase plugs, horns, covers and compression drivers are simulated, and how that was checked.
 
 ## Looking for a word?
 The [[guide:glossary]] explains every acronym (SPL, T/S, Qts, Vas, DI, CSD, FEM…) in a sentence or two.
@@ -313,10 +317,11 @@ add("guide:accuracy", "What's modelled, what isn't, validation, and settings tha
 - Multiple drivers interacting through the shared air.
 - Radiation into free space, plus floor, wall and corner boundaries ([[setup:placement]]).
 - Optional viscous and thermal losses in narrow channels ([[sweep:losses]]) and damping materials as lossy air.
+- Phase plugs, horns, slotted covers and compression drivers, in every solver that can see them ([[guide:devices]]).
 - Above the [[sweep:fem_fmax|3D limit]], whatever the chosen [[panel:solvers|Solver]] includes: from cone radiation only (Fast) to the whole cabinet with ports, slots, diffraction and damping (Transient).
 
 ## What it leaves out
-- **The cone is a rigid piston.** Cone break-up (bending modes) at higher frequencies is not modelled. That is fine for woofers in their bass range.
+- **The cone is simplified.** It is a flat rigid piston unless the real cone shape is in use ([[mesh:real_cones]]); then its bending is modelled as rings letting go one by one ([[mesh:cone_flex]]), which is approximate until it is calibrated to a measurement ([[param:cone_breakup]]). Leaks through the voice-coil gap and pole vent are not modelled.
 - **The box walls are rigid.** Panel vibration is not modelled. Brace your real box.
 - **It is linear (small signal).** Port compression, port noise, suspension non-linearity and Bl drop at high excursion are not simulated. SimCaste warns using limits instead: [[param:Xmax_mm|Xmax]], port air speed and thermal power ([[graph:maxspl]]).
 - **The room is idealised.** Boundaries are perfect, infinite mirrors. Real rooms add their own modes below about 200 Hz.
@@ -327,6 +332,7 @@ SimCaste's test suite compares the FEM with the classic analytic models where th
 - **Sealed box:** the system resonance fc and Q match the textbook formulas within about 2%.
 - **Ported box:** the tuning Fb and the impedance peaks match within about 2%.
 - **Boundary-layer losses** match Kirchhoff's analytic tube solution.
+- **The 2D solver for round parts** matches a piston in a baffle within 0.2 % and a pulsating sphere within 0.3 %; devices agree between the 3D FEM and the transient solver within about 0.5 dB ([[guide:devices]]).
 - **The transient solver** agrees with the full 3D solver on a two-way bookshelf speaker: on-axis level within about 0.3 dB (median) and cone loading within about 5 %; where the two are joined they agree to about 0.3 dB.
 These checks are re-run after every change to the engine.
 
@@ -339,7 +345,135 @@ These checks are re-run after every change to the engine.
 
 > **Good practice:** look at trends and differences between designs. A 1 dB difference at one frequency is within the uncertainty of real driver data; a 5 dB dip that moves with the line length is real physics.
 """)
-related("guide:accuracy", "guide:fem", "mesh:quality", "sweep:density", "sweep:losses", "setup:placement")
+related("guide:accuracy", "guide:fem", "mesh:quality", "sweep:density", "sweep:losses", "setup:placement", "guide:devices")
+
+
+add("guide:devices", "How SimCaste simulates phase plugs, horns, slotted covers and compression drivers.", """
+## In plain words
+Most box simulators treat a driver's cone as a flat, stiff disc. That is fine for bass, but it falls apart as soon
+as something sits right in front of the cone: a phase plug, a horn, a slotted cover, or the thin chamber of a
+compression driver. Those parts work at high frequencies, in gaps a millimetre wide, on a cone that is no longer
+stiff. So SimCaste models the real thing: the real cone shape, the cone bending, the friction in narrow gaps, and
+the exact shape of every device, and then checks the result against exact solutions and real measurements.
+
+## 1. The real cone, not a flat disc
+- **The real shape.** The cone, dust cap and surround are drawn as a revolved profile ([[param:cone_shape]]). Each
+  shape is marked *measured*, *datasheet* or *estimated*, so you know how much to trust it.
+- **Curved elements.** The mesh follows the curved surfaces instead of cutting corners. A ball's volume error drops
+  from 9 % to 0.1 %, and a piston's air mass matches the textbook to 0.03 %.
+- **Chosen automatically.** The real shape is used when it matters ([[mesh:real_cones]]):
+  - when the 3D range reaches the frequency where real and flat cones start to differ (k a about 0.6);
+  - when the driver takes up 2 % or more of the box's air;
+  - always when a device is fitted.
+- **Fs stays right.** The real cone carries a little more air than a flat one. That extra mass is taken off the
+  moving mass, so the driver's resonance stays at the datasheet value.
+
+## 2. Cones bend: break-up, surround, voice coil
+- **Break-up.** Above a certain frequency the outer part of the cone stops following the voice coil. SimCaste
+  splits the cone into rings, each one letting go at its own ring frequency, set by the cone's material
+  ([[mesh:cone_flex]]). The same ring motion drives the air and feels the air pushing back, so the energy always
+  balances.
+- **The surround** can have its own resonance (the rubber rim rocking), fitted only when the measurement asks for it.
+- **The voice coil** can be fitted to the driver's measured impedance curve, a ZMA file ([[param:vc_fit]]). A
+  datasheet's single Le makes the top end droop several dB too early.
+- **Calibrated to your measurements.** The break-up numbers can be fitted to measured curves at several angles at
+  once ([[param:cone_breakup]]). Fitting on-axis only gets the on-axis curve right but bends the off-axis curves
+  wrong. Every value says whether it is *physics only*, *calibrated to the datasheet* or *calibrated to your
+  measurement*.
+
+## 3. A fast, exact 2D solver for round parts
+Plugs, round horns, covers and compression chambers are round, so they can be solved on a half cross-section
+(an "axisymmetric" solver) in seconds instead of minutes. That is what the device dialogs' previews use.
+- **Exact outside air.** The sound leaving the model is handled with an exact boundary (spherical harmonics), so
+  the model doesn't need a big air ball and has no reflections from its edge.
+- **Losses in narrow gaps.** Slots and chambers under about a millimetre wide lose energy to air friction and heat.
+  They are modelled with the exact narrow-slit equations, and the walls of wider passages get boundary-layer losses.
+- **Checked against exact answers:**
+  - a piston in a baffle: load and level within 0.2 % up to k a = 7;
+  - a pulsating sphere within 0.3 %;
+  - a closed slit matches the lossy-tube formula within 1 %;
+  - the air on a real 6.5" or 10" cone matches the full 3D solver within 0.33 %.
+
+## 4. Every engine sees the device
+A device is part of the geometry in every solver, not a correction added afterwards.
+- **3D FEM.** The device is cut out of the air exactly, from STEP and STL enclosures alike.
+- **Transient solver.** The device is built from cubes, and the cube size is picked from the narrowest gap.
+- **Engines that can't see devices are kept away.** Above the 3D range a device forces the transient solver
+  (the faster solvers would not see it), and the Simulation page and the pre-run check say so.
+- **Cross-checked in 3D.** The 3D FEM and the transient solver, two completely different methods, agree on what
+  each device does:
+  - a waveguide within 0.5 dB on axis;
+  - a rectangular one within 0.55 dB on axis and 0.4 dB at 60°;
+  - a slotted cover within 0.25 dB, its resonance within 2.6 %.
+
+## 5. Phase plugs
+- **Templates and mounts:** bullet, cap dome, conformal (a plug following the cone at a set gap) and ring slots,
+  in front of the dust cap or through the pole ([[device:phase_plug]]).
+- **Fit checks.** The plug is checked against the cone at full excursion (Xmax plus a margin), so it can't hit it.
+- **Path lengths.** The read-outs measure the spread of the shortest air paths from the cone to the mouth, and the
+  frequency where that spread starts to cancel sound.
+- **Equalise the paths.** The optimiser reshapes the plug to shrink the spread. It refuses results that would just
+  make the plug vanish.
+- **Chamber read-outs.** A conformal plug also shows its chamber: volume, compression, low-pass and first mode.
+
+## 6. Horns and waveguides
+- **Profiles:** oblate-spheroidal (OS) waveguides, exponential, tractrix and conical horns, round or rectangular
+  (with their own horizontal and vertical angles), even multi-cell horns with vanes ([[device:horn]]).
+- **Checked against the classics.** Flanged tube resonances match the exact formula within 2 Hz. An exponential
+  horn shows no loading below cut-off and matches Webster's horn equation above it.
+- **Templates for mid horns** follow Keele's pattern rule for constant-coverage horns, and put the cut-off below
+  the band for loading horns.
+- **In the wizard,** a tweeter waveguide's on-axis gain comes from the 2D solver and goes into the crossover
+  design. A crossover set too low for the waveguide is flagged.
+- **Build plans:** a disc-stack cut list, 1:1 templates and an STL of every horn ([[act:plans]]).
+
+## 7. Slotted covers
+- **What they are:** a plate a few millimetres in front of the cone, with parallel, ring or radial slots or one
+  central hole ([[device:cover]]).
+- **One shape for every solver.** The 3D FEM, the transient solver and the STL route all use the same 2D outline,
+  so their volumes agree within 1 %.
+- **Read-outs:** compression ratio, chamber resonance and the first chamber mode. The previews' resonance peaks land
+  within 5 % of the estimate.
+
+## 8. Compression drivers
+- **Two ways to describe a real driver.** A compression driver acts on its horn as a source with its own
+  impedance. SimCaste builds that source from the motor's T/S data plus the chamber sizes, or from the datasheet's
+  plane-wave-tube curve. The horn's load is applied after the solve, so trying another driver needs no re-run.
+- **Design your own** ([[device:compression_driver]]): flat or dome diaphragm, chamber, phase plug slots and exit
+  bore, solved in 2D with the gap losses.
+  - **Smith's slot positions:** each slot sits where it cancels a chamber resonance. For domes this uses the dome's
+    own modes; we found that on a dome no slot layout cancels them completely, and say so.
+  - **Exact checks:** the solved driver matches the ideal chamber model at low frequency within 0.1 dB, and a third
+    load is predicted within 1 %.
+  - **Labelled:** saved designs are marked *simulated design, not a product*.
+
+## 9. Compared like for like with measurements
+A datasheet curve is not measured on an endless baffle. The measurement setup ([[param:measurement_setup]])
+recreates the conditions:
+- **Baffle:** the test box or baffle, solved with BEM and edge diffraction;
+- **Distance, gate and smoothing:** the microphone distance, the time gate and the smoothing;
+- **Near-field splice:** a close-mic measurement spliced in below a set frequency.
+
+Measured FRD and ZMA files, or curves traced off a datasheet picture, are drawn over the results ([[graph:spl]]).
+
+## 10. How far to trust it
+- **The exact checks above** hold to fractions of a percent.
+- **Against a real driver,** the Dayton RS180P-8 with its published curves, an automatic test guards the honest
+  result:
+  - impedance peak within 0.4 %;
+  - 600 Hz-2 kHz level 1.2 dB RMS from Dayton's curve;
+  - off-axis falloff at 1-3 kHz within 1 dB;
+  - the break-up region 3.4 dB RMS over four angles, without the cone's measured depth and plug size.
+- **Not modelled yet:**
+  - leaks through the voice-coil gap and pole vent;
+  - plugs that aren't round (sector or Centauri types);
+  - rear-chamber foam in designed compression drivers.
+
+See also [[guide:accuracy]].
+""")
+related("guide:devices", "device:phase_plug", "device:horn", "device:cover", "device:compression_driver",
+        "mesh:real_cones", "mesh:cone_flex", "param:cone_breakup", "param:measurement_setup", "param:vc_fit",
+        "guide:accuracy")
 
 # ------------------------------------------------------------------ quick start (page body comes from help.GUIDE)
 add("guide:quickstart", "Five steps from nothing to results.", "")

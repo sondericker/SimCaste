@@ -79,9 +79,12 @@ def load(path: str | Path, kind: str | None = None, name: str | None = None) -> 
 
 
 def guess_angle(name: str) -> float | None:
-    """The off-axis angle in a measurement's file name ("RS180P-8@30", "woofer_45deg", "15°"), or None."""
+    """The off-axis angle in a measurement's file name ("RS180P-8@30", "woofer_45deg", "15°"), or None (a voltage
+    or distance after "@", "@2.83V", "@1m", is not an angle)."""
     import re
-    m = re.search(r"@\s*(\d{1,3})(?!\d)", name) or re.search(r"(?<![\d.])(\d{1,3})\s*(?:deg|°)", name, re.I)
+    # "@30", "@30_h", "@30.frd", "@ 30 deg"; not "@ 2.83V" or "@1m"
+    m = re.search(r"@\s*(\d{1,3})(?=\s*(?:deg|°)|[^\w.]|_|\.[A-Za-z]|$)", name) or \
+        re.search(r"(?<![\d.])(\d{1,3})\s*(?:deg|°)", name, re.I)
     if m and 0 <= int(m.group(1)) <= 180:
         return float(m.group(1))
     return None

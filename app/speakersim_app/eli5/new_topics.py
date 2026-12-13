@@ -49,6 +49,8 @@ NEW = [
     ("device:phase_plug", "Phase plug", "A fixed solid in front of a cone that changes how its sound adds up at high frequencies."),
     ("device:horn", "Horn / waveguide", "A flared mouth on the baffle that steers the sound and loads the driver."),
     ("device:cover", "Slotted cover", "A plate with slots a little in front of the driver: slot loading."),
+    ("param:cone_shape", "Cone shape", "The moving cone's real shape: depth, dust cap and surround, measured or estimated."),
+    ("param:cone_breakup", "Cone break-up", "How the cone bends at high frequencies: physics only, or fitted to measured curves."),
 ]
 for key, title, plain in NEW:
     if key not in T:

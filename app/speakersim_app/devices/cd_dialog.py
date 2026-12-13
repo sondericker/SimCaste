@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import math
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 
 import numpy as np
 import pyqtgraph as pg
@@ -38,8 +37,7 @@ def run(design: cd.CDDesign, motor: dict, progress=None, cancel=None):
     from speakersim.drivers.library import record_to_driver
     from .preview_plot import ticker
     tick = ticker([PREVIEW_F, PREVIEW_F], progress)
-    tp = cd.twoport(design, PREVIEW_F, tick=tick, cancel=cancel)
-    res = cd.simulate(design, PREVIEW_F, tick=None)
+    tp, res = cd.twoport(design, PREVIEW_F, tick=tick, cancel=cancel, with_result=True)
     drv = record_to_driver(cd.driver_record(design, motor, tp, "preview")).complete()
     V = math.sqrt(1e-3 * (drv.nominal_impedance or drv.Re))
     out = cd.with_motor(drv, res, V)
@@ -86,6 +84,8 @@ class CDDialog(QDialog, PreviewProgress):
         self.name = QLineEdit(rec.get("model", "My compression driver"))
         gf.addRow("Name", self.name)
         self.diam = spin(2 * design.radius, 0.01, 0.2)
+        self.dome = spin(design.dome_height, 0.0, cd.DOME_MAX * 0.1, 2)
+        self.dome.setToolTip("Dome rise at the centre; 0 = a flat diaphragm")
         self.depth = spin(design.depth, 0.0001, 0.005, 3)
         self.depth.setSingleStep(0.002 if units == "in" else 0.05)
         self.depth.setToolTip("Air gap between the diaphragm and the plug")
@@ -99,7 +99,7 @@ class CDDialog(QDialog, PreviewProgress):
         self.throat = spin(2 * design.throat_radius, 0.005, 0.1)
         self.bore = spin(design.tube_length, 0.003, 0.1)
         self.bore.setToolTip("Exit bore to the throat; at least its radius")
-        for txt, w in (("Diaphragm diameter", self.diam), ("Chamber depth", self.depth), ("Compression ratio", self.ratio),
+        for txt, w in (("Diaphragm diameter", self.diam), ("Dome height", self.dome), ("Chamber depth", self.depth), ("Compression ratio", self.ratio),
                        ("Ring slots", self.slots), ("Plug length", self.plug), ("Throat diameter", self.throat),
                        ("Exit bore", self.bore)):
             gf.addRow(txt, w)
@@ -153,11 +153,11 @@ class CDDialog(QDialog, PreviewProgress):
         self.bb.rejected.connect(self.reject)
         root.addWidget(self.bb)
 
-        for w in (self.diam, self.depth, self.ratio, self.plug, self.throat, self.bore, *self.motor.values()):
+        for w in (self.diam, self.dome, self.depth, self.ratio, self.plug, self.throat, self.bore, *self.motor.values()):
             w.valueChanged.connect(self._edited)
         self.slots.valueChanged.connect(self._edited)
         from ..explain import tag
-        for w in (intro, self.diam, self.depth, self.ratio, self.slots, self.plug, self.throat, self.bore,
+        for w in (intro, self.diam, self.dome, self.depth, self.ratio, self.slots, self.plug, self.throat, self.bore,
                   self.run_btn, self.graph, self.zgraph):
             tag(w, "device:compression_driver")
         self._edited()
@@ -169,7 +169,8 @@ class CDDialog(QDialog, PreviewProgress):
         s = self._scale
         return cd.CDDesign(radius=self.diam.value() * s / 2, depth=self.depth.value() * s, ratio=self.ratio.value(),
                            slots=self.slots.value(), plug_length=self.plug.value() * s,
-                           throat_radius=self.throat.value() * s / 2, tube_length=self.bore.value() * s)
+                           throat_radius=self.throat.value() * s / 2, tube_length=self.bore.value() * s,
+                           dome_height=self.dome.value() * s)
 
     def motor_record(self) -> dict:
         return {k: w.value() for k, w in self.motor.items()}
@@ -189,12 +190,13 @@ class CDDialog(QDialog, PreviewProgress):
             if d.slots:
                 r, w = d.radii(), d.widths()
                 slots = ", ".join(f"{ri / s:.{dec}f}" for ri in r)
-                sl = (f"Slots at {slots} {lab} (Smith: {', '.join(f'{x:.3f}' for x in r / d.radius)} of the radius), "
+                rule = "Smith for this dome" if d.sphere() else "Smith"
+                sl = (f"Slots at {slots} {lab} ({rule}: {', '.join(f'{x:.3f}' for x in r / d.radius)} of the radius), "
                       f"{', '.join(f'{wi * 1e3:.2f}' for wi in w)} mm wide")
             else:
                 sl = f"One central exit, {2 * d.central_radius() / s:.{dec + 1}f} {lab} across"
             self.readout.setText(
-                f"{sl}.<br>Chamber knee (ideal) {d.knee() / 1000:.1f} kHz · first chamber mode "
+                f"{sl}.<br>Chamber volume {d.volume() * 1e6:.2f} cm³ · knee (ideal) {d.knee() / 1000:.1f} kHz · first chamber mode "
                 f"{d.mode_frequency(1) / 1000:.1f} kHz · throat compression {d.area / (math.pi * d.throat_radius ** 2):.1f}"
                 f" : 1.")
         self._draw_section(d if ok else None)
@@ -211,26 +213,20 @@ class CDDialog(QDialog, PreviewProgress):
         if d is None:
             return
         from .cover_dialog import _polygon
-        a, z1 = d.radius, d.depth
-        z2 = z1 + d.plug_length
-        z3 = z2 + d.tube_length
-        rp = max(a * 1.08, d.throat_radius * 1.3)
+        lay = d.layout()
+        z2, z3 = lay["z2"], lay["z3"]
+        plug = np.array(lay["plug"])                            # the underside, rim -> axis
+        rp = max(float(plug[0, 0]) * 1.08, d.throat_radius * 1.3)
+        body = np.vstack([plug, [(0.0, z2), (rp, z2), (rp, plug[0, 1])]])
+        dia = np.array(lay["diaphragm"])
         for sign in (-1, 1):
-            plug = np.array([(0, z1), (rp, z1), (rp, z2), (0, z2)])
-            pi.addItem(_polygon(np.c_[sign * plug[:, 0], plug[:, 1]] / s, theme.BRAND_DEEP, theme.BRAND_RED))
+            pi.addItem(_polygon(np.c_[sign * body[:, 0], body[:, 1]] / s, theme.BRAND_DEEP, theme.BRAND_RED))
             bore = np.array([(d.throat_radius, z2), (rp, z2), (rp, z3), (d.throat_radius, z3)])
             pi.addItem(_polygon(np.c_[sign * bore[:, 0], bore[:, 1]] / s, theme.BRAND_DEEP, theme.BRAND_RED))
-            if d.slots:
-                rho, we = d.exits()
-                for ri, wi, pi_, wei in zip(d.radii(), d.widths(), rho, we):
-                    q = np.array([(ri - wi / 2, z1), (ri + wi / 2, z1), (pi_ + wei / 2, z2), (pi_ - wei / 2, z2)])
-                    pi.addItem(_polygon(np.c_[sign * q[:, 0], q[:, 1]] / s, t.plot_bg, t.plot_bg, 1))
-            else:
-                rh = d.central_radius()
-                q = np.array([(0, z1), (rh, z1), (d.throat_radius, z2), (0, z2)])
+            for c in lay["channels"]:
+                q = np.array([p for p, _nm in c])
                 pi.addItem(_polygon(np.c_[sign * q[:, 0], q[:, 1]] / s, t.plot_bg, t.plot_bg, 1))
-        pi.plot([-a / s, a / s], [0, 0], pen=pg.mkPen(theme.BRAND_RED, width=3))           # the diaphragm
-        pi.plot([-a / s, -a / s, a / s, a / s], [0, z1 / s, z1 / s, 0], pen=pg.mkPen(t.text_dim, width=1))
+            pi.plot(sign * dia[:, 0] / s, dia[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=3))   # the diaphragm
         pi.setRange(xRange=(-1.15 * rp / s, 1.15 * rp / s), yRange=(-0.1 * z3 / s, 1.1 * z3 / s), padding=0)
 
     # ---------------------------------------------------------------- preview

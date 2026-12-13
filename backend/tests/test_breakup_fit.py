@@ -127,6 +127,8 @@ def test_fit_to_several_angles_shares_one_level():
     from speakersim.post import reference
     assert reference.guess_angle("RS180P-8@30") == 30 and reference.guess_angle("w_45deg_set") == 45
     assert reference.guess_angle("woofer 2.83V") is None
+    assert reference.guess_angle("woofer @ 2.83V") is None and reference.guess_angle("SPL @1m") is None
+    assert reference.guess_angle("RS180P-8@45.frd") == 45
     rec = {"name": "x", "kind": "spl", "f": [1, 2, 3], "mag": [1, 2, 3], "angle": 30}
     assert reference.check(rec)["angle"] == 30.0 and "angle" not in reference.check({**rec, "angle": 0})
     drv, g = _cone()

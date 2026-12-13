@@ -129,3 +129,13 @@ def test_near_field_splice():
     assert np.std(20 * np.log10(np.abs(far[lo, 0]))) > 1.0         # (the far-field curve itself isn't flat there)
     with pytest.raises(ValueError):
         ms.Setup(splice_hz=-1.0).check()
+
+
+def test_splice_of_curves_out_of_phase_has_no_notch():
+    """Two flat curves of the same level half a turn apart: the spliced level stays flat through the crossfade."""
+    f = np.geomspace(100, 1000, 200)
+    near = np.ones((len(f), 1), complex)
+    far = -np.ones((len(f), 1), complex)
+    sp = ms.splice(f, near, far, 300.0)
+    assert np.allclose(np.abs(sp), 1.0)
+    assert np.allclose(sp[f < 200], near[f < 200]) and np.allclose(sp[f > 450], far[f > 450])

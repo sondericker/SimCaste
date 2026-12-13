@@ -78,6 +78,7 @@ def _title(key: str) -> str:
 def _inline(s: str) -> str:
     s = html.escape(s, quote=False)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<i>\1</i>", s)   # *italic*
 
     def link(m):
         key, _, text = m.group(1).partition("|")
@@ -107,6 +108,9 @@ def to_html(text: str, accent: str, dim: str, img_width: int = 640, tip_bg: str 
         s = line.strip()
         if not s:
             flush()
+        elif line[:1] in " \t" and not s.startswith(("- ", "> ", "## ", "@img ")) and (bullets or tip):
+            # an indented line goes on with the bullet (or tip) above it
+            (bullets if bullets else tip)[-1] += " " + s
         elif s.startswith("## "):
             flush()
             out.append(f"<h3 style='color:{accent}; margin-top:16px; margin-bottom:4px'>{_inline(s[3:])}</h3>")
