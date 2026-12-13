@@ -517,7 +517,8 @@ class Inspector(QScrollArea):
 
     def _design_horn(self, d, drv):
         from ..devices.horn_dialog import HornDialog
-        dlg = HornDialog(drv, d, self.doc.project.units, self)
+        from speakersim.project.role import driver_highpass
+        dlg = HornDialog(drv, d, self.doc.project.units, self, f_low=driver_highpass(self.doc.project, d))
         if dlg.exec():
             self._set_driver(d, horn=dlg.result_record())
             from PySide6.QtCore import QTimer

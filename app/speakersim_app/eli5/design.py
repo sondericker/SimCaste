@@ -606,6 +606,17 @@ higher (about 1.5 times that frequency) or try **Invert tweeter polarity** and w
 layout makes room for the waveguide. A waveguide you edit from the tweeter's properties stays when you edit the
 design again (it shows as "your own").
 
+**Mid horns (cone-loaded).** For a cone midrange the row **Mid horn** offers four templates sized from the
+cone and the band's lower edge (taken from the driver's high-pass, or type it):
+- **PA conical** and **Waveguide (OS)** *hold the pattern*: the mouth is as wide as Keele's rule asks to keep 90°
+  down to that frequency (mouth width ≈ 25 300 / (angle × frequency) in metres: 70 cm for 90° at 400 Hz). They
+  are big, because a small mouth simply can't steer long waves.
+- **Exponential** and **Tractrix** *load the cone*: their cut-off sits a little below the band, so they add level
+  (often 10 dB or more) and cut excursion from the band's edge, but they narrow the beam only higher up.
+
+The throat is the cone's frame opening. The fit line warns when a horn can't hold its angle, or load, down to the
+band's lower edge.
+
 To build it, **Export build plans** ([[act:plans]]) adds the horn's section, a disc-stack cut list and a 1:1
 template, plus the profile as a CSV for a CNC lathe.
 

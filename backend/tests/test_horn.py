@@ -418,3 +418,63 @@ def test_rect_horn_3d_fem_and_transient_agree(cells):
     assert np.max(np.abs(d_fem[:, 1:] - d_fdtd[:, 1:])) < 1.0
     assert d_fem[-1, 0] > 2.0
     assert d_fem[-1, 1] < d_fem[-1, 2] - 0.5               # the wide plane narrows more at the top
+
+
+def test_mid_horn_templates():
+    """Cone-loaded mid horns on a 6.5" mid, band from 400 Hz: the pattern horns (conical, OS) are sized by Keele's
+    rule and hold the pattern at the band edge; the loading horns (exponential, tractrix) have their cut-off below
+    it and lift the level from it. Measured 2026-12-13 (axisymmetric, infinite baffle): conical / OS -15 dB at 60
+    degrees from 300 Hz (bare cone: -0.2 dB), +10-13 dB on axis; exponential / tractrix +11-15 dB at 400 Hz."""
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.horn_dialog import preview, throat_of
+    from speakersim_app.devices.plug_dialog import driver_cone
+    drv = DriverLibrary().get("generic-6.5-mid")
+    inst = DriverInstance(label="M", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1])
+    g = driver_cone(drv, inst)
+    a = throat_of(drv, g)
+    fl = 400.0
+    for k in hm.MID_TEMPLATES:
+        h = hm.mid_horn(k, a, fl)
+        h.check_values()
+        assert not h.fit(a) and not hm.band_fit(h, fl), k
+        assert hm.band_fit(hm.mid_horn(k, a, 2 * fl), fl)           # sized for a higher band: flagged here
+    assert hm.pattern_frequency(hm.mid_horn("conical", a, fl)) == pytest.approx(fl, rel=0.02)
+    assert hm.mid_horn("tractrix", a, fl).cutoff() == pytest.approx(hm.MID_LOADING * fl, rel=1e-6)
+    bare = None
+    for k in ("conical", "exponential"):
+        f, hb, hh = preview(hm.mid_horn(k, a, fl), g, drv.piston_radius, bare, f_min=200.0)
+        bare = hb
+        i = int(np.argmin(np.abs(f - fl)))
+        gain = 20 * np.log10(abs(hh[i, 0]) / abs(hb[i, 0]))
+        narrow = 20 * np.log10(abs(hh[i, 2]) / abs(hh[i, 0])) - 20 * np.log10(abs(hb[i, 2]) / abs(hb[i, 0]))
+        assert gain > 6.0, (k, gain)
+        if k == "conical":
+            assert narrow < -8.0, narrow
+    assert f[0] == pytest.approx(200.0)
+
+
+def test_horn_dialog_mid_horn_row():
+    import os
+    import sys
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.horn_dialog import HornDialog
+    drv = DriverLibrary().get("generic-6.5-mid")
+    inst = DriverInstance(label="M", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1])
+    dlg = HornDialog(drv, inst, "mm")
+    assert not dlg.mid_row.isHidden()
+    dlg.f_low.setValue(300)
+    assert dlg.fit.text().startswith("⚠")              # the small starting waveguide can't hold 90 deg at 300 Hz
+    dlg.mid_kind.setCurrentIndex(dlg.mid_kind.findData("tractrix"))
+    dlg._mid()
+    rec = dlg.result_record()
+    assert rec["profile"] == "tractrix" and dlg.fit.text().startswith("✓")
+    dlg.done(0)
+    cd = DriverLibrary().get("generic-1in-cd")
+    dlg = HornDialog(cd, DriverInstance(label="T", driver_id=cd.id, center=[0, 0, 0], axis=[0, 0, 1]), "mm")
+    assert dlg.mid_row.isHidden()
+    dlg.done(0)

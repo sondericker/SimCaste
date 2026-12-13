@@ -347,6 +347,69 @@ def starting_horn(radiating_radius: float, coverage_deg: float = 90.0) -> Horn:
     return Horn(profile="os", throat_radius=a0, mouth_radius=am, length=L, rim=max(0.01, 0.15 * am))
 
 
+# -------------------------------------------------------------------- templates: cone-loaded mid horns
+MID_TEMPLATES = {
+    "conical": "PA conical, 90° (holds the pattern)",
+    "os": "Waveguide (OS), 90° (holds the pattern)",
+    "exponential": "Exponential (loads the cone)",
+    "tractrix": "Tractrix (loads the cone, short)",
+}
+MID_LOADING = 0.6           # loading horns: cut-off at this fraction of the band's lower edge
+KEELE = 25300.0             # Keele's rule: a horn holds angle theta (deg) down to f = KEELE / (theta * mouth width m)
+
+
+def pattern_frequency(horn) -> float:
+    """Keele's rule: the lowest frequency (Hz) at which a horn of this mouth width holds its coverage angle."""
+    return KEELE / (max(horn.coverage(), 10.0) * 2 * horn.mouth_radius)
+
+
+def mid_horn(kind: str, throat_radius: float, f_low: float, coverage_deg: float = 90.0) -> Horn:
+    """A horn for a cone midrange whose throat is the cone's frame opening, for a band that starts at f_low (Hz).
+    Two purposes:
+    - "conical", "os": hold the coverage angle down to f_low; the mouth width follows Keele's rule
+      (KEELE / (angle f_low)): big for low f_low, that is the physics;
+    - "exponential", "tractrix": load the cone (more level, less excursion) from f_low; the cut-off sits at
+      MID_LOADING f_low and the mouth is a wavelength around at the cut-off (the tractrix rule). These narrow the
+      beam only well above f_low.
+    The mouth is at least 1.4 x the throat (a smaller one hardly changes a cone this size)."""
+    a0 = throat_radius
+    t = math.tan(math.radians(coverage_deg / 2))
+    if kind in ("conical", "os"):
+        am = max(KEELE / (coverage_deg * f_low) / 2, 1.4 * a0)
+        rim = max(0.012, 0.05 * am)
+        if kind == "conical":
+            return Horn(profile="conical", throat_radius=a0, mouth_radius=am, length=(am - a0) / t, rim=rim)
+        return Horn(profile="os", throat_radius=a0, mouth_radius=am, length=math.sqrt(am * am - a0 * a0) / t,
+                    rim=rim)
+    fc = MID_LOADING * f_low
+    am = max(C_AIR / (2 * math.pi * fc), 1.4 * a0)
+    rim = max(0.012, 0.05 * am)
+    if kind == "tractrix":
+        return Horn(profile="tractrix", throat_radius=a0, mouth_radius=am, length=0.0, rim=rim, roundover=rim)
+    if kind == "exponential":                  # flare rate m = 2 pi fc / c sets the length
+        return Horn(profile="exponential", throat_radius=a0, mouth_radius=am,
+                    length=math.log(am / a0) * C_AIR / (2 * math.pi * fc), rim=rim, roundover=rim)
+    raise ValueError(f"unknown mid horn template {kind!r}")
+
+
+def band_fit(horn, f_low: float) -> list[str]:
+    """Problems with a round horn for a band starting at f_low (Hz): a flared horn (cut-off) must load from f_low;
+    a conical horn or a waveguide must hold its angle down to f_low (Keele)."""
+    if is_rect(horn):
+        return []
+    fc = horn.cutoff()
+    if fc > 0:
+        if fc > 0.75 * f_low:
+            return [f"the flare's cut-off ({fc:.0f} Hz) is too close to the band's lower edge ({f_low:.0f} Hz): "
+                    f"it loads the cone only from about {1.4 * fc:.0f} Hz"]
+        return []
+    fp = pattern_frequency(horn)
+    if fp > 1.15 * f_low:
+        return [f"the mouth holds its {horn.coverage():.0f}° only from about {fp:.0f} Hz, above the band's lower "
+                f"edge ({f_low:.0f} Hz): make it wider"]
+    return []
+
+
 # -------------------------------------------------------------------- 1-D reference (Webster)
 def webster_throat_impedance(horn: Horn, f, n: int = 3000):
     """Normalised throat impedance Z / (rho c / S_throat) from Webster's horn equation, solved as a chain of n

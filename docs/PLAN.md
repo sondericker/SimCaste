@@ -368,7 +368,15 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       1:1 plate template, STL). 3D gate (sealed box, FEM vs transient 3 mm cubes, slow test): parallel slots within
       0.25 dB (gain rising to +10.6 dB at 700 Hz); central hole within 0.6 dB up the rise, its +19 dB peak at 571 Hz
       (FEM) vs 586 Hz (transient, 2.6 %: the hole's edge in cubes), 19.1 vs 18.0 dB.
-    - [ ] Next: horn templates for cone-loaded mids.
+    - [x] Horn templates for cone-loaded mids (2026-12-13): `horn.mid_horn(kind, throat, f_low)`, two purposes.
+      Pattern horns (PA conical, OS 90°) sized by Keele's rule (mouth width = 25 300 / (angle f_low)) hold the angle
+      to the band edge; loading horns (exponential, tractrix) have the cut-off at 0.6 f_low and the mouth a
+      wavelength around at the cut-off. `band_fit` checks the right thing per kind; `pattern_frequency` (Keele) now
+      also in the dialog read-out. Horn dialog row "Mid horn [template] [f_low] Hz up" for cone drivers, f_low from
+      the driver's high-pass (`role.driver_highpass`), preview starting below the band. Checked on a 6.5" mid from
+      400 Hz (axisymmetric, infinite baffle): conical / OS -15 dB at 60° from 300 Hz (bare -0.2 dB), +10-13 dB on
+      axis; exponential / tractrix +11-15 dB at 400 Hz. Help in device:horn. Test `test_mid_horn_templates`.
+    - [ ] Next: P1 templates (bullet / Centauri / multi-ring plugs) and equal-path optimisation.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

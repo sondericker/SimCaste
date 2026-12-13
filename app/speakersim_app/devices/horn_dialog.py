@@ -43,12 +43,14 @@ def plane_horns(horn):
                               rim=horn.rim) for m in (w, h))
 
 
-def preview(horn, geom, a, bare=None):
+def preview(horn, geom, a, bare=None, f_min=None):
     """(freqs, H_bare, H_horn): far field at 1 m and PREVIEW_ANGLES on an infinite baffle. A cone driver is driven
     per unit force on the voice coil in its mass-controlled band, flexing as in the 3D run; a flat exit per unit
     acceleration (flat in the piston band, as a mass-controlled diaphragm). bare: H_bare from an earlier call (only the horn changes between previews)."""
     from speakersim.fem import axisym
     F = PREVIEW_F[PREVIEW_F <= CONE_TOP * 1.001] if geom is not None else PREVIEW_F
+    if f_min is not None and f_min < F[0]:     # a mid horn: start below the band's lower edge
+        F = np.geomspace(f_min, F[-1], int(round(len(F) * np.log(F[-1] / f_min) / np.log(F[-1] / F[0]))))
     if geom is not None:
         from speakersim.geometry.cone import flex_mass_factor
         drive = 2j * np.pi * F[:, None] * flex_mass_factor(geom.flex_record(), F)[:, None]
@@ -88,15 +90,16 @@ def readout_text(horn, units: str) -> str:
     fc = horn.cutoff()
     if fc > 0:
         lines.append(f"<b>Cut-off:</b> {k(fc)}: below it the horn stops loading the driver.")
-    lines.append(f"<b>Mouth:</b> takes control of the directivity from about {k(horn.mouth_frequency())} up; "
-                 "below that the sound spreads as from the bare driver.")
+    lines.append(f"<b>Mouth:</b> holds about {horn.coverage():.0f}° from about {k(hornmod.pattern_frequency(horn))} up "
+                 f"(Keele's rule) and starts to narrow the beam from about {k(horn.mouth_frequency())}; lower down "
+                 "the sound spreads as from the bare driver.")
     return "<br>".join(lines)
 
 
 class HornDialog(QDialog):
     """Edit (or add) the horn of one placed driver. result_record(): the horn record, or None = no horn."""
 
-    def __init__(self, drv, inst, units: str, parent=None):
+    def __init__(self, drv, inst, units: str, parent=None, f_low: float = None):
         super().__init__(parent)
         self.setWindowTitle(f"Horn · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -187,6 +190,21 @@ class HornDialog(QDialog):
         self.by = QLabel("×")
         row.addWidget(auto, 1); row.addWidget(self.coverage); row.addWidget(self.by); row.addWidget(self.coverage_v)
         lv.addLayout(row)
+        # cone-loaded mid horns: a template sized for the band's lower edge
+        self.mid_row = QWidget(); mr = QHBoxLayout(self.mid_row); mr.setContentsMargins(0, 0, 0, 0)
+        mid_btn = QPushButton("Mid horn")
+        mid_btn.setToolTip("A horn for this cone, sized for the band")
+        mid_btn.clicked.connect(self._mid)
+        self.mid_kind = QComboBox()
+        for k, t in hornmod.MID_TEMPLATES.items():
+            self.mid_kind.addItem(t, k)
+        self.f_low = QDoubleSpinBox(); self.f_low.setRange(80, 5000); self.f_low.setDecimals(0)
+        self.f_low.setSuffix(" Hz up"); self.f_low.setValue(round(f_low) if f_low else 300)
+        self.f_low.setKeyboardTracking(False)
+        self.f_low.setToolTip("Lowest frequency the horn has to cover")
+        mr.addWidget(mid_btn); mr.addWidget(self.mid_kind, 1); mr.addWidget(self.f_low)
+        lv.addWidget(self.mid_row)
+        self.mid_row.setVisible(self.geom is not None)
         self.fit = QLabel(""); self.fit.setWordWrap(True)
         lv.addWidget(self.fit)
         self.readout = QLabel(""); self.readout.setWordWrap(True); self.readout.setTextFormat(Qt.RichText)
@@ -213,8 +231,10 @@ class HornDialog(QDialog):
         self.run_btn.setToolTip("Bare vs with the horn, flat baffle")
         self.run_btn.clicked.connect(self._run_preview)
         self.status = QLabel(""); self.status.setObjectName("dim")
-        row.addWidget(self.run_btn); row.addWidget(self.status, 1)
+        row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
+        self.status.setWordWrap(True)
+        rv.addWidget(self.status)
         self.graph = plotkit.freq_plot("Bare driver vs with the horn (1 m, flat baffle)", "Level", "dB")
         self.graph.setMinimumHeight(220)
         rv.addWidget(self.graph, 3)
@@ -234,12 +254,12 @@ class HornDialog(QDialog):
         self.shape.currentIndexChanged.connect(self._shape_changed)
         self.turn.currentIndexChanged.connect(self._edited)
         for w in (self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w, self.mouth_h,
-                  self.square, self.cells_w, self.cells_h, self.vane, self.vane_start):
+                  self.square, self.cells_w, self.cells_h, self.vane, self.vane_start, self.f_low):
             w.valueChanged.connect(self._edited)
         from ..explain import tag
         for w in (intro, self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round,
                   self.mouth_w, self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane,
-                  self.vane_start, self.run_btn, self.graph):
+                  self.vane_start, self.run_btn, self.graph, self.mid_kind, self.f_low):
             tag(w, "device:horn")
         self.resize(1080, 720)
         theme.keep_on_screen(self)
@@ -311,6 +331,11 @@ class HornDialog(QDialog):
         else:
             self._load(hornmod.starting_horn(self.a, float(self.coverage.value())))
 
+    def _mid(self):
+        h = hornmod.mid_horn(self.mid_kind.currentData(), self.a, float(self.f_low.value()))
+        self.shape.blockSignals(True); self.shape.setCurrentIndex(0); self.shape.blockSignals(False)
+        self._load(h)
+
     def _shape_changed(self, *_):
         """Switching shape starts from a matching waveguide of the other kind (same coverage angles)."""
         self._auto()
@@ -333,11 +358,15 @@ class HornDialog(QDialog):
             self.length.blockSignals(True); self.length.setValue(h.depth / self._scale)
             self.length.blockSignals(False)
         probs = h.fit(self.a)
+        if self.geom is not None:          # a cone driver: is the horn big enough for the band?
+            probs += hornmod.band_fit(h, float(self.f_low.value()))
         if probs:
             self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in probs))
             self.fit.setStyleSheet(f"color:{t.warn}")
         else:
-            self.fit.setText("✓ The throat matches the driver.")
+            self.fit.setText("✓ The throat matches the driver" + (
+                f" and the horn covers the band from {self.f_low.value():.0f} Hz." if self.geom is not None
+                and not hornmod.is_rect(h) else "."))
             self.fit.setStyleSheet(f"color:{t.ok}")
         self.readout.setText(readout_text(h, self.units))
         self._draw_section()
@@ -411,10 +440,14 @@ class HornDialog(QDialog):
         if self._job is not None:
             return
         self.run_btn.setEnabled(False)
+        f_min = min(300.0, 0.5 * float(self.f_low.value())) if self.geom is not None else None
+        if getattr(self, "_bare_fmin", None) != f_min:
+            self._bare = None
+        self._bare_fmin = f_min
         what = "the horn" if self._bare is not None else "the bare driver and with the horn"
         top = "10" if self.geom is not None else "20"
-        self.status.setText(f"Solving… ({what}, 300 Hz to {top} kHz)")
-        self._job = self._pool.submit(preview, self.horn, self.geom, self.a, self._bare)
+        self.status.setText(f"Solving… ({what}, {f_min or 300:.0f} Hz to {top} kHz)")
+        self._job = self._pool.submit(preview, self.horn, self.geom, self.a, self._bare, f_min)
         self._poll = QTimer(self); self._poll.timeout.connect(self._check); self._poll.start(150)
 
     def _check(self):
@@ -432,7 +465,7 @@ class HornDialog(QDialog):
         pi = self.graph.getPlotItem()
         pi.clear()
         ref = np.abs(hb[0, 0])
-        db = lambda x: 20 * np.log10(np.abs(x) / ref)            # noqa: E731 - dB re the bare driver at 300 Hz
+        db = lambda x: 20 * np.log10(np.abs(x) / ref)            # noqa: E731 - dB re the bare driver at the bottom
         t = theme.current()
         rect = hh.ndim == 3
         if rect:

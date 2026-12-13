@@ -101,6 +101,20 @@ def filter_edges(project) -> tuple:
     return low, high
 
 
+def driver_highpass(project, inst):
+    """The high-pass (Hz) feeding one driver: its crossover channel's, else its own drive filter, else the speaker's
+    low band edge; None when nothing high-passes it."""
+    xo = project.crossover or {}
+    if xo.get("enabled") and xo.get("channels"):
+        for ch in xo["channels"]:
+            if inst.id in (ch.get("drivers") or []):
+                hp = _passive_edges(ch, xo)[0] if xo.get("type") == "passive" else _fc(ch.get("hp"))
+                if hp:
+                    return hp
+    hp = _fc(getattr(inst.drive, "hp", None))
+    return hp or passband(project)[0]
+
+
 def passband(project) -> tuple:
     """(low, high) band edges in Hz: the user's setting where given, else the filters; None = open."""
     lo_f, hi_f = filter_edges(project)
