@@ -137,6 +137,11 @@ def test_tweeter_waveguide_in_the_wizard():
     room = dict((k_, r) for k_, r, _ in info["layout_items"])["T1"]
     from speakersim.geometry import horn as hm
     assert room == pytest.approx(hm.outer_radius(hm.from_record(c.tweeter_horn)))
+    # the waveguide's delay: a notch in the sum is flagged, with the polarity that helps when it does
+    c.tweeter_level_db = wd.match_tweeter_level(c, drv, t)
+    pr = wd.predict(c, drv, tw=t)
+    msgs = [m for _l, m in wd.checks(c, drv, pr, tw=t) if "dips" in m]
+    assert (wd.crossover_dip(c, pr) > 6.0) == bool(msgs)
     # edit merge: a hand-edited horn survives an unrelated edit, the wizard's own change replaces it
     p = _project(n=1)
     p.enclosure.wizard_choice = wd.choice_to_dict(c)

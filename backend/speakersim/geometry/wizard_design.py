@@ -331,6 +331,17 @@ def match_tweeter_level(c: Choice, drv: Driver, tw: Driver, inner_w=None, info=N
     return float(np.clip(np.round(d * 2) / 2, -20, 6)) + 0.0   # + 0.0: no "-0.0"
 
 
+def crossover_dip(c: Choice, pred: dict) -> float:
+    """How far (dB) the 2-way sum falls below the power sum of its two parts around the crossover (an octave
+    either side): 0 when they add in step, large at a cancellation notch."""
+    f = pred["f"]
+    band = (f > c.xo_freq / 2) & (f < c.xo_freq * 2)
+    if not band.any() or "spl_woofer" not in pred:
+        return 0.0
+    ps = 10 * np.log10(10 ** (pred["spl_woofer"][band] / 10) + 10 ** (pred["spl_tweeter"][band] / 10))
+    return float(max(0.0, np.max(ps - pred["spl"][band])))
+
+
 def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Driver | None = None) -> list:
     """[(level, message)] with level in ok | warn | error."""
     out = []
@@ -354,6 +365,27 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
                                 f"sound narrows (beams) before the tweeter takes over."))
         out.append(("ok", f"2-way: {XO_NAMES.get(c.xo_type, c.xo_type)} at {c.xo_freq:.0f} Hz; tweeter level "
                           f"{c.tweeter_level_db:+.1f} dB."))
+        if c.tweeter_horn:
+            from . import horn as hm
+            h = hm.from_record(c.tweeter_horn)
+            fm = max(h.mouth_frequency()) if hm.is_rect(h) else h.mouth_frequency()
+            if c.xo_freq < 1.5 * fm:
+                out.append(("warn", f"The tweeter's waveguide takes hold from about {fm:.0f} Hz (its gain climbs "
+                                    f"steeply there): cross over above about {1.5 * fm:.0f} Hz for an even handover."))
+        dip = crossover_dip(c, pred)
+        if dip > 6.0:
+            import copy
+            c2 = copy.copy(c)
+            c2.tweeter_polarity = -c.tweeter_polarity
+            alt = crossover_dip(c2, predict(c2, drv, info=info, tw=tw))
+            why = (" (the waveguide's gain rises steeply here, which turns the tweeter's phase)" if c.tweeter_horn
+                   else "")
+            if alt < dip - 3.0:
+                out.append(("warn", f"The sum dips {dip:.0f} dB at the crossover{why}: inverting the tweeter's "
+                                    f"polarity brings that to {alt:.0f} dB."))
+            else:
+                out.append(("warn", f"The sum dips {dip:.0f} dB at the crossover{why}: the two drivers are out of "
+                                    "step there; try another crossover frequency or filter."))
     f = pred["f"]
     if pred["f3"]:
         out.append(("ok", f"Bass extends to about {pred['f3']:.0f} Hz (−3 dB)."))
@@ -452,12 +484,12 @@ def _tweeter_room(c: Choice, tw: Driver) -> float:
 
 
 _GAIN_CACHE: dict = {}
-GAIN_F = np.geomspace(300.0, 20000.0, 33)
+GAIN_F = np.geomspace(300.0, 20000.0, 73)        # 1/12 octave: the gain turns sharply where the mouth takes over
 
 
 def horn_gain(rec: dict, a: float, f) -> np.ndarray:
     """On-axis gain (complex ratio, with / without) of a waveguide on a flat exit of radius a, on an infinite
-    baffle, from the axisymmetric solver (cached per horn; ~2 s the first time). A rectangular waveguide: the
+    baffle, from the axisymmetric solver (cached per horn; ~3 s the first time). A rectangular waveguide: the
     geometric mean of its two planes solved as round waveguides (approximate). 1 below 300 Hz (no effect there)."""
     import json
     from . import horn as hm

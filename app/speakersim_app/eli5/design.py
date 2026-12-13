@@ -600,8 +600,9 @@ solvers would not see the horn).
 **In the design wizard** a 2-way (sealed or ported box with a tweeter) has **Tweeter waveguide** on the Tune step:
 none, a round 90° waveguide or a rectangular 90° × 50° one, sized for the tweeter. The prediction then includes the
 waveguide's real on-axis effect (solved once, about 2 s) and the tweeter is levelled again, since a waveguide often
-adds 6 to 10 dB around the crossover. It also delays the tweeter a little (the sound travels the waveguide's
-depth), which can leave a notch at the crossover: try **Invert tweeter polarity** and watch the sum. The baffle
+adds 6 to 10 dB above the frequency where its mouth takes hold. Just below that its gain climbs steeply, and that
+turns the tweeter's phase: a crossover there can leave a deep notch in the sum. The checks say so; cross over
+higher (about 1.5 times that frequency) or try **Invert tweeter polarity** and watch the sum. The baffle
 layout makes room for the waveguide. A waveguide you edit from the tweeter's properties stays when you edit the
 design again (it shows as "your own").
 

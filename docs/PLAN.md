@@ -348,8 +348,10 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       wizard's own setting changes. Fixed on the way: the 2D horn model's dipped throat left a micrometre sliver of
       baffle beside a flat exit (curved mesh failed at some sizes): the throat wall now rises straight to the baffle;
       plus a finer-mesh retry if a curved element still fails. Tests `test_design_edit.py` (engine + GUI).
-    - [ ] Next: check on the delay notch (a crossover check could suggest polarity / delay); horn templates for
-      cone-loaded mids.
+    - [x] Crossover checks: `crossover_dip` (sum vs power sum, an octave each side) flags a notch and says whether
+      inverting the tweeter fixes it; with a waveguide, a crossover below 1.5 x its mouth frequency is flagged (the
+      gain climbs ~17 dB in half an octave there; gain grid now 1/12 octave, 73 points, 1.5-2 s per horn).
+    - [ ] Next: horn templates for cone-loaded mids.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own
