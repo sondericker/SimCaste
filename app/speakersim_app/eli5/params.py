@@ -64,7 +64,55 @@ The voice coil is a coil of wire around an iron pole piece, so it is also an ind
 For subwoofers used below 100-150 Hz, Le barely matters. For a woofer used up to 1-2 kHz, a high Le means the top end droops and the passive crossover needs compensation. Drivers with copper shorting rings or caps in the motor have low and stable Le, which also lowers distortion.
 
 ## Watch out for
-Real voice coils are not ideal inductors: their inductance falls with frequency (eddy currents in the iron). Simple Le models overestimate the high-frequency impedance. SimCaste uses Le for the bass range where it is accurate enough.
+Real voice coils are not ideal inductors: their inductance falls with frequency (eddy currents in the iron). With Le alone the impedance above about 1 kHz comes out too high, so the modelled response droops too early. Add [[param:L2_mH|L2]] and [[param:R2_ohm|R2]], best by [[param:vc_fit|fitting the coil to a measured impedance curve]].
+""")
+
+add("param:L2_mH", "The coil's second inductance: with R2, makes the inductance fall with frequency like a real coil.", """
+## What it is
+A real voice coil sits in an iron motor. At high frequencies eddy currents in the iron push the coil's magnetic field out, so its inductance falls as frequency rises. A single inductance [[param:Le_mH|Le]] can't show that. The semi-inductance model adds a branch in series: L2 in parallel with a resistor [[param:R2_ohm|R2]]. At low frequencies L2 adds to Le; at high frequencies R2 shorts it out and only Le is left.
+
+## How it shows up
+- The impedance curve above 1 kHz rises more slowly, as a measured one does.
+- More current flows at high frequencies than with Le alone, so the modelled response of a woofer or mid holds up several dB higher at 3-5 kHz.
+
+## Typical values
+Datasheets rarely give L2. Typical fits: L2 from about the same as Le up to a few times it.
+
+## Where to get it
+Use [[param:vc_fit|Fit the coil to a ZMA]] in the driver library: it fits Le, L2 and R2 to the driver's measured impedance curve. Leave L2 and R2 empty to use Le alone.
+""")
+
+add("param:R2_ohm", "The coil's loss resistance: sets the frequency where L2 fades out.", """
+## What it is
+R2 is the resistor in parallel with [[param:L2_mH|L2]] in the semi-inductance voice-coil model. It stands for the eddy-current losses in the motor's iron. The branch L2 ∥ R2 acts like an inductance below the frequency R2 / (2π L2) and like a resistance above it.
+
+## How it shows up
+- A low R2 makes L2 fade out early: the impedance rises slowly.
+- A high R2 keeps L2 working to higher frequencies: the impedance rises more like a plain inductor.
+- R2 also adds a little to the resistance the amplifier sees at high frequencies.
+
+## Typical values
+From a few ohms to a few tens of ohms in fitted models of woofers and mids.
+
+## Where to get it
+Like L2, R2 is rarely on a datasheet. Fit both with [[param:vc_fit|Fit the coil to a ZMA]]. Leave both empty to use Le alone; SimCaste uses the L2/R2 branch only when both are given.
+""")
+
+add("param:vc_fit", "Le, L2 and R2 fitted to a measured impedance curve (ZMA), marked as fitted in the library.", """
+## What it is
+A datasheet gives one inductance [[param:Le_mH|Le]], usually measured at 1 kHz. A real coil's inductance falls with frequency, so with Le alone the modelled impedance above about 1 kHz is too high, the current too low, and the response droops several dB too early. The fit finds the Le, [[param:L2_mH|L2]] and [[param:R2_ohm|R2]] that make the model's impedance follow a measured curve.
+
+## How to use it
+1. Get the driver's impedance curve as a ZMA file (lines of Hz, ohms, phase). Makers and sellers often publish them with the FRD files; measurement tools export them too.
+2. In the driver library, choose **Fit the coil to a ZMA…** and open the file.
+3. The fit looks at the band from well above the resonance to 20 kHz. The graph shows the curve, the current coil and the fitted coil; the error is the RMS difference over the band.
+4. **Use the fit** keeps it. For a built-in driver it is stored as your own version of it.
+
+## What is kept
+The fitted values are marked as fitted, with the curve's name and the error; the datasheet's values are kept too, so **Back to the datasheet coil** takes the fit off. Editing the coil values by hand makes them your own values instead.
+
+## Watch out for
+Fit only a curve of this driver, measured in free air or on a baffle. The other T/S parameters stay as they are; if the resonance peak doesn't match, check them first.
 """)
 
 add("param:Qms", "How lightly the suspension damps itself. 2-10 typical; higher = less mechanical loss, bouncier cone.", """

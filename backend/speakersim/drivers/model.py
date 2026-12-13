@@ -67,6 +67,8 @@ class Driver:
     chamber_exit_radius: Optional[float] = None  # m, a central exit's radius (adds the chamber's radial-flow mass)
     # datasheet plane-wave-tube response {"f": [Hz], "db": [dB SPL], "watts": input power into the nominal impedance}
     pwt_curve: Optional[dict] = None
+    # Le/L2/R2 fitted to a measured impedance curve (drivers/vc_fit.py): {curve, band_Hz, rms_pct, datasheet}
+    vc_fit: Optional[dict] = None
     # --- Cone shape (optional): JSON record of geometry.cone.ConeShape in mm, with its own "source"
     # (measured / datasheet / estimated). Used by the real-cone geometry (MeshSettings.cone_model).
     cone: Optional[dict] = None

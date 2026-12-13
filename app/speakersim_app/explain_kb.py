@@ -101,6 +101,18 @@ _t("param:plug_length_mm", "Plug channel length", "How far sound travels through
    "The channels' air shapes the top of the response.", "5-15 mm.")
 _t("param:chamber_exit_radius_mm", "Central exit radius",
    "For a phase plug with one hole in the middle: that hole's radius.", "Leave empty for ring slots.", "")
+_t("param:L2_mH", "L2: the coil's second inductance",
+   "Part of a better voice-coil model: an inductance that fades out at high frequencies, set together with R2.",
+   "With L2 and R2 the impedance and the response above 1 kHz follow a real driver much more closely.",
+   "Rarely on datasheets: fit it to a ZMA file.")
+_t("param:R2_ohm", "R2: the coil's loss resistance",
+   "Sets where L2 fades out: the losses of eddy currents in the motor's iron.",
+   "Together with L2 it makes the inductance fall with frequency, as in a real voice coil.",
+   "A few ohms to tens of ohms; fit it to a ZMA file.")
+_t("param:vc_fit", "Voice coil fitted to an impedance curve",
+   "Le, L2 and R2 fitted to the driver's measured impedance (a ZMA file), instead of the datasheet's single Le.",
+   "The datasheet Le alone makes the response droop too early above about 1 kHz.",
+   "Fitted values are marked as fitted; the datasheet values are kept.")
 _t("param:pwt_curve", "Plane-wave-tube curve",
    "The compression driver's measured response into a plane-wave tube, loaded from an FRD file.",
    "The simulation then uses the measured response instead of a generic one.", "")

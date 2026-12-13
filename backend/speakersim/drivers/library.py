@@ -6,7 +6,8 @@ JSON records use datasheet units so they are easy to read and edit by hand:
     nominal_diameter_mm, cutout_diameter_mm, mounting_depth_mm,
     displacement_volume_L, power_aes_W, sensitivity_dB,
     throat_diameter_mm, pwt_sensitivity_dB, f_low_Hz, f_high_Hz, front_chamber_cm3, rear_chamber_cm3,
-    pwt_curve ({"f": [Hz], "db": [dB SPL], "watts": W into the nominal impedance}: a datasheet plane-wave-tube curve)
+    pwt_curve ({"f": [Hz], "db": [dB SPL], "watts": W into the nominal impedance}: a datasheet plane-wave-tube curve),
+    vc_fit (Le/L2/R2 fitted to an impedance curve: the curve's name, the error and the datasheet values; see vc_fit.py)
 """
 from __future__ import annotations
 
@@ -52,8 +53,9 @@ UNIT_MAP = {
     "plug_length_mm": ("plug_length", 1e-3),
     "chamber_exit_radius_mm": ("chamber_exit_radius", 1e-3),
 }
-PLAIN = ("id", "manufacturer", "model", "kind", "source", "verified", "generic", "notes", "cone", "pwt_curve")
-OPTIONAL_PLAIN = ("cone", "pwt_curve")          # left out of a record when not set
+PLAIN = ("id", "manufacturer", "model", "kind", "source", "verified", "generic", "notes", "cone", "pwt_curve",
+         "vc_fit")
+OPTIONAL_PLAIN = ("cone", "pwt_curve", "vc_fit")          # left out of a record when not set
 
 BUILTIN_PATH = Path(__file__).with_name("data") / "builtin_drivers.json"
 

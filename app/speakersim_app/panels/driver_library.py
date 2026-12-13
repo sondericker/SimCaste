@@ -24,7 +24,8 @@ from .. import theme
 GROUPS = [
     ("Identity", [("manufacturer", "Manufacturer", None), ("model", "Model", None), ("id", "Library id", None),
                   ("kind", "Type", None)]),
-    ("Thiele-Small", [("Fs_Hz", "Fs", "Hz"), ("Re_ohm", "Re", "Ω"), ("Le_mH", "Le", "mH"), ("Qms", "Qms", ""),
+    ("Thiele-Small", [("Fs_Hz", "Fs", "Hz"), ("Re_ohm", "Re", "Ω"), ("Le_mH", "Le", "mH"), ("L2_mH", "L2", "mH"),
+                      ("R2_ohm", "R2", "Ω"), ("Qms", "Qms", ""),
                       ("Qes", "Qes", ""), ("Qts", "Qts", ""), ("Vas_L", "Vas", "L"), ("Sd_cm2", "Sd", "cm²"),
                       ("Mms_g", "Mms", "g"), ("Cms_mm_per_N", "Cms", "mm/N"), ("Bl_Tm", "BL", "T·m"),
                       ("Rms_kg_s", "Rms", "kg/s"), ("nominal_impedance_ohm", "Nominal Z", "Ω")]),
@@ -150,6 +151,17 @@ class DriverLibraryDialog(QDialog):
         tag(self.b_pwt, "param:pwt_curve"); tag(self.b_pwt_clear, "param:pwt_curve")
         grid.addWidget(self.pwt_box, 4, 0, 1, 2)
         self._pwt = None
+        # cone drivers and domes: the voice coil fitted to a measured impedance curve
+        vrow = QHBoxLayout()
+        self.b_vc = QPushButton("Fit the coil to a ZMA…"); self.b_vc.setAutoDefault(False)
+        self.b_vc.setToolTip("Fit Le, L2 and R2 to a measured impedance curve")
+        self.b_vc.clicked.connect(self._fit_vc)
+        self.vc_note = QLabel(""); self.vc_note.setObjectName("dim"); self.vc_note.setWordWrap(True)
+        vrow.addWidget(self.b_vc); vrow.addWidget(self.vc_note, 1)
+        self.vc_box = QWidget(); self.vc_box.setLayout(vrow)
+        tag(self.b_vc, "param:vc_fit"); tag(self.vc_note, "param:vc_fit")
+        grid.addWidget(self.vc_box, 5, 0, 1, 2)
+        self._vcfit = None
         cbox = QGroupBox("Cone shape (for real cones and phase plugs)"); cf = QFormLayout(cbox)
         self.cone_fields = {}
         for key, label, unit, _k in CONE_FIELDS:
@@ -320,6 +332,8 @@ class DriverLibraryDialog(QDialog):
         self._pwt = rec.get("pwt_curve")
         self.b_pwt.setEnabled(not read_only)
         self._pwt_shown()
+        self._vcfit = rec.get("vc_fit")
+        self._vc_shown()
         self.title.setText(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip() or "New driver")
         t = theme.current()
         self.badge.setText(("Built-in (read-only): duplicate it to make changes." if read_only else "Your driver: editable.")
@@ -372,6 +386,11 @@ class DriverLibraryDialog(QDialog):
             rec["cone"] = cone
         if self._pwt and rec.get("kind") == "compression":
             rec["pwt_curve"] = self._pwt
+        if self._vcfit:
+            rec["vc_fit"] = self._vcfit
+            from speakersim.drivers import vc_fit as vf
+            if not vf.still_fitted(rec):           # the coil values were edited by hand: no longer the fit
+                rec.pop("vc_fit")
         if self.source.text().strip():
             rec["source"] = self.source.text().strip()
         if self.notes.text().strip():
@@ -398,6 +417,8 @@ class DriverLibraryDialog(QDialog):
             return None
         self.b_use.setEnabled(True)
         self.pwt_box.setVisible(d.kind == "compression")
+        self.vc_box.setVisible(d.kind != "compression")
+        self._vc_shown(rec.get("vc_fit"))
         if d.kind == "compression":
             from speakersim.drivers import compression as cdm
             txt = f"Throat {d.throat_diameter * 1e3:.1f} mm"
@@ -448,6 +469,51 @@ class DriverLibraryDialog(QDialog):
         else:
             self.pwt_note.setText("No PWT curve (an FRD file of the datasheet's plane-wave-tube response).")
         self.b_pwt_clear.setEnabled(bool(c) and not self.read_only)
+
+    def _vc_shown(self, vc="keep"):
+        from speakersim.drivers import vc_fit as vf
+        vc = self._vcfit if vc == "keep" else vc
+        if vc:
+            self.vc_note.setText(vf.describe(vc))
+        elif self._vcfit:
+            self.vc_note.setText("Coil values edited by hand: no longer the fit (save to keep them as your own).")
+        else:
+            self.vc_note.setText("Coil from the datasheet. Fit it to a measured impedance curve for accurate "
+                                 "response above 1 kHz.")
+
+    def _fit_vc(self):
+        from speakersim.drivers import vc_fit as vf
+        from .vc_fit_dialog import VcFitDialog
+        try:
+            rec = self._record_from_form()
+            drv = record_to_driver(rec).complete()
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Fit the voice coil", f"Complete the driver's data first: {e}")
+            return
+        dlg = VcFitDialog(drv, fitted=bool(rec.get("vc_fit")), parent=self)
+        if not dlg.exec():
+            return
+        if self.read_only:
+            # a built-in driver: the fitted copy is stored as your own version of it (same id, marked "mine")
+            base = {k: v for k, v in (self.current or {}).items() if k != "builtin"}
+            new = vf.revert(base) if dlg.reset else vf.apply(base, dlg.result, dlg.curve_name())
+            if dlg.reset and not base.get("vc_fit"):
+                return
+            try:
+                self.lib.add(new)
+            except Exception as e:  # noqa: BLE001
+                QMessageBox.warning(self, "Fit the voice coil", str(e))
+                return
+            self._fill(select_id=new["id"])
+            self._select()
+            return
+        new = vf.revert(rec) if dlg.reset else vf.apply(rec, dlg.result, dlg.curve_name())
+        for k in vf.KEYS:
+            v = new.get(k)
+            self.fields[k].setText("" if v is None else f"{v:g}")
+        self._vcfit = new.get("vc_fit")
+        self._vc_shown()
+        self._changed()
 
     def _load_pwt(self):
         from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
