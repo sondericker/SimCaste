@@ -186,3 +186,103 @@ def occ_solid(plug: PhasePlug, geom, front_center, axis):
     for f in s.faces:
         f.name = "wall"
     return _place(s, occ, np.asarray(front_center, float), np.asarray(axis, float))
+
+
+# -------------------------------------------------------------------- design read-outs
+C_AIR = 343.0
+
+
+def _front_air(geom, plug, cells: int = 160):
+    """The air in front of the cone at rest, in the (r, z) section up to the mouth plane (the highest point of the
+    front profile), on a square grid. Returns (r, z, air mask [nz, nr], h, z_front(r))."""
+    pts = np.array([q for _n, seg in geom.segments(n_cone=61, n_roll=31, n_cap=31) for q in seg])
+    h = geom.r_sur / cells
+    r = (np.arange(int(np.ceil(geom.r_sur / h))) + 0.5) * h
+    zf = np.interp(r, pts[:, 0], pts[:, 1])
+    z_lo, z_m = float(pts[:, 1].min()), float(pts[:, 1].max())
+    nz = max(2, int(np.ceil((z_m - z_lo) / h)))
+    z = z_m - (np.arange(nz)[::-1] + 0.5) * (z_m - z_lo) / nz
+    R, Z = np.meshgrid(r, z)
+    air = Z > zf[None, :]
+    if plug is not None:
+        s = Z - plug.base_z(geom)
+        air &= ~((s >= 0) & (s <= plug.length) & (R <= plug.radius_at(s)))
+    return r, z, air, h, zf
+
+
+def _path_spread(geom, plug) -> float:
+    """Spread (max - min, m) of the shortest air paths from the moving surface to the mouth plane, around the plug:
+    a 16-neighbour Dijkstra on the section grid (paths in the meridional plane; < 1 % from the exact length)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    r, z, air, h, zf = _front_air(geom, plug)
+    nz, nr = air.shape
+    idx = -np.ones(air.shape, int)
+    idx[air] = np.arange(int(air.sum()))
+    rows, cols, wts = [], [], []
+    moves = [(0, 1, ()), (1, 0, ()), (1, 1, ((0, 1), (1, 0))), (1, -1, ((0, -1), (1, 0))),
+             (1, 2, ((0, 1), (1, 1))), (2, 1, ((1, 0), (1, 1))), (1, -2, ((0, -1), (1, -1))),
+             (2, -1, ((1, 0), (1, -1)))]
+    for di, dj, via in moves:
+        i0, i1 = 0, nz - di
+        j0, j1 = max(0, -dj), nr - max(0, dj)
+        ok = air[i0:i1, j0:j1] & air[i0 + di:i1 + di, j0 + dj:j1 + dj]
+        for vi, vj in via:
+            ok &= air[i0 + vi:i1 + vi, j0 + vj:j1 + vj]
+        a = idx[i0:i1, j0:j1][ok]
+        b = idx[i0 + di:i1 + di, j0 + dj:j1 + dj][ok]
+        rows.append(a); cols.append(b); wts.append(np.full(a.size, h * math.hypot(di, dj)))
+    n = int(air.sum())
+    G = coo_matrix((np.concatenate(wts), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n)).tocsr()
+    top = idx[-1][idx[-1] >= 0]
+    d = dijkstra(G, directed=False, indices=top, min_only=True)
+    # the lowest air cell of every column over the moving surface
+    w = geom.taper(r)
+    vals = []
+    for j in range(nr):
+        if w[j] < 0.05:
+            continue
+        col = np.nonzero(air[:, j])[0]
+        if not col.size:
+            continue
+        k = idx[col[0], j]
+        if np.isfinite(d[k]):
+            vals.append(d[k] + (z[col[0]] - zf[j]))
+    return float(max(vals) - min(vals)) if vals else 0.0
+
+
+def _air_volume(geom, plug) -> float:
+    r, z, air, h, _zf = _front_air(geom, plug)
+    dz = z[1] - z[0] if len(z) > 1 else h
+    return float((air * (2 * math.pi * r)[None, :]).sum() * h * dz)
+
+
+def readouts(geom, plug) -> dict:
+    """Design numbers for a plug on this cone, against the bare cone:
+    - volume_bare / volume: air in front of the cone at rest up to the mouth plane (m^3);
+    - path_bare / path: spread of the shortest paths from the moving surface to the mouth plane (m), and f_path_* =
+      c / (2 spread), around where those path differences start to cancel;
+    - chamber (front mount): the air under the plug's base over the cone: volume, exit ring area, compression
+      (moving area covered / exit area), low-pass corner c S / (2 pi V) and the first radial mode 2.405 c / (2 pi rb)
+      (pressure release at the rim); None for a pole mount."""
+    out = {"volume_bare": _air_volume(geom, None), "volume": _air_volume(geom, plug),
+           "path_bare": _path_spread(geom, None), "path": _path_spread(geom, plug), "chamber": None}
+    for k in ("bare", ""):
+        p = out["path_" + k if k else "path"]
+        out["f_path_" + k if k else "f_path"] = C_AIR / (2 * p) if p > 1e-6 else float("inf")
+    if plug.mount == "front":
+        rb = min(plug.base_radius, geom.r_sur)
+        z0 = plug.base_z(geom)
+        rr = np.linspace(0.0, rb, 201)
+        zf = np.array([geom.z_front(x) for x in rr])
+        hgt = np.clip(z0 - zf, 0.0, None)
+        V = float(np.trapezoid(2 * math.pi * rr * hgt, rr))
+        S = float(2 * math.pi * rb * hgt[-1])
+        covered = float(np.trapezoid(2 * math.pi * rr * geom.taper(rr), rr))
+        out["chamber"] = {
+            "volume": V, "exit_area": S, "covered": covered,
+            "compression": covered / S if S > 0 else float("inf"),
+            "f_lowpass": C_AIR * S / (2 * math.pi * V) if V > 0 else float("inf"),
+            "f_mode": 2.405 * C_AIR / (2 * math.pi * rb),
+        }
+    return out

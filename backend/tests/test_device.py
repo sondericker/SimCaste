@@ -144,6 +144,31 @@ def test_stl_route_with_a_plug():
     assert abs(out[True].volume) > abs(out[False].volume) + 0.5 * 1e-6
 
 
+def test_plug_readouts():
+    """Design read-outs: a pole plug fills the cavity without changing the straight paths of an open funnel; a
+    plug over a dome cap forms a chamber (exit ring, compression, low-pass, radial mode) and lengthens the paths
+    from the cap; the bare path spread is the depth from the cone's bottom to the mouth plane."""
+    for cap in ("none", "dome"):
+        sh = cone.estimate(0.0133)
+        sh = replace(sh, cap=cap)
+        g = cone.resolve(sh, 0.0133)
+        p = device.bullet_for(g, 0.004)
+        ro = device.readouts(g, p)
+        pts = np.array([q for _n, seg in g.segments() for q in seg])
+        depth = pts[:, 1].max() - g.z_inner
+        assert 0.0 < ro["volume"] < ro["volume_bare"]
+        assert ro["f_path_bare"] == pytest.approx(343.0 / (2 * ro["path_bare"]))
+        if cap == "none":
+            assert ro["chamber"] is None
+            assert ro["path"] == pytest.approx(ro["path_bare"], rel=0.01)
+            assert ro["path_bare"] == pytest.approx(depth, rel=0.05)
+        else:
+            ch = ro["chamber"]
+            assert ch["f_mode"] == pytest.approx(2.405 * 343.0 / (2 * np.pi * p.base_radius), rel=1e-6)
+            assert ch["exit_area"] > 0 and ch["volume"] > 0 and 1e3 < ch["f_lowpass"] < 2e4
+            assert ro["path"] > ro["path_bare"]
+
+
 def test_plug_dialog_edits_and_returns_record():
     """The phase-plug designer: starts from a bullet that clears the cone, flags a plug that hits the cone, gives
     back the record (or None after Remove), and its preview function returns bare vs plug far fields."""
@@ -157,6 +182,7 @@ def test_plug_dialog_edits_and_returns_record():
     inst = DriverInstance(label="W", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1])
     dlg = PlugDialog(drv, inst, "mm")
     assert dlg.fit.text().startswith("✓")
+    assert "Chamber under the plug" in dlg.readout.text() and "filled" in dlg.readout.text()
     rec = dlg.result_record()
     assert rec["kind"] == "phase_plug" and rec["mount"] == "front"
     dlg.gap.setValue(0.0)                                      # touching the cap at rest: must warn

@@ -543,19 +543,29 @@ the cone adds a peak. A plug fills the middle of that cavity and changes the pat
 those dips. It mostly matters above about 2 kHz for a 6.5" driver and above about 1 kHz for a 10".
 
 ## How to use it
-Select a driver, scroll to **Loading device** in its properties and press **Design a phase plug…**. The designer:
+Select a driver, scroll to **Loading device** in its properties and press **Design / Edit the phase plug…**. The designer:
 - draws the plug in section over the real cone, with the cone at ±Xmax dotted, so you can see it clears;
 - warns when the plug would touch the cone, the pole or the frame;
+- gives the design numbers, bare vs with the plug, updated as you type:
+  - **air in front of the cone**, and how much of it the plug fills;
+  - **path differences to the front**: the spread of the shortest air paths from the cone to the front plane,
+    going round the plug, and where that spread reaches half a wavelength (where cancellation starts);
+  - for a plug in front of the dust cap, the **chamber under the plug**: its volume, the exit ring between the
+    plug's edge and the cone, the compression (cone area covered / exit area), the frequency above which the
+    chamber cuts the cap's output (c·S / 2πV) and its first resonance;
 - **Preview the response** solves the bare driver and the driver with the plug in a large flat baffle (about half a
   minute) and overlays them, on axis and 45° off axis.
 
-The full 3D run (and the transient solver) then uses the plug exactly as drawn. A plug turns on the real cone shape
+The full 3D run uses the plug exactly as drawn. Above the 3D range the transient solver takes over whatever
+solver you picked (the faster ones would not see the plug), with cubes small enough for the plug's narrowest gap. A plug turns on the real cone shape
 for that driver, because the cone's shape decides what the plug does.
 
 ## Watch out for
 - A driver without measured cone sizes in the library gets a shape estimated from Sd. The preview still shows the
   trend, but measure the real cone before building a plug.
-- The cone is simulated as rigid. Real cones also bend ("break up") at high frequencies, and a plug cannot fix that.
+- Cone flex is modelled from the cone's material and shape, not from a measurement. A plug cannot fix break-up.
+- A plug in front of a dust cap often makes the paths from the cap *longer* (the sound has to go round it): it
+  smooths the response by filling the cavity and shaping the exit, not by shortening every path.
 - A plug in front of the dust cap needs a support (a bridge or the frame); the simulation does not include it.
 """)
 related("device:phase_plug", "mesh:real_cones")

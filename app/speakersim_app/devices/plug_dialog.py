@@ -52,6 +52,39 @@ def preview(geom, plug, bare=None):
     return PREVIEW_F, bare, withp.H[:, :, 0] / jw
 
 
+def _khz(f):
+    return "above 20 kHz" if not np.isfinite(f) or f > 20000 else f"about {f / 1000:.1f} kHz"
+
+
+def readout_text(geom, plug, units: str) -> str:
+    """The plug's design numbers (devmod.readouts) as short lines in the user's units."""
+    try:
+        ro = devmod.readouts(geom, plug)
+    except Exception as e:                       # a read-out must never break editing
+        return f"(no read-outs: {e})"
+    s, lab, dec = LENGTH[units]
+    vs, vlab = (0.0254 ** 3, "in³") if units == "in" else (1e-6, "cm³")
+    L = lambda x: f"{x / s:.{dec + 1}f} {lab}"
+    V = lambda x: f"{x / vs:.1f} {vlab}"
+    fill = 1.0 - ro["volume"] / ro["volume_bare"] if ro["volume_bare"] > 0 else 0.0
+    lines = [f"<b>Air in front of the cone:</b> {V(ro['volume_bare'])} bare, {V(ro['volume'])} with the plug "
+             f"({fill * 100:.0f} % filled)."]
+    dp = ro["path"] - ro["path_bare"]
+    trend = ("shorter" if dp < -0.0005 else "longer" if dp > 0.0005 else "unchanged")
+    lines.append(f"<b>Path differences to the front:</b> {L(ro['path_bare'])} bare, {L(ro['path'])} with the plug "
+                 f"({trend}). They reach half a wavelength at {_khz(ro['f_path_bare'])} bare, "
+                 f"{_khz(ro['f_path'])} with the plug.")
+    ch = ro["chamber"]
+    if ch:
+        lines.append(f"<b>Chamber under the plug:</b> {V(ch['volume'])}, exit ring {ch['exit_area'] / s ** 2:.2f} "
+                     f"{lab}² ("
+                     + (f"compression {ch['compression']:.1f}:1" if ch["compression"] >= 1.05 else
+                        "no compression: the exit is as large as the area it covers")
+                     + f"). It cuts the cap's output above "
+                     f"{_khz(ch['f_lowpass'])}; first chamber resonance {_khz(ch['f_mode'])}.")
+    return "<br>".join(lines)
+
+
 class PlugDialog(QDialog):
     """Edit (or add) the phase plug of one placed driver. result_record(): the device record, or None = no plug."""
 
@@ -111,6 +144,8 @@ class PlugDialog(QDialog):
         lv.addWidget(auto)
         self.fit = QLabel(""); self.fit.setWordWrap(True)
         lv.addWidget(self.fit)
+        self.readout = QLabel(""); self.readout.setWordWrap(True); self.readout.setTextFormat(Qt.RichText)
+        lv.addWidget(self.readout)
         shape_note = conemod.ConeShape.from_record(drv.cone).source if drv.cone else "estimated"
         note = QLabel(("Cone sizes from the driver library (" + shape_note + ")." if drv.cone else
                        "This driver has no measured cone sizes, so its shape is estimated from Sd. Add the real "
@@ -198,6 +233,7 @@ class PlugDialog(QDialog):
         else:
             self.fit.setText("✓ Clear of the cone at ±Xmax.")
             self.fit.setStyleSheet(f"color:{t.ok}")
+        self.readout.setText(readout_text(self.geom, self.plug, self.units))
         self._draw_section()
         if self._job is None and self.graph.getPlotItem().listDataItems():
             self.graph.getPlotItem().clear()

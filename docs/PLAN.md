@@ -273,8 +273,14 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
     - [x] The plug drawn in the 3D view (revolved outline on the real cone).
     - [x] Help: `device:phase_plug` page (+ the missing title of `mesh:real_cones`), tagged on the controls.
     - [x] Test: `test_plug_dialog_edits_and_returns_record`.
-    - [ ] Still to do here: path-length / area / compression read-outs; preview under the measurement setup and
-      over a reference curve; a faster preview (cache the bare driver per cone; reuse meshes between bands).
+    - [x] Read-outs (`device.readouts`, live in the dialog): front air volume bare vs plug (% filled); spread of
+      the shortest air paths from the moving surface to the mouth plane around the plug (16-neighbour Dijkstra on
+      the r-z section, < 1 %) and its half-wave frequency; front mount: chamber under the plug (volume, exit
+      ring, compression, low-pass c S / 2 pi V, first radial mode 2.405 c / 2 pi rb). Test `test_plug_readouts`.
+    - [x] Engine rule shown on the Simulation page and in preflight (transient solver forced above the 3D range,
+      gap cubes, approximate-gap warning).
+    - [ ] Still to do here: preview under the measurement setup and over a reference curve; a faster preview
+      (cache the bare driver per cone; reuse meshes between bands).
   - 2D section with path-length, area-along-path, compression ratio, chamber volume / low-pass, mode nodes, gap vs
     Xmax collision warning. Axisymmetric A/B preview against the bare driver, under the measurement setup and over
     any reference curve.
