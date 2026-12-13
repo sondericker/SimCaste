@@ -594,12 +594,15 @@ solves the bare driver and the driver with the horn on a large flat baffle and o
 off axis. The 3D run then uses the horn as drawn; above the 3D range the transient solver takes over (the faster
 solvers would not see the horn).
 
+To build it, **Export build plans** ([[act:plans]]) adds the horn's section, a disc-stack cut list and a 1:1
+template, plus the profile as a CSV for a CNC lathe.
+
 ## Watch out for
 - A sharp mouth edge diffracts: a roundover or a flange smooths the response.
 - A throat narrower than the driver covers part of it; a much wider one leaves a step that reflects sound.
 - Round horns only for now; rectangular constant-directivity horns are planned.
 """)
-related("device:horn", "device:phase_plug")
+related("device:horn", "device:phase_plug", "act:plans")
 related("mesh:real_cones", "device:phase_plug")
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is

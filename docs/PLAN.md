@@ -317,7 +317,13 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
     - [x] 3D gate (slow `test_horn_3d_fem_and_transient_agree`): sealed SB17 box with / without a small OS
       waveguide, 3D FEM (OCC) vs transient (4 mm cubes): the horn's effect agrees within 0.5 dB 150-700 Hz
       (absolute levels: the known ~0.35 dB flat-disc cube offset); FEM 41 s, FDTD 7 s. Validations unchanged.
-    - [ ] Next: rectangular constant-directivity horns; horn plans (lathe / CNC template); horn in the wizard.
+    - [x] Horn plans (2026-12-13, `post/horn_plans.py`): every driver with a horn adds a dimensioned section +
+      profile table, a disc-stack cut list (rings from 3/4" / 18 mm board, hole at back and front face, how far
+      the front ring stands proud) and a 1:1 half-section template tiled over sheets (upright or sideways,
+      whichever needs fewer; scale bar, trim frames, labelled alignment crosses); the full profile at 1 mm as a
+      CSV next to the PDF. Imported-CAD projects with horns now get plans (horn pages only). Help on `act:plans`
+      and `device:horn`. Test `test_horn_plans`.
+    - [ ] Next: rectangular constant-directivity horns; horn in the wizard.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

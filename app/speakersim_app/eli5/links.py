@@ -335,8 +335,17 @@ The driver cut-out comes from the driver's datasheet when the library has it. If
 ## Units
 The plans use the units chosen in the status bar: inches to the nearest 1/16" (with millimetres in the cut list) on US Letter paper, or millimetres on A4.
 
+## Horns
+Every driver with a horn ([[device:horn]]) adds three things, for wizard boxes and imported CAD alike:
+- **Section**: the horn cut through its axis with the throat, mouth, outside diameter and depth, and a table of the inside diameter every few millimetres.
+- **Disc stack**: rings cut from boards (3/4" or 18 mm), glued from the baffle up. Each ring's hole is listed at its back face (small) and front face (large): cut the small hole, then shape the bevel to the line.
+- **Template 1:1**: the half section at true size, spread over as many sheets as it needs. Print at **100 %**, check the scale bar, trim the sheets on their frames and butt them together; the labelled crosses check the alignment. Use it to check a turned horn or to make a router or lathe gauge.
+
+The whole profile at 1 mm steps is saved as a CSV next to the PDF, for a CNC lathe or a revolve in CAD.
+
 ## Good to know
-Build plans are made for boxes from the **design wizard**. Imported CAD can't be split into boards automatically.
+Box plans are made for boxes from the **design wizard**. Imported CAD can't be split into boards automatically, so its plans hold only the horns.
 """)
-related("act:plans", "act:report", "act:wizard", "panel:driver_library", "param:cutout_diameter_mm", "view:units")
+related("act:plans", "act:report", "act:wizard", "device:horn", "panel:driver_library", "param:cutout_diameter_mm",
+        "view:units")
 img("act:plans")

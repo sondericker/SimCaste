@@ -513,11 +513,20 @@ KIND_TITLE = {"sealed": "Sealed box", "ported": "Ported box (bass reflex)", "tl"
               "bandpass4": "4th-order bandpass", "paraflex": "Para-flex (two quarter-wave lines)"}
 
 
-def plans_available(doc) -> tuple[bool, str]:
+def _is_wizard(doc) -> bool:
     enc = doc.project.enclosure
-    if enc.kind != "wizard" or not enc.params:
-        return False, ("Build plans can be made for boxes designed with the design wizard. This project uses "
-                       "imported CAD, whose panels SimCaste cannot split into boards automatically.")
+    return enc.kind == "wizard" and bool(enc.params)
+
+
+def _has_horn(doc) -> bool:
+    return any(getattr(d, "horn", None) for d in doc.project.drivers)
+
+
+def plans_available(doc) -> tuple[bool, str]:
+    if not _is_wizard(doc) and not _has_horn(doc):
+        return False, ("Build plans can be made for boxes designed with the design wizard (and for horns on any "
+                       "driver). This project uses imported CAD, whose panels SimCaste cannot split into boards "
+                       "automatically.")
     return True, ""
 
 
@@ -557,9 +566,22 @@ def write_plans(doc, path, units: str | None = None, lib=None, png_dir=None) -> 
     import matplotlib as mpl
     mpl.rcParams["axes.grid"] = False
     units = units or getattr(doc.project, "units", "mm") or "mm"
-    cl = build_cutlist_for(doc, lib)
     size = (11.0, 8.5) if units == "in" else (11.69, 8.27)   # US Letter or A4, landscape
     project = doc.project.name or "SimCaste design"
+    from .horn_plans import horn_pages, project_horns
+    horns = project_horns(doc, lib)
+    if not _is_wizard(doc):                                   # imported CAD with horns: just the horns
+        with PdfPages(path) as raw:
+            pdf = _Pages(raw, png_dir)
+            page = 1
+            for name, h in horns:
+                page = horn_pages(pdf, size, project, h, name, units, page)
+            meta = raw.infodict()
+            meta["Title"] = f"{project}: horn plans"
+            meta["Author"] = "SimCaste by Subcaste Sound"
+        _write_csvs(path, horns, units)
+        return str(path)
+    cl = build_cutlist_for(doc, lib)
     t = cl.wall
     notes = [f"Butt joints: the SIDES (C) are full height and depth; TOP and BOTTOM fit between the sides; FRONT and "
              f"BACK fit between the sides and between top and bottom. All boards {fmt_len(t, units)} thick.",
@@ -581,7 +603,19 @@ def write_plans(doc, path, units: str | None = None, lib=None, png_dir=None) -> 
         for letter, g, qty, name in cl.groups:
             _panel_page(pdf, size, project, cl, units, page, letter, g, qty, name)
             page += 1
+        for name, h in horns:
+            page = horn_pages(pdf, size, project, h, name, units, page)
         meta = raw.infodict()
         meta["Title"] = f"{project}: build plans"
         meta["Author"] = "SimCaste by Subcaste Sound"
+    _write_csvs(path, horns, units)
     return str(path)
+
+
+def _write_csvs(path, horns, units):
+    """Each horn's full profile as a CSV next to the PDF ("<pdf name> horn 1.csv")."""
+    from pathlib import Path
+    from .horn_plans import profile_csv
+    p = Path(path)
+    for i, (_, h) in enumerate(horns):
+        (p.parent / f"{p.stem} horn {i + 1}.csv").write_text(profile_csv(h, units), encoding="utf-8")

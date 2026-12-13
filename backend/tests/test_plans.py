@@ -87,3 +87,40 @@ def test_plans_refuse_imported_cad(tmp_path):
     assert not ok and "wizard" in why
     with pytest.raises(ValueError):
         write_plans(doc, tmp_path / "x.pdf")
+
+
+def test_horn_plans(tmp_path):
+    """Horn plans: disc stack covers the depth, the CSV follows the profile, 1:1 template layout is true to
+    scale, and horns make plans available for imported CAD (horn pages only) and add pages to wizard plans."""
+    import numpy as np
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry.horn import Horn, starting_horn
+    from speakersim.post.horn_plans import disc_stack, profile_csv, template_layout
+    from speakersim.post.plans import plans_available, write_plans
+    from speakersim.project.io import ProjectDocument
+    h = Horn(profile="exponential", throat_radius=0.0127, mouth_radius=0.06, length=0.08, rim=0.01)
+    st = disc_stack(h, 0.018)
+    assert len(st) == 5 and st[0]["back"] == pytest.approx(0.0254) and st[-1]["front"] == pytest.approx(0.12)
+    assert all(a["front"] == pytest.approx(b["back"]) for a, b in zip(st, st[1:]))
+    assert st[-1]["proud"] == pytest.approx(5 * 0.018 - 0.08)
+    rows = np.loadtxt(profile_csv(h, "mm").splitlines()[1:], delimiter=",")
+    assert rows[0, 1] == pytest.approx(12.7) and rows[-1, 0] == pytest.approx(80) and rows[-1, 1] == pytest.approx(60)
+    assert np.allclose(rows[:, 1], h.radius_at(rows[:, 0] / 1000) * 1000, atol=1e-3)
+    sideways, nx, ny, lo, (ww, wh), win = template_layout(h, (11.0, 8.5))
+    assert nx * ny == 1 and win[2] * 11.0 * 0.0254 == pytest.approx(ww)      # axes width on paper = data span
+
+    lib = DriverLibrary()
+    for ex, wizard in (("paraflex_sub", False), ("sealed_10", True)):
+        doc = ProjectDocument.open(EX / ex / f"{ex}.ssim")
+        base = None
+        if wizard:
+            write_plans(doc, tmp_path / "base.pdf", units="in", png_dir=tmp_path / "base")
+            base = len(list((tmp_path / "base").glob("*.png")))
+        d = doc.project.drivers[-1]
+        d.horn = starting_horn(lib.get(d.driver_id).piston_radius).to_record()
+        assert plans_available(doc)[0]
+        out = tmp_path / f"{ex}.pdf"
+        write_plans(doc, out, units="mm", png_dir=tmp_path / ex)
+        pages = len(list((tmp_path / ex).glob("*.png")))
+        assert (tmp_path / f"{ex} horn 1.csv").exists()
+        assert pages >= (base or 0) + 3
