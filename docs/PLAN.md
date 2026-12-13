@@ -303,6 +303,15 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       Tests `test_digitize.py`. A 1 px line in a heavy JPEG can still need hand points.
   - Breakup velocity-profile fit (2–3 parameters) to the bare driver's datasheet curve; labels: physics only /
     calibrated to datasheet / to your measurement. Delta view (with device minus bare).
+    - [x] 2026-12-13: `post/breakup_fit.py`: wave speed, ring damping and rigid share (now per cone:
+      `ConeShape.flex_zeta / flex_rigid / flex_source / flex_note`, the transient solver's ring filters too) fitted
+      to an SPL curve of the bare driver under the measurement setup (level free; grid search + Nelder-Mead on the
+      RMS dB error). Fast: `fem/axisym.ring_sweep` solves each flex ring once (sums to the flex sweep to 1e-4), so
+      any set of numbers is a weighted sum. Synthetic cone recovered to 1 % / 0.01 / 0.01 (0.3 dB RMS vs 3.9 dB
+      physics only). Inspector driver page: "Cone break-up" row (physics only / calibrated to the datasheet / to
+      your measurement, with the fit's note) and "Calibrate to a curve…" (`devices/breakup_dialog.py`; the fit is
+      kept in the user driver library, "Back to physics only" removes it). Help `param:cone_breakup`. Tests
+      `test_breakup_fit.py`. Still to do: a check against a real driver's published curve (the RS180P-8 gate).
   - Gate: RS180P-8 on the bench setup below about 2 kHz within the two-sample spread + 1 dB; impedance peak 3 %.
 - [ ] **P1: phase plug designer (symmetric).**
   - Progress 2026-12-12 (engine side, no UI yet):

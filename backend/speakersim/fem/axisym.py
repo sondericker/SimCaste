@@ -547,6 +547,38 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
     return AxiSweep(freqs, Za, np.asarray(angles_deg, float), H, r_eval, ndofs, worst if check else None)
 
 
+def ring_sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw: float = 6.0):
+    """(freqs, H (nf, nangles, K)): the far field per unit velocity of each flex ring of the first source on its
+    own (front minus back), so the response for any ring motion is a weighted sum (the break-up fit,
+    post/breakup_fit.py). The source must have flex (its ConeGeometry)."""
+    freqs = np.sort(np.asarray(freqs, float))
+    th = np.radians(np.asarray(angles_deg, float))
+    src = design.sources[0]
+    if src.flex is None:
+        raise ValueError("the ring sweep needs a flexing cone")
+    K = len(src.flex.ring_nodes())
+    H = np.zeros((len(freqs), len(th), K), complex)
+    from concurrent.futures import ThreadPoolExecutor
+    workers = max(1, min(4, (os.cpu_count() or 2) // 2))
+    k0 = 0
+    for band in bands(freqs):
+        m = design.model(band[-1], ppw)
+        zero = np.zeros((m.ndofs, K))
+        R = m.ring_load.get(f"cone_front_{src.index}", zero) - m.ring_load.get(f"cone_back_{src.index}", zero)
+        m.factor(band[0])
+
+        def one(f):
+            sol = m.factor(f)
+            rhs = 2j * np.pi * f * R
+            P = np.column_stack([sol(rhs[:, j]) for j in range(K)])
+            return m.far_field(P, f, r_eval, th)
+        with ThreadPoolExecutor(max_workers=min(workers, len(band))) as ex:
+            for h in ex.map(one, band):
+                H[k0] = h
+                k0 += 1
+    return freqs, H
+
+
 # ------------------------------------------------------------------ drivers in r-z
 def profile_in_baffle(pieces, R: float, index: int = 0, fixed=(), spline: bool = True) -> object:
     """The air in front of a moving profile set in an infinite baffle at z = 0 (air above), as an OCC face for

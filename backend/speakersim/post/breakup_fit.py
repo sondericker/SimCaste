@@ -1,0 +1,164 @@
+"""Calibrate a cone's break-up to a measured (or datasheet) curve of the bare driver.
+
+The flex model (geometry/cone.py) has three numbers the physics only estimates:
+  wave_speed  the cone material's wave speed: every ring's ring frequency scales with it (when the cone starts to
+              flex, and how fast the flexing spreads inwards);
+  zeta        the damping of each ring's roll-off (low: a peak at the ring frequency before the edge decouples;
+              0.707: flat; higher: an early, soft roll-off);
+  rigid       the share of the moving mass that never decouples (coil, former, cap): with less of the mass left on
+              the coil, the level rises as the edge decouples.
+They are fitted to the curve. The bare cone is solved once per flex ring (fem/axisym.ring_sweep, the far field of
+each ring on its own); the driver's level for any set of numbers is then the rings weighted by their motion,
+divided by the coil's mass factor and times the cone's acceleration from its T/S data at the measurement setup's
+voltage (post/measurement.py: its baffle, distance and smoothing; the gate is left out of the search, it only acts
+well below the break-up band). The level of the curve is free (a datasheet's sensitivity and the T/S data seldom
+agree to a dB); the fit is to the shape over the band, by a grid search and a Nelder-Mead polish of the RMS dB error.
+
+The result is what was fitted, not a prediction: the driver's cone record keeps it with what it was calibrated to
+(flex_source "datasheet" / "measurement" and a note), and the app labels the driver "calibrated".
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..geometry.cone import FLEX_RIGID, FLEX_ZETA, MATERIALS, flex_mass_factor, flex_weights
+
+ZETAS = (0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3)
+RIGIDS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
+SPEED_SCALES = np.geomspace(0.35, 3.0, 28)
+LIMITS = {"zeta": (0.05, 2.0), "rigid": (0.02, 0.9)}
+
+
+@dataclass
+class Basis:
+    f: np.ndarray            # Hz
+    H: np.ndarray            # (nf, K): pressure at 1 m on axis per unit velocity of each ring (endless baffle)
+    rec: dict                # the cone's flex_record (ring frequencies at wave speed c0)
+    c0: float                # m/s
+    accel: np.ndarray        # (nf,) the rigid cone's acceleration per volt from the T/S data
+    a: float = 0.0           # m, the driver's piston radius (the measurement setup's baffle factor)
+
+
+@dataclass
+class FitResult:
+    wave_speed: float
+    zeta: float
+    rigid: float
+    rms_db: float            # after the fit
+    rms_db_before: float     # with the physics-only numbers
+    offset_db: float         # curve level minus the model's (after the fit)
+    band: tuple
+    f: np.ndarray = field(repr=False)
+    ref_db: np.ndarray = field(repr=False)
+    before_db: np.ndarray = field(repr=False)     # the model's level (dB SPL) under the setup, physics only
+    after_db: np.ndarray = field(repr=False)      # ... and fitted
+
+
+def basis(drv, geom, f, angle: float = 0.0, progress=None) -> Basis:
+    from ..fem import axisym
+    from ..lumped.reference import infinite_baffle
+    f = np.asarray(f, float)
+    _f, H = axisym.ring_sweep(axisym.cone_in_baffle(geom, R=max(0.3, 4 * geom.r_sur), flex=True), f, (angle,))
+    a = infinite_baffle(drv, f, 1.0)["a"]
+    return Basis(f, H[:, 0, :], geom.flex_record(), geom.wave_speed(), np.asarray(a, complex), drv.piston_radius)
+
+
+def response(b: Basis, wave_speed: float, zeta: float, rigid: float) -> np.ndarray:
+    """Pressure at 1 m on an endless baffle per unit rigid-cone acceleration (as the device previews' H)."""
+    s = wave_speed / b.c0
+    rec = {**b.rec, "fr": [None if x is None else x * s for x in b.rec["fr"]], "zeta": zeta, "rigid": rigid}
+    w = flex_weights(rec, b.f)
+    m = flex_mass_factor(rec, b.f)
+    return (b.H * w).sum(axis=1) / (2j * np.pi * b.f * m)
+
+
+def _level(b: Basis, setup, factor, params, gate: bool = False):
+    from . import measurement as ms
+    s = setup if gate else ms.Setup(**{**setup.to_record(), "gate_ms": 0.0})
+    p = ms.apply(s, b.f, response(b, *params), b.a, accel=b.accel, factor=factor)
+    return 20 * np.log10(np.abs(p[:, 0]) / 2e-5)
+
+
+def band_for(geom, ref) -> tuple[float, float]:
+    """The default fit band: from a quarter of the flex onset (the piston band ties the level) to the top of the
+    curve (at most 20 kHz)."""
+    f = np.asarray(ref["f"], float)
+    lo = max(f[0], 0.25 * geom.flex_onset(), 150.0)
+    hi = min(f[-1], 20000.0)
+    return lo, hi
+
+
+def fit(drv, geom, ref: dict, setup=None, band=None, per_octave: int = 12, progress=None) -> FitResult:
+    """Fit wave speed, damping and rigid share to the SPL reference curve ref (post/reference.py record)."""
+    from scipy.optimize import minimize
+
+    from . import measurement as ms
+    from .reference import curve
+    if ref.get("kind") != "spl":
+        raise ValueError("the break-up fit needs an SPL curve")
+    setup = setup or ms.PRESETS["endless"]
+    lo, hi = band or band_for(geom, ref)
+    if hi < 2 * lo:
+        raise ValueError("the curve needs to reach at least an octave above the fit band's start")
+    n = int(np.ceil(per_octave * np.log2(hi / lo))) + 1
+    f = np.geomspace(lo, hi, n)
+    fr, yr = curve(ref)
+    target = np.interp(np.log(f), np.log(fr), yr)
+    if progress:
+        progress(0.05, "Solving the cone ring by ring…")
+    b = basis(drv, geom, f)
+    if progress:
+        progress(0.5, "The measurement setup…")
+    factor = ms.baffle_factor(setup, b.a, f)
+
+    def err(params):
+        d = _level(b, setup, factor, params) - target
+        return float(np.sqrt(np.mean((d - np.median(d)) ** 2)))
+
+    if progress:
+        progress(0.75, "Fitting…")
+    before = (MATERIALS[geom.shape.material], FLEX_ZETA, FLEX_RIGID)     # physics only, even if calibrated
+    best = min(((err((b.c0 * sc, z, r)), (b.c0 * sc, z, r)) for sc in SPEED_SCALES for z in ZETAS for r in RIGIDS),
+               key=lambda t: t[0])
+
+    def unpack(x):
+        return (b.c0 * float(np.exp(x[0])), float(np.clip(x[1], *LIMITS["zeta"])),
+                float(np.clip(x[2], *LIMITS["rigid"])))
+    x0 = np.array([np.log(best[1][0] / b.c0), best[1][1], best[1][2]])
+    res = minimize(lambda x: err(unpack(x)), x0, method="Nelder-Mead",
+                   options={"xatol": 1e-3, "fatol": 1e-4, "maxiter": 400,
+                            "initial_simplex": np.vstack([x0, x0 + [0.08, 0, 0], x0 + [0, 0.05, 0],
+                                                          x0 + [0, 0, 0.05]])})
+    params = unpack(res.x) if res.fun <= best[0] else best[1]
+    y_before = _level(b, setup, factor, before, gate=True)
+    y_after = _level(b, setup, factor, params, gate=True)
+    d = y_after - target
+    off = float(np.median(d))
+    if progress:
+        progress(1.0, "Done")
+    return FitResult(params[0], params[1], params[2], err(params), err(before), -off, (lo, hi), f, target,
+                     y_before, y_after)
+
+
+def calibrated_record(drv_record: dict, shape, result: FitResult, source: str, curve_name: str) -> dict:
+    """The driver's record with the fitted flex in its cone (the cone shape as used, estimated or not)."""
+    from dataclasses import replace
+    if source not in ("datasheet", "measurement"):
+        raise ValueError("calibrated to a datasheet or a measurement")
+    note = (f"fitted to '{curve_name}' {result.band[0]:.0f} Hz-{result.band[1] / 1000:.1f} kHz, "
+            f"{result.rms_db:.1f} dB RMS (physics only {result.rms_db_before:.1f} dB)")
+    new = replace(shape, wave_speed=round(result.wave_speed, 1), flex_zeta=round(result.zeta, 3),
+                  flex_rigid=round(result.rigid, 3), flex_source=source, flex_note=note)
+    new.check()
+    return {**drv_record, "cone": new.to_record()}
+
+
+def physics_only(shape):
+    """The cone shape with the calibration taken off."""
+    from dataclasses import replace
+    return replace(shape, wave_speed=0.0, flex_zeta=0.0, flex_rigid=0.0, flex_source="", flex_note="")
+
+
+DEFAULTS = {"zeta": FLEX_ZETA, "rigid": FLEX_RIGID}

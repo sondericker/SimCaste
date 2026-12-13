@@ -373,6 +373,27 @@ The depth from the mounting flange to the back of the magnet.
 In folded lines, para-flex designs and small boxes, the magnet can collide with internal panels or block a channel. A magnet that fills most of a line's cross-section acts like a constriction and shifts the tuning. Check that the box depth minus the baffle thickness exceeds the mounting depth with room for air to flow.
 """)
 
+add("param:cone_breakup", "How the cone bends at high frequencies: physics only, or fitted to a curve.", """
+## What it is
+Above a few kHz a real cone stops moving as one piece. The edge starts to bend first and, as the frequency rises,
+the part that still moves with the voice coil shrinks towards the centre. SimCaste models this ring by ring from
+the cone's material and shape (**physics only**). Three numbers in that model are estimates:
+- **Wave speed**: how stiff the cone material is for its weight. It sets when each ring starts to bend.
+- **Damping**: whether the edge rings up with a peak before it lets go (low) or rolls off softly (high).
+- **Rigid share**: the part of the moving mass that never lets go (coil, former, dust cap).
+
+## Calibrate to a curve
+**Calibrate to a curve…** fits those three numbers to an SPL curve of the *bare* driver: one you measured, or a
+datasheet graph you digitised (graph ⋯ menu ▸ Digitise a datasheet graph). Say how the curve was measured (baffle,
+gate, smoothing) so like is compared with like. Only the curve's shape counts, not its level. The dialog shows the
+physics-only curve, the fitted one, and the error of each.
+
+## What it changes
+The fit is kept with the driver in your driver library, labelled *calibrated to the datasheet* or *to your
+measurement*. Phase plug, horn and cover previews and the 3D run then use it. It is a fit, not a prediction:
+it describes this driver above its break-up, and **Back to physics only** removes it.
+""")
+
 add("param:cone_shape", "The shape of the moving cone: depth, dust cap, surround. Measure it for phase-plug work.", """
 ## What it is
 The sizes of the parts of a cone driver that move air, used when **Real cone shapes** is on (Simulation ▸ More

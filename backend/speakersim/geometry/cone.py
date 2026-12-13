@@ -39,6 +39,7 @@ FLEX_RIGID = 0.35   # share of the moving mass that never decouples (voice coil,
 #                     assumption until calibrated against measurements
 FLEX_ZETA = 0.707   # damping of each ring's roll-off (Butterworth: flat, no peak; the real fine structure of
 #                     break-up peaks is averaged out; an assumption to calibrate)
+FLEX_SOURCES = ("", "datasheet", "measurement")
 PROFILES = ("straight", "curved")
 SOURCES = ("measured", "datasheet", "estimated")
 CURVED_EXP = 1.6          # curvilinear cone: recess = depth (1 - t)^1.6 (steep at the coil, flat at the rim)
@@ -59,6 +60,10 @@ class ConeShape:
     source: str = "estimated"   # measured | datasheet | estimated
     material: str = "paper"     # cone material (MATERIALS), sets the wave speed for cone flex
     wave_speed: float = 0.0     # m/s; 0 = from the material
+    flex_zeta: float = 0.0      # damping of the rings' roll-off; 0 = FLEX_ZETA
+    flex_rigid: float = 0.0     # share of the moving mass that never decouples; 0 = FLEX_RIGID
+    flex_source: str = ""       # "" physics only | "datasheet" | "measurement": what the flex was calibrated to
+    flex_note: str = ""         # the curve it was calibrated to, and the fit's error
 
     # JSON records keep millimetres, like the rest of the driver library
     _MM = ("depth", "cap_radius", "cap_height", "surround_width", "roll", "vc_radius")
@@ -90,6 +95,12 @@ class ConeShape:
             raise ValueError(f"cone material must be one of {tuple(MATERIALS)}, not '{self.material}'")
         if self.wave_speed < 0:
             raise ValueError("cone wave speed must not be negative")
+        if self.flex_zeta < 0 or self.flex_zeta > 5:
+            raise ValueError("cone flex damping must be between 0 and 5")
+        if not 0 <= self.flex_rigid < 1:
+            raise ValueError("cone rigid share must be from 0 to below 1")
+        if self.flex_source not in FLEX_SOURCES:
+            raise ValueError(f"cone flex calibration must be one of {FLEX_SOURCES}")
         for k in self._MM:
             if getattr(self, k) < 0:
                 raise ValueError(f"cone {k} must not be negative")
@@ -191,6 +202,12 @@ class ConeGeometry:
     def wave_speed(self) -> float:
         return float(self.shape.wave_speed or MATERIALS[self.shape.material])
 
+    def flex_zeta(self) -> float:
+        return float(self.shape.flex_zeta or FLEX_ZETA)
+
+    def flex_rigid(self) -> float:
+        return float(self.shape.flex_rigid or FLEX_RIGID)
+
     def _cone_slope(self, r):
         """cos(alpha) of the cone profile at radius r (alpha = angle between the cone surface and the axis)."""
         pts = dict(self.segments(n_cone=41))["cone"]
@@ -253,15 +270,15 @@ class ConeGeometry:
         lagging. Passive with the matching complex mass on the coil (flex_mass_factor) and the conjugate weights
         for the force on the coil (power-consistent)."""
         return flex_weights({"fr": [None if not np.isfinite(x) else x
-                                    for x in self.ring_frequency(self.ring_nodes() if nodes is None else nodes)]},
-                            [f])[0]
+                                    for x in self.ring_frequency(self.ring_nodes() if nodes is None else nodes)],
+                             "zeta": self.flex_zeta()}, [f])[0]
 
     def flex_record(self, n: int = 8) -> dict:
         """What the post-processing needs to account for flex: ring frequencies, ring areas, the rigid share."""
         nodes = self.ring_nodes(n)
         fr = self.ring_frequency(nodes)
         return {"fr": [float(x) if np.isfinite(x) else None for x in fr], "area": self.ring_areas(nodes).tolist(),
-                "rigid": FLEX_RIGID, "onset": self.flex_onset()}
+                "rigid": self.flex_rigid(), "zeta": self.flex_zeta(), "onset": self.flex_onset()}
 
     def displaced_volume(self) -> float:
         """Box air the driver takes up compared with a flat disc in the panel: the cone's cavity (that air is in
@@ -489,7 +506,7 @@ def flex_weights(rec: dict, f) -> np.ndarray:
     f = np.atleast_1d(np.asarray(f, float))
     fr = np.array([np.inf if x is None else float(x) for x in rec["fr"]])
     x = np.where(np.isfinite(fr)[None, :], f[:, None] / np.where(np.isfinite(fr), fr, 1.0)[None, :], 0.0)
-    return 1.0 / (1.0 - x * x + 2j * FLEX_ZETA * x)
+    return 1.0 / (1.0 - x * x + 2j * float(rec.get("zeta") or FLEX_ZETA) * x)
 
 
 def flex_mass_factor(rec: dict, f) -> np.ndarray:

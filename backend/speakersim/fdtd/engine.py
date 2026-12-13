@@ -448,13 +448,14 @@ def continue_with_pole(ys, sig, C, ok, s0=0.0):
     return np.where(good, val, y1), good
 
 
-def _ring_filter(f_r, dt):
+def _ring_filter(f_r, dt, zeta=None):
     """Digital form (bilinear, prewarped at f_r) of a ring's roll-off 1 / (1 - x^2 + 2 j z x) (geometry/cone.py)."""
     from scipy.signal import bilinear
     from ..geometry.cone import FLEX_ZETA
+    zeta = zeta or FLEX_ZETA
     w0 = 2 * np.pi * f_r
     k = w0 / np.tan(w0 * dt / 2)                     # prewarp: exact at f_r
-    b, a = bilinear([1.0], [1.0 / w0 ** 2, 2 * FLEX_ZETA / w0, 1.0], fs=k / 2)
+    b, a = bilinear([1.0], [1.0 / w0 ** 2, 2 * zeta / w0, 1.0], fs=k / 2)
     return b, a
 
 
@@ -612,7 +613,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
             if not np.isfinite(f_r) or f_r > 0.45 / dt:
                 sigs.append(u_all)
             else:
-                b_, a_ = _ring_filter(f_r, dt)
+                b_, a_ = _ring_filter(f_r, dt, gm.flex_zeta())
                 sigs.append(lfilter(b_, a_, u_all))
         ring_drive[j] = np.array(sigs).T.astype(np.float32)              # (nsteps, K)
         ring_w[j] = np.conj([gm.ring_weights(f) for f in freqs])        # (nf, K): force weights (conjugate)

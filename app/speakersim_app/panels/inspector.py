@@ -421,6 +421,7 @@ class Inspector(QScrollArea):
             if drv.generic:
                 n = QLabel("Placeholder driver data (not a real product)."); n.setStyleSheet(f"color:{t.warn}")
                 n.setWordWrap(True); lay.addWidget(n)
+            self._breakup_rows(d, drv, form)
         except KeyError:
             n = QLabel(f"'{d.driver_id}' is not in the library."); n.setStyleSheet(f"color:{t.error}")
             lay.addWidget(n)
@@ -429,6 +430,47 @@ class Inspector(QScrollArea):
         delete.clicked.connect(lambda: self.deleteDriver.emit(d.id))
         lay.addWidget(delete)
         lay.addStretch(1)
+
+    def _breakup_rows(self, d, drv, form):
+        """Cone break-up: physics only or calibrated to a curve, and the calibration dialog."""
+        if drv.kind == "compression" or drv.cone_shape() is None:
+            return
+        from ..devices.breakup_dialog import describe
+        from ..devices.plug_dialog import driver_cone
+        try:
+            geom = driver_cone(drv, d)
+        except ValueError:
+            return
+        self._ro(form, "Cone break-up", describe(geom.shape, geom))
+        b = QPushButton("Calibrate to a curve…")
+        b.setToolTip("Fit the cone's flex to the bare driver's SPL curve")
+        b.clicked.connect(lambda: self._calibrate_breakup(d, drv, geom))
+        form.addRow("", b)
+        from ..explain import tag
+        tag(b, "param:cone_breakup")
+
+    def _calibrate_breakup(self, d, drv, geom):
+        from ..devices.breakup_dialog import BreakupDialog
+        from speakersim.post import breakup_fit as bf
+        dlg = BreakupDialog(drv, geom, self.doc.project.references, self.doc.project.measurement, self)
+        if not dlg.exec():
+            return
+        rec = next((dict(r) for r in self._lib.records() if r["id"] == drv.id), None)
+        if rec is None:
+            return
+        rec.pop("builtin", None)
+        shape = drv.cone_shape()
+        if dlg.reset:
+            rec["cone"] = bf.physics_only(shape).to_record()
+        elif dlg.result is not None:
+            rec = bf.calibrated_record(rec, shape, dlg.result, dlg.source.currentData(),
+                                       dlg.refs[dlg.curve.currentData()]["name"])
+        else:
+            return
+        self._lib.add(rec)
+        self.changed.emit("driver")
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _device_rows(self, d, form):
         """Loading device in front of the driver (a phase plug): what is fitted, and the designer."""
