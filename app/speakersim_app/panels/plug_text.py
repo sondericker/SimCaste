@@ -17,5 +17,9 @@ def describe_horn(h, units: str) -> str:
     """One line for the inspector: kind, mouth and depth, coverage."""
     from ..units import LENGTH
     s, lab, dec = LENGTH[units]
+    if getattr(h, "kind", "") == "rect":
+        ch, cv = h.coverage()
+        return (f"Rectangular waveguide, mouth {h.mouth_width / s:.{dec}f} × {h.mouth_height / s:.{dec}f} {lab}, "
+                f"{h.depth / s:.{dec}f} {lab} deep, about {ch:.0f}° × {cv:.0f}°")
     return (f"{HORN_NAMES.get(h.profile, 'Horn')}, mouth {2 * h.mouth_radius / s:.{dec}f} {lab}, "
             f"{h.depth / s:.{dec}f} {lab} deep, about {h.coverage():.0f}°")

@@ -1,6 +1,8 @@
-"""Horn / waveguide designer: a round horn on the baffle in front of a placed driver, drawn in section over the
-driver, with its numbers (cut-off, coverage, where the mouth takes control) and an A/B preview (bare driver vs with
-the horn, on an infinite baffle, on axis and off axis) from the axisymmetric solver.
+"""Horn / waveguide designer: a round horn or a rectangular waveguide on the baffle in front of a placed driver,
+drawn in section over the driver, with its numbers (cut-off, coverage, where the mouth takes control) and an A/B
+preview (bare driver vs with the horn, on an infinite baffle, on axis and off axis) from the axisymmetric solver.
+A rectangular waveguide is previewed plane by plane as the round waveguide with that plane's profile (approximate;
+the 3D run uses the real shape).
 
 The preview runs in a background thread; the dialog stays usable meanwhile."""
 from __future__ import annotations
@@ -33,6 +35,14 @@ def throat_of(drv, geom) -> float:
     return float(geom.r_sur) + 0.001 if geom is not None else float(drv.piston_radius)   # clear of the surround
 
 
+def plane_horns(horn):
+    """A rectangular waveguide's two planes as round OS waveguides with the same throat, depth and flange:
+    (horizontal = across the width, vertical)."""
+    w, h = (float(v) for v in horn.half_widths(horn.length))
+    return tuple(hornmod.Horn(profile="os", throat_radius=horn.throat_radius, mouth_radius=m, length=horn.length,
+                              rim=horn.rim) for m in (w, h))
+
+
 def preview(horn, geom, a, bare=None):
     """(freqs, H_bare, H_horn): far field at 1 m and PREVIEW_ANGLES on an infinite baffle. A cone driver is driven
     per unit force on the voice coil in its mass-controlled band, flexing as in the 3D run; a flat exit per unit
@@ -47,15 +57,32 @@ def preview(horn, geom, a, bare=None):
     if bare is None:
         bare = axisym.sweep(axisym.horn_in_baffle(None, geom, flex=geom is not None, a=a), F,
                             angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
-    withh = axisym.sweep(axisym.horn_in_baffle(horn, geom, flex=geom is not None), F,
-                         angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
-    return F, bare, withh
+
+    def one(h):
+        return axisym.sweep(axisym.horn_in_baffle(h, geom, flex=geom is not None), F,
+                            angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
+    if hornmod.is_rect(horn):                # (n, angles, 2): horizontal plane, vertical plane
+        return F, bare, np.stack([one(h) for h in plane_horns(horn)], -1)
+    return F, bare, one(horn)
 
 
 def readout_text(horn, units: str) -> str:
     s, lab, dec = LENGTH[units]
     L = lambda x: f"{x / s:.{dec + 1}f} {lab}"                           # noqa: E731
     k = lambda f: f"{f / 1000:.1f} kHz" if f >= 1000 else f"{f:.0f} Hz"   # noqa: E731
+    if hornmod.is_rect(horn):
+        X, Y = horn.outer
+        ch, cv = horn.coverage()
+        fh, fv = horn.mouth_frequency()
+        which = "across" if abs(horn.rotation) < 45 else "up and down"
+        return "<br>".join([
+            f"<b>Depth:</b> {L(horn.depth)} from the baffle; outside {L(2 * X)} × {L(2 * Y)}.",
+            f"<b>Coverage:</b> about {ch:.0f}° × {cv:.0f}° (width × height; the width runs {which})."
+            + (f" <b>{horn.cells_w} × {horn.cells_h} cells</b> of about {ch / horn.cells_w:.0f}° × "
+               f"{cv / horn.cells_h:.0f}° each, vanes {L(horn.vane)} thick from {L(horn.vane_start)}."
+               if horn.multicell else ""),
+            f"<b>Mouth:</b> controls the width's directivity from about {k(fh)} and the height's from about {k(fv)} "
+            "up; below that the sound spreads as from the bare driver."])
     lines = [f"<b>Depth:</b> {L(horn.depth)} from the baffle; outside diameter {L(2 * hornmod.outer_radius(horn))}.",
              f"<b>Coverage:</b> about {horn.coverage():.0f}° at the mouth."]
     fc = horn.cutoff()
@@ -93,6 +120,9 @@ class HornDialog(QDialog):
 
         left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 8, 0)
         form = QFormLayout(); form.setHorizontalSpacing(12)
+        self.shape = QComboBox()
+        self.shape.addItem("Round", "round")
+        self.shape.addItem("Rectangular (own width and height angles)", "rect")
         self.profile = QComboBox()
         for k in hornmod.PROFILES:
             self.profile.addItem(PROFILE_TEXT[k], k)
@@ -106,24 +136,56 @@ class HornDialog(QDialog):
             return sp
         self.throat = spin(2 * start.throat_radius, 0.004, 0.6)
         self.mouth = spin(2 * start.mouth_radius, 0.01, 1.5)
+        self.mouth_w = spin(0.2, 0.01, 1.5)
+        self.mouth_h = spin(0.1, 0.01, 1.5)
+        self.square = QDoubleSpinBox(); self.square.setRange(2.0, 20.0); self.square.setDecimals(1)
+        self.square.setSingleStep(0.5); self.square.setKeyboardTracking(False)
+        self.square.setToolTip("2 = oval mouth, 6 = rounded rectangle, 20 = sharp corners")
+        self.turn = QComboBox()
+        self.turn.addItem("Width runs across (side to side)", 0.0)
+        self.turn.addItem("Width runs up and down", 90.0)
+        from PySide6.QtWidgets import QSpinBox
+        self.cells_w = QSpinBox(); self.cells_w.setRange(1, hornmod.MAX_CELLS); self.cells_w.setSuffix(" across")
+        self.cells_h = QSpinBox(); self.cells_h.setRange(1, hornmod.MAX_CELLS); self.cells_h.setSuffix(" up")
+        for sb in (self.cells_w, self.cells_h):
+            sb.setKeyboardTracking(False)
+            sb.setToolTip("Vanes split the mouth into cells; 1 x 1 = no vanes")
+        self.cells_row = QWidget(); cr = QHBoxLayout(self.cells_row); cr.setContentsMargins(0, 0, 0, 0)
+        cr.addWidget(self.cells_w); cr.addWidget(QLabel("×")); cr.addWidget(self.cells_h)
+        self.vane = spin(0.003, 0.0005, 0.02)
+        self.vane_start = spin(0.0, 0.0, 1.0)
         self.length = spin(start.length, 0.005, 1.5)
         self.rim = spin(start.rim, 0.0, 0.1)
         self.round = spin(start.roundover, 0.0, 0.1)
         self.coverage = QDoubleSpinBox(); self.coverage.setRange(30, 150); self.coverage.setSuffix("°")
         self.coverage.setDecimals(0); self.coverage.setValue(90); self.coverage.setKeyboardTracking(False)
+        self.coverage_v = QDoubleSpinBox(); self.coverage_v.setRange(20, 150); self.coverage_v.setSuffix("°")
+        self.coverage_v.setDecimals(0); self.coverage_v.setValue(50); self.coverage_v.setKeyboardTracking(False)
+        self.coverage_v.setToolTip("Coverage across the height")
+        self.coverage.setToolTip("Coverage across the width (or the whole horn, round)")
+        form.addRow("Shape", self.shape)
         form.addRow("Profile", self.profile)
         form.addRow("Throat diameter", self.throat)
         form.addRow("Mouth diameter", self.mouth)
+        form.addRow("Mouth width", self.mouth_w)
+        form.addRow("Mouth height", self.mouth_h)
+        form.addRow("Corner squareness", self.square)
+        form.addRow("Orientation", self.turn)
+        form.addRow("Cells", self.cells_row)
+        form.addRow("Vane thickness", self.vane)
+        form.addRow("Vanes start at (from the baffle)", self.vane_start)
         self.length_label = QLabel("Length")
         form.addRow(self.length_label, self.length)
         form.addRow("Flange around the mouth", self.rim)
         form.addRow("Mouth roundover", self.round)
+        self.form = form
         lv.addLayout(form)
         row = QHBoxLayout()
         auto = QPushButton("Start from a waveguide of")
         auto.setToolTip("An OS waveguide sized from this driver")
         auto.clicked.connect(self._auto)
-        row.addWidget(auto, 1); row.addWidget(self.coverage)
+        self.by = QLabel("×")
+        row.addWidget(auto, 1); row.addWidget(self.coverage); row.addWidget(self.by); row.addWidget(self.coverage_v)
         lv.addLayout(row)
         self.fit = QLabel(""); self.fit.setWordWrap(True)
         lv.addWidget(self.fit)
@@ -169,45 +231,94 @@ class HornDialog(QDialog):
 
         self._load(start)
         self.profile.currentIndexChanged.connect(self._edited)
-        for w in (self.throat, self.mouth, self.length, self.rim, self.round):
+        self.shape.currentIndexChanged.connect(self._shape_changed)
+        self.turn.currentIndexChanged.connect(self._edited)
+        for w in (self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w, self.mouth_h,
+                  self.square, self.cells_w, self.cells_h, self.vane, self.vane_start):
             w.valueChanged.connect(self._edited)
         from ..explain import tag
-        for w in (intro, self.profile, self.throat, self.mouth, self.length, self.rim, self.round, self.run_btn,
-                  self.graph):
+        for w in (intro, self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round,
+                  self.mouth_w, self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane,
+                  self.vane_start, self.run_btn, self.graph):
             tag(w, "device:horn")
         self.resize(1080, 720)
         theme.keep_on_screen(self)
 
     # ---------------------------------------------------------------- values
     def _widgets(self):
-        return (self.profile, self.throat, self.mouth, self.length, self.rim, self.round)
+        return (self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w,
+                self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane, self.vane_start)
+
+    def _rect(self) -> bool:
+        return self.shape.currentData() == "rect"
+
+    def _show_rows(self):
+        rect = self._rect()
+        for w, on in ((self.profile, not rect), (self.mouth, not rect), (self.round, not rect), (self.mouth_w, rect),
+                      (self.mouth_h, rect), (self.square, rect), (self.turn, rect), (self.cells_row, rect)):
+            self.form.setRowVisible(w, on)
+        cells = rect and (self.cells_w.value() > 1 or self.cells_h.value() > 1)
+        self.form.setRowVisible(self.vane, cells)
+        self.form.setRowVisible(self.vane_start, cells)
+        self.by.setVisible(rect); self.coverage_v.setVisible(rect)
 
     def _load(self, h):
         for w in self._widgets():
             w.blockSignals(True)
-        self.profile.setCurrentIndex(max(0, self.profile.findData(h.profile)))
+        rect = hornmod.is_rect(h)
+        self.shape.setCurrentIndex(1 if rect else 0)
         self.throat.setValue(2 * h.throat_radius / self._scale)
-        self.mouth.setValue(2 * h.mouth_radius / self._scale)
         self.length.setValue(h.depth / self._scale)
         self.rim.setValue(h.rim / self._scale)
-        self.round.setValue(h.roundover / self._scale)
+        if rect:
+            self.mouth_w.setValue(h.mouth_width / self._scale)
+            self.mouth_h.setValue(h.mouth_height / self._scale)
+            self.square.setValue(h.squareness)
+            self.turn.setCurrentIndex(1 if abs(h.rotation) >= 45 else 0)
+            self.cells_w.setValue(h.cells_w); self.cells_h.setValue(h.cells_h)
+            self.vane.setValue(h.vane / self._scale); self.vane_start.setValue(h.vane_start / self._scale)
+        else:
+            self.profile.setCurrentIndex(max(0, self.profile.findData(h.profile)))
+            self.mouth.setValue(2 * h.mouth_radius / self._scale)
+            self.round.setValue(h.roundover / self._scale)
         for w in self._widgets():
             w.blockSignals(False)
+        self._show_rows()
         self._edited()
 
     def _read(self):
         s = self._scale
         rim = self.rim.value() * s
+        if self._rect():
+            return hornmod.RectHorn(throat_radius=0.5 * self.throat.value() * s, mouth_width=self.mouth_w.value() * s,
+                                    mouth_height=self.mouth_h.value() * s, length=self.length.value() * s, rim=rim,
+                                    squareness=float(self.square.value()), rotation=float(self.turn.currentData()),
+                                    cells_w=self.cells_w.value(), cells_h=self.cells_h.value(),
+                                    vane=self.vane.value() * s, vane_start=self.vane_start.value() * s)
         return hornmod.Horn(profile=self.profile.currentData(), throat_radius=0.5 * self.throat.value() * s,
                             mouth_radius=0.5 * self.mouth.value() * s, length=self.length.value() * s, rim=rim,
                             roundover=min(self.round.value() * s, rim))
 
     def _auto(self):
-        self._load(hornmod.starting_horn(self.a, float(self.coverage.value())))
+        if self._rect():
+            h = hornmod.starting_rect_horn(self.a, float(self.coverage.value()), float(self.coverage_v.value()))
+            h.rotation = float(self.turn.currentData())
+            h.cells_w, h.cells_h = self.cells_w.value(), self.cells_h.value()
+            h.vane, h.vane_start = self.vane.value() * self._scale, self.vane_start.value() * self._scale
+            if h.multicell and h.vane_start > 0.9 * h.length:
+                h.vane_start = 0.25 * h.length
+            self._load(h)
+        else:
+            self._load(hornmod.starting_horn(self.a, float(self.coverage.value())))
+
+    def _shape_changed(self, *_):
+        """Switching shape starts from a matching waveguide of the other kind (same coverage angles)."""
+        self._auto()
 
     def _edited(self, *_):
         t = theme.current()
-        tractrix = self.profile.currentData() == "tractrix"
+        self._show_rows()
+        tractrix = self.profile.currentData() == "tractrix" and not self._rect()
         self.length.setEnabled(not tractrix)
         self.length_label.setText("Length (set by the mouth)" if tractrix else "Length")
         try:
@@ -250,12 +361,38 @@ class HornDialog(QDialog):
         h = self.horn
         R = hornmod.outer_radius(h)
         g = self.geom
+        rect = hornmod.is_rect(h)
+        planes = None
+        if rect:     # right half: across the width; left half: across the height (each plane's own wall)
+            hw, hh = plane_horns(h)
+            planes = {1: (hw, h.outer[0]), -1: (hh, h.outer[1])}
         for sign in (-1, 1):
             if g is not None:
                 front = np.array([q for n, p in g.segments() if n != "pole" for q in p])
                 pi.plot(sign * front[:, 0] / s, front[:, 1] / s, pen=pg.mkPen(t.text, width=2))
             else:
                 pi.plot([0, sign * self.a / s], [0, 0], pen=pg.mkPen(t.text, width=3))
+            if rect:
+                ph, R = planes[sign]
+                P = np.array(ph.inner())
+                P = np.vstack([P, [(R, h.length), (R, 0.0)]])
+                poly = np.vstack([P, P[:1]])
+                pi.plot(sign * poly[:, 0] / s, poly[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=2))
+                pi.addItem(pg.FillBetweenItem(pg.PlotCurveItem(sign * P[:-2, 0] / s, P[:-2, 1] / s),
+                                              pg.PlotCurveItem(sign * np.full(len(P) - 2, R) / s, P[:-2, 1] / s),
+                                              brush=pg.mkBrush(theme.BRAND_DEEP)))
+                zz = np.linspace(h.vane_start, h.length, 30)
+                hw_, hh_ = h.half_widths(zz)
+                for d, u in h.vanes():                        # the vanes of this plane (one side shown)
+                    if (d == 0) == (sign > 0) and u >= 0:
+                        pi.plot(sign * u * (hw_ if d == 0 else hh_) / s, zz / s,
+                                pen=pg.mkPen(theme.BRAND_RED, width=max(2, 1)))
+                lab = pg.TextItem("width →" if sign > 0 else "← height", color=t.text_dim,
+                                  anchor=(0 if sign > 0 else 1, 0))
+                lab.setPos(sign * 0.05 * R / s, 1.16 * h.length / s)
+                pi.plot([0], [1.2 * h.length / s], pen=None, symbol=None)          # room for the label
+                pi.addItem(lab)
+                continue
             P = np.array(h.polygon())
             poly = np.vstack([P, P[:1]])
             pi.plot(sign * poly[:, 0] / s, poly[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=2),
@@ -264,8 +401,9 @@ class HornDialog(QDialog):
                                       pg.PlotCurveItem(sign * np.full(len(P), R) / s, P[:, 1] / s),
                                       brush=pg.mkBrush(theme.BRAND_DEEP))
             pi.addItem(fill)
-        pi.plot([-1.3 * R / s, -R / s], [0, 0], pen=pg.mkPen(t.edge, width=3))      # the baffle
-        pi.plot([R / s, 1.3 * R / s], [0, 0], pen=pg.mkPen(t.edge, width=3))
+        Rl, Rr = (h.outer[1], h.outer[0]) if rect else (R, R)
+        pi.plot([-1.3 * Rl / s, -Rl / s], [0, 0], pen=pg.mkPen(t.edge, width=3))      # the baffle
+        pi.plot([Rr / s, 1.3 * Rr / s], [0, 0], pen=pg.mkPen(t.edge, width=3))
         pi.autoRange()
 
     # ---------------------------------------------------------------- preview
@@ -291,17 +429,30 @@ class HornDialog(QDialog):
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return
-        self.status.setText("Pink: with the horn. Grey: bare driver. Solid on axis, dashed 30°, dotted 60°.")
         pi = self.graph.getPlotItem()
         pi.clear()
         ref = np.abs(hb[0, 0])
         db = lambda x: 20 * np.log10(np.abs(x) / ref)            # noqa: E731 - dB re the bare driver at 300 Hz
         t = theme.current()
+        rect = hh.ndim == 3
+        if rect:
+            cells = (" The cells' vanes are not in this quick preview." if self.horn.multicell else "")
+            self.status.setText("Approximate (each plane as a round waveguide of its profile; the 3D run uses the "
+                                "real shape)." + cells + " Pink: width plane. White: height plane. Grey: bare. "
+                                "Solid on axis, dashed 30°, dotted 60°.")
+        else:
+            self.status.setText("Pink: with the horn. Grey: bare driver. Solid on axis, dashed 30°, dotted 60°.")
         for k, style in ((0, None), (1, "dash"), (2, "dot")):
             pi.plot(f, db(hb[:, k]), pen=plotkit.pen(color=t.text_dim, width=1.8, style=style),
                     name=f"bare {PREVIEW_ANGLES[k]:.0f}°")
-            pi.plot(f, db(hh[:, k]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
-                    name=f"with horn {PREVIEW_ANGLES[k]:.0f}°")
+            if rect:
+                pi.plot(f, db(hh[:, k, 0]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
+                        name=f"width plane {PREVIEW_ANGLES[k]:.0f}°")
+                pi.plot(f, db(hh[:, k, 1]), pen=plotkit.pen(color=t.text, width=2.0, style=style),
+                        name=f"height plane {PREVIEW_ANGLES[k]:.0f}°")
+            else:
+                pi.plot(f, db(hh[:, k]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
+                        name=f"with horn {PREVIEW_ANGLES[k]:.0f}°")
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)

@@ -334,6 +334,13 @@ class Viewport(QWidget):
 
     def _add_horn(self, pl, front, ax, name):
         """A horn on the baffle: its section revolved (the same body the 3D model uses)."""
+        from speakersim.geometry import horn as hornmod
+        if hornmod.is_rect(pl.horn):
+            V, F = hornmod.surface_mesh(pl.horn, front, ax, 160)
+            surf = pv.PolyData(V, np.c_[np.full(len(F), 3), F].ravel())
+            self.plotter.add_mesh(surf, name=f"{name}_horn", color="#2b2b2f", specular=0.6, specular_power=30,
+                                  pickable=False)
+            return
         ax = ax / np.linalg.norm(ax)
         ref = np.array([1.0, 0, 0]) if abs(ax[0]) < 0.9 else np.array([0, 1.0, 0])
         e = np.cross(ax, ref)

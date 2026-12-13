@@ -141,7 +141,8 @@ def test_horn_on_the_occ_route_meshes():
     assert np.linalg.norm(tip - m_h.domain_center) < m_h.domain_radius - 0.01
 
 
-def test_stl_route_with_a_horn():
+@pytest.mark.parametrize("shape", ["round", "rect"])
+def test_stl_route_with_a_horn(shape):
     """STL models: the rebuilt surface takes the horn as one more solid of revolution and stays closed; the
     enclosed solid grows by about the horn body's volume."""
     pytest.importorskip("manifold3d")
@@ -160,6 +161,8 @@ def test_stl_route_with_a_horn():
     box = trimesh.util.concatenate([outer, inner])
     c = np.array([W / 2 + t, H / 2 + t, D + 1.5 * t])
     hz = hm.Horn(profile="conical", throat_radius=a, mouth_radius=a + 0.04, length=0.05, rim=0.01)
+    if shape == "rect":
+        hz = hm.RectHorn(throat_radius=a, mouth_width=2 * a + 0.1, mouth_height=2 * a + 0.04, length=0.05, rim=0.01)
     vols = {}
     for with_horn in (False, True):
         pl = DriverPlacement("w", drv.id, c, [0, 0, 1], a, a + 0.015, t)
@@ -167,6 +170,9 @@ def test_stl_route_with_a_horn():
         m, _log = sr.rebuild(box, h=0.03, placements=[pl], holes=[(c, [0, 0, 1], pl.seal_radius - 0.005, 3 * t)])
         assert m.is_watertight
         vols[with_horn] = abs(m.volume)
+    if shape == "rect":
+        assert vols[True] - vols[False] == pytest.approx(hm.rect_mesh_local(hz).volume(), rel=0.08)
+        return
     P = np.array(hz.polygon())
     # Pappus: volume of revolution = 2 pi * (area-weighted centroid radius) * area
     x, y = P[:, 0], P[:, 1]
@@ -174,6 +180,110 @@ def test_stl_route_with_a_horn():
     A = 0.5 * cr.sum()
     rc = (cr * (x + np.roll(x, -1))).sum() / (6 * A)
     assert vols[True] - vols[False] == pytest.approx(2 * np.pi * rc * A, rel=0.08)
+
+
+def test_rect_horn_shape_and_volume():
+    """Rectangular waveguide: record round-trip, coverage in each plane, round throat, the three bodies (manifold
+    mesh, OCC loft, point test) hold the exact volume (block minus the integral of the superellipse area), equal
+    angles with an elliptical mouth reduce to the round OS waveguide, and the frame follows up / rotation."""
+    from scipy.integrate import quad
+    h = hm.starting_rect_horn(0.0127, 90.0, 50.0)
+    assert hm.from_record(h.to_record()).to_record() == h.to_record() and hm.is_rect(hm.from_record(h.to_record()))
+    ch, cv = h.coverage()
+    assert ch == pytest.approx(90.0, abs=0.1) and cv == pytest.approx(50.0, abs=0.1)
+    assert h.area(0.0) == pytest.approx(math.pi * 0.0127 ** 2)
+    X, Y = h.outer
+    exact = 4 * X * Y * h.length - quad(h.area, 0, h.length)[0]
+    assert hm.rect_mesh_local(h).volume() == pytest.approx(exact, rel=2e-3)
+    assert hm.occ_solid(h, (0.1, 0.2, 0.3), (0, 0, 1)).mass == pytest.approx(exact, rel=5e-3)
+    rng = np.random.default_rng(1)
+    P = rng.uniform([-X, -Y, 0], [X, Y, h.length], (300000, 3))
+    frac = hm.contains_world(h, P, (0, 0, 0), (0, 0, 1)).mean()
+    assert frac * 4 * X * Y * h.length == pytest.approx(exact, rel=0.01)
+    r = hm.RectHorn(throat_radius=0.0127, mouth_width=0.09, mouth_height=0.09, length=0.05, squareness=2.0)
+    o = hm.Horn(profile="os", throat_radius=0.0127, mouth_radius=0.045, length=0.05)
+    assert r.area(0.03) == pytest.approx(math.pi * float(o.radius_at(0.03)) ** 2, rel=1e-9)
+    ew, eh, a = hm.local_frame((0, 0, 1))
+    assert np.allclose(ew, [1, 0, 0]) and np.allclose(eh, [0, 1, 0])
+    ew, eh, a = hm.local_frame((0, 0, 1), 90.0)                  # turned: the width runs vertically
+    assert np.allclose(np.abs(ew), [0, 1, 0]) and np.allclose(np.abs(eh), [1, 0, 0])
+    ew, eh, a = hm.local_frame((0, -1, 0))                       # firing down: height along +-Z
+    assert abs(eh[2]) == pytest.approx(1.0)
+    assert hm.RectHorn.fit(h, 0.0127) == []
+
+
+def test_multicell_horn_geometry():
+    """Multi-cell: vanes at fixed fractions of the opening; the manifold, the OCC solid and the point test hold
+    the same volume; vanes add their slabs; on a grid coarser than the vane they stay one cube thick (no air path
+    between neighbouring cells); a vane too thick for its cells is refused."""
+    h = hm.RectHorn(throat_radius=0.0127, mouth_width=0.24, mouth_height=0.12, length=0.10, rim=0.01,
+                    cells_w=3, cells_h=2, vane=0.003, vane_start=0.02)
+    h.check_values()
+    assert h.multicell and [d for d, _ in h.vanes()] == [0, 0, 1]
+    assert hm.from_record(h.to_record()).to_record() == h.to_record()
+    b = hm.rect_mesh_local(h).volume()
+    b0 = hm.rect_mesh_local(hm.RectHorn(**{**h.__dict__, "cells_w": 1, "cells_h": 1})).volume()
+    assert b > b0
+    assert hm.occ_solid(h, (0, 0, 0), (0, 0, 1)).mass == pytest.approx(b, rel=0.01)
+    X, Y = h.outer
+    rng = np.random.default_rng(2)
+    P = rng.uniform([-X, -Y, 0], [X, Y, h.length], (1_000_000, 3))
+    assert hm.contains_world(h, P, (0, 0, 0), (0, 0, 1)).mean() * 4 * X * Y * h.length == pytest.approx(b, rel=0.01)
+    # 4 mm cubes on 3 mm vanes, driver axis tilted (the worst case for staircase gaps): in the band between the
+    # vanes' start and the mouth, the air splits into exactly the 6 cells (face-connected, as sound moves on the grid)
+    from scipy import ndimage
+    cell = 0.004
+    axis = np.array([1.0, 0.6, 2.0]) / np.linalg.norm([1.0, 0.6, 2.0])
+    ew, eh, a = hm.local_frame(axis)
+    R = 0.2
+    g = np.arange(-R, R, cell) + cell / 2
+    Xg, Yg, Zg = np.meshgrid(g, g, g + R / 2, indexing="ij")
+    Pg = np.stack([Xg, Yg, Zg], -1)
+    solid = hm.contains_world(h, Pg, (0, 0, 0), axis, cell=cell)
+    lx, ly, lz = Pg @ ew, Pg @ eh, Pg @ a
+    wz, hz = h.half_widths(lz)
+    band = (lz > h.vane_start + 0.012) & (lz < h.length - 0.006) &         ((np.abs(lx) / wz) ** 2 + (np.abs(ly) / hz) ** 2 <= 1.0)          # inside the opening (ellipse inside it)
+    labels, n = ndimage.label(band & ~solid)
+    sizes = np.bincount(labels.ravel())[1:]
+    assert (sizes > 20).sum() == 6
+    with pytest.raises(ValueError):
+        hm.RectHorn(**{**h.__dict__, "cells_w": 8, "vane": 0.01, "vane_start": 0.0}).check_values()
+
+
+def test_rect_horn_through_the_routes(tmp_path):
+    """A rectangular waveguide on the sealed box: FDTD cubes in the wall (width horizontal, height vertical), the
+    OCC air mesh has it cut out, the STL rebuild stays closed and grows by the body's volume, and the STL export
+    is closed."""
+    pytest.importorskip("manifold3d")
+    trimesh = pytest.importorskip("trimesh")
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.project import pipeline as pp
+    doc = _sealed_with_horn()
+    p = doc.project
+    pls, drv = pp.resolve_drivers(p)
+    h = hm.starting_rect_horn(drv[0].piston_radius, 90.0, 40.0)
+    p.drivers[0].horn = h.to_record()
+    pls, _ = pp.resolve_drivers(p)
+    pl = pls[0]
+    assert hm.is_rect(pl.horn)
+    g = build_grid(doc, pls, 0.004)
+    front = pl.center + 0.5 * max(float(pl.thickness), 2 * g.h) * pl.axis
+    ew, eh, a = hm.local_frame(pl.axis)
+    z = 0.6 * h.length
+    w, hh = (float(v) for v in h.half_widths(z))
+    X, Y = h.outer
+    cell = lambda x: tuple(np.floor((x - g.origin) / g.h).astype(int))   # noqa: E731
+    assert g.solid[cell(front + z * a + 0.5 * (w + X) * ew)]              # wall beside the opening
+    assert g.solid[cell(front + z * a + 0.5 * (hh + Y) * eh)]             # wall above it (narrower)
+    assert not g.solid[cell(front + z * a + 0.8 * w * ew)]                # opening, across the width
+    p.mesh.f_max = 400.0
+    m = pp.build_mesh(doc, pls)
+    p.drivers[0].horn = None
+    m0 = pp.build_mesh(doc, pp.resolve_drivers(p)[0])
+    assert m.tag_area("wall") > m0.tag_area("wall") + 2 * (h.mouth_width + h.mouth_height) * h.length * 0.6
+    out = hm.write_stl(h, tmp_path / "h.stl")
+    t = trimesh.load(out)
+    assert t.is_watertight and abs(t.volume) == pytest.approx(hm.rect_mesh_local(h).volume() * 1e9, rel=0.01)
 
 
 def test_horn_dialog_edits_and_previews():
@@ -204,6 +314,29 @@ def test_horn_dialog_edits_and_previews():
     k = np.argmin(np.abs(f - 8000))
     assert 20 * np.log10(abs(hh[k, 0]) / abs(hb[k, 0])) > 3.0
     assert len(f) == len(PREVIEW_F)
+    # rectangular: the shape switch starts a 90 x 50 waveguide; the preview gives each plane, the narrower
+    # (height) plane drops more at 60 degrees
+    dlg = HornDialog(drv, inst, "mm")
+    dlg.shape.setCurrentIndex(dlg.shape.findData("rect"))
+    rec = dlg.result_record()
+    assert rec["kind"] == "rect" and dlg.form.isRowVisible(dlg.mouth_w) and not dlg.form.isRowVisible(dlg.mouth)
+    h = hm.from_record(rec)
+    assert h.coverage()[0] == pytest.approx(90, abs=0.5) and h.coverage()[1] == pytest.approx(50, abs=0.5)
+    assert "×" in dlg.readout.text()
+    dlg.turn.setCurrentIndex(1)
+    assert dlg.result_record()["rotation"] == 90.0
+    assert not dlg.form.isRowVisible(dlg.vane)
+    dlg.cells_w.setValue(3)                                        # multi-cell: vane rows appear, record has cells
+    assert dlg.form.isRowVisible(dlg.vane) and "3 × 1 cells" in dlg.readout.text()
+    dlg.vane_start.setValue(0.0); dlg.cells_w.setValue(8); dlg.vane.setValue(10.0)
+    assert dlg.fit.text().startswith("⚠")                         # 8 cells of 10 mm vanes on a 1" throat
+    dlg.cells_w.setValue(3); dlg.vane.setValue(2.0)
+    assert dlg.result_record()["cells_w"] == 3
+    dlg.done(0)
+    f, hb, hh = preview(h, None, drv.piston_radius, bare=hb)
+    assert hh.shape == (len(f), 3, 2)
+    k = np.argmin(np.abs(f - 8000))
+    assert abs(hh[k, 2, 1]) < abs(hh[k, 2, 0])
 
 
 @pytest.mark.slow
@@ -239,3 +372,49 @@ def test_horn_3d_fem_and_transient_agree():
     d_fdtd = out[True][1] - out[False][1]
     assert np.max(np.abs(d_fem - d_fdtd)) < 0.6
     assert d_fem[-1] > 3.0
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cells", [1, 3])
+def test_rect_horn_3d_fem_and_transient_agree(cells):
+    """The sealed box with a rectangular waveguide (wide x short mouth) vs without, 3D FEM vs transient solver: the
+    horn's effect agrees on axis and at 60 degrees in both planes, and the wider mouth narrows its own plane more
+    (below pattern control a bigger mouth beams more). Measured 2026-12-13: on axis within 0.55 dB (the transient
+    solver's own staircase spread at the top is +-0.4 dB between 3, 4 and 5 mm cubes), at 60 degrees within 0.4 dB;
+    FEM 70 s (curvaturesafety 1 for the lofted walls: 407 s -> 70 s, <= 0.12 dB on axis), FDTD ~10 s.
+    Multi-cell (3 cells across, 5 mm vanes from 20 mm): on axis within 0.4 dB, 60 degrees within 0.62 dB; FEM 80 s."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_fdtd import _sealed_doc
+    from speakersim.fdtd import engine
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.fem.simulation import SweepResult
+    from speakersim.project import pipeline as pp
+    out = {}
+    for with_horn in (False, True):
+        doc = _sealed_doc(f_max=700.0)
+        p = doc.project
+        p.mesh.cone_model = "flat"
+        pls, drv = pp.resolve_drivers(p)
+        if with_horn:
+            a = pls[0].seal_radius + 0.002
+            p.drivers[0].horn = hm.RectHorn(throat_radius=a, mouth_width=2 * a + 0.16, mouth_height=2 * a + 0.03,
+                                            length=0.07, rim=0.012, cells_w=cells, vane=0.005,
+                                            vane_start=0.02).to_record()
+        p.sweep.engines = {"preset": "all3d"}
+        p.sweep.fem_fmax = 700.0
+        fem = SweepResult.load(doc.results_dir(pp.run(doc, "FEM").id))
+        pls, drv = pp.resolve_drivers(p)
+        res = engine.run(build_grid(doc, pls, 0.004), pls, drv, fem.freqs, fem.obs, f_top=2000.0, window=0.02)
+        ang = np.asarray(fem.obs.angles_deg)
+        i60 = int(np.argmin(np.abs(ang - 60)))
+        n = len(ang)
+        cols = [0, 1 + i60, 1 + n + i60]                      # on axis, horizontal 60, vertical 60
+        out[with_horn] = tuple(20 * np.log10(np.abs(r.H[:, cols, 0])) for r in (fem, res))
+    d_fem = out[True][0] - out[False][0]
+    d_fdtd = out[True][1] - out[False][1]
+    assert np.max(np.abs(d_fem[:, 0] - d_fdtd[:, 0])) < 0.7
+    assert np.max(np.abs(d_fem[:, 1:] - d_fdtd[:, 1:])) < 1.0
+    assert d_fem[-1, 0] > 2.0
+    assert d_fem[-1, 1] < d_fem[-1, 2] - 0.5               # the wide plane narrows more at the top

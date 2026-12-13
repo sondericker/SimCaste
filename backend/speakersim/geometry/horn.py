@@ -151,8 +151,191 @@ class Horn:
         return out
 
 
+_RECT_MM = ("throat_radius", "mouth_width", "mouth_height", "length", "rim", "vane", "vane_start")
+MAX_CELLS = 8
+
+
+@dataclass
+class RectHorn:
+    """Rectangular waveguide with its own horizontal and vertical coverage: a round throat (radius a0) that opens
+    into a rectangular mouth W x H. In each plane the wall follows an OS profile, w(z) = sqrt(a0^2 + (z tan t_h)^2)
+    and h(z) likewise, so the throat starts parallel to the axis and each plane reaches its own constant angle.
+    The cross-section is a superellipse |x / w|^n + |y / h|^n = 1 whose exponent grows from 2 (round, at the
+    throat) to `squareness` at the mouth (2 = elliptical mouth, 10 = nearly a rectangle). The body is a block
+    W + 2 rim by H + 2 rim with a flat front. `rotation` turns it about the driver's axis (0: the width runs
+    horizontally, i.e. the width is the horizontal coverage). Local frame: x along the width, y along the height,
+    z along the axis from the baffle.
+
+    Multi-cell: cells_w x cells_h cells split by thin vanes (thickness `vane`) from depth `vane_start` to the mouth.
+    A vane sits at a fixed fraction of the opening (x = u w(z), u = -1 + 2k / cells_w), so it fans out with the walls
+    and each cell aims at its own part of the coverage."""
+    kind: str = "rect"
+    throat_radius: float = 0.0127
+    mouth_width: float = 0.20
+    mouth_height: float = 0.10
+    length: float = 0.08
+    rim: float = 0.012
+    squareness: float = 6.0
+    rotation: float = 0.0
+    cells_w: int = 1
+    cells_h: int = 1
+    vane: float = 0.003
+    vane_start: float = 0.0
+
+    profile = "os"
+    roundover = 0.0
+
+    def to_record(self) -> dict:
+        d = asdict(self)
+        for k in _RECT_MM:
+            d[f"{k}_mm"] = round(d.pop(k) * 1000.0, 4)
+        return d
+
+    @staticmethod
+    def from_record(d: dict) -> "RectHorn":
+        d = dict(d or {})
+        kw = {k: float(d[f"{k}_mm"]) / 1000.0 for k in _RECT_MM if f"{k}_mm" in d}
+        for k in ("squareness", "rotation"):
+            if k in d:
+                kw[k] = float(d[k])
+        for k in ("cells_w", "cells_h"):
+            if k in d:
+                kw[k] = int(d[k])
+        h = RectHorn(**kw)
+        h.check_values()
+        return h
+
+    def check_values(self):
+        a = self.throat_radius
+        if not (0 < a < 0.5 * self.mouth_width and a < 0.5 * self.mouth_height):
+            raise ValueError("the horn's mouth must be wider and taller than its throat")
+        if not self.length > 0:
+            raise ValueError("the horn needs a positive length")
+        if self.rim < 0:
+            raise ValueError("the flange can't be negative")
+        if not (2.0 <= self.squareness <= 20.0):
+            raise ValueError("the mouth squareness must be between 2 (oval) and 20 (rectangle)")
+        if not (1 <= self.cells_w <= MAX_CELLS and 1 <= self.cells_h <= MAX_CELLS):
+            raise ValueError(f"cells across and up must be 1 to {MAX_CELLS}")
+        if self.multicell:
+            if not (0.0005 <= self.vane <= 0.02):
+                raise ValueError("the vanes must be 0.5 to 20 mm thick")
+            if not (0.0 <= self.vane_start <= 0.9 * self.length):
+                raise ValueError("the vanes must start within the first 90 % of the length")
+            w, h = (float(v) for v in self.half_widths(self.vane_start))
+            if (self.cells_w > 1 and 2 * w / self.cells_w <= 2 * self.vane) or \
+                    (self.cells_h > 1 and 2 * h / self.cells_h <= 2 * self.vane):
+                raise ValueError("the cells are too narrow where the vanes start: start them deeper or use "
+                                 "fewer cells")
+
+    @property
+    def multicell(self) -> bool:
+        return self.cells_w > 1 or self.cells_h > 1
+
+    def vanes(self) -> list[tuple[int, float]]:
+        """[(direction 0 = across the width / 1 = across the height, fraction u)]: vane k sits at
+        x = u w(z) (direction 0) or y = u h(z) (direction 1)."""
+        out = [(0, -1 + 2 * k / self.cells_w) for k in range(1, self.cells_w)]
+        return out + [(1, -1 + 2 * k / self.cells_h) for k in range(1, self.cells_h)]
+
+    @property
+    def depth(self) -> float:
+        return self.length
+
+    @property
+    def mouth_radius(self) -> float:
+        """Radius of the circle with the mouth's area (for rules of thumb that want one size)."""
+        return math.sqrt(self.area(self.length) / math.pi)
+
+    def _tans(self):
+        a, L = self.throat_radius, self.length
+        return (math.sqrt(max((self.mouth_width / 2) ** 2 - a * a, 0.0)) / L,
+                math.sqrt(max((self.mouth_height / 2) ** 2 - a * a, 0.0)) / L)
+
+    def half_widths(self, z):
+        """(w, h): half width and half height of the opening at z (m)."""
+        z = np.clip(np.asarray(z, float), 0.0, self.length)
+        a = self.throat_radius
+        tw, th = self._tans()
+        return np.sqrt(a * a + (z * tw) ** 2), np.sqrt(a * a + (z * th) ** 2)
+
+    def exponent(self, z):
+        t = np.clip(np.asarray(z, float) / self.length, 0.0, 1.0)
+        return 2.0 + (self.squareness - 2.0) * t * t
+
+    def section(self, z: float, m: int = 72) -> np.ndarray:
+        """(m, 2) points (x, y) round the opening at z, counter-clockwise."""
+        w, h = (float(v) for v in self.half_widths(z))
+        n = float(self.exponent(z))
+        t = np.linspace(0.0, 2 * np.pi, m, endpoint=False)
+        c, s = np.cos(t), np.sin(t)
+        return np.c_[w * np.sign(c) * np.abs(c) ** (2 / n), h * np.sign(s) * np.abs(s) ** (2 / n)]
+
+    def area(self, z) -> float:
+        from scipy.special import gamma
+        w, h = self.half_widths(z)
+        n = self.exponent(z)
+        return 4 * w * h * gamma(1 + 1 / n) ** 2 / gamma(1 + 2 / n)
+
+    def coverage(self) -> tuple[float, float]:
+        """Nominal included angles (degrees) at the mouth: (horizontal = across the width, vertical)."""
+        tw, th = self._tans()
+        return 2 * math.degrees(math.atan(tw)), 2 * math.degrees(math.atan(th))
+
+    def mouth_frequency(self) -> tuple[float, float]:
+        """Where each plane of the mouth is about a wavelength around (k w = 1): control of the horizontal /
+        vertical directivity from about here up."""
+        return C_AIR / (2 * math.pi * self.mouth_width / 2), C_AIR / (2 * math.pi * self.mouth_height / 2)
+
+    def cutoff(self) -> float:
+        return 0.0
+
+    @property
+    def outer(self) -> tuple[float, float]:
+        """Half width and half height of the block."""
+        r = max(self.rim, 1e-3)
+        return self.mouth_width / 2 + r, self.mouth_height / 2 + r
+
+    def contains_local(self, x, y, z, min_half=(0.0, 0.0)) -> np.ndarray:
+        """True inside the body (local coordinates). min_half: least half thickness of the vanes across each
+        direction (a grid makes them at least one cube thick)."""
+        X, Y = self.outer
+        w, h = self.half_widths(z)
+        n = self.exponent(z)
+        inside_box = (z >= 0) & (z <= self.length) & (np.abs(x) <= X) & (np.abs(y) <= Y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            opening = (np.abs(x) / w) ** n + (np.abs(y) / h) ** n <= 1.0
+        solid = inside_box & ~opening
+        if self.multicell:
+            deep = inside_box & (z >= self.vane_start)
+            for d, u in self.vanes():
+                half = max(0.5 * self.vane, min_half[d])
+                solid |= deep & (np.abs((x if d == 0 else y) - u * (w if d == 0 else h)) < half)
+        return solid
+
+    def fit(self, radiating_radius: float) -> list[str]:
+        return Horn.fit(self, radiating_radius)
+
+
 def from_record(d: dict | None):
-    return Horn.from_record(d) if d else None
+    if not d:
+        return None
+    return RectHorn.from_record(d) if d.get("kind") == "rect" else Horn.from_record(d)
+
+
+def is_rect(horn) -> bool:
+    return isinstance(horn, RectHorn)
+
+
+def starting_rect_horn(radiating_radius: float, horizontal_deg: float = 90.0, vertical_deg: float = 50.0) -> RectHorn:
+    """A rectangular waveguide sized for this driver: the width like starting_horn's mouth for the horizontal
+    angle, the same depth, the height from the vertical angle."""
+    a0 = radiating_radius
+    w = max(min(3.5 * a0, a0 + 0.12), a0 + 0.02)
+    L = math.sqrt(w * w - a0 * a0) / math.tan(math.radians(horizontal_deg / 2))
+    h = math.sqrt(a0 * a0 + (L * math.tan(math.radians(vertical_deg / 2))) ** 2)
+    h = max(h, a0 + 0.005)
+    return RectHorn(throat_radius=a0, mouth_width=2 * w, mouth_height=2 * h, length=L, rim=max(0.01, 0.15 * w))
 
 
 def starting_horn(radiating_radius: float, coverage_deg: float = 90.0) -> Horn:
@@ -201,14 +384,162 @@ def contains(horn: Horn, r, z) -> np.ndarray:
     return inside
 
 
-def outer_radius(horn: Horn) -> float:
+def outer_radius(horn) -> float:
+    """Radius of a circle round the body seen along the axis."""
+    if is_rect(horn):
+        return float(math.hypot(*horn.outer))
     return horn.mouth_radius + max(horn.rim, 1e-3)
 
 
-def extent(horn: Horn, front_center, axis):
+def local_frame(axis, rotation_deg: float = 0.0):
+    """(ew, eh, a): unit vectors along the horn's width, height and axis. The height follows +Y (up) projected on
+    the baffle (+Z when the driver fires up or down), turned by rotation_deg about the axis."""
+    a = np.asarray(axis, float)
+    a = a / np.linalg.norm(a)
+    up = np.array([0.0, 1.0, 0.0])
+    eh = up - (up @ a) * a
+    if np.linalg.norm(eh) < 1e-6:
+        up = np.array([0.0, 0.0, 1.0])
+        eh = up - (up @ a) * a
+    eh /= np.linalg.norm(eh)
+    ew = np.cross(eh, a)
+    t = math.radians(rotation_deg)
+    ew, eh = math.cos(t) * ew + math.sin(t) * eh, -math.sin(t) * ew + math.cos(t) * eh
+    return ew, eh, a
+
+
+def contains_world(horn, P, front_center, axis, cell: float = 0.0) -> np.ndarray:
+    """True where the points P (..., 3) are inside the horn's body placed at the driver's frame plane. cell: grid
+    spacing when rasterising (vanes are kept at least one cube thick)."""
+    d = np.asarray(P, float) - np.asarray(front_center, float)
+    if is_rect(horn):
+        ew, eh, a = local_frame(axis, horn.rotation)
+        mh = (0.0, 0.0)
+        if cell > 0 and horn.multicell:
+            # a vane at least one cube thick across its normal (no diagonal leaks): half = h |n|_1 / 2, the normal
+            # tilted by the vane's largest flare angle
+            tw, th = horn._tans()
+            mh = tuple(0.5 * cell * (np.abs(e).sum() + t * np.abs(a).sum()) / math.sqrt(1 + t * t)
+                       for e, t in ((ew, tw), (eh, th)))
+        return horn.contains_local(d @ ew, d @ eh, d @ a, mh)
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    z = d @ a
+    r = np.linalg.norm(d - z[..., None] * a, axis=-1)
+    return contains(horn, r, z)
+
+
+def _rect_rings(horn: RectHorn, m: int, k: int, eps: float):
+    """Sections for the loft: k levels throat -> mouth (denser near the throat), plus one at -eps and one at
+    L + eps, so the cut tool passes cleanly through the body's back and front faces."""
+    L = horn.length
+    zs = L * (1 - np.cos(np.linspace(0, np.pi / 2, k)))
+    out = [(-eps, horn.section(0.0, m))]
+    out += [(float(z), horn.section(float(z), m)) for z in zs]
+    out.append((L + eps, horn.section(L, m)))
+    return out
+
+
+def _vane_rings(horn: RectHorn, d: int, u: float, k: int = 16, eps: float = 1e-3):
+    """Rectangle sections of one vane slab (spanning the whole block across), vane_start -> mouth + eps."""
+    X, Y = horn.outer
+    t = 0.5 * horn.vane
+    out = []
+    for z in np.linspace(horn.vane_start, horn.length + eps, k):
+        w, h = (float(v) for v in horn.half_widths(min(z, horn.length)))
+        if d == 0:
+            c = u * w
+            xy = np.array([[c - t, -Y - eps], [c + t, -Y - eps], [c + t, Y + eps], [c - t, Y + eps]])
+        else:
+            c = u * h
+            xy = np.array([[-X - eps, c - t], [X + eps, c - t], [X + eps, c + t], [-X - eps, c + t]])
+        out.append((float(z), xy))
+    return out
+
+
+def _loft_manifold(rings):
+    """A closed manifold through planar rings [(z, (m, 2) points)] (same m, convex enough for fan caps)."""
+    import manifold3d as mf
+    m = len(rings[0][1])
+    c0 = rings[0][1].mean(axis=0)
+    c1 = rings[-1][1].mean(axis=0)
+    V = np.vstack([np.c_[xy, np.full(m, z)] for z, xy in rings] + [[[c0[0], c0[1], rings[0][0]]],
+                                                                  [[c1[0], c1[1], rings[-1][0]]]])
+    nr = len(rings)
+    F = []
+    for i in range(nr - 1):
+        for j in range(m):
+            p, q = i * m + j, i * m + (j + 1) % m
+            F += [[p, q, q + m], [p, q + m, p + m]]
+    c0, c1 = nr * m, nr * m + 1
+    for j in range(m):
+        F.append([c0, (j + 1) % m, j])
+        F.append([c1, (nr - 1) * m + j, (nr - 1) * m + (j + 1) % m])
+    F = np.asarray(F, np.int64)
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    if np.einsum("ij,ij->i", a, np.cross(b, c)).sum() < 0:       # outward normals
+        F = F[:, ::-1]
+    tool = mf.Manifold(mf.Mesh64(vert_properties=V.astype(np.float64), tri_verts=F.astype(np.uint64)))
+    if tool.status() != mf.Error.NoError:
+        raise ValueError(f"rectangular horn loft is not closed ({tool.status().name})")
+    return tool
+
+
+def rect_mesh_local(horn: RectHorn, m: int = 96, k: int = 24, eps: float = 1e-3):
+    """The body as a closed manifold in local coordinates (manifold3d): block minus the loft, plus the vanes."""
+    import manifold3d as mf
+    tool = _loft_manifold(_rect_rings(horn, m, k, eps))
+    X, Y = horn.outer
+    block = mf.Manifold.cube([2 * X, 2 * Y, horn.length]).translate([-X, -Y, 0.0])
+    body = block - tool
+    for d, u in horn.vanes():
+        body = body + (_loft_manifold(_vane_rings(horn, d, u, eps=eps)) ^ block)
+    return body
+
+
+def manifold_body(horn, front_center, axis, segments: int):
+    """The horn body as a manifold3d solid at the placement."""
+    if not is_rect(horn):
+        from .cone import manifold_revolve
+        return manifold_revolve(horn.polygon(), front_center, axis, segments)
+    ew, eh, a = local_frame(axis, horn.rotation)
+    M = np.column_stack([ew, eh, a, np.asarray(front_center, float)])
+    m = max(48, int(math.ceil(segments / 8.0)) * 8)
+    return rect_mesh_local(horn, m=m).transform(M)
+
+
+def surface_mesh(horn, front_center, axis, segments: int = 120):
+    """(V, F) triangles of the placed body (for drawing and STL export)."""
+    mesh = manifold_body(horn, front_center, axis, segments).to_mesh()
+    return np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts, np.int64)
+
+
+def write_stl(horn, path, units_scale: float = 1000.0):
+    """The body as a binary STL in millimetres (throat at the origin, axis +Z), for a 3D printer or CAM."""
+    import struct
+    V, F = surface_mesh(horn, (0, 0, 0), (0, 0, 1), 240)
+    V = V * units_scale
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    nrm = np.cross(b - a, c - a)
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-30)
+    with open(path, "wb") as fh:
+        fh.write(b"SimCaste horn body (mm)".ljust(80, b" "))
+        fh.write(struct.pack("<I", len(F)))
+        rec = np.zeros(len(F), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+        rec["n"], rec["v"] = nrm, np.stack([a, b, c], 1)
+        fh.write(rec.tobytes())
+    return str(path)
+
+
+def extent(horn, front_center, axis):
     """(lo, hi) corners of a box around the horn placed at the driver's frame plane."""
     c = np.asarray(front_center, float)
     a = np.asarray(axis, float) / np.linalg.norm(axis)
+    if is_rect(horn):                       # the block's eight corners
+        ew, eh, a = local_frame(axis, horn.rotation)
+        X, Y = horn.outer
+        P = np.array([c + sx * X * ew + sy * Y * eh + z * a for sx in (-1, 1) for sy in (-1, 1)
+                      for z in (0.0, horn.depth)])
+        return P.min(axis=0), P.max(axis=0)
     R = outer_radius(horn)
     # a disc of radius R in the plane normal to a: per coordinate the half-width is R * sqrt(1 - a_k^2)
     w = R * np.sqrt(np.clip(1 - a * a, 0, 1))
@@ -216,10 +547,43 @@ def extent(horn: Horn, front_center, axis):
     return ends.min(axis=0) - w, ends.max(axis=0) + w
 
 
-def occ_solid(horn: Horn, front_center, axis):
+RECT_OCC = (48, 12)          # points per section, sections: the OCC loft (smooth splines through them)
+
+
+def _occ_rect(horn: RectHorn, front_center, axis):
+    """Block minus a loft through superellipse sections (periodic splines), built directly in world coordinates."""
+    import netgen.occ as occ
+    ew, eh, a = local_frame(axis, horn.rotation)
+    c = np.asarray(front_center, float)
+
+    def P(x, y, z):
+        q = c + x * ew + y * eh + z * a
+        return occ.Pnt(*map(float, q))
+
+    wires = []
+    for z, xy in _rect_rings(horn, RECT_OCC[0], RECT_OCC[1], 1e-3):
+        wires.append(occ.Wire(occ.SplineInterpolation([P(x, y, z) for x, y in xy], periodic=True)))
+    tool = occ.ThruSections(wires, True)
+    X, Y = horn.outer
+    rect = [(-X, -Y), (X, -Y), (X, Y), (-X, Y)]
+    box = occ.ThruSections([occ.Wire([occ.Segment(P(*rect[i], z), P(*rect[(i + 1) % 4], z)) for i in range(4)]) for z in
+                            (0.0, horn.length)], True)
+    s = box - tool
+    for d, u in horn.vanes():
+        vw = [occ.Wire([occ.Segment(P(*xy[i], z), P(*xy[(i + 1) % 4], z)) for i in range(4)])
+              for z, xy in _vane_rings(horn, d, u, k=6)]
+        s = s + (occ.ThruSections(vw, True) * box)
+    for f in s.faces:
+        f.name = "wall"
+    return s
+
+
+def occ_solid(horn, front_center, axis):
     """The horn body as an OpenCASCADE solid at the placement (faces 'wall')."""
     import netgen.occ as occ
     from .cone import _place
+    if is_rect(horn):
+        return _occ_rect(horn, front_center, axis)
     pts = horn.polygon()
     wp = occ.WorkPlane()
     wp.MoveTo(*pts[0])

@@ -1008,11 +1008,10 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
     for i, pl in enumerate(placements):
         lay = _layout(pl, pitch)
         body = body + _cyl_manifold(pl.center, pl.axis, pl.seal_radius, *lay["frame"], _segments(pl.seal_radius, h))
-        if getattr(pl, "horn", None) is not None:      # a horn on the baffle: one more solid of revolution
-            from .horn import outer_radius
+        if getattr(pl, "horn", None) is not None:      # a horn on the baffle: one more solid
+            from .horn import manifold_body, outer_radius
             hf = np.asarray(pl.center, float) + lay["front"] * _unit(pl.axis)
-            bodies.append(cone_mod.manifold_revolve(pl.horn.polygon(), hf, pl.axis,
-                                                    _segments(outer_radius(pl.horn), h)))
+            bodies.append(manifold_body(pl.horn, hf, pl.axis, _segments(outer_radius(pl.horn), h)))
         g = real_cone_of(pl)
         if g is not None:
             span = []

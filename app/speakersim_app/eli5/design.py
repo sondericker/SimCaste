@@ -572,8 +572,11 @@ related("device:phase_plug", "mesh:real_cones")
 add("device:horn", "A flared mouth on the baffle that steers the sound and loads the driver.", """
 ## What it is
 A horn (or waveguide) is a flared, fixed part on the baffle in front of a driver. The driver fires into its narrow
-end (the throat) and the sound leaves through the wide end (the mouth). Round horns are made here: waveguides
-(oblate spheroid), exponential, tractrix and conical.
+end (the throat) and the sound leaves through the wide end (the mouth). Two shapes are made here:
+- **Round**: waveguides (oblate spheroid), exponential, tractrix and conical.
+- **Rectangular**: a waveguide with its own angle across the width and across the height (for example 90° × 50°:
+  wide side to side, narrower up and down, so less sound bounces off the floor and ceiling). The throat is round;
+  the opening turns into a rounded rectangle towards the mouth.
 
 ## Why you should care
 - **Directivity:** from the frequency where the mouth is about a wavelength around, the horn holds the sound to its
@@ -597,10 +600,23 @@ solvers would not see the horn).
 To build it, **Export build plans** ([[act:plans]]) adds the horn's section, a disc-stack cut list and a 1:1
 template, plus the profile as a CSV for a CNC lathe.
 
+For a **rectangular** waveguide pick *Rectangular* under Shape: set the mouth width and height, how square its
+corners are (2 = an oval mouth, 6 = a rounded rectangle) and whether the width runs side to side or up and down.
+**Start from a waveguide of 90° × 50°** sizes one for the driver. Its preview is **approximate**: each plane is
+solved as a round waveguide with that plane's profile (good for the trend: where each plane narrows, the rough
+level gain). The 3D run uses the real shape; in our checks the full 3D solvers agree on its effect.
+
+**Multi-cell horns.** Set **Cells** above 1 × 1 to split a rectangular waveguide with thin vanes, the classic way
+to spread high frequencies evenly over a wide angle: each cell aims at its own slice of the coverage (3 cells
+across a 90° horn: about 30° each). The vanes sit at fixed fractions of the opening, so they fan out with the
+walls; set how thick they are and how deep they start (the cells are fed together from the throat). The section
+shows them in pink. The quick preview leaves the vanes out; the 3D run, the build plans and the STL include them.
+Vanes thinner than the transient solver's cubes are drawn one cube thick there (so no sound slips between cells).
+
 ## Watch out for
 - A sharp mouth edge diffracts: a roundover or a flange smooths the response.
 - A throat narrower than the driver covers part of it; a much wider one leaves a step that reflects sound.
-- Round horns only for now; rectangular constant-directivity horns are planned.
+- Below where its mouth takes control a horn can't hold its angle: a bigger mouth beams more in its own plane.
 """)
 related("device:horn", "device:phase_plug", "act:plans")
 related("mesh:real_cones", "device:phase_plug")

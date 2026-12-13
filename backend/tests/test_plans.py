@@ -124,3 +124,24 @@ def test_horn_plans(tmp_path):
         pages = len(list((tmp_path / ex).glob("*.png")))
         assert (tmp_path / f"{ex} horn 1.csv").exists()
         assert pages >= (base or 0) + 3
+
+
+def test_rect_horn_plans(tmp_path):
+    """A rectangular waveguide: one plans page (both plane sections + table), its CSV gives width / height /
+    exponent, and a closed STL of the body is saved next to the PDF."""
+    import numpy as np
+    trimesh = pytest.importorskip("trimesh")
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry.horn import rect_mesh_local, starting_rect_horn
+    from speakersim.post.plans import write_plans
+    from speakersim.project.io import ProjectDocument
+    doc = ProjectDocument.open(EX / "paraflex_sub" / "paraflex_sub.ssim")
+    d = doc.project.drivers[-1]
+    h = starting_rect_horn(DriverLibrary().get(d.driver_id).piston_radius, 90, 50)
+    d.horn = h.to_record()
+    write_plans(doc, tmp_path / "r.pdf", units="mm", png_dir=tmp_path / "png")
+    assert len(list((tmp_path / "png").glob("*.png"))) == 1
+    rows = np.loadtxt((tmp_path / "r horn 1.csv").read_text().splitlines()[1:], delimiter=",")
+    assert rows[-1, 1] * 2 == pytest.approx(h.mouth_width * 1000, rel=1e-4) and rows[-1, 3] == pytest.approx(6.0)
+    m = trimesh.load(tmp_path / "r horn 1.stl")
+    assert m.is_watertight and abs(m.volume) == pytest.approx(rect_mesh_local(h).volume() * 1e9, rel=0.01)

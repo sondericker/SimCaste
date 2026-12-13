@@ -114,7 +114,13 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
                 f.maxh = max(settings.h_min, settings.h_cone_factor * pl.radius)
 
     geo = occ.OCCGeometry(air)
-    ngmesh = geo.GenerateMesh(maxh=settings.h_max, grading=settings.grading)
+    extra = {}
+    if any(getattr(getattr(pl, "horn", None), "kind", "") == "rect" for pl in placements):
+        # the rectangular horn's lofted spline walls: netgen's default curvature refinement (2) doubles the mesh for
+        # no gain at acoustic sizes (wall area within 0.02 %, horn effect within 0.1 dB); 1 keeps a few elements
+        # per bend
+        extra["curvaturesafety"] = 1.0
+    ngmesh = geo.GenerateMesh(maxh=settings.h_max, grading=settings.grading, **extra)
     mesh = from_netgen(ngmesh, domain.center, domain.radius,
                        info={"route": "occ", "h_max": settings.h_max},
                        curved=bool(getattr(settings, "curved", False) or shaped))

@@ -30,10 +30,18 @@ def profile_table(horn, n: int = 16) -> list[tuple[float, float]]:
 
 def profile_csv(horn, units: str = "mm", step: float = 0.001) -> str:
     """The inner profile as CSV (z from the baffle, radius, diameter) every `step` metres, in mm or inches: input
-    for a CNC lathe or a CAM revolve."""
+    for a CNC lathe or a CAM revolve. Rectangular waveguides: z, half width, half height and the superellipse
+    exponent of the opening |x / w|^n + |y / h|^n = 1."""
     f, u = (1000.0, "mm") if units != "in" else (1 / 0.0254, "in")
     n = max(int(math.ceil(horn.depth / step)), 2) + 1
     z = np.linspace(0.0, horn.depth, n)
+    from ..geometry.horn import is_rect
+    if is_rect(horn):
+        w, h = horn.half_widths(z)
+        e = horn.exponent(z)
+        lines = [f"z_{u},half_width_{u},half_height_{u},exponent"]
+        lines += [f"{a * f:.4f},{b * f:.4f},{c * f:.4f},{d:.4f}" for a, b, c, d in zip(z, w, h, e)]
+        return "\n".join(lines) + "\n"
     r = horn.radius_at(z)
     lines = [f"z_{u},radius_{u},diameter_{u}"]
     lines += [f"{a * f:.4f},{b * f:.4f},{2 * b * f:.4f}" for a, b in zip(z, r)]
@@ -273,8 +281,77 @@ def template_pages(pdf, size, project, horn, name, units, page_no):
     return page_no
 
 
+def rect_page(pdf, size, project, horn, name, units, page_no):
+    """Rectangular waveguide: both plane sections dimensioned, the profile table and how to make it."""
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Polygon
+    ch, cv = horn.coverage()
+    fig = _page(pdf, size, f"Horn: {name}", f"Rectangular waveguide, {ch:.0f}° × {cv:.0f}°: sections through the "
+                "axis across the width and across the height (throat at the bottom, on the baffle)", page_no,
+                project)
+    L = horn.length
+    X, Y = horn.outer
+    z = np.linspace(0, L, 41)
+    w, hh = horn.half_widths(z)
+    for k, (half, R, lab, label) in enumerate(((w, X, horn.mouth_width, "ACROSS THE WIDTH"),
+                                               (hh, Y, horn.mouth_height, "ACROSS THE HEIGHT"))):
+        ax = fig.add_axes([0.04 + 0.27 * k, 0.12, 0.25, 0.68])
+        ax.set_aspect("equal"); ax.axis("off")
+        P = np.r_[np.c_[half, z], [[R, L], [R, 0.0]]]
+        for sgn in (1, -1):
+            ax.add_patch(Polygon(np.c_[sgn * P[:, 0], P[:, 1]], closed=True, fc=WOOD, ec=WOOD_EDGE, lw=0.9,
+                                 hatch="////", zorder=2))
+        sp = 2 * max(X, Y)                                # spacing from the drawing's width (fixed scale)
+        ax.plot([0, 0], [-0.01 * L, L + 0.05 * sp], color=BRAND, lw=0.6, ls="-.")
+        ax.plot([-1.15 * R, 1.15 * R], [0, 0], color=LINE, lw=1.2)
+        dim_h(ax, -horn.throat_radius, horn.throat_radius, 0, -0.08 * sp,
+              f"Ø {fmt_len(2 * horn.throat_radius, units)}")
+        dim_h(ax, -lab / 2, lab / 2, L, L + 0.08 * sp, fmt_len(lab, units))
+        dim_h(ax, -R, R, L, L + 0.18 * sp, f"outside {fmt_len(2 * R, units)}")
+        if k == 0:
+            dim_v(ax, 0, L, R, R + 0.06 * sp, f"depth {fmt_len(L, units)}")
+        ax.set_xlim(-0.62 * sp, 0.62 * sp); ax.set_ylim(-0.16 * sp, L + 0.34 * sp)
+        pad = sp / 4.8
+        ax.text(0, L + 0.28 * sp, label, ha="center", fontsize=8, color=BRAND, fontweight="bold")
+    x0, y = 0.60, 0.83
+    for t, dx in (("from baffle", 0.0), ("width", 0.09), ("height", 0.18), ("corners n", 0.27)):
+        fig.text(x0 + dx, y, t, fontsize=8, color=DIM)
+    y -= 0.027
+    zt = np.linspace(0, L, 14)
+    wt, ht = horn.half_widths(zt)
+    for a, b, c, e in zip(zt, wt, ht, horn.exponent(zt)):
+        for v, dx in ((fmt_len(a, units), 0.0), (fmt_len(2 * b, units), 0.09), (fmt_len(2 * c, units), 0.18),
+                      (f"{e:.1f}", 0.27)):
+            fig.text(x0 + dx, y, v, fontsize=8, color=INK)
+        y -= 0.024
+    notes = ["The opening at each depth is a rounded rectangle |x/w|^n + |y/h|^n = 1 (n = 2: an oval; larger n: "
+             "squarer corners), round at the throat.",
+             "Not a turned shape: 3D print it or cut it on a CNC from the STL saved next to this PDF (millimetres, "
+             "throat at the origin, axis +Z, width along X).",
+             "The CSV next to the PDF gives width, height and n every 1 mm."]
+    if abs(horn.rotation) >= 45:
+        notes.append("Mounted turned 90°: the width runs up and down.")
+    if horn.multicell:
+        fr = ", ".join(f"{u:+.2f}" for d, u in horn.vanes() if d == 0) or "none"
+        fv = ", ".join(f"{u:+.2f}" for d, u in horn.vanes() if d == 1) or "none"
+        notes.append(f"{horn.cells_w} × {horn.cells_h} cells: vanes {fmt_len(horn.vane, units)} thick from "
+                     f"{fmt_len(horn.vane_start, units)} to the mouth, each at a fixed fraction of the opening "
+                     f"(across the width: {fr}; across the height: {fv}), so they fan out with the walls. "
+                     "They are in the STL.")
+    y -= 0.01
+    for t in notes:
+        fig.text(x0, y, "•  " + t, fontsize=7.5, color=INK, va="top", wrap=True)
+        y -= 0.05
+    pdf.savefig(fig)
+    plt.close(fig)
+    return page_no + 1
+
+
 def horn_pages(pdf, size, project, horn, name, units, page_no, board=None) -> int:
     """All the pages for one horn; returns the next page number."""
+    from ..geometry.horn import is_rect
+    if is_rect(horn):
+        return rect_page(pdf, size, project, horn, name, units, page_no)
     board = board or board_for(units)
     page_no = section_page(pdf, size, project, horn, name, units, page_no)
     page_no = stack_page(pdf, size, project, horn, name, units, page_no, board)

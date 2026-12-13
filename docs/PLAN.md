@@ -323,7 +323,24 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       whichever needs fewer; scale bar, trim frames, labelled alignment crosses); the full profile at 1 mm as a
       CSV next to the PDF. Imported-CAD projects with horns now get plans (horn pages only). Help on `act:plans`
       and `device:horn`. Test `test_horn_plans`.
-    - [ ] Next: rectangular constant-directivity horns; horn in the wizard.
+    - [x] Rectangular waveguides + multi-cell (2026-12-13): `RectHorn` (record kind "rect"): round throat to a
+      W x H mouth, OS profile in each plane (own horizontal / vertical angle), superellipse cross-section (exponent
+      2 at the throat -> `squareness` at the mouth), block body, `rotation` about the axis (frame: height follows
+      +Y). Multi-cell: `cells_w` x `cells_h` cells, vanes (thickness, start depth) at fixed fractions of the
+      opening (fan out with the walls). Routes: OCC (block - periodic-spline loft + vane lofts; `curvaturesafety`
+      1 when a rect horn is present: 41k -> 20k tets, FEM 407 s -> 70 s, <= 0.12 dB), manifold body (STL route,
+      3D view, STL export), FDTD (point test; vanes kept one cube thick across their normal: a connectivity test
+      shows 6 separate cells at 4 mm cubes on 3 mm vanes with a tilted axis, 1 region without). Dialog: Shape
+      Round / Rectangular, width / height / squareness / orientation / cells / vanes, 90 x 50 start, approximate
+      per-plane preview (each plane as a round OS of its profile; vanes not in it). Plans: both plane sections +
+      table + notes; profile CSV (w, h, n) and an STL of every horn body (round ones too). Help updated.
+      Gates (`test_horn.py`): volumes exact three ways (manifold 0.2 %, OCC 0.5 %, point test 1 %), equal angles =
+      round OS; slow 3D: FEM vs transient horn effect on axis within 0.55 dB (the transient solver alone spreads
+      +-0.4 dB at the top between 3 / 4 / 5 mm cubes), 60 degrees within 0.4 dB in both planes, the wide plane
+      narrows more (6.4 vs 1.5 dB at 700 Hz).
+      Multi-cell 3D (3 cells, 5 mm vanes): on axis within 0.4 dB, 60 degrees within 0.62 dB, FEM 80 s (slow test
+      parametrised over cells 1 / 3).
+    - [ ] Next: horn in the wizard.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

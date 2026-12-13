@@ -613,9 +613,11 @@ def write_plans(doc, path, units: str | None = None, lib=None, png_dir=None) -> 
 
 
 def _write_csvs(path, horns, units):
-    """Each horn's full profile as a CSV next to the PDF ("<pdf name> horn 1.csv")."""
+    """Each horn's full profile as a CSV and its body as an STL (mm) next to the PDF ("<pdf name> horn 1.csv")."""
     from pathlib import Path
+    from ..geometry.horn import write_stl
     from .horn_plans import profile_csv
     p = Path(path)
     for i, (_, h) in enumerate(horns):
         (p.parent / f"{p.stem} horn {i + 1}.csv").write_text(profile_csv(h, units), encoding="utf-8")
+        write_stl(h, p.parent / f"{p.stem} horn {i + 1}.stl")

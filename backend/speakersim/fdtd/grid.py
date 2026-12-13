@@ -294,18 +294,14 @@ def _driver(solid, origin, h, pl, log_):
 def _horn_cells(solid, origin, h, pl, lay) -> int:
     """Put a horn (geometry/horn.py) into the grid as solid cubes, its base on the driver's frame plane."""
     from ..geometry import stl_repair as sr
-    from ..geometry.horn import contains, extent
+    from ..geometry.horn import contains_world, extent
     front = pl.center + lay["front"] * sr._unit(pl.axis)
     lo, hi = extent(pl.horn, front, pl.axis)
     ax = _cell_axes(origin, h, solid.shape)
     sl = [slice(max(0, np.searchsorted(ax[k], lo[k] - h)), min(len(ax[k]), np.searchsorted(ax[k], hi[k] + h)))
           for k in range(3)]
     X, Y, Z = np.meshgrid(ax[0][sl[0]], ax[1][sl[1]], ax[2][sl[2]], indexing="ij")
-    d = np.stack([X, Y, Z], -1) - front
-    a = sr._unit(pl.axis)
-    z = d @ a
-    r = np.linalg.norm(d - z[..., None] * a, axis=-1)
-    cells = contains(pl.horn, r, z)
+    cells = contains_world(pl.horn, np.stack([X, Y, Z], -1), front, pl.axis, cell=h)
     solid[sl[0], sl[1], sl[2]] |= cells
     return int(cells.sum())
 
