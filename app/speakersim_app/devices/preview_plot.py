@@ -22,6 +22,71 @@ VOLTS = 2.83
 VIEWS = {"spl": f"Level at {VOLTS} V, 1 m", "delta": "Change from the bare driver"}
 
 
+def ticker(sweeps, progress):
+    """A tick(f) for axisym.sweep that reports the done share of all the sweeps' work (sweeps: the frequency lists
+    of the sweeps about to run) to progress(fraction); None when there is nothing to report to."""
+    if progress is None:
+        return None
+    from speakersim.fem.axisym import work
+    total = float(sum(work(F).sum() for F in sweeps)) or 1.0
+    done = [0.0]
+
+    def tick(f):
+        done[0] += float(work([f])[0])
+        progress(min(done[0] / total, 1.0))
+    return tick
+
+
+class PreviewProgress:
+    """For the device designers: the preview button doubles as Stop while a preview runs, and the status line shows
+    how far it is, how long it has taken and about how long is left. The dialog has run_btn, status, _job (the
+    future), _run_preview() and _check() (polled)."""
+
+    RUN_TEXT = "Preview the response"
+
+    def _preview_clicked(self):
+        if getattr(self, "_job", None) is not None:
+            self._cancel.set()
+            self.run_btn.setEnabled(False)
+            self.run_btn.setText("Stopping…")
+            return
+        self._run_preview()
+
+    def _start_progress(self):
+        import threading
+        import time
+        self._cancel = threading.Event()
+        self._frac = 0.0
+        self._t0 = time.monotonic()
+        self.run_btn.setMinimumWidth(max(self.run_btn.minimumWidth(), self.run_btn.sizeHint().width()))
+        self.run_btn.setText("Stop")
+        self.run_btn.setToolTip("Stop this preview")
+        self.run_btn.setEnabled(True)
+
+    def _on_progress(self, frac):
+        self._frac = float(frac)
+
+    def _progress_kw(self):
+        return {"progress": self._on_progress, "cancel": self._cancel.is_set}
+
+    def _show_progress(self):
+        import time
+        if self._cancel.is_set():
+            self.status.setText("Stopping after the frequency being solved…")
+            return
+        el = time.monotonic() - self._t0
+        txt = f"{self._solving_text} {100 * self._frac:.0f} % · {el:.0f} s so far"
+        if self._frac >= 0.04:
+            left = el * (1 - self._frac) / self._frac
+            txt += f", about {left:.0f} s left" if left >= 1 else ", almost done"
+        self.status.setText(txt)
+
+    def _end_progress(self):
+        self.run_btn.setText(self.RUN_TEXT)
+        self.run_btn.setToolTip(getattr(self, "_run_tip", ""))
+        self.run_btn.setEnabled(True)
+
+
 def drive_acceleration(drv, f):
     """The cone's acceleration (m/s^2, complex) at VOLTS on a flat baffle, or None when the driver's data can't give
     it (a missing T/S value)."""

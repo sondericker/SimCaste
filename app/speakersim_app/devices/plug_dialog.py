@@ -17,6 +17,8 @@ from speakersim.geometry import cone as conemod
 from speakersim.geometry import device as devmod
 
 from .. import theme
+from .preview_plot import PreviewProgress
+from speakersim.fem.axisym import Cancelled
 from ..analysis import plotkit
 from ..units import LENGTH
 
@@ -38,7 +40,7 @@ def driver_cone(drv, inst):
                            mounting_depth=getattr(drv, "mounting_depth", None))
 
 
-def preview(geom, plug, bare=None):
+def preview(geom, plug, bare=None, progress=None, cancel=None):
     """(freqs, H_bare, H_plug): far field at 1 m, angles PREVIEW_ANGLES, per unit force on the voice coil in the
     mass-controlled band (flat in the piston band, like a real driver above its resonance), with the cone flexing as
     in the 3D run (geometry/cone.py). bare: H_bare from an earlier call (the plug changes only the second solve)."""
@@ -46,10 +48,13 @@ def preview(geom, plug, bare=None):
     R = 0.3
     from speakersim.geometry.cone import flex_mass_factor
     jw = 2j * np.pi * PREVIEW_F[:, None] * flex_mass_factor(geom.flex_record(), PREVIEW_F)[:, None]
+    from .preview_plot import ticker
+    tick = ticker([PREVIEW_F] * (1 if bare is not None else 2), progress)
     if bare is None:
         bare = axisym.sweep(axisym.cone_in_baffle(geom, R=R, flex=True), PREVIEW_F,
-                            angles_deg=PREVIEW_ANGLES).H[:, :, 0] / jw
-    withp = axisym.sweep(axisym.cone_in_baffle(geom, R=R, plug=plug, flex=True), PREVIEW_F, angles_deg=PREVIEW_ANGLES)
+                            angles_deg=PREVIEW_ANGLES, tick=tick, cancel=cancel).H[:, :, 0] / jw
+    withp = axisym.sweep(axisym.cone_in_baffle(geom, R=R, plug=plug, flex=True), PREVIEW_F, angles_deg=PREVIEW_ANGLES,
+                         tick=tick, cancel=cancel)
     return PREVIEW_F, bare, withp.H[:, :, 0] / jw
 
 
@@ -87,7 +92,7 @@ def readout_text(geom, plug, units: str) -> str:
     return "<br>".join(lines)
 
 
-class PlugDialog(QDialog):
+class PlugDialog(QDialog, PreviewProgress):
     """Edit (or add) the phase plug of one placed driver. result_record(): the device record, or None = no plug."""
 
     def __init__(self, drv, inst, units: str, parent=None, references=None, measurement=None):
@@ -192,7 +197,8 @@ class PlugDialog(QDialog):
         self.run_btn = QPushButton("Preview the response")
         self.run_btn.setObjectName("primary")
         self.run_btn.setToolTip("Bare vs with the plug, flat baffle (about 15 s)")
-        self.run_btn.clicked.connect(self._run_preview)
+        self._run_tip = self.run_btn.toolTip()
+        self.run_btn.clicked.connect(self._preview_clicked)
         self.status = QLabel(""); self.status.setObjectName("dim"); self.status.setWordWrap(True)
         row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
@@ -352,21 +358,28 @@ class PlugDialog(QDialog):
     def _run_preview(self):
         if self._job is not None:
             return
-        self.run_btn.setEnabled(False)
+        self._start_progress()
         what = "the plug" if self._bare is not None else "the bare driver and with the plug"
         self.status.setText(f"Solving… ({what}, 200 Hz to 16 kHz)")
-        self._job = self._pool.submit(preview, self.geom, self.plug, self._bare)
+        self._solving_text = self.status.text()
+        self._job = self._pool.submit(preview, self.geom, self.plug, self._bare, **self._progress_kw())
         self._poll = QTimer(self); self._poll.timeout.connect(self._check); self._poll.start(150)
 
     def _check(self):
-        if self._job is None or not self._job.done():
+        if self._job is None:
+            return
+        if not self._job.done():
+            self._show_progress()
             return
         self._poll.stop()
         job, self._job = self._job, None
-        self.run_btn.setEnabled(True)
+        self._end_progress()
         try:
             f, hb, hp = job.result()
             self._bare = hb
+        except Cancelled:
+            self.status.setText("Stopped. Press Preview again when you're ready.")
+            return
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return

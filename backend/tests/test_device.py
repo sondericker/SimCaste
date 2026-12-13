@@ -360,3 +360,40 @@ def test_preview_levels_and_measured_overlay():
     items = dlg.graph.getPlotItem().listDataItems()
     assert len(items) == 1 and np.allclose(items[0].getData()[1], 20 * np.log10(2))
     dlg.done(0)
+
+
+def test_preview_progress_and_stop():
+    """The device previews report their progress (and time left) and stop when asked."""
+    import os
+    import sys
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.preview_plot import ticker
+    from speakersim_app.devices.plug_dialog import PlugDialog
+    seen = []
+    tick = ticker([np.array([100.0, 5000.0])] * 2, seen.append)
+    for f in (100.0, 5000.0, 100.0, 5000.0):
+        tick(f)
+    assert np.all(np.diff(seen) > 0) and abs(seen[-1] - 1.0) < 1e-12 and seen[0] < 0.2
+    drv = DriverLibrary().get("generic-6.5-mid")
+    dlg = PlugDialog(drv, DriverInstance(label="M", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1]), "mm")
+    dlg._preview_clicked()                       # start
+    assert dlg._job is not None and dlg.run_btn.text() == "Stop"
+    t0 = time.time()
+    while dlg._frac == 0.0 and time.time() - t0 < 60:
+        time.sleep(0.05)
+    dlg._check()
+    assert "% ·" in dlg.status.text() and "s so far" in dlg.status.text()
+    dlg._preview_clicked()                       # stop
+    assert dlg.run_btn.text() == "Stopping…"
+    while not dlg._job.done():
+        time.sleep(0.05)
+    assert time.time() - t0 < 30
+    dlg._check()
+    assert dlg._job is None and dlg.run_btn.text() == "Preview the response" and "Stopped" in dlg.status.text()
+    app.processEvents()
+    dlg.done(0)

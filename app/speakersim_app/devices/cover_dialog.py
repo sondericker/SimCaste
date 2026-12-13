@@ -18,13 +18,15 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 from speakersim.geometry import cover as cv
 
 from .. import theme
+from .preview_plot import PreviewProgress
+from speakersim.fem.axisym import Cancelled
 from ..analysis import plotkit
 from ..units import LENGTH
 from .horn_dialog import CONE_TOP, PREVIEW_ANGLES, PREVIEW_F, throat_of
 from .plug_dialog import driver_cone
 
 
-def preview(cover, geom, a, bare=None):
+def preview(cover, geom, a, bare=None, progress=None, cancel=None):
     """(freqs, H_bare, H_cover): far field at 1 m and PREVIEW_ANGLES on an infinite baffle, driven as the horn
     preview drives (per unit force on a cone in its mass-controlled band, per unit acceleration for a flat exit)."""
     from speakersim.fem import axisym
@@ -35,11 +37,13 @@ def preview(cover, geom, a, bare=None):
     else:
         drive = 2j * np.pi * F[:, None]
     R = None if geom is not None else 1.1 * np.hypot(cover.outer_radius, cover.depth) + 0.02
+    from .preview_plot import ticker
+    tick = ticker([F] * (1 if bare is not None else 2), progress)
     if bare is None:
         bare = axisym.sweep(axisym.horn_in_baffle(None, geom, flex=geom is not None, a=a, R=R), F,
-                            angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
+                            angles_deg=PREVIEW_ANGLES, tick=tick, cancel=cancel).H[:, :, 0] / drive
     hc = axisym.sweep(axisym.cover_in_baffle(cover, geom, flex=geom is not None, a=a, R=R), F,
-                      angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
+                      angles_deg=PREVIEW_ANGLES, tick=tick, cancel=cancel).H[:, :, 0] / drive
     return F, bare, hc
 
 
@@ -77,7 +81,7 @@ def _polygon(P, edge, fill, z=0):
     return item
 
 
-class CoverDialog(QDialog):
+class CoverDialog(QDialog, PreviewProgress):
     """Edit (or add) the slotted cover of one placed driver. result_record(): the record, or None = no cover."""
 
     def __init__(self, drv, inst, units: str, parent=None, references=None, measurement=None):
@@ -189,7 +193,8 @@ class CoverDialog(QDialog):
         self.run_btn = QPushButton("Preview the response")
         self.run_btn.setObjectName("primary")
         self.run_btn.setToolTip("Bare vs with the cover, flat baffle")
-        self.run_btn.clicked.connect(self._run_preview)
+        self._run_tip = self.run_btn.toolTip()
+        self.run_btn.clicked.connect(self._preview_clicked)
         self.status = QLabel(""); self.status.setObjectName("dim"); self.status.setWordWrap(True)
         row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
@@ -353,22 +358,29 @@ class CoverDialog(QDialog):
     def _run_preview(self):
         if self._job is not None:
             return
-        self.run_btn.setEnabled(False)
+        self._start_progress()
         what = "the cover" if self._bare is not None else "the bare driver and with the cover"
         top = "10" if self.geom is not None else "20"
         self.status.setText(f"Solving… ({what}, 300 Hz to {top} kHz)")
-        self._job = self._pool.submit(preview, self.cover, self.geom, self.a_rad, self._bare)
+        self._solving_text = self.status.text()
+        self._job = self._pool.submit(preview, self.cover, self.geom, self.a_rad, self._bare, **self._progress_kw())
         self._poll = QTimer(self); self._poll.timeout.connect(self._check); self._poll.start(150)
 
     def _check(self):
-        if self._job is None or not self._job.done():
+        if self._job is None:
+            return
+        if not self._job.done():
+            self._show_progress()
             return
         self._poll.stop()
         job, self._job = self._job, None
-        self.run_btn.setEnabled(True)
+        self._end_progress()
         try:
             f, hb, hc = job.result()
             self._bare = hb
+        except Cancelled:
+            self.status.setText("Stopped. Press Preview again when you're ready.")
+            return
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return

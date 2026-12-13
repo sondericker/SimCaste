@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 from speakersim.geometry import horn as hornmod
 
 from .. import theme
+from .preview_plot import PreviewProgress
+from speakersim.fem.axisym import Cancelled
 from ..analysis import plotkit
 from ..units import LENGTH
 from .plug_dialog import driver_cone
@@ -43,7 +45,7 @@ def plane_horns(horn):
                               rim=horn.rim) for m in (w, h))
 
 
-def preview(horn, geom, a, bare=None, f_min=None):
+def preview(horn, geom, a, bare=None, f_min=None, progress=None, cancel=None):
     """(freqs, H_bare, H_horn): far field at 1 m and PREVIEW_ANGLES on an infinite baffle. A cone driver is driven
     per unit force on the voice coil in its mass-controlled band, flexing as in the 3D run; a flat exit per unit
     acceleration (flat in the piston band, as a mass-controlled diaphragm). bare: H_bare from an earlier call (only the horn changes between previews)."""
@@ -56,13 +58,16 @@ def preview(horn, geom, a, bare=None, f_min=None):
         drive = 2j * np.pi * F[:, None] * flex_mass_factor(geom.flex_record(), F)[:, None]
     else:                                    # a mass-controlled diaphragm: per unit acceleration, like the cone
         drive = 2j * np.pi * F[:, None]
+    from .preview_plot import ticker
+    n = (2 if hornmod.is_rect(horn) else 1) + (1 if bare is None else 0)
+    tick = ticker([F] * n, progress)
     if bare is None:
         bare = axisym.sweep(axisym.horn_in_baffle(None, geom, flex=geom is not None, a=a), F,
-                            angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
+                            angles_deg=PREVIEW_ANGLES, tick=tick, cancel=cancel).H[:, :, 0] / drive
 
     def one(h):
         return axisym.sweep(axisym.horn_in_baffle(h, geom, flex=geom is not None), F,
-                            angles_deg=PREVIEW_ANGLES).H[:, :, 0] / drive
+                            angles_deg=PREVIEW_ANGLES, tick=tick, cancel=cancel).H[:, :, 0] / drive
     if hornmod.is_rect(horn):                # (n, angles, 2): horizontal plane, vertical plane
         return F, bare, np.stack([one(h) for h in plane_horns(horn)], -1)
     return F, bare, one(horn)
@@ -96,7 +101,7 @@ def readout_text(horn, units: str) -> str:
     return "<br>".join(lines)
 
 
-class HornDialog(QDialog):
+class HornDialog(QDialog, PreviewProgress):
     """Edit (or add) the horn of one placed driver. result_record(): the horn record, or None = no horn."""
 
     def __init__(self, drv, inst, units: str, parent=None, f_low: float = None, references=None,
@@ -230,7 +235,8 @@ class HornDialog(QDialog):
         self.run_btn = QPushButton("Preview the response")
         self.run_btn.setObjectName("primary")
         self.run_btn.setToolTip("Bare vs with the horn, flat baffle")
-        self.run_btn.clicked.connect(self._run_preview)
+        self._run_tip = self.run_btn.toolTip()
+        self.run_btn.clicked.connect(self._preview_clicked)
         self.status = QLabel(""); self.status.setObjectName("dim")
         row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
@@ -443,7 +449,7 @@ class HornDialog(QDialog):
     def _run_preview(self):
         if self._job is not None:
             return
-        self.run_btn.setEnabled(False)
+        self._start_progress()
         f_min = min(300.0, 0.5 * float(self.f_low.value())) if self.geom is not None else None
         if getattr(self, "_bare_fmin", None) != f_min:
             self._bare = None
@@ -451,18 +457,25 @@ class HornDialog(QDialog):
         what = "the horn" if self._bare is not None else "the bare driver and with the horn"
         top = "10" if self.geom is not None else "20"
         self.status.setText(f"Solving… ({what}, {f_min or 300:.0f} Hz to {top} kHz)")
-        self._job = self._pool.submit(preview, self.horn, self.geom, self.a, self._bare, f_min)
+        self._solving_text = self.status.text()
+        self._job = self._pool.submit(preview, self.horn, self.geom, self.a, self._bare, f_min, **self._progress_kw())
         self._poll = QTimer(self); self._poll.timeout.connect(self._check); self._poll.start(150)
 
     def _check(self):
-        if self._job is None or not self._job.done():
+        if self._job is None:
+            return
+        if not self._job.done():
+            self._show_progress()
             return
         self._poll.stop()
         job, self._job = self._job, None
-        self.run_btn.setEnabled(True)
+        self._end_progress()
         try:
             f, hb, hh = job.result()
             self._bare = hb
+        except Cancelled:
+            self.status.setText("Stopped. Press Preview again when you're ready.")
+            return
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return

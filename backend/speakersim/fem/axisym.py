@@ -515,10 +515,23 @@ class AxiSweep:
     convergence_db: float = None      # largest change in |H| (dB) when each band's mesh is refined once more
 
 
+class Cancelled(Exception):
+    """A sweep stopped by its cancel() check."""
+
+
+def work(freqs) -> np.ndarray:
+    """Relative cost of solving at each frequency (the mesh grows as f^2 above the lowest bands): for progress and
+    time-left estimates."""
+    f = np.asarray(freqs, float)
+    return 1.0 + (f / 3000.0) ** 2
+
+
 def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw: float = 6.0,
-          check: bool = False) -> AxiSweep:
+          check: bool = False, tick=None, cancel=None) -> AxiSweep:
     """Solve at `freqs` with one mesh per octave band (sized for the band's top). check: also solve the top of
-    every band on a mesh 1.5x finer and report the largest change of the far field (dB)."""
+    every band on a mesh 1.5x finer and report the largest change of the far field (dB). tick(f): called after
+    each frequency is solved; cancel(): True stops the sweep (raises Cancelled) before the next mesh or
+    frequency."""
     freqs = np.sort(np.asarray(freqs, float))
     th = np.radians(np.asarray(angles_deg, float))
     ns = len(design.sources)
@@ -528,10 +541,19 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
     from concurrent.futures import ThreadPoolExecutor
     workers = max(1, min(4, (os.cpu_count() or 2) // 2))
 
+    def stop():
+        if cancel is not None and cancel():
+            raise Cancelled()
+
     def one(m, f):
+        stop()
         P = m.solve(f)
-        return m.forces(P, f), m.far_field(P, f, r_eval, th)
+        out = m.forces(P, f), m.far_field(P, f, r_eval, th)
+        if tick is not None:
+            tick(f)
+        return out
     for band in bands(freqs):
+        stop()
         m = design.model(band[-1], ppw)
         ndofs.append(m.ndofs)
         m.factor(band[0])                   # builds the shared pieces once, before the threads (SuperLU frees the GIL)
