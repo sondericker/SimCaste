@@ -295,7 +295,12 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       `lumped.reference.infinite_baffle`; the 2D scale checked against rho Sd / 2 pi within 0.1 %) or the change
       from bare (delta view), with one of the project's measured SPL curves over the level. Falls back to
       relative dB when the T/S data is incomplete. Test `test_preview_levels_and_measured_overlay`.
-    - [ ] Digitiser for datasheet graphs.
+    - [x] 2026-12-13: digitiser for datasheet graphs: `post/digitize.py` (two reference values per axis, log or
+      linear; auto-trace from a click in the curve's colour, column by column with slope prediction, vertical
+      lines stepped over, long horizontal lines only as bridges; 1/48-octave median resample -> a reference
+      record) and `analysis/digitize_dialog.py` (open or paste a picture, pick, trace, add / erase points), from
+      the graph ⋯ menu. Traces within 0.3 dB of a drawn curve incl. a JPEG with the grid in the curve's colour.
+      Tests `test_digitize.py`. A 1 px line in a heavy JPEG can still need hand points.
   - Breakup velocity-profile fit (2–3 parameters) to the bare driver's datasheet curve; labels: physics only /
     calibrated to datasheet / to your measurement. Delta view (with device minus bare).
   - Gate: RS180P-8 on the bench setup below about 2 kHz within the two-sample spread + 1 dB; impedance peak 3 %.

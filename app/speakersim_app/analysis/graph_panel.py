@@ -260,6 +260,7 @@ class GraphPanel(QFrame):
         m.addAction("Export impedance as ZMA (frequency, Ω, phase)…", lambda: self.export_frd("z"))
         m.addSeparator()
         m.addAction("Add a measured curve (FRD or ZMA)…", self.add_reference)
+        m.addAction("Digitise a datasheet graph…", self.digitize_reference)
         m.addAction("Line up measured levels with this run", self.align_references)
         m.addAction("Remove the measured curves", self.remove_references)
         m.addSeparator()
@@ -1010,6 +1011,20 @@ class GraphPanel(QFrame):
         doc.project.references.append(rec)
         self.session.references_edited()
         if rec["kind"] == "spl":
+            self.align_references(quiet=True)
+
+    def digitize_reference(self):
+        """A measured curve from a picture of a datasheet graph."""
+        doc = self.session.doc
+        if not doc:
+            return
+        from .digitize_dialog import DigitizeDialog
+        dlg = DigitizeDialog(self, REF_GRAPHS.get(self.graph_id, "spl"))
+        if not dlg.exec():
+            return
+        doc.project.references.append(dlg.record)
+        self.session.references_edited()
+        if dlg.record["kind"] == "spl":
             self.align_references(quiet=True)
 
     def align_references(self, quiet: bool = False):
