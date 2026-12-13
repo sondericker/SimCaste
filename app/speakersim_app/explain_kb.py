@@ -92,6 +92,18 @@ _t("param:throat_diameter_mm", "Throat diameter",
 _t("param:pwt_sensitivity_dB", "Plane-wave-tube sensitivity",
    "How loud a compression driver is when fed into a long tube that absorbs all reflections.",
    "Used to set the strength of compression drivers in the simulation.", "")
+_t("param:front_chamber_cm3", "Front chamber",
+   "The thin layer of air between a compression driver's diaphragm and its phase plug.",
+   "With the T/S data it lets SimCaste model the driver's motor and chambers.", "A few cm³.")
+_t("param:rear_chamber_cm3", "Rear chamber", "The sealed air behind a compression driver's diaphragm.",
+   "Only needed when the suspension values you entered leave it out.", "")
+_t("param:plug_length_mm", "Plug channel length", "How far sound travels through the phase plug to the throat.",
+   "The channels' air shapes the top of the response.", "5-15 mm.")
+_t("param:chamber_exit_radius_mm", "Central exit radius",
+   "For a phase plug with one hole in the middle: that hole's radius.", "Leave empty for ring slots.", "")
+_t("param:pwt_curve", "Plane-wave-tube curve",
+   "The compression driver's measured response into a plane-wave tube, loaded from an FRD file.",
+   "The simulation then uses the measured response instead of a generic one.", "")
 _t("param:id", "Library id", "A short unique name SimCaste uses to find this driver.", "Projects refer to drivers by this id.", "")
 _t("param:manufacturer", "Manufacturer", "Who makes the driver.", "", "")
 _t("param:model", "Model", "The driver's model name or number.", "", "")

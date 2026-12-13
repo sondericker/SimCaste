@@ -61,6 +61,12 @@ class Driver:
     pwt_sensitivity_db: Optional[float] = None  # dB SPL in plane wave tube at 1 mW
     f_low: Optional[float] = None  # Hz, -3 dB high-pass corner (diaphragm resonance region)
     f_high: Optional[float] = None  # Hz, -3 dB low-pass corner
+    front_chamber: Optional[float] = None  # m^3, air between the diaphragm and the phase plug (with T/S: motor model)
+    rear_chamber: Optional[float] = None  # m^3, sealed air behind the diaphragm (if Cms is the bare suspension)
+    plug_length: Optional[float] = None  # m, length of the phase plug's channels (a tube of the throat's area)
+    chamber_exit_radius: Optional[float] = None  # m, a central exit's radius (adds the chamber's radial-flow mass)
+    # datasheet plane-wave-tube response {"f": [Hz], "db": [dB SPL], "watts": input power into the nominal impedance}
+    pwt_curve: Optional[dict] = None
     # --- Cone shape (optional): JSON record of geometry.cone.ConeShape in mm, with its own "source"
     # (measured / datasheet / estimated). Used by the real-cone geometry (MeshSettings.cone_model).
     cone: Optional[dict] = None
@@ -144,9 +150,32 @@ class Driver:
         self.warnings = []
         if self.throat_diameter is None:
             raise ValueError(f"{self.id}: throat_diameter required")
+        # the motor (drivers/compression.py two-port) when the T/S data is there; diaphragm mass = Mms (the air
+        # load on a compression driver's diaphragm is the front chamber, modelled on its own)
+        w = 2 * math.pi
+        if self.Mmd is None and self.Mms is not None:
+            self.Mmd = self.Mms
+        if self.Mms is None and self.Mmd is not None:
+            self.Mms = self.Mmd
+        if self.Cms is None and self.Fs and self.Mms:
+            self.Cms = 1.0 / ((w * self.Fs) ** 2 * self.Mms)
+        if self.Fs is None and self.Mms and self.Cms:
+            self.Fs = 1.0 / (w * math.sqrt(self.Mms * self.Cms))
+        if self.Bl is None and self.Qes and self.Re and self.Fs and self.Mms:
+            self.Bl = math.sqrt(w * self.Fs * self.Mms * self.Re / self.Qes)
+        if self.Rms is None and self.Qms and self.Fs and self.Mms:
+            self.Rms = w * self.Fs * self.Mms / self.Qms
+        motor = [self.Re, self.Bl, self.Mms, self.Cms, self.Sd]
+        if all(motor) and self.Rms is None:
+            self.warnings.append("Rms / Qms not given: the motor model is not used")
+        if all(motor) and self.Rms and not self.front_chamber:
+            self.warnings.append("front chamber volume not given: the motor model is not used")
+        if self.Le is None and self.Re:
+            self.Le = 0.0
         if self.pwt_sensitivity_db is None:
             self.pwt_sensitivity_db = 118.0
-            self.warnings.append("PWT sensitivity unknown; assumed 118 dB/1mW")
+            if not self.pwt_curve and not (self.Bl and self.Re and self.front_chamber):
+                self.warnings.append("PWT sensitivity unknown; assumed 118 dB/1mW")
         self.f_low = self.f_low or 500.0
         self.f_high = self.f_high or 18000.0
 

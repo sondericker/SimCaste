@@ -179,6 +179,11 @@ def test_fdtd_matches_fem_with_a_compression_driver():
     db = lambda x: 20 * np.log10(np.abs(x))   # noqa: E731
     for j in range(2):
         assert np.max(np.abs(db(res.H[:, 0, j]) - db(fem.H[:, 0, j]))) < 0.6
+    # the throat pressure of the compression driver's own solve (the source module's throat load) agrees to the
+    # staircase of a 5-cube throat: its radiation mass follows the cube disc's effective radius (ratio 1.21 / 1.19 /
+    # 0.94 at 5 / 3.3 / 2.5 mm cubes, flat over frequency)
+    assert fem.Pt.shape == res.Pt.shape == (len(fem.freqs), 1)
+    assert np.max(np.abs(res.Pt[:, 0] - fem.Pt[:, 0]) / np.abs(fem.Pt[:, 0])) < 0.25
     assert np.median(np.abs(res.Za[:, 0, 0] - fem.Za[:, 0, 0]) / np.abs(fem.Za[:, 0, 0])) < 0.08
     assert np.max(np.abs(res.D[:, 0, 0] - fem.D[:, 0, 0]) / np.abs(fem.D[:, 0, 0])) < 0.1
 

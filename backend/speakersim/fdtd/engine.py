@@ -762,11 +762,13 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
             log.info("FDTD: %d extra frequencies around sharp resonances (from the continuation fits)", len(freqs) - nf)
         nf = len(freqs)
     labels = [pl.label for pl in placements]
+    # compression drivers: the mean throat pressure of their own run (the force on the throat over its area)
+    Pt = np.stack([Za[:, j, j] / (np.pi * placements[j].radius ** 2) for j in cidx], axis=1) if cidx else         np.zeros((len(freqs), 0), complex)
     D = Za[:, widx][:, :, cidx]
     Za = Za[:, widx][:, :, widx]
     summary = {"fdtd": True, "cells": int(g.ncells), "h": h, "shape": list(g.shape)}
     out = SweepResult(freqs, labels, kinds, Za, D, H, obs, np.zeros(0), np.zeros((0, 0, ns), complex), timings,
-                      summary, probe_meta, G)
+                      summary, probe_meta, G, Pt=Pt)
     out.volume = None
     if nff:
         out.volume = {"freqs": field_freqs, "fields": fields, "origin": vol["origin"], "spacing": vol["spacing"],

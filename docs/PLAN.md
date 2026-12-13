@@ -245,6 +245,32 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
   - FDTD only if the gap is at least 4 cubes; gap losses as a per-cell loss.
   - Datasheet compression drivers: p_s, Z_s from the plane-wave-tube SPL + impedance (Cinanni).
   - Gates: source module within 0.5 dB of a full solve; Berggren reproduced.
+  - [x] Engine rule (devices force an engine that sees them: plugs / horns / covers -> transient above the 3D range,
+    cubes for the narrowest gap): done with the device work (see P1).
+  - [x] Source module (2026-12-13, `drivers/compression.py`): every solver drives a compression driver as a
+    matched (rho c) source per unit p_s and now stores the mean throat pressure of that solve, `SweepResult.Pt`
+    (nf, nc): 3D FEM (throat load vector), transient (force on the throat / area), analytic (baffled piston),
+    blended like D across the FEM / transient / analytic bands and merged by refine. evaluate() turns it into the
+    horn's throat load z_L = rho c Pt / (1 - Pt) and applies the driver's own Thevenin source after the solve,
+    s_eq = p_s (rho c + z_L) / (z_s + z_L) (no re-solve; matched sources unchanged, old results = matched load).
+    Source models: motor (T/S + `front_chamber`, optional `rear_chamber`, `plug_length` as a tube of the throat's
+    area, `chamber_exit_radius` for the radial flow mass of a central exit) -> also impedance, excursion and
+    load in the graphs; PWT curve (FRD + watts; matched, minimum phase, end slopes continued); motor + curve
+    (curve sets the level); generic (as before). Passive networks on a compression driver's channel now load it
+    with that impedance (or the nominal R) and filter it (before: a compression-only channel got no network).
+    Editor: Front / Rear chamber, Plug channel length, Central exit radius, "PWT curve…" + the model in use.
+    Gates (`test_compression.py`): two-port vs the full 2D solve of diaphragm + 1 mm chamber + 8 mm channel with the
+    motor coupled (lossless): SPL within 0.05 dB to 1.3 kHz, 0.2 dB to 2 kHz, 1.2 dB to k a = 2 of the chamber,
+    impedance within 5 % (the chamber's radial mode at k a = 3.83 is outside a lumped source); identities; PWT
+    curve reproduced, its minimum phase = a Butterworth's within 6 deg. Lessons on the way: a lumped channel mass
+    was wrong (the channel held 2.7 x the chamber's air: it is a line), the radial chamber flow lowers the chamber
+    resonance a lot, and the exit's load must include what it stands on (a 9 mm cover step: 1 dB at 1 kHz).
+    Transient vs FEM throat load (slow test): the cube staircase of a 5-cube throat sets its radiation mass to
+    +-20 % (1.21 / 1.19 / 0.94 at 5 / 3.3 / 2.5 mm), flat over frequency.
+    Found: the same slow test's woofer-load check (median 8 % FEM vs transient) fails at 8.5 % on the committed
+    code too (not from this work); left as is, to look at.
+  - [ ] Still open: Berggren reproduction; a datasheet compression driver with published T/S + chamber data as a
+    library entry (none added: no verified source yet); multi-driver throat coupling (each throat's own load only).
 - [ ] **P0d: measurement setup + calibration.**
   - Setup object: baffle/enclosure, mic distance and angles, gate, smoothing, near-field splice, voltage,
     temperature. Presets: audioXpress bench, IEC baffle, 2π.

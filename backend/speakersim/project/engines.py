@@ -306,7 +306,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     doc: the project document (the transient solver needs the enclosure's files); status(text[, fraction]): progress
     of the transient solver (fraction of its steps done, when known)."""
     from ..constants import C0
-    from ..fem.analytic import hf_transfer, radiation_impedance
+    from ..fem.analytic import hf_transfer, radiation_impedance, throat_pt
     from ..fem.simulation import SweepResult, image_points
     pl_ = plan(project)
     cut = pl_["cut"]
@@ -323,6 +323,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
     box_lo, box_hi = P.min(axis=0), P.max(axis=0)
     Za_a, D_a, H_a = hf_transfer(placements, kinds, obs, f_an, box_lo, box_hi, image_points=image_points)
+    Pt = throat_pt(placements, kinds, f_an)          # compression drivers' throat pressure (analytic; FDTD below)
     pts = obs.points()
     groups = image_points(pts, obs.planes) if obs.planes else [pts]
     nrows = sweep.G.shape[1] if sweep.G is not None else 0
@@ -368,8 +369,8 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         if ex.any():
             f_ex = ff[ex]
             fd_extra = {"f": f_ex, "Za": fd_res["Za"][ex], "H": fd_res["H"][ex], "G": fd_res["G"][ex],
-                        "D": fd_res["D"][ex]}
-        for key in ("Za", "D", "H", "G"):
+                        "D": fd_res["D"][ex], "Pt": fd_res["Pt"][ex]}
+        for key in ("Za", "D", "H", "G", "Pt"):
             fd_res[key] = fd_res[key][on]
         # above the transient solver's top: the analytic engines (baffled piston, the 1D model when it is forced)
         f_an_loop = f_an[f_an >= top / BLEND] if fd["piston_above"] else f_an[:0]
@@ -454,6 +455,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             w = _weight(f_an[i], top) if fd["piston_above"] else 1.0
             Za[i] = w * fd_res["Za"][k] + (1 - w) * Za[i]
             D[i] = w * fd_res["D"][k] + (1 - w) * D[i]
+            Pt[i] = w * fd_res["Pt"][k] + (1 - w) * Pt[i]
             H[i] = w * fd_res["H"][k] + (1 - w) * H[i]
             G_a[i] = w * fd_res["G"][k] + (1 - w) * G_a[i]
         seam, agree = smart_seam(sweep, f_an, H, Za, cut, widx)
@@ -472,6 +474,9 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     D_o = np.zeros((nf,) + sweep.D.shape[1:], complex)
     H_o = np.zeros((nf,) + sweep.H.shape[1:], complex)
     G_o = np.zeros((nf,) + sweep.G.shape[1:], complex) if sweep.G is not None else None
+    # the FEM part's throat pressures (a FEM result without them: none in the output, a matched load is assumed)
+    Pt_fem = sweep.Pt if sweep.Pt is not None else np.zeros((len(sweep.freqs), Pt.shape[1]), complex)
+    Pt_o = np.zeros((nf, Pt.shape[1]), complex)
     ffem = list(np.asarray(sweep.freqs))
     fan = list(f_an)
     for i, f in enumerate(freqs):
@@ -482,14 +487,17 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             Za_o[i] = (1 - t) * sweep.Za[a] + t * Za[b]
             D_o[i] = (1 - t) * sweep.D[a] + t * D[b]
             H_o[i] = (1 - t) * sweep.H[a] + t * H[b]
+            Pt_o[i] = (1 - t) * Pt_fem[a] + t * Pt[b]
             if G_o is not None:
                 G_o[i] = (1 - t) * sweep.G[a] + t * G_a[b]
         elif a is not None:
             Za_o[i], D_o[i], H_o[i] = sweep.Za[a], sweep.D[a], sweep.H[a]
+            Pt_o[i] = Pt_fem[a]
             if G_o is not None:
                 G_o[i] = sweep.G[a]
         else:
             Za_o[i], D_o[i], H_o[i] = Za[b], D[b], H[b]
+            Pt_o[i] = Pt[b]
             if G_o is not None:
                 G_o[i] = G_a[b]
     if fd_extra is not None:
@@ -498,6 +506,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
         freqs = fa[o]
         Za_o = np.concatenate([Za_o, fd_extra["Za"]])[o]
         D_o = np.concatenate([D_o, fd_extra["D"]])[o]
+        Pt_o = np.concatenate([Pt_o, fd_extra["Pt"]])[o]
         H_o = np.concatenate([H_o, fd_extra["H"]])[o]
         if G_o is not None:
             G_o = np.concatenate([G_o, fd_extra["G"]])[o]
@@ -513,7 +522,8 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
                "bem_fmax": float(bem["fmax"]) if surfaces else 0.0, "no_fem": no_fem,
                "fdtd_top": float(fd["top"]) if timings.get("fdtd") else 0.0}
     out = SweepResult(np.asarray(freqs), sweep.source_labels, sweep.source_kinds, Za_o, D_o, H_o, sweep.obs,
-                      sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G_o)
+                      sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G_o,
+                      Pt=Pt_o if (sweep.Pt is not None or no_fem) else None)
     out.fdtd_volume = fd_res["volume"] if fd_res is not None else None
     out.fdtd_movie = fd_res["movie"] if fd_res is not None else None
     return out
@@ -637,7 +647,9 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
             "fdtd_fields": len(ff), "fdtd_movie": bool(res.movie is not None)}
     log.info("transient solver: %.0f - %.0f Hz on %.1f M cubes of %.1f mm in %.0f s", f_an[0], f_an[-1],
              g.ncells / 1e6, h * 1000, info["fdtd_s"])
-    return {"Za": res.Za, "D": res.D, "H": res.H, "G": G, "info": info, "volume": res.volume, "movie": res.movie,
+    Pt = res.Pt if res.Pt is not None else np.zeros((len(res.freqs), 0), complex)
+    return {"Za": res.Za, "D": res.D, "H": res.H, "G": G, "Pt": Pt, "info": info, "volume": res.volume,
+            "movie": res.movie,
             "freqs": np.asarray(res.freqs, float)}
 
 

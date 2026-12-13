@@ -72,12 +72,15 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     V = np.array([drives[j].complex_voltage(f) for j in range(len(kinds))])  # (nsrc, nf)
     u = np.zeros((nw, nf), complex)
     s = np.zeros((nc, nf), complex)
+    from ..drivers import compression as cdm
+    Pt = getattr(sweep, "Pt", None)
+    zL = np.zeros((nc, nf), complex)
     for c, j in enumerate(cidx):
         d = drivers[j]
-        R = d.nominal_impedance or 8.0
-        # p_s scales with voltage: power |V|^2/R; keep the drive phase
-        unit = d.cd_source_pressure(f, 1.0 ** 2 / R)  # per 1 V rms
-        s[c] = V[j] * unit
+        # the solve drove each throat as a matched source per unit p_s; the driver's own source (p_s, z_s per volt)
+        # into the throat load the solve found (z_L from its throat pressure; matched when the result has none)
+        zL[c] = cdm.load_from_pt(Pt[:, c]) if Pt is not None and Pt.shape[1] == nc else cdm.Z0
+        s[c] = V[j] * cdm.equivalent_excitation(d, f, zL[c])
     Zm = np.array([drivers[j].Zm(w) for j in widx])
     dM = getattr(sweep, "mass_correction", None)
     if dM:      # real cones: the shaped cone's extra air load is already in Za, so it comes off the moving mass
@@ -227,9 +230,40 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
             Zch = np.where(np.abs(I_1) > 0, 1.0 / I_1, np.nan)
         out["channels"][ch["name"]] = {"voltage": Vch, "current": Ich, "impedance": Zch,
                                        "wiring": ch.get("wiring", "parallel"), "drivers": labs}
-    # compression drivers: the electrical power their sensitivity is quoted for, |V|^2 / R (no T/S model)
-    out["cd_power"] = {sweep.source_labels[j]: np.abs(V[j]) ** 2 / (drivers[j].nominal_impedance or 8.0)
-                       for j in cidx}
+    # compression drivers: with a motor model their coil, diaphragm and load like any driver; without one the
+    # electrical power their sensitivity is quoted for, |V|^2 / R
+    out["cd_power"] = {}
+    for c, j in enumerate(cidx):
+        el = cdm.electrical(drivers[j], f, zL[c], V[j])
+        if el is not None:
+            out["drivers"][sweep.source_labels[j]] = el
+        else:
+            out["cd_power"][sweep.source_labels[j]] = np.abs(V[j]) ** 2 / (drivers[j].nominal_impedance or 8.0)
+    out["cd_model"] = {sweep.source_labels[j]: cdm.model_name(drivers[j]) for j in cidx}
+    # compression drivers in crossover channels: their impedance (the motor model's, else the nominal resistance)
+    # joins the channel's in parallel, so a passive network sees its real load
+    cpos = {j: c for c, j in enumerate(cidx)}
+    for ch in channels or []:
+        cm = [j for j in ch["members"] if j in cpos]
+        if not cm:
+            continue
+        Y1 = np.zeros(nf, complex)                # per volt
+        Ich = np.zeros(nf, complex)
+        for j in cm:
+            el = out["drivers"].get(sweep.source_labels[j])
+            Z = el["impedance"] if el is not None else np.full(nf, drivers[j].nominal_impedance or 8.0, complex)
+            Y1 = Y1 + 1.0 / Z
+            Ich = Ich + V[j] / Z
+        c = out["channels"].get(ch["name"])
+        if c is None:
+            out["channels"][ch["name"]] = {"voltage": V[cm[0]], "current": Ich, "impedance": 1.0 / Y1,
+                                           "wiring": ch.get("wiring", "parallel"),
+                                           "drivers": [sweep.source_labels[j] for j in cm]}
+        else:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                c["impedance"] = 1.0 / (1.0 / c["impedance"] + Y1)
+            c["current"] = c["current"] + Ich
+            c["drivers"] = c["drivers"] + [sweep.source_labels[j] for j in cm]
     out["fem_fmax"] = sweep.timings.get("fem_fmax") if sweep.timings.get("hybrid") else None
     fx = [r for r in (getattr(sweep, "flex", None) or []) if r]
     out["flex_onset"] = min(float(r["onset"]) for r in fx) if fx else None   # lowest cone-flex onset (Hz)

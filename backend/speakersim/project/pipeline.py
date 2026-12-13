@@ -678,7 +678,7 @@ def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = 
 def _add_analytic(sweep, freqs, cut, placements, obs, mesh):
     """Extend a FEM sweep above the cut-over with the analytic driver-on-baffle model (fem/analytic.py), blending
     the two smoothly (in log frequency) over cut/HYBRID_BLEND ... cut*HYBRID_BLEND."""
-    from ..fem.analytic import hf_transfer
+    from ..fem.analytic import hf_transfer, throat_pt
     from ..fem.simulation import SweepResult, image_points
     lo, hi = cut / HYBRID_BLEND, cut * HYBRID_BLEND
     f_an = freqs[freqs >= lo]
@@ -686,11 +686,13 @@ def _add_analytic(sweep, freqs, cut, placements, obs, mesh):
     P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
     Za_a, D_a, H_a = hf_transfer(placements, sweep.source_kinds, obs, f_an, P.min(axis=0), P.max(axis=0),
                                  image_points=image_points)
+    Pt_a = throat_pt(placements, sweep.source_kinds, f_an)
     nf = len(freqs)
     Za = np.zeros((nf,) + sweep.Za.shape[1:], complex)
     D = np.zeros((nf,) + sweep.D.shape[1:], complex)
     H = np.zeros((nf,) + sweep.H.shape[1:], complex)
     G = np.zeros((nf,) + sweep.G.shape[1:], complex) if sweep.G is not None else None
+    Pt = np.zeros((nf, Pt_a.shape[1]), complex) if sweep.Pt is not None else None
     ffem = list(np.asarray(sweep.freqs))
     fan = list(f_an)
     for i, f in enumerate(freqs):
@@ -703,16 +705,22 @@ def _add_analytic(sweep, freqs, cut, placements, obs, mesh):
             H[i] = (1 - t) * sweep.H[a] + t * H_a[b]
             if G is not None:
                 G[i] = (1 - t) * sweep.G[a]          # probes fade out: they exist only in the 3D model
+            if Pt is not None:
+                Pt[i] = (1 - t) * sweep.Pt[a] + t * Pt_a[b]
         elif a is not None:
             Za[i], D[i], H[i] = sweep.Za[a], sweep.D[a], sweep.H[a]
             if G is not None:
                 G[i] = sweep.G[a]
+            if Pt is not None:
+                Pt[i] = sweep.Pt[a]
         else:
             Za[i], D[i], H[i] = Za_a[b], D_a[b], H_a[b]
+            if Pt is not None:
+                Pt[i] = Pt_a[b]
     timings = {**sweep.timings, "fem_fmax": float(cut), "hybrid": True, "fem_freqs": len(ffem),
                "analytic_freqs": len(fan)}
     return SweepResult(np.asarray(freqs), sweep.source_labels, sweep.source_kinds, Za, D, H, sweep.obs,
-                       sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G)
+                       sweep.snap_freqs, sweep.snap_fields, timings, sweep.mesh_summary, sweep.probes, G, Pt=Pt)
 
 
 def _jsonable(x):

@@ -85,6 +85,19 @@ def _field(center, axis, a, k, w, pts, edges, ewts):
     return direct - 0.5 * diff
 
 
+def throat_pt(placements, kinds, freqs):
+    """(nf, nc): mean throat pressure per unit p_s of a matched source into a baffled piston's radiation load,
+    Pt = z_L / (rho c + z_L), z_L = Zr / S (the analytic model's compression drivers)."""
+    f = np.asarray(freqs, float)
+    k = 2 * np.pi * f / C0
+    cols = []
+    for j, pl in enumerate(placements):
+        if kinds[j] == "compression":
+            zL = radiation_impedance(pl.radius, k) / (np.pi * pl.radius ** 2)
+            cols.append(zL / (RHO0 * C0 + zL))
+    return np.stack(cols, axis=1) if cols else np.zeros((len(f), 0), complex)
+
+
 def hf_transfer(placements, kinds, obs, freqs, box_lo, box_hi, image_points=None):
     """Za (nf, nw, nw), D (nf, nw, nc), H (nf, nobs, nsrc) for the analytic model at `freqs`."""
     f = np.asarray(freqs, float)

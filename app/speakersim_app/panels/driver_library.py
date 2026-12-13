@@ -34,7 +34,9 @@ GROUPS = [
                            ("power_aes_W", "Power (AES)", "W"), ("sensitivity_dB", "Sensitivity", "dB")]),
     ("Compression driver", [("throat_diameter_mm", "Throat diameter", "mm"),
                             ("pwt_sensitivity_dB", "PWT sensitivity", "dB/1mW"), ("f_low_Hz", "Low corner", "Hz"),
-                            ("f_high_Hz", "High corner", "Hz")]),
+                            ("f_high_Hz", "High corner", "Hz"), ("front_chamber_cm3", "Front chamber", "cm³"),
+                            ("rear_chamber_cm3", "Rear chamber", "cm³"), ("plug_length_mm", "Plug channel length", "mm"),
+                            ("chamber_exit_radius_mm", "Central exit radius", "mm")]),
 ]
 TEXT_FIELDS = {"manufacturer", "model", "id", "kind"}
 # cone shape (geometry/cone.py ConeShape, stored as the record's "cone" dict in mm; radii shown as diameters)
@@ -136,6 +138,18 @@ class DriverLibraryDialog(QDialog):
                 form.addRow(f"{label}" + (f" ({unit})" if unit else ""), w)
                 tag(form.labelForField(w), f"param:{key}")
             grid.addWidget(box, gi // 2, gi % 2)
+        # compression drivers: a datasheet plane-wave-tube curve (FRD) for the source model
+        prow = QHBoxLayout()
+        self.b_pwt = QPushButton("PWT curve…"); self.b_pwt.setAutoDefault(False)
+        self.b_pwt.clicked.connect(self._load_pwt)
+        self.b_pwt_clear = QPushButton("Remove curve"); self.b_pwt_clear.setAutoDefault(False)
+        self.b_pwt_clear.clicked.connect(self._clear_pwt)
+        self.pwt_note = QLabel(""); self.pwt_note.setObjectName("dim"); self.pwt_note.setWordWrap(True)
+        prow.addWidget(self.b_pwt); prow.addWidget(self.b_pwt_clear); prow.addWidget(self.pwt_note, 1)
+        self.pwt_box = QWidget(); self.pwt_box.setLayout(prow)
+        tag(self.b_pwt, "param:pwt_curve"); tag(self.b_pwt_clear, "param:pwt_curve")
+        grid.addWidget(self.pwt_box, 4, 0, 1, 2)
+        self._pwt = None
         cbox = QGroupBox("Cone shape (for real cones and phase plugs)"); cf = QFormLayout(cbox)
         self.cone_fields = {}
         for key, label, unit, _k in CONE_FIELDS:
@@ -303,6 +317,9 @@ class DriverLibraryDialog(QDialog):
             w.setEnabled(not read_only)
         self.source.setText(rec.get("source", "")); self.notes.setText(rec.get("notes", ""))
         self.source.setReadOnly(read_only); self.notes.setReadOnly(read_only)
+        self._pwt = rec.get("pwt_curve")
+        self.b_pwt.setEnabled(not read_only)
+        self._pwt_shown()
         self.title.setText(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip() or "New driver")
         t = theme.current()
         self.badge.setText(("Built-in (read-only): duplicate it to make changes." if read_only else "Your driver: editable.")
@@ -353,6 +370,8 @@ class DriverLibraryDialog(QDialog):
                 cone[key] = self.cone_fields[key].currentText()
             _cone.ConeShape.from_record(cone)          # raises on bad values
             rec["cone"] = cone
+        if self._pwt and rec.get("kind") == "compression":
+            rec["pwt_curve"] = self._pwt
         if self.source.text().strip():
             rec["source"] = self.source.text().strip()
         if self.notes.text().strip():
@@ -378,9 +397,22 @@ class DriverLibraryDialog(QDialog):
             self.b_use.setEnabled(False)
             return None
         self.b_use.setEnabled(True)
+        self.pwt_box.setVisible(d.kind == "compression")
         if d.kind == "compression":
-            txt = (f"Throat {d.throat_diameter * 1e3:.1f} mm · PWT {d.pwt_sensitivity_db:.0f} dB/1mW · "
-                   f"band {d.f_low:.0f}–{d.f_high:.0f} Hz")
+            from speakersim.drivers import compression as cdm
+            txt = f"Throat {d.throat_diameter * 1e3:.1f} mm"
+            if cdm.model_name(d) == "generic":
+                txt += f" · PWT {d.pwt_sensitivity_db:.0f} dB/1mW · band {d.f_low:.0f}–{d.f_high:.0f} Hz"
+            txt += "<br><b>Source model:</b> " + {
+                "motor": "the motor and chambers (T/S data + front chamber)",
+                "motor + PWT curve": "the motor and chambers, level from the PWT curve",
+                "PWT curve": "the PWT curve (matched source)",
+                "generic": "PWT sensitivity with roll-offs (matched source); add T/S data and the front chamber, "
+                           "or a PWT curve, for a better one"}[cdm.model_name(d)]
+            if cdm.has_motor(d):
+                St = cdm.throat_area(d)
+                txt += (f" · compression {d.Sd / St:.1f}:1 · chamber corner "
+                        f"{343.0 * St / (2 * 3.14159 * d.front_chamber) / 1000:.1f} kHz")
         else:
             eb = d.Fs / d.Qes
             fit = "sealed" if eb < 50 else ("ported" if eb > 90 else "sealed or ported")
@@ -406,6 +438,42 @@ class DriverLibraryDialog(QDialog):
             txt += f"<br><span style='color:{t.ok}'>✓ Parameters are consistent.</span>"
         self.derived.setText(txt)
         return rec
+
+    def _pwt_shown(self):
+        c = self._pwt
+        if c:
+            f = c.get("f") or [0]
+            self.pwt_note.setText(f"PWT curve: {len(f)} points, {f[0]:.0f} Hz – {f[-1] / 1000:.1f} kHz at "
+                                  f"{float(c.get('watts') or 1):g} W")
+        else:
+            self.pwt_note.setText("No PWT curve (an FRD file of the datasheet's plane-wave-tube response).")
+        self.b_pwt_clear.setEnabled(bool(c) and not self.read_only)
+
+    def _load_pwt(self):
+        from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
+        from speakersim.post import reference
+        path, _ = QFileDialog.getOpenFileName(self, "Plane-wave-tube curve", "",
+                                              "Frequency response (*.frd *.txt *.csv);;All files (*)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                f, mag, _ph = reference.parse(fh.read())
+            f, mag, _ = reference.thin(f, mag, None, 400)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "PWT curve", str(e))
+            return
+        w, ok = QInputDialog.getDouble(self, "PWT curve", "Input power the curve is for (W):", 1.0, 0.001, 1000, 3)
+        if not ok:
+            return
+        self._pwt = {"f": [float(x) for x in f], "db": [float(x) for x in mag], "watts": float(w)}
+        self._pwt_shown()
+        self._changed()
+
+    def _clear_pwt(self):
+        self._pwt = None
+        self._pwt_shown()
+        self._changed()
 
     def _open_sheet(self):
         src = (self.current or {}).get("source", "")

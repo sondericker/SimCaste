@@ -400,7 +400,7 @@ What sort of driver this is: subwoofer, woofer, midrange, full-range, tweeter or
 A category used for filtering and for choosing how SimCaste models the driver:
 - **Cone drivers** (subwoofer, woofer, midrange, full-range) are simulated as pistons with the full T/S model. Their back radiates into the enclosure.
 - **Tweeters** (dome drivers) use the same T/S model, but their back is sealed inside the tweeter itself, so only the front radiates and the enclosure air doesn't load them.
-- **Compression drivers** are simulated as a pressure source at the throat, with [[param:throat_diameter_mm|throat]] and [[param:pwt_sensitivity_dB|plane-wave-tube]] data.
+- **Compression drivers** are simulated as a source at the throat ([[param:throat_diameter_mm|throat size]]). The horn's load on the throat comes from the solve, and the driver's own model is applied to it: its motor and chambers (T/S data plus the [[param:front_chamber_cm3|front chamber]]), a datasheet [[param:pwt_curve|plane-wave-tube curve]], or at least the [[param:pwt_sensitivity_dB|plane-wave-tube sensitivity]]. With the motor model you also get its impedance and excursion, and a passive crossover sees its real impedance.
 
 ## Where you'll see it in SimCaste
 - The "All types" filter in the Driver library.

@@ -87,6 +87,8 @@ def merge(a, b):
     G = cat(a.G, b.G) if a.G is not None and b.G is not None else a.G
     out = SweepResult(f[o], a.source_labels, a.source_kinds, cat(a.Za, b.Za), cat(a.D, b.D), cat(a.H, b.H), a.obs,
                       a.snap_freqs, a.snap_fields, dict(a.timings), a.mesh_summary, a.probes, G)
+    if a.Pt is not None and b.Pt is not None:
+        out.Pt = cat(a.Pt, b.Pt)
     return out
 
 

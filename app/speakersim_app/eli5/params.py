@@ -409,6 +409,60 @@ For compression drivers (horn drivers), the diameter of the opening where sound 
 The horn and the driver must have the same throat size; a mismatch causes reflections and response ripple. Larger throats handle more power and lower frequencies; smaller throats extend higher.
 """)
 
+add("param:front_chamber_cm3", "Air between a compression driver's diaphragm and its phase plug.", """
+## What it is
+The thin layer of air in front of a compression driver's diaphragm, up to the phase plug. Datasheets rarely give it;
+it is the diaphragm's area times the gap (often 0.5-1 mm), plus the volume of any groove.
+
+## Why you should care
+This air is a spring between the diaphragm and the throat: above the corner c · St / (2 pi V) it starts to short the
+diaphragm's output, so it sets where the top octave falls. With it and the T/S data SimCaste models the driver's
+motor and chambers (its impedance and excursion too), not just a generic source.
+""")
+
+add("param:rear_chamber_cm3", "Sealed air behind a compression driver's diaphragm (optional).", """
+## What it is
+The closed volume behind the diaphragm. Give it only when the Cms / Fs you entered are the bare suspension's; a
+datasheet's Fs usually already includes the rear chamber.
+
+## Why you should care
+A small rear chamber stiffens the diaphragm and raises its resonance, which moves the bottom of the driver's useful
+band up. If you enter it while the Fs you typed already includes it, the model counts the spring twice and the
+resonance lands too high: compare the simulated impedance peak with the datasheet's.
+""")
+
+add("param:plug_length_mm", "Length of the phase plug's channels, diaphragm side to the exit.", """
+## What it is
+How far the sound travels through the phase plug's slots or holes, from the front chamber to the throat.
+
+## Why you should care
+The channels are short tubes: their air is a mass at low frequencies and a line with its own resonances higher up.
+Together with the front chamber they shape the top of the response: the chamber's air is a spring, the channels'
+air a mass, and the two resonate. Measure it on a drawing or a cut-away of the driver if the maker doesn't give it;
+for several slots of different lengths use their average.
+""")
+
+add("param:chamber_exit_radius_mm", "For a plug with one central hole: its radius (adds the chamber's air flow).", """
+## What it is
+Only for a phase plug that is a single hole in the middle: the hole's radius. The air then has to run sideways
+through the thin front chamber from the whole diaphragm to the middle.
+
+## Why you should care
+That sideways flow is an extra air mass that lowers the chamber's resonance, sometimes by an octave in a thin
+chamber. Leave it empty for a plug with ring slots: their paths are short by design, which is why compression
+drivers use them. A model that leaves this mass out puts the chamber resonance too high.
+""")
+
+add("param:pwt_curve", "The datasheet's plane-wave-tube response, as an FRD file.", """
+## What it is
+A compression driver's response measured into a plane-wave tube (no horn), loaded from a text file of frequency and
+dB (an FRD from the maker, or a digitised datasheet graph), with the input power it was measured at.
+
+## Why you should care
+SimCaste then drives the horn with that measured response instead of a generic one. With the T/S data and the front
+chamber as well, the curve sets the level and the model keeps the impedance and the horn's effect on the driver.
+""")
+
 add("param:pwt_sensitivity_dB", "Compression driver sensitivity measured on a plane-wave tube (no horn gain).", """
 ## What it is
 Sensitivity of a compression driver measured into a plane-wave tube: an infinitely long tube that absorbs everything, so no horn gain or directivity is included. It allows fair comparison between drivers independent of the horn.

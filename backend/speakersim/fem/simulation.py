@@ -117,12 +117,17 @@ class SweepResult:
     # cone flex per source (geometry/cone.ConeGeometry.flex_record + "top": the highest frequency whose solver
     # modelled the flex), or None; evaluate() lowers the moving mass the coil carries accordingly
     flex: list = None
+    # compression drivers: mean pressure over each throat per unit source pressure in its own (matched rho c) solve,
+    # (nf, nc); the throat load z_L = rho c Pt / (1 - Pt) for the source model (drivers/compression.py). None: older
+    # results (evaluate() then assumes a matched load)
+    Pt: np.ndarray = None
 
     def save(self, folder):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         G = self.G if self.G is not None else np.zeros((len(self.freqs), 0, len(self.source_labels)), complex)
-        np.savez_compressed(folder / "sweep.npz", freqs=self.freqs, Za=self.Za, D=self.D, H=self.H, G=G,
+        extra = {"Pt": self.Pt} if self.Pt is not None else {}
+        np.savez_compressed(folder / "sweep.npz", freqs=self.freqs, Za=self.Za, D=self.D, H=self.H, G=G, **extra,
                             snap_freqs=self.snap_freqs, snap_fields=np.asarray(self.snap_fields, np.complex64),
                             obs_ref=self.obs.ref, obs_forward=self.obs.forward, obs_up=self.obs.up,
                             obs_r=self.obs.r_eval, obs_angles=self.obs.angles_deg, obs_sphere_n=self.obs.sphere_n,
@@ -143,7 +148,8 @@ class SweepResult:
         G = z["G"] if "G" in z else None
         return SweepResult(z["freqs"], meta["source_labels"], meta["source_kinds"], z["Za"], z["D"], z["H"], obs,
                            z["snap_freqs"], z["snap_fields"], meta["timings"], meta["mesh"],
-                           meta.get("probes", []), G, meta.get("mass_correction"), meta.get("flex"))
+                           meta.get("probes", []), G, meta.get("mass_correction"), meta.get("flex"),
+                           z["Pt"] if "Pt" in z else None)
 
 
 def default_workers() -> int:
@@ -204,6 +210,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     nf = len(freqs)
     Za = np.zeros((nf, len(widx), len(widx)), complex)
     D = np.zeros((nf, len(widx), len(cidx)), complex)
+    Pt = np.zeros((nf, len(cidx)), complex)
+    thr = [(model.load[f"front_{srcs[j].index}"], float(model.load[f"front_{srcs[j].index}"].sum())) for j in cidx]
     H = np.zeros((nf, len(pts), len(srcs)), complex)
     snaps = np.zeros((len(snap_freqs), len(vdofs), len(srcs)), complex)
     R, probe_meta = build_probe_operator(model, list(probes))
@@ -222,6 +230,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             F = model.piston_forces(P, f)
             Za[i] = F[np.ix_(widx, widx)]
             D[i] = F[np.ix_(widx, cidx)]
+            for c, j in enumerate(cidx):          # mean throat pressure of each compression driver's own solve
+                Pt[i, c] = (thr[c][0] @ P[:, j]) / thr[c][1]
             t1 = time.time()
             if obs.planes:  # rigid room boundaries: direct + image contributions
                 H[i] = sum(model.far_field(P, f, q) for q in image_points(pts, obs.planes))
@@ -313,4 +323,4 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     log.info("sweep finished in %.1f s (%d factorisations, %d GMRES iterations)", timings["total_s"],
              stats["factorisations"], stats["gmres_iterations"])
     return SweepResult(freqs, [s.placement.label for s in srcs], [s.driver.kind for s in srcs], Za, D, H, obs,
-                       snap_freqs, snaps, timings, model.mesh.summary(), probe_meta, G)
+                       snap_freqs, snaps, timings, model.mesh.summary(), probe_meta, G, Pt=Pt)
