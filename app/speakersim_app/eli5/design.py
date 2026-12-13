@@ -569,6 +569,37 @@ for that driver, because the cone's shape decides what the plug does.
 - A plug in front of the dust cap needs a support (a bridge or the frame); the simulation does not include it.
 """)
 related("device:phase_plug", "mesh:real_cones")
+add("device:horn", "A flared mouth on the baffle that steers the sound and loads the driver.", """
+## What it is
+A horn (or waveguide) is a flared, fixed part on the baffle in front of a driver. The driver fires into its narrow
+end (the throat) and the sound leaves through the wide end (the mouth). Round horns are made here: waveguides
+(oblate spheroid), exponential, tractrix and conical.
+
+## Why you should care
+- **Directivity:** from the frequency where the mouth is about a wavelength around, the horn holds the sound to its
+  coverage angle (90° is common for home speakers). Below that the sound spreads as from the bare driver. Matching
+  the horn's coverage to the woofer's beaming at the crossover makes the off-axis sound, and so the room sound,
+  even.
+- **Loading:** the air in the throat pushes back harder on the driver, so it makes more sound for the same drive:
+  several dB on axis, most of it from the narrower beam.
+- **Cut-off:** exponential and tractrix horns stop loading below their cut-off; waveguides and cones have none and
+  simply let go below where the mouth controls the sound.
+
+## How to use it
+Select a driver, scroll to **Loading device** and press **Design a horn…**. Pick a profile and set the throat (it
+should match the driver's opening), the mouth, the length (a tractrix sets its own length), a flange and a
+roundover at the mouth. **Start from a waveguide of** sizes an OS waveguide for the driver and the coverage you
+pick. The read-outs give depth, coverage, cut-off and where the mouth takes control. **Preview the response**
+solves the bare driver and the driver with the horn on a large flat baffle and overlays them on axis, 30° and 60°
+off axis. The 3D run then uses the horn as drawn; above the 3D range the transient solver takes over (the faster
+solvers would not see the horn).
+
+## Watch out for
+- A sharp mouth edge diffracts: a roundover or a flange smooths the response.
+- A throat narrower than the driver covers part of it; a much wider one leaves a step that reflects sound.
+- Round horns only for now; rectangular constant-directivity horns are planned.
+""")
+related("device:horn", "device:phase_plug")
 related("mesh:real_cones", "device:phase_plug")
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is

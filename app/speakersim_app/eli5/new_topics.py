@@ -47,6 +47,7 @@ NEW = [
     ("mesh:real_cones", "Cone drivers: real shape or flat disc", "Simulate each cone driver with its real dust cap, cone and surround, or as a flat disc."),
     ("mesh:cone_flex", "Cone flex (break-up)", "Above its ring frequency each part of a cone bends instead of moving with the voice coil."),
     ("device:phase_plug", "Phase plug", "A fixed solid in front of a cone that changes how its sound adds up at high frequencies."),
+    ("device:horn", "Horn / waveguide", "A flared mouth on the baffle that steers the sound and loads the driver."),
 ]
 for key, title, plain in NEW:
     if key not in T:

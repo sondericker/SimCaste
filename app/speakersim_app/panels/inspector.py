@@ -436,9 +436,12 @@ class Inspector(QScrollArea):
             drv = self._lib.get(d.driver_id)
         except KeyError:
             return
-        if drv.kind != "woofer" or getattr(d, "mount", "wall") == "behind":
+        if getattr(d, "mount", "wall") == "behind":
             return
         eb = QLabel("LOADING DEVICE"); eb.setObjectName("eyebrow"); form.addRow(eb)
+        self._horn_rows(d, drv, form)
+        if drv.kind != "woofer":
+            return
         dev = getattr(d, "device", None)
         if dev:
             from speakersim.geometry import device as devmod
@@ -457,6 +460,34 @@ class Inspector(QScrollArea):
         form.addRow("", b)
         from ..explain import tag
         tag(eb, "device:phase_plug"); tag(b, "device:phase_plug")
+
+    def _horn_rows(self, d, drv, form):
+        hr = getattr(d, "horn", None)
+        if hr:
+            from speakersim.geometry import horn as hornmod
+            try:
+                h = hornmod.from_record(hr)
+                from .plug_text import describe_horn
+                txt = describe_horn(h, self.doc.project.units)
+            except ValueError:
+                txt = "Horn (unreadable: open the designer)"
+        else:
+            txt = "None"
+        self._ro(form, "Horn", txt)
+        b = QPushButton("Design a horn…" if not hr else "Edit the horn…")
+        b.setToolTip("Add, shape and preview a horn on the baffle")
+        b.clicked.connect(lambda: self._design_horn(d, drv))
+        form.addRow("", b)
+        from ..explain import tag
+        tag(b, "device:horn")
+
+    def _design_horn(self, d, drv):
+        from ..devices.horn_dialog import HornDialog
+        dlg = HornDialog(drv, d, self.doc.project.units, self)
+        if dlg.exec():
+            self._set_driver(d, horn=dlg.result_record())
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _design_plug(self, d, drv):
         from ..devices.plug_dialog import PlugDialog

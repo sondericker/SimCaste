@@ -307,8 +307,15 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       STL route adds it as a manifold revolve; FDTD adds cubes (point-in-polygon on the section) and grows the
       grid; the engine rule treats it like a plug (`device_names` in the messages); preflight checks the throat
       against the driver. Tests: FDTD cells + rule, OCC mesh (wall area, air ball), STL closed + Pappus volume.
-    - [ ] Stage 2b: horn wizard dialog (profile, throat from the driver, coverage, mouth, length, rim;
-      section + axisymmetric preview: on-axis, 30/60 degrees, throat impedance); 3D view; help.
+    - [x] Stage 2b (2026-12-13): `devices/horn_dialog.py` (profile, throat / mouth / length / flange / roundover
+      in the user's units, "Start from a waveguide of N degrees", fit + read-outs: depth, coverage, cut-off, mouth
+      frequency; section over the cone or flat exit; axisymmetric A/B preview at 0/30/60 degrees, 3 s; cone
+      drivers to 10 kHz, flat exits to 20 kHz per unit acceleration); inspector "Design / Edit the horn…" for any
+      driver in the wall; horn drawn in the 3D view; help `device:horn`. Air ball of the 2D model now just
+      rounds the horn (a 6.5" waveguide preview went from > 2 min to 3 s); horn base dips under the baffle in 2D
+      (no collinear edges: fixed a netgen failure on cone throats). Test `test_horn_dialog_edits_and_previews`.
+    - [ ] Next: a full 3D (FEM + transient) run with a horn compared to the axisymmetric solve on a large baffle;
+      rectangular constant-directivity horns; horn plans (lathe / CNC template).
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

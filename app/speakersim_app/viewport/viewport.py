@@ -311,6 +311,8 @@ class Viewport(QWidget):
         c, ax = np.asarray(pl.center), np.asarray(pl.axis)
         front = c + 0.5 * pl.thickness * ax
         name = f"drv_{pl.label}"
+        if getattr(pl, "horn", None) is not None:
+            self._add_horn(pl, front, ax, name)
         if getattr(pl, "cone", None) is not None:
             self._add_real_cone(pl, front, ax, name)
             return
@@ -329,6 +331,18 @@ class Viewport(QWidget):
         self.plotter.add_point_labels([front + ax * pl.radius * 0.35], [pl.label], font_size=11,
                                       text_color="#ffffff", shape_color="#000000", shape_opacity=0.75,
                                       show_points=False, name=name + "_label", always_visible=True)
+
+    def _add_horn(self, pl, front, ax, name):
+        """A horn on the baffle: its section revolved (the same body the 3D model uses)."""
+        ax = ax / np.linalg.norm(ax)
+        ref = np.array([1.0, 0, 0]) if abs(ax[0]) < 0.9 else np.array([0, 1.0, 0])
+        e = np.cross(ax, ref)
+        e /= np.linalg.norm(e)
+        P = np.array([r * e + z * ax for r, z in pl.horn.polygon()])
+        P = np.vstack([P, P[:1]])
+        surf = pv.lines_from_points(P).extrude_rotate(resolution=120, rotation_axis=ax, capping=False)
+        self.plotter.add_mesh(surf.translate(front), name=f"{name}_horn", color="#2b2b2f", specular=0.6,
+                              specular_power=30, smooth_shading=True, pickable=False)
 
     def _add_real_cone(self, pl, front, ax, name):
         """Real cone shapes on: the actual cap / cone / surround profile, revolved (the same shape the 3D model uses)."""

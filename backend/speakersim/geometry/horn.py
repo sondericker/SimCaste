@@ -157,9 +157,9 @@ def from_record(d: dict | None):
 
 def starting_horn(radiating_radius: float, coverage_deg: float = 90.0) -> Horn:
     """An OS waveguide sized for this driver: throat = its radiating radius, about 90 degrees, mouth around 3.5 x
-    the throat (directivity control from roughly c / (2 pi am) up)."""
+    the throat but at most 12 cm wider in radius (directivity control from roughly c / (2 pi am) up)."""
     a0 = radiating_radius
-    am = max(3.5 * a0, a0 + 0.02)
+    am = max(min(3.5 * a0, a0 + 0.12), a0 + 0.02)          # big cones: a buildable size, not 3.5 x
     L = math.sqrt(am * am - a0 * a0) / math.tan(math.radians(coverage_deg / 2))
     return Horn(profile="os", throat_radius=a0, mouth_radius=am, length=L, rim=max(0.01, 0.15 * am))
 

@@ -596,18 +596,24 @@ def cone_in_baffle(geom, R: float = None, index: int = 0, plug=None, flex: bool 
                      edge_maxh=edge_maxh)
 
 
-def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool = False) -> AxiDesign:
+def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool = False,
+                   a: float = None) -> AxiDesign:
     """A round horn / waveguide (geometry.horn.Horn) on an infinite baffle, its throat over a driver: a real cone
     (geometry.cone.ConeGeometry, set in the baffle as cone_in_baffle does) or, with geom=None, a flat piston filling
-    the throat (a compression driver's exit, plane-wave source)."""
+    the throat (a compression driver's exit, plane-wave source). horn=None: the same driver without a horn (a =
+    the flat piston's radius then)."""
     import netgen.occ as occ
-    top = horn.depth
-    R = R or max(1.6 * (top + horn.mouth_radius + horn.rim), 0.12)
+    top = horn.depth if horn is not None else 0.0
+    if R is None:                       # just round the horn (the DtN boundary is exact at any radius around it)
+        reach = math.hypot(top, horn.mouth_radius + max(horn.rim, 1e-3)) if horn is not None else 0.0
+        if geom is not None:
+            reach = max(reach, 1.2 * geom.r_sur)
+        R = max(1.1 * reach + 0.01, 0.06 if geom is None else 0.1)
     if geom is not None:
         base = cone_in_baffle(geom, R=R, index=index, flex=flex)
         face, sources = base.air, base.sources
     else:
-        a = horn.throat_radius
+        a = horn.throat_radius if horn is not None else a
         wp = occ.WorkPlane()
         wp.MoveTo(0, 0).LineTo(a, 0, name=f"cone_front_{index}").LineTo(R, 0, name="baffle")
         wp.ArcTo(0, R, occ.gp_Vec2d(0, 1), name="outer").LineTo(0, 0, name="axis")
@@ -615,7 +621,10 @@ def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool 
         if face.mass < 0:
             face = face.Reversed()
         sources = [AxiSource(index)]
-    pts = horn.polygon()
+    if horn is None:
+        return AxiDesign(face, R, True, sources)
+    # the base reaches 1 mm under the baffle (outside the air) so no horn edge lies along the baffle line
+    pts = [(r, z if z > 1e-9 else -1e-3) for r, z in horn.polygon()]
     wp = occ.WorkPlane()
     wp.MoveTo(*pts[0])
     for q in pts[1:]:

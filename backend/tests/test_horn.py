@@ -75,8 +75,7 @@ def test_waveguide_gives_on_axis_gain():
     f = np.array([4000.0, 8000.0])
     ang = (0.0, 60.0)
     wg = axisym.sweep(axisym.horn_in_baffle(h), f, angles_deg=ang).H[:, :, 0]
-    flat = replace(h, mouth_radius=0.0128, length=1e-3, rim=0.001)        # no horn: the exit in the baffle
-    bare = axisym.sweep(axisym.horn_in_baffle(flat, R=0.12), f, angles_deg=ang).H[:, :, 0]
+    bare = axisym.sweep(axisym.horn_in_baffle(None, a=0.0127), f, angles_deg=ang).H[:, :, 0]   # exit alone
     gain = 20 * np.log10(np.abs(wg[:, 0]) / np.abs(bare[:, 0]))
     assert np.all(gain > 3.0)
     off_wg = 20 * np.log10(np.abs(wg[:, 1]) / np.abs(wg[:, 0]))
@@ -175,3 +174,33 @@ def test_stl_route_with_a_horn():
     A = 0.5 * cr.sum()
     rc = (cr * (x + np.roll(x, -1))).sum() / (6 * A)
     assert vols[True] - vols[False] == pytest.approx(2 * np.pi * rc * A, rel=0.08)
+
+
+def test_horn_dialog_edits_and_previews():
+    """The horn designer: starts from a waveguide whose throat matches the driver, flags a throat that is too
+    narrow, gives back the record (None after Remove), and its preview shows on-axis gain at 8 kHz."""
+    import os
+    import sys
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.horn_dialog import PREVIEW_F, HornDialog, preview
+    drv = DriverLibrary().get("generic-1in-cd")
+    inst = DriverInstance(label="T", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1])
+    dlg = HornDialog(drv, inst, "mm")
+    assert dlg.fit.text().startswith("✓") and "Coverage" in dlg.readout.text()
+    rec = dlg.result_record()
+    assert rec["kind"] == "horn" and rec["throat_radius_mm"] == pytest.approx(drv.piston_radius * 1000, rel=1e-3)
+    dlg.throat.setValue(10.0)                                   # 10 mm across on a 1" exit
+    assert dlg.fit.text().startswith("⚠")
+    dlg.profile.setCurrentIndex(dlg.profile.findData("tractrix"))
+    assert not dlg.length.isEnabled()
+    dlg._remove()
+    assert dlg.result_record() is None
+    dlg.done(0)
+    f, hb, hh = preview(hm.Horn.from_record(rec), None, drv.piston_radius)
+    k = np.argmin(np.abs(f - 8000))
+    assert 20 * np.log10(abs(hh[k, 0]) / abs(hb[k, 0])) > 3.0
+    assert len(f) == len(PREVIEW_F)
