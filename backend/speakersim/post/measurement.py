@@ -156,7 +156,9 @@ def baffle_factor(s: Setup, a: float, f, angles=(0.0,), progress=None) -> np.nda
         th = np.radians(np.asarray(angles, float))
         pts = s.distance * np.c_[np.sin(th), np.zeros_like(th), np.cos(th)]
         return _direct(a, k, w, pts, np.zeros(3)) / ref
-    key = (tuple(sorted(asdict(s).items())), round(a, 6), tuple(np.round(f, 4)), tuple(angles))
+    # only what the field depends on: a new gate, smoothing, voltage or temperature reuses the box
+    geo = (s.width, s.height, s.depth, s.x, s.y, s.distance)
+    key = (geo, round(a, 6), tuple(np.round(f, 4)), tuple(angles))
     if key in _CACHE:
         return _CACHE[key]
     edge = _edge_model(s, a, f, angles)
