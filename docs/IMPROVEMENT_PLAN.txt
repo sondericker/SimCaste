@@ -1,0 +1,992 @@
+SIMCASTE IMPROVEMENT PLAN
+=========================
+
+Subcaste Sound - SimCaste loudspeaker simulator
+Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at commit 93b3e04
+(branch loading-devices).
+
+Status: PROPOSAL. Nothing in this plan is approved work yet. Each phase ends at a decision point
+where you approve, reorder or drop the next phase.
+
+
+CONTENTS
+--------
+  1. Goals and ground rules
+  2. Overview: phases, timing, dependencies
+  3. Phase 0 - Foundations (reliability, benchmarks)
+  4. Phase 1 - Quick wins
+  5. Phase 2 - Subwoofer realism: large signal
+  6. Phase 3 - Speed
+  7. Phase 4 - Design automation
+  8. Phase 5 - Professional data exchange and DSP
+  9. Phase 6 - Transducer depth
+ 10. Continuous work: validation programme
+ 11. What we deliberately do not build
+ 12. Decisions and inputs needed from you
+ 13. Risks
+ 14. Summary table
+
+
+=====================================================================================================
+1. GOALS AND GROUND RULES
+=====================================================================================================
+
+Goal
+  Make SimCaste the most capable loudspeaker *system* simulator while keeping its integrated,
+  guided workflow: design -> 3D physics -> devices -> crossover -> build plans. Close the gaps that
+  matter to speaker designers (large-signal behaviour, speed, exchange with the pro toolchain,
+  structural diaphragms) rather than copying general multiphysics tools.
+
+Ground rules (from CLAUDE.md, apply to every work package)
+  - Licensing: permissive or LGPL dependencies only, pinned in requirements.txt. Never GPL.
+  - The engine stays Qt-free and headless-testable. Only app/speakersim_app imports Qt/VTK.
+  - SI units inside the engine, user units (default inches) in the UI.
+  - Never present invented driver data as real. Estimated, fitted, designed and measured values
+    are labelled as such.
+  - Brand colours from the theme tokens only. Every UI change is checked visually (--screenshot).
+  - After any engine change, re-run validate_sealed_box.py and validate_ported_box.py (sealed fc
+    106.3 Hz, ported Zmin 37.7 Hz, within about 2 % of the analytic models).
+
+Definition of done (every work package)
+  [ ] Engine code with docstrings that state the physics and the assumptions
+  [ ] Tests: an exact or published reference ("gate"), plus a regression test
+  [ ] UI, if user-facing, checked with --screenshot
+  [ ] Help: an ELI5 page (graph/param pages at least 450 characters), explain_kb entry, tooltips of
+      60 characters or fewer, links from related pages, and guide:devices / guide:accuracy updated
+      where they mention the feature
+  [ ] docs/PLAN.md progress entry (what was done, measured numbers, findings)
+  [ ] Quick suite passes; validation scripts unchanged
+  [ ] Committed and pushed on the working branch
+
+Effort scale (calendar time for one developer working with Claude, on this codebase)
+  S = up to 1 week     M = 1-3 weeks     L = 3-6 weeks     XL = more than 6 weeks
+
+
+=====================================================================================================
+2. OVERVIEW: PHASES, TIMING, DEPENDENCIES
+=====================================================================================================
+
+  Phase 0  Foundations                       ~1 week     reliability fix, benchmark harness
+  Phase 1  Quick wins                        ~5-7 weeks  exports, passive radiators, R-OSSE,
+                                                         tolerance study, Hornresp check, IGES
+  Phase 2  Subwoofer realism (large signal)  ~8-10 weeks nonlinear driver, thermal, port
+                                                         compression, band-stop cavities, LSI import
+  Phase 3  Speed                             ~10-14 weeks symmetry, reduced-order sweeps, BEM at
+                                                         scale, adaptive mesh, conformal FDTD
+  Phase 4  Design automation                 ~5-7 weeks  optimiser, scripting API
+  Phase 5  Pro exchange and DSP              ~5-7 weeks  CLF, SOFA, mesh import, active DSP
+  Phase 6  Transducer depth                  ~16-24 weeks shell FEM, leaks, sector models,
+                                                         Westervelt, panels, motor FEM
+
+  Total: roughly 12-16 months if done in order. Phases 3 and 5 can run alongside 2 and 4 because
+  they touch different code.
+
+Dependency graph (A -> B means B needs A)
+  P0 benchmark harness   -> every speed item in Phase 3 (to prove the gains)
+  P1 passive radiators   -> P2 large signal (a PR has its own nonlinear suspension)
+  P2 time-domain engine  -> P2 port compression, P6 Westervelt (shares the signal / harmonic tools)
+  P3 reduced-order sweep -> P4 optimiser (fast inner loop for 3D objectives)
+  P3 symmetry            -> P3 BEM at scale (the image kernel halves the BEM too)
+  P6 shell FEM           -> the compression driver designer's diaphragm modes (Oclee-Brown
+                            condition) and the tweeter dome break-up
+
+Relation to the current milestone (loading devices)
+  Still open there: ring (annular) compression driver diaphragms, rear chamber + foam in the
+  designer, voice-coil gap and pole-vent leaks, the Panzer pattern, Centauri / sector plugs,
+  adaptive 2D refinement.
+  Proposal: close the milestone now with what is done, and move the open items into this plan:
+    - leaks              -> B1 (Phase 6)
+    - sector plugs       -> C9 (Phase 6)
+    - 2D adaptive mesh   -> A4 (Phase 3)
+    - ring diaphragms and rear-chamber foam -> after C2 (they need the shell FEM to be worth it)
+  DECISION D1 (section 12).
+
+
+=====================================================================================================
+3. PHASE 0 - FOUNDATIONS  (~1 week)
+=====================================================================================================
+
+-----------------------------------------------------------------------------------------------------
+A6  Safe threaded 2D sweeps                                                       Effort S
+-----------------------------------------------------------------------------------------------------
+Why
+  One quick-suite run aborted natively inside fem/axisym.sweep: 4 threads were in SuperLU
+  factorisation, source loads and far field at the same time. The prime suspect is BLAS / OpenBLAS
+  thread oversubscription, or a non-thread-safe native call. The 2D solver will drive the optimiser
+  (Phase 4), so it must be robust.
+Plan
+  1. Write a stress test (tools/stress_axisym.py, not in CI): 300 horn / plug previews back to back
+     with 4 threads, and record any crash.
+  2. Limit BLAS threads inside the worker threads with threadpoolctl (BSD-3; pin it). Each worker
+     uses 1 BLAS thread, since parallelism comes from the frequencies. Re-run the stress test.
+  3. If crashes remain, serialise SuperLU factorisation with a lock (keep solves parallel), measure
+     the cost, and as a last resort use a process pool for 2D sweeps.
+  4. Apply the same treatment to the 3D sweep's threads (fem/simulation.py) if the stress test
+     shows any issue there.
+Gate
+  300 runs with no crash; preview time within 10 % of today's.
+
+-----------------------------------------------------------------------------------------------------
+P0-B  Benchmark harness                                                           Effort S
+-----------------------------------------------------------------------------------------------------
+Why
+  Phase 3 promises speed. We need fixed cases and recorded numbers to prove each gain and to catch
+  regressions.
+Plan
+  - tools/bench.py runs a fixed set:
+      * sealed and ported examples (3D FEM, Standard mesh)
+      * the bookshelf 2-way (FEM to 400 Hz + transient to 18 kHz)
+      * a waveguide 2D preview
+      * a BEM radiation run
+      * a para-flex example
+  - It records wall time, peak memory, DOFs / cells and the key results (fb, SPL at fixed points).
+  - Writes docs/benchmarks/<date>-<machine>.json, plus a one-page text summary.
+  - Runs on demand and before / after every Phase 3 item. Not in CI (minutes to hours).
+Gate
+  Two repeated runs agree within 5 % on time and exactly on results.
+
+
+=====================================================================================================
+4. PHASE 1 - QUICK WINS  (~5-7 weeks)
+=====================================================================================================
+
+-----------------------------------------------------------------------------------------------------
+C3  Passive radiators                                                             Effort S-M
+-----------------------------------------------------------------------------------------------------
+Why
+  A standard subwoofer alignment that Hornresp, AKABAK, WinISD and VituixCAD all support.
+  SimCaste has none.
+Design
+  - Driver kind "passive" in drivers/model.py:
+      * Sd, Mmp (moving mass, incl. add-on mass), Cmp or Fp, Rmp or Qmp, Xmax, size / shape
+        (cone geometry optional)
+      * no Re / Bl / Le
+  - Physics comes almost free: post/response.evaluate() already solves every moving surface
+    together through the Za matrix (mutual air coupling included). A passive radiator is a source
+    with Bl = 0:
+        A[k, k] = Za[k, k] + Zm,pr
+    with no electrical term and zero drive. Every solver that produces Za (3D FEM, transient, BEM,
+    duct network) supports it once the geometry places it as a source surface.
+  - lumped/boxmodel.py: a PR element (mass-compliance-resistance branch) for wizard boxes above
+    the 3D range and for the instant preview.
+  - Wizard: a "Sealed + passive radiator" alignment:
+      * helper that sizes the PR's added mass for a target fb:
+          fb = 1 / (2 pi sqrt(Mmp (Cab Cmp / (Cab + Cmp))))   (Small 1974)
+      * warns when the PR excursion exceeds its Xmax
+      * one or two PRs, on any panel
+  - Graphs:
+      * PR excursion vs Xmax (existing excursion graph, PR rows labelled "passive")
+      * PR velocity
+      * the max-SPL limit gains a "PR Xmax" line
+  - Library: built-in generic PRs marked "generic": true. Real ones only from datasheets, with
+    the source cited.
+Gates
+  - Lumped PR alignment vs Small's analytic transfer function: fb within 1 %, SPL within 0.1 dB.
+  - 3D FEM sealed + PR vs the duct network: fb within 2 %, below the 3D range within 0.5 dB.
+  - Transient solver vs FEM: PR excursion within 3 %.
+Help
+  type:passive_radiator, param:Mmp, param:Fp ..., wizard page.
+
+-----------------------------------------------------------------------------------------------------
+D1  VituixCAD export (polar FRD sets + ZMA)                                       Effort S
+-----------------------------------------------------------------------------------------------------
+Why
+  VituixCAD is the crossover tool most DIY and small-pro designers use. Feeding it SimCaste's 3D
+  directivity per driver is a big workflow win.
+Design
+  - File > Export > "Driver responses for VituixCAD...":
+      * per driver, its response driven alone at 2.83 V (others connected but undriven, so
+        acoustic coupling stays in), at the export distance (default 1 m, or the far-field
+        observation radius)
+      * horizontal and vertical arcs, 0-180 degrees in 5 or 10 degree steps (from the run's
+        Observation arcs)
+      * file names in VituixCAD's angle convention:
+            "<driver> hor 30.frd", "<driver> ver -30.frd"
+  - One ZMA per driver (the in-box impedance, each driver alone).
+  - Phase: all files share one acoustic reference point (the listening-axis reference). A
+    README.txt in the folder says: enter 0 for every driver offset in VituixCAD, because the
+    geometry delays are already in the phase.
+  - Option: a minimum-phase-only variant with the offsets written to README.txt instead.
+Gates
+  - Re-import the exported FRDs as SimCaste references: identical to the simulated curves
+    (0.01 dB, 0.1 degree).
+  - Summing the exported driver responses through SimCaste's own crossover reproduces the
+    system response within 0.05 dB.
+  - A manual check in VituixCAD (you, once): files load with the angles recognised.
+
+-----------------------------------------------------------------------------------------------------
+D2  CEA-2034 (spinorama) CSV export                                               Effort S
+-----------------------------------------------------------------------------------------------------
+Design
+  - From the existing spin graph data: On Axis, Listening Window, Early Reflections, Sound Power,
+    ERDI, SPDI, and the Estimated In-Room Response.
+  - The standard column layout used by spinorama tools (frequency + curves, dB).
+  - Checks that the run's observation set has the 70 CEA-2034 positions (10 degree horizontal and
+    vertical orbits) and sphere points. If not, the dialog says which run setting to change.
+Gates
+  - The curve definitions (Listening Window = mean of 0, +-10 vert, +-10..30 hor, ...) unit-tested
+    against a synthetic balloon with a known answer.
+  - The CSV round-trips into the spin graph.
+
+-----------------------------------------------------------------------------------------------------
+D4a  WAV impulse responses                                                        Effort S
+-----------------------------------------------------------------------------------------------------
+  - Export the on-axis (and any arc angle) impulse response as 32-bit float WAV at 48 / 96 kHz:
+      * band-limited to the run's range
+      * with the bulk delay kept or removed (option)
+  - scipy.io.wavfile (BSD).
+  - For convolution in DAWs and auralisation.
+  - Gate: FFT of the WAV equals the simulated transfer function within 0.05 dB over the range.
+
+-----------------------------------------------------------------------------------------------------
+C6  R-OSSE and free-form waveguide profiles                                       Effort S
+-----------------------------------------------------------------------------------------------------
+  - geometry/horn.py: an R-OSSE profile (parameters as in the Ath user guide: R, r0, a0, a, k, r,
+    b, m, q) and mouth roll-back termination. Plus a "free-form" profile from a CSV of (x, r)
+    points (the user's own CAD profile).
+  - Every route already takes a profile function: OCC revolve, manifold body, FDTD point test, 2D
+    solver, plans.
+  - Gates:
+      * the R-OSSE profile reproduces published Ath example coordinates within 0.1 mm
+      * free-form CSV round-trip
+      * 2D preview of a published R-OSSE vs its published directivity, qualitatively
+  - Help: device:horn section on R-OSSE.
+
+-----------------------------------------------------------------------------------------------------
+C11  Driver tolerance study (Monte Carlo)                                         Effort S
+-----------------------------------------------------------------------------------------------------
+Why
+  Datasheets vary 10-20 % between samples. Professionals look at a band, not one curve.
+Design
+  - Changing T/S data needs no new acoustic solve: Za, H and G stay the same and only evaluate()
+    re-runs (about 10 ms each). So 200 samples take seconds.
+  - Spreads per parameter (defaults: Fs +-10 %, Qms +-15 %, Qes +-10 %, Vas +-15 %, Re +-5 %,
+    Bl +-5 %), uniform or normal, with driver-to-driver correlation off or on (same batch).
+  - Crossover component tolerances (capacitors +-5 %, inductors +-5 %, resistors +-2 %) included
+    on request.
+  - Analysis gets a "Tolerance band" overlay (median, 10-90 % band) on SPL, impedance, excursion,
+    phase and the crossover sum, so it is visible where the design is sensitive.
+Gates
+  - A zero-spread run equals the nominal result.
+  - Sealed box: the fc spread matches the analytic propagation of the Fs and Vas spread within
+    10 % (statistical).
+
+-----------------------------------------------------------------------------------------------------
+B4  Hornresp cross-check                                                          Effort S
+-----------------------------------------------------------------------------------------------------
+  - Three reference designs, each simulated in Hornresp and stored as CSV test data in
+    backend/tests/data/hornresp/ with the input record:
+      * a tapped horn
+      * a mass-loaded transmission line
+      * a para-flex
+  - The SimCaste duct network (and, more slowly, the 3D FEM) is compared below the first
+    cross-mode: impedance peaks within 3 %, SPL (Hornresp power -> 2pi SPL) within 1 dB.
+  - Hornresp reports sound power for most topologies: convert carefully and document it.
+  - Needs: Hornresp runs (free Windows program, closed source). See DECISION D4.
+
+-----------------------------------------------------------------------------------------------------
+D8  IGES import                                                                   Effort S
+-----------------------------------------------------------------------------------------------------
+  - geometry/occ_builder: read .igs / .iges through OCC (netgen.occ reads IGES like STEP).
+  - Same units dialog and checks as STEP.
+  - Gate: a STEP and an IGES export of the same test box give the same volume (0.1 %) and the same
+    sealed fc.
+
+Phase 1 exit / DECISION D2
+  Release candidate with these features, plus user notes. Approve Phase 2.
+
+
+=====================================================================================================
+5. PHASE 2 - SUBWOOFER REALISM: LARGE-SIGNAL BEHAVIOUR  (~8-10 weeks)
+=====================================================================================================
+
+Why
+  The largest gap for the main use case (subwoofers, QW/TL lines, para-flex at high level). Today
+  SimCaste shows linear response plus limit lines (Xmax, port air speed, thermal power). Klippel
+  SIM / SIM-AUR and LOUDSOFT FINEBox model the following:
+    - Bl(x): force factor falls as the coil leaves the gap
+    - Kms(x): suspension hardening, and DC offset when it is asymmetric
+    - Le(x, i): inductance varying with position and current, plus reluctance force
+    - thermal compression
+    - port compression
+  No 3D system tool does this end to end.
+
+Key idea (why this is tractable)
+  - The acoustics stay linear (sound pressure in a box is tiny compared with atmospheric
+    pressure). Only the driver and the port are nonlinear.
+  - SimCaste already solves the exact linear acoustic load on every cone, for every line and port
+    resonance:
+      * the Za(f) matrix, with mutual coupling
+      * the pressure transfer H(f)
+      * the probes G(f) (port velocity, line pressure)
+  - So the 3D solve is done once, as today. The large-signal model wraps a time-domain nonlinear
+    driver around a compact linear model of that load:
+
+      nonlinear driver ODEs  <->  state-space model of Za(s)   (fitted once per run)
+           |
+           +-- cone velocities u(t) --> outputs by convolution with H and G
+                                        (pressure at the mic, port velocity, ...)
+
+    Outputs depend on velocity linearly, so they need no feedback: plain convolution.
+
+-----------------------------------------------------------------------------------------------------
+C1-a  Fitting the acoustic load as a state-space model                            Effort M
+-----------------------------------------------------------------------------------------------------
+  - Vector fitting (Gustavsen & Semlyen 1999), our own implementation (about 300 lines) or
+    scikit-rf's (BSD-3), of the nw x nw matrix Za(s) over the sweep range. Common poles, residues
+    per entry.
+  - Physical asymptotes so the model is right outside the swept band:
+      * low frequency: the box compliance (Za -> 1 / (s C_box) for sealed, port mass + compliance
+        for vented, taken from the lowest swept points / the lumped model)
+      * high frequency: radiation mass + rho c Sd
+  - Passivity enforcement (Re Za >= 0, so the time-domain model cannot create energy), by
+    residue perturbation.
+  - Order selection: add poles until the fit error is below 0.1 dB / 1 degree, max ~60 poles for
+    a QW line.
+  - Gates:
+      * analytic sealed box and vented box: fit vs exact within 0.05 dB over 5 Hz-2 kHz
+      * fitted model passive (eigenvalue test)
+      * a 3D para-flex Za fitted within 0.2 dB across all its line resonances
+
+-----------------------------------------------------------------------------------------------------
+C1-b  Nonlinear driver model and time integration                                 Effort L
+-----------------------------------------------------------------------------------------------------
+Driver large-signal data (drivers/model.py, a "large_signal" record)
+  - Bl(x), Kms(x), Le(x), L2(x), R2(x) as polynomials in x (order up to 8, Klippel style), or as
+    tabulated curves.
+  - Each curve labelled measured / datasheet / estimated, with the source.
+  - Thermal: Rtv, Ctv (voice coil), Rtm, Ctm (magnet), Re(T) = Re0 (1 + alpha (T - T0)) with alpha
+    by coil metal (copper 0.00393, aluminium 0.00403 per K).
+    Optional: convection cooling vs coil velocity (Klippel's air-flow term).
+  - "Estimate from small-signal" button: generic curve shapes from Xmax / Xlim (Bl falls to 82 %
+    at Xmax, Kms rises 4x at Xlim), clearly labelled ESTIMATED.
+
+Equations (per driver, with the state-space acoustic load)
+  Electrical:  v(t) = Re(T) i + d/dt[Le(x) i] + v_L2   (L2 || R2 branch, both x-dependent)
+               + Bl(x) u
+  Mechanical:  Mms du/dt = Bl(x) i - Kms(x) x - Rms u - F_acoustic(t) + F_rel(x, i)
+               dx/dt = u
+               F_rel = 1/2 i^2 dLe/dx   (reluctance force; sign convention documented)
+  Acoustic:    F_acoustic = Sd-weighted output of the Za state-space model driven by u (all
+               drivers coupled)
+  Thermal:     two-node RC network, heated by i^2 Re(T) (+ eddy losses in R2)
+  Passive radiators: the same mechanical equation, without the electrical part, with Kms(x)
+  allowed.
+
+Integrator
+  - Implicit (trapezoidal / BDF2) fixed-step at 16-32x the top frequency, with Newton iterations
+    on the nonlinear terms.
+  - numba-compiled (numba is already used by the CPU FDTD).
+  - Stiff thermal states integrated alongside (large time constants are fine for an implicit
+    method).
+  - Signal types:
+      * stepped sines (Klippel-like: settle, then measure harmonics)
+      * two-tone (IMD)
+      * multitone
+      * IEC 60268 pink noise (thermal, power compression)
+      * a user WAV (auralisation)
+
+Outputs (new post/large_signal.py; new graphs)
+  - THD and H2..H5 vs frequency at chosen levels
+  - IMD (two-tone)
+  - output and compression vs input level (dB per dB), at chosen frequencies
+  - DC offset (coil rest position drift) vs frequency and level
+  - peak excursion vs level (replaces the linear Xmax line at high level)
+  - coil temperature vs time (noise input), thermal compression
+  - "Max SPL at X % THD" curve (replaces the limit-line max SPL as the default when large-signal
+    data exists)
+  - optional: auralised WAV of a music clip, with nonlinearities switched on and off one by one
+    (as SIM-AUR does)
+
+Gates
+  - Small-signal limit (1 mV): equals the linear evaluate() within 0.05 dB / 1 %.
+  - Pure cubic Kms(x) (Duffing): H3 vs the harmonic-balance solution within 0.5 dB.
+  - Symmetric Bl(x): only odd harmonics (even < -80 dB). Asymmetric Kms(x): DC offset sign and
+    size vs Klippel's published rule (offset moves toward the softer side) within 10 %.
+  - Thermal: steady coil temperature = P Rth within 2 %; the time constant matches Rtv Ctv.
+  - Energy check: input power = dissipated + radiated (from the passive acoustic model) within 1 %.
+  - One published case: a driver with published large-signal curves and measured distortion (a
+    Klippel application note or an audioXpress Test Bench with LSI data). Harmonics within 3 dB
+    in the excursion-limited range. See DECISION D3.
+
+UI
+  - Driver library: "Large-signal" group (curves table / polynomial editor, plots of Bl(x),
+    Kms(x), Le(x) with Xmax marked, labels, "Estimate", "Import...").
+  - Analysis: a "Large signal" panel (level in V or W, signal type, run), progress and Stop. Runs
+    in the worker process, like solves.
+  - Results are stored in the run folder (the linear sweep is reused).
+
+-----------------------------------------------------------------------------------------------------
+B2  Port compression (nonlinear port resistance)                                  Effort M
+-----------------------------------------------------------------------------------------------------
+Physics
+  The port's acoustic resistance grows with air speed (jet formation, turbulence):
+      R_port(v) = R_lin + K rho |v| / (2 A)
+  K = loss coefficient from the port shape. Literature values: ~0.5-1.5 (flared ends lower);
+  Vanderkooy 1998, Button et al. (Harman) AES 2018. Port acoustic mass is roughly constant.
+Two routes
+  1. Wizard boxes (duct network): the port is an explicit element. Add the |v| term to the
+     time-domain network.
+  2. 3D models: add an optional "port plug" source, a massless virtual membrane across the port
+     (an internal interface whose velocity is an unknown, like a passive radiator with zero mass
+     and zero stiffness). Za then includes cone <-> port coupling and the nonlinear resistance
+     acts at that surface in the time loop.
+     Same machinery as passive radiators (C3), so C3 comes first.
+Gates
+  - Linear limit unchanged.
+  - Port compression vs air speed for a straight port vs the published Harman measurement trend
+    (resistance proportional to velocity; compression in dB vs level), qualitatively, plus the
+    analytic quasi-steady result within 0.5 dB.
+UI
+  - Port K per port (presets: sharp edge 1.5, small flare 0.8, full flare 0.3).
+  - Graphs: port compression vs level, port velocity vs time.
+
+-----------------------------------------------------------------------------------------------------
+C4  Helmholtz band-stop cavities (QW / TL / para-flex)                            Effort S-M
+-----------------------------------------------------------------------------------------------------
+  - Wizard element for line enclosures: a side-branch resonator (neck + volume) at a position
+    along the line.
+      * "Tune to" helper: 3rd / 5th pipe harmonic, or a frequency
+      * suggested position: the pressure maximum of that mode
+  - Duct network: a side-branch element with narrow-slit losses in the neck (end corrections
+    0.85 a + 0.61 a).
+  - 3D geometry: the OCC wizard builder adds the cavity and neck. Build plans list them.
+  - Gates:
+      * analytic side-branch notch frequency within 2 %
+      * duct network vs 3D FEM for a TL with a cavity: notch depth and frequency within 1 dB / 3 %
+
+-----------------------------------------------------------------------------------------------------
+D6a  Large-signal parameter import                                                Effort S-M
+-----------------------------------------------------------------------------------------------------
+  - Generic CSV of curves (x [mm], Bl [T m], Kms [N/mm], Le [mH]), polynomial coefficient lists,
+    and the text export of the Klippel LSI module, if you can supply sample files (format not
+    public: DECISION D3).
+  - Imported curves labelled measured, with the file name in the source.
+
+Phase 2 exit / DECISION D5
+  Large-signal results on the shipped subwoofer examples, compared against the linear limit lines.
+  Approve Phase 3 (and decide whether to run Phase 5 in parallel).
+
+
+=====================================================================================================
+6. PHASE 3 - SPEED  (~10-14 weeks)
+=====================================================================================================
+
+Every item is measured with the Phase 0 benchmark harness before and after.
+
+-----------------------------------------------------------------------------------------------------
+A1  Mirror symmetry                                                               Effort M
+-----------------------------------------------------------------------------------------------------
+Why
+  Most cabinets are left/right symmetric. Half the model means roughly 3-4x faster factorisation
+  (fill-in grows faster than linearly) and half the memory.
+Design
+  - Detection: geometry mirrored about a candidate plane (the cabinet's centre planes) within a
+    tolerance:
+      * OCC: compare the shape with its mirror (volume of the symmetric difference)
+      * STL: voxel comparison
+    Driver placements must be on the plane or in mirrored pairs. A user override ("treat as
+    symmetric") with a warning.
+  - Sources:
+      * a driver on the plane is symmetric (even)
+      * a mirrored pair is split into an even and an odd combination, recovering both drivers'
+        own responses: u_L = (u_e + u_o) / 2, ...
+      * asymmetric drive (different filters left / right) still works, because evaluate() works
+        per source and the even / odd solves give the full Za
+  - Solvers:
+      * 3D FEM: half mesh; the plane is a natural (rigid = even) boundary or a Dirichlet p = 0
+        (odd) boundary. Exterior DtN: keep only the spherical harmonics with the matching parity
+        about the plane (mask on the existing Legendre / harmonic basis). Observation points on
+        the far side are mirrored.
+      * Transient solver: the plane as a rigid wall (even) or a pressure-release wall (odd).
+        Half the cells.
+      * BEM: image kernel G(x, y) +- G(x, y'), so half the elements and a quarter of the dense
+        matrix.
+      * Duct network: no change.
+  - Two planes (front-back symmetric drivers, e.g. some subwoofers): quarter models, same
+    approach.
+Gates
+  - Full vs half model on the examples: SPL within 0.05 dB, Za within 0.5 %, polar maps within
+    0.1 dB.
+  - Benchmark speed-up recorded. Target 2.5x or more on the 3D FEM, 2x on the transient solver,
+    3x on the BEM.
+
+-----------------------------------------------------------------------------------------------------
+A2  Reduced-order frequency sweeps                                                Effort L
+-----------------------------------------------------------------------------------------------------
+Why
+  Dense sweeps (24 points per octave), parameter studies and the optimiser (Phase 4) solve the
+  same model at many frequencies. A reduced model built from a few full solves evaluates any
+  frequency in microseconds. The literature reports about 10x fewer full solves (Lenzi et al.;
+  Krylov MOR as built into Ansys).
+Design: a reduced-basis method, not plain Krylov
+  - Plain Krylov assumes a polynomial frequency dependence, and SimCaste's operator isn't one:
+      * narrow-slit regions: rho(f), kappa(f)
+      * boundary-layer terms: ~ sqrt(f)
+      * DtN coefficients: g_n(f)
+  - But the operator IS affine:
+        A(f) = sum_q theta_q(f) A_q
+    with a few fixed sparse matrices A_q (K, M, each narrow region's two matrices, wall-loss
+    matrices, the low-rank DtN terms) and scalar functions theta_q(f). That is exactly what a
+    reduced-basis method needs:
+      1. Solve fully at a few frequencies per band (start: band ends + middle).
+      2. Orthonormalise the solutions into V (all sources together).
+      3. Project each A_q once:  A_q,r = V^H A_q V   (tiny dense matrices).
+      4. At any f: solve the tiny system sum theta_q(f) A_q,r y = V^H b(f); x = V y.
+      5. Error estimate: the residual norm of the full system at candidate frequencies (cheap:
+         sparse mat-vecs). Greedy: add a full solve where the estimate is largest, until below
+         tolerance everywhere.
+  - Outputs Za, H, G and fields are linear in x, so they are projected too (milliseconds per
+    frequency).
+  - Fits the existing grouped sweep: the reduced basis replaces "1 factorisation + GMRES per
+    member" within each 1.5-octave group.
+Gates
+  - Reduced vs direct sweep on the validation cases and examples: SPL within 0.05 dB, Za within
+    0.3 %, sharp line resonances included (fb, impedance peaks exact to 0.1 %).
+  - The residual estimate bounds the true error in every test.
+  - Speed-up recorded. Target 5x or more at 24 points per octave on the para-flex example.
+UI
+  - Automatic. The run log says how many full solves were needed. "Points per octave" becomes
+    almost free, so the default can go up (better resonance capture).
+
+-----------------------------------------------------------------------------------------------------
+A3  BEM at scale                                                                  Effort M-L
+-----------------------------------------------------------------------------------------------------
+Why
+  fem/bem.py is collocation with constant triangles and a dense matrix, capped at 3,200 elements.
+  That cap limits the frequency at which a cabinet's diffraction and directivity come from BEM.
+  Above it the transient solver must run. Boundary Lab, bempp-cl and the commercial tools use
+  fast methods (FMM, H-matrix) and GPUs.
+Plan: a two-week prototype of both options, then choose (DECISION D6)
+  Option A - bempp-cl (MIT)
+    - Galerkin P0 / P1 on the same surface mesh, Burton-Miller via its Helmholtz hypersingular
+      operator, FMM via exafmm (BSD).
+    - Check: Windows + macOS install, PyInstaller packaging, OpenCL availability on users'
+      machines (Numba fallback), speed on the bookshelf cabinet at 5 / 10 / 20 kHz.
+  Option B - extend our own BEM
+    - Adaptive cross approximation (ACA) H-matrix compression of far blocks (memory
+      O(N log N)), GMRES with a near-field preconditioner.
+    - GPU assembly of the kernels with CuPy (already used for the FDTD), complex64 storage for
+      dense blocks. Numba on the CPU.
+    - Keep the validated quadrature and the Burton-Miller formulation; image kernel from A1.
+  Target either way
+    50,000+ elements: the bookshelf cabinet to 20 kHz with BEM alone, in minutes on the RTX
+    4070 Ti, so the full spinorama needs no transient run for cabinets without interior
+    high-frequency effects.
+Gates
+  - Pulsating and oscillating sphere at ka = 0.1-40 within 1 %.
+  - Cabinet vs the 3D FEM (overlap band) within 0.3 dB.
+  - The irregular-frequency test keeps passing.
+  - Same answer on CPU and GPU (1e-4).
+
+-----------------------------------------------------------------------------------------------------
+A4  Error-driven adaptive mesh refinement (3D and 2D)                             Effort M
+-----------------------------------------------------------------------------------------------------
+  - Element residual estimator (interior residual + jumps of the normal flux across faces) on the
+    band-top solve. Optionally dual-weighted (goal = on-axis SPL or Za), using the reciprocal
+    solve already available.
+  - Refine the top ~10-20 % of elements via a netgen local mesh-size field and re-mesh, 1-2
+    passes per band. Stop when the output changes by less than 0.1 dB.
+  - Works with the device-focused size rule: it adds refinement where the error is, not
+    everywhere.
+  - Gates:
+      * same accuracy as the "Fine" preset with at least 30 % fewer unknowns on the examples
+      * the convergence report (2D) extended to 3D
+
+-----------------------------------------------------------------------------------------------------
+A5  Conformal (cut-cell) walls in the transient solver                            Effort M
+-----------------------------------------------------------------------------------------------------
+Why
+  Staircase walls set a horn throat's radiation mass only to +-20 % (measured 1.21 / 1.19 / 0.94
+  at 5 / 3.3 / 2.5 mm cubes). Halving the cube size costs 16x.
+Design
+  - Cells cut by a wall get open-area fractions on their faces and an air-volume fraction.
+    Velocity updates use the open face area; pressure updates use the air volume
+    (finite-volume form of the staggered scheme).
+  - Tiny cut cells (volume fraction < ~0.3) are merged with a neighbour, or their face areas
+    limited, to keep the time step at the CFL limit.
+  - Fractions come from the existing geometry tests, by super-sampling each boundary cell.
+Gates
+  - Horn throat radiation mass within 5 % at 5, 3.3 and 2.5 mm cubes.
+  - A sphere's Helmholtz resonance (and a tilted rectangular duct's modes) within 1 % at coarse
+    cubes.
+  - No instability in 10^6-step runs.
+  - Transient vs FEM device gates (horn, cover, plug) tighten from ~0.5 dB to ~0.2 dB.
+
+Phase 3 exit / DECISION D7
+  Benchmark report (before / after), defaults updated. Approve Phase 4.
+
+
+=====================================================================================================
+7. PHASE 4 - DESIGN AUTOMATION  (~5-7 weeks)
+=====================================================================================================
+
+-----------------------------------------------------------------------------------------------------
+C5  Optimiser                                                                     Effort M-L
+-----------------------------------------------------------------------------------------------------
+Why
+  Ath users optimise waveguides with hand-made MATLAB / Octave loops around a BEM solver.
+  COMSOL offers gradient-based shape optimisation. SimCaste has the fast engines to do this
+  inside the app, for boxes, horns, plugs and covers.
+Design
+  - Parameters: any numeric field of a wizard design, horn (OS, R-OSSE), plug or cover record,
+    with bounds (from the dialogs' own ranges) and units.
+  - Objectives (weighted sum, plus constraints), each a small function of a result:
+      * SPL flatness in a band (RMS deviation from a target slope)
+      * power response or DI target / smoothness
+      * listening-window deviation
+      * fb / line tuning target
+      * port velocity limit at a given level
+      * maximum excursion
+      * box volume / outer size
+      * crossover dip (existing crossover_dip)
+      * (after Phase 2) maximum SPL at X % THD
+  - Engines in the loop, fastest first: duct network (ms), 2D solver (seconds), reduced-order 3D
+    model (A2, ms per frequency once built; rebuilt when geometry changes, so it suits
+    drive / crossover / fill parameters).
+  - Geometry-changing parameters in 3D: a few full runs only (the best candidates), so the loop
+    is "fast engine search -> 3D verification".
+  - Algorithms:
+      * Nelder-Mead (scipy, few parameters)
+      * CMA-ES (the cma package, BSD-3; up to ~20 parameters, robust to noise)
+      * scipy differential evolution as a fallback
+      * all with evaluation caching and early stop
+  - UI: an "Optimise..." dialog (pick parameters, objectives and weights; run with live best-so-far
+    curves and a history plot; Apply / Apply and verify in 3D / Cancel). Results logged in the
+    project.
+Gates
+  - Synthetic problems with known optima (e.g. ported box hitting a target fb and Qtc) recovered
+    within 1 %.
+  - Waveguide: optimised DI smoothness beats the starting OS waveguide on the same objective.
+    The 3D verification agrees with the 2D prediction within 0.5 dB.
+  - The existing plug path equaliser re-expressed as an objective, with the same result.
+
+-----------------------------------------------------------------------------------------------------
+D7  Scripting API and batch runs                                                  Effort S-M
+-----------------------------------------------------------------------------------------------------
+  - A documented, stable facade: speakersim.api.
+      * open / save projects
+      * build from wizard parameters
+      * place drivers
+      * run (engine choice), evaluate, export
+      * parameter sweeps
+  - Examples in docs/api/ (plain Python scripts, Jupyter-friendly).
+  - The CLI gains "sweep" (vary one or more parameters from a CSV) and "export --vituixcad /
+    --cea2034 / --clf".
+  - Gates: the examples run in CI (fast engines only); the API is covered by tests; semantic
+    versioning noted in the docs.
+
+
+=====================================================================================================
+8. PHASE 5 - PROFESSIONAL DATA EXCHANGE AND DSP  (~5-7 weeks; can run alongside Phase 2 or 4)
+=====================================================================================================
+
+-----------------------------------------------------------------------------------------------------
+D3  CLF (CF2) balloon export                                                      Effort M
+-----------------------------------------------------------------------------------------------------
+  - CLF v2 data: 5 degree spherical resolution, 1/3-octave bands (25 Hz-20 kHz), sensitivity
+    (1 W / 1 m), max SPL, impedance, plus metadata (name, dimensions, reference point).
+  - Needs a full-sphere, full-range balloon: sphere observation set in the run, plus the BEM (A3)
+    or transient solver above the 3D range. The dialog checks and explains.
+  - Write the CLF text source format and compile to CF2 with the free CLF tools, or write CF2
+    directly if the spec allows (check the CLF group's licence terms: DECISION D8).
+  - Gates:
+      * a synthetic monopole / dipole balloon round-trip
+      * loads in the free CLF viewer with the expected DI and 6 dB beamwidths
+      * spot check in EASE or ODEON (you, if available)
+  - GLL: not planned (AFMG's format, authored with AFMG's tools). Revisit if customers ask.
+
+-----------------------------------------------------------------------------------------------------
+D4b  SOFA directivity export                                                      Effort S-M
+-----------------------------------------------------------------------------------------------------
+  - AES69 (SOFA) FreeFieldDirectivityTF convention: complex transfer functions (or IRs) on the
+    measured sphere, written with h5py (BSD) to netCDF4 / HDF5 as SOFA requires.
+  - Gate: validates against the SOFA conventions checker (or the reference API's reader if
+    licence-compatible to use in a test script); round-trip into numpy.
+
+-----------------------------------------------------------------------------------------------------
+D5  Mesh import (gmsh, VTK, NASTRAN, UNV) via meshio                              Effort M
+-----------------------------------------------------------------------------------------------------
+  - meshio (MIT) reads the mesh with its physical / named groups.
+  - A mapping dialog assigns groups to roles:
+      * air volume, porous zones
+      * driver front / back surfaces (with their driver)
+      * port mouths, walls, lined walls, exterior boundary, symmetry plane
+  - The tetra mesh goes straight to skfem (P2 from P1 vertices, straight-sided unless the file
+    has quadratic nodes).
+  - Gate: a gmsh-generated sealed box (made outside SimCaste, data file in the tests) gives the
+    same fc as the built-in route within 0.5 %.
+
+-----------------------------------------------------------------------------------------------------
+C10  Active DSP in the crossover                                                  Effort M
+-----------------------------------------------------------------------------------------------------
+  - Per channel, a chain of blocks:
+      * biquads (RBJ cookbook: PEQ, shelves, LP / HP 1st and 2nd order, notch, all-pass)
+      * Linkwitz transform
+      * LR / BW / Bessel of any order
+      * delay, gain, polarity
+      * FIR import (WAV or text)
+  - Response evaluated in the frequency domain, like the passive networks
+    (crossover/system.py), so it combines with passive parts and updates live.
+  - Export: biquad coefficient lists (generic text; formats for common DSPs, e.g. miniDSP's
+    "biquad1, b0=..." layout) at 48 / 96 kHz with the bilinear warping documented.
+  - Optional optimiser objectives (Phase 4) over DSP parameters.
+  - Gates: the exact analytic responses of each block; exported coefficients re-imported equal
+    the analog prototype within 0.05 dB below 0.4 fs.
+
+
+=====================================================================================================
+9. PHASE 6 - TRANSDUCER DEPTH  (~16-24 weeks; order by DECISION D9)
+=====================================================================================================
+
+-----------------------------------------------------------------------------------------------------
+C2  Axisymmetric shell FEM of cones and domes (coupled to the 2D acoustic solver) Effort XL
+-----------------------------------------------------------------------------------------------------
+Why
+  - Real break-up instead of the ring model.
+  - Dome modes for tweeters and compression drivers.
+  - The Oclee-Brown condition (diaphragm modes matched to the chamber's acoustic modes), which
+    makes the compression driver designer state of the art.
+  - This is the FINECone use case inside SimCaste.
+Design
+  - Thin shell of revolution elements (Reissner-Mindlin frusta with selective reduced
+    integration against locking) in r-z, circumferential harmonic n = 0 (axisymmetric modes).
+    n = 1 (rocking) later, coupled to a 3D acoustic model.
+  - Materials: isotropic or orthotropic (E meridional / circumferential, G, nu, rho), loss
+    factor (complex modulus, frequency-dependent option); a library of paper, PP, aluminium,
+    titanium, beryllium, Kevlar, silk with sources.
+  - Parts:
+      * cone or dome shell (thickness may vary along the profile)
+      * surround (rubber / foam shell or roll)
+      * dust cap
+      * voice-coil former (mass + stiffness ring at the coil radius)
+      * spider (radial spring at the coil)
+      * glue joints (extra mass and stiffness)
+  - Coupling, monolithic per frequency:
+        [K_s - w^2 M_s    -C   ] [w]   [F_coil]
+        [  -C^T          A_ac  ] [p] = [  0   ]
+    The shell's normal displacement drives the air through the existing source assembly (the
+    "ring" loads generalise to shell DOFs). Air pressure loads the shell. The coil force acts at
+    the coil ring, coupled to the electrical side as in evaluate().
+  - Input alternative (D6b): a measured radial velocity profile (Klippel SCN or another laser
+    scan) as the source. It maps onto the existing per-ring source weights.
+  - The ring model stays as the fast default and the fallback when the material is unknown.
+    "Physics (shell)" appears as a new choice next to "physics only (rings)" and "calibrated".
+Gates
+  - Clamped circular plate: in vacuo modes vs Leissa within 1 %.
+  - Spherical cap (shallow dome): modes vs the analytic (Reissner) within 2 %.
+  - Conical shell: published modal results within 3 %.
+  - Coupled: a baffled clamped plate's radiated response vs literature (fluid-loaded plate)
+    within 1 dB.
+  - A real driver with a measured profile and material (DECISION D10): break-up peak frequencies
+    within 10 %, levels within 3 dB to 2x the first break-up.
+  - The compression driver designer with a shell dome: Oclee-Brown's coupling condition
+    reproduced on a published geometry.
+Follow-ons, after C2
+  - Ring (annular) diaphragm compression drivers.
+  - Rear chamber + foam in the designer.
+  - Tweeter design (dome + rear chamber + ferrofluid as lumped damping).
+
+-----------------------------------------------------------------------------------------------------
+B1  Leak paths: voice-coil gap, pole vent, suspension chamber                     Effort M
+-----------------------------------------------------------------------------------------------------
+  - In the real-cone geometry:
+      * the coil gap as a narrow annular channel (narrow-slit model) linking the space under the
+        dust cap to the motor's back
+      * the pole vent as a tube with wall losses
+      * the space between spider and surround as a volume with its leaks through the basket
+  - 2D first (axisym), then 3D through the same cone geometry; lumped equivalents for the duct
+    network.
+  - Gates:
+      * the 2D gap channel vs the analytic narrow annulus impedance within 2 %
+      * Panzer ICA 2019 compression driver: impedance and response pattern (peak frequencies
+        within 5 %)
+
+-----------------------------------------------------------------------------------------------------
+C9  Sector (periodic) 3D models: radial-slot and Centauri plugs                   Effort M-L
+-----------------------------------------------------------------------------------------------------
+  - A wedge of the device with cyclic-symmetric faces (DOF ties between matching faces; netgen
+    identification for matching meshes) for harmonic m = 0 (and m = 1 for off-axis), coupled to
+    the 2D or 3D model of the rest.
+  - Radial-channel phase plugs (Dodd & Oclee-Brown 2008); Centauri types 1-3.
+  - Gates:
+      * a sector of an axisymmetric device equals the 2D solution within 0.1 dB
+      * a full 3D model of a radial-slot plug equals the sector model within 0.3 dB
+
+-----------------------------------------------------------------------------------------------------
+B3  Nonlinear propagation (Westervelt) in the transient solver                    Effort M
+-----------------------------------------------------------------------------------------------------
+  - High-level transient run mode: the actual signal at the actual level (not per unit drive).
+    Pressure update with the second-order term (beta / (rho c^4)) d^2(p^2)/dt^2, in the
+    staggered scheme's equivalent (density-dependent sound speed).
+  - For horns and compression drivers above ~130 dB in the throat (COMSOL and Ansys offer the
+    same).
+  - Gates:
+      * plane wave in a tube: harmonic growth vs the Fubini solution before the shock within 3 %
+      * linear limit unchanged
+      * stable up to the shock distance
+
+-----------------------------------------------------------------------------------------------------
+C7  Cabinet panel vibration                                                       Effort M (one-way)
+-----------------------------------------------------------------------------------------------------
+  - Panel model per wall: rectangular plate (thickness, material: MDF, HDF, birch ply, with E,
+    rho and loss factor from sources), edges between simply supported and clamped (user choice),
+    bracing splitting panels.
+  - Modes analytic or by a small plate FEM.
+  - One-way coupling: the solved interior pressure on each panel (from the run's fields / probes)
+    gives modal forces -> panel velocity -> radiated pressure (Rayleigh integral for a baffled
+    panel, or the BEM) added to the output.
+  - Graphs:
+      * panel resonance table
+      * panel velocity
+      * "cabinet output vs driver output"
+  - Two-way coupling (the panel motion changing the box pressure) later, with C2's shell
+    machinery.
+  - Gates:
+      * plate modes vs analytic within 1 %
+      * a published cabinet-panel radiation case, if found; else a 3D FEM two-way check on a
+        simple box
+
+-----------------------------------------------------------------------------------------------------
+C8  Motor FEM: Bl(x) and Le(x) from the motor geometry                            Effort L
+-----------------------------------------------------------------------------------------------------
+  - Axisymmetric magnetostatics in r-z (vector potential A_phi) with skfem:
+      * nonlinear B-H curves for steel (Newton)
+      * neodymium / ferrite magnets
+      * shorting rings and copper caps
+  - Bl(x) by moving the coil, from the flux through the winding.
+  - Le(x, i) and L2 / R2(f) from time-harmonic eddy-current solves (complex permeability /
+    conductivity).
+  - Output feeds the large-signal driver model (Phase 2) when no measurement exists.
+    Labelled "simulated".
+  - Gates:
+      * analytic solenoid and magnetised cylinder within 1 %
+      * a published motor (e.g. an AES 2D motor paper's geometry) Bl(x) within 5 %
+  - Lower priority: most SimCaste users buy drivers. Moves up if you plan to design your own
+    drivers.
+
+
+=====================================================================================================
+10. CONTINUOUS WORK: VALIDATION PROGRAMME
+=====================================================================================================
+
+  B5  More external benchmarks as automated gates, added as they are obtained:
+      - TKK / Aalto waveguide (axisymmetric FEM vs measured directivity): planned, needs the
+        curves.
+      - Panzer ICA 2019 compression driver (resonance pattern).
+      - A COMSOL-published loudspeaker tutorial geometry (vented enclosure; driver in a baffle):
+        our result vs their published curves.
+      - The RS180P-8 gate (exists), extended to large signal if its LSI data can be found.
+      - The Hornresp cross-checks (B4).
+  - Each gate records the honest number, as the RS180P-8 gate does. The "How far to trust it"
+    sections in guide:devices and guide:accuracy are updated with every new gate.
+
+
+=====================================================================================================
+11. WHAT WE DELIBERATELY DO NOT BUILD
+=====================================================================================================
+
+  - Full linearised Navier-Stokes (thermoviscous FEM with boundary-layer meshes) everywhere. The
+    narrow-slit + boundary-layer impedance models give the same answer in loudspeaker gaps at a
+    tiny fraction of the cost. Only worth it for microspeakers.
+  - CFD / LES for port noise. The measured nonlinear port resistance (B2) covers what designers
+    need.
+  - A general multiphysics framework (COMSOL's territory). SimCaste's edge is the integrated,
+    guided workflow.
+  - Discontinuous-Galerkin time-domain solvers. The GPU FDTD plus conformal walls (A5) covers the
+    need.
+  - GLL authoring (AFMG's format). CLF is the open route.
+
+
+=====================================================================================================
+12. DECISIONS AND INPUTS NEEDED FROM YOU
+=====================================================================================================
+
+  D1  Close the loading-devices milestone now and fold its open items into this plan
+      (recommended), or finish them first?
+  D2  After Phase 1: approve Phase 2 (large signal). Run Phase 5 (exchange / DSP) in parallel or
+      after?
+  D3  Large-signal data: can you get Klippel LSI exports (or published Bl(x), Kms(x), Le(x)
+      curves with matching distortion measurements) for one or two drivers? Needed for the
+      Phase 2 real-world gate and for the LSI import format.
+  D4  Hornresp references (B4): may I install and run Hornresp (free, closed source) on this
+      machine to produce reference curves, or will you export them?
+  D5  After Phase 2: approve Phase 3 (speed).
+  D6  BEM route after the 2-week prototype: bempp-cl (external library, faster to get) or our
+      own H-matrix + GPU (more control, more work).
+  D7  After Phase 3: approve Phase 4 (optimiser).
+  D8  CLF: confirm we may implement the CLF format from its published specification (licence
+      terms of the CLF group).
+  D9  Phase 6 order. Recommended: C2 shell FEM -> B1 leaks -> C9 sectors -> B3 Westervelt ->
+      C7 panels -> C8 motor FEM. Move C8 up if Subcaste Sound will design its own drivers.
+  D10 Shell FEM gate: a driver whose cone profile, thickness and material we can measure or
+      obtain (ideally with a laser scan or published break-up data).
+
+
+=====================================================================================================
+13. RISKS
+=====================================================================================================
+
+  R1 Vector fitting of complex QW / para-flex loads needs many poles and could lose passivity.
+     -> Passivity enforcement plus a fallback: a direct time-domain impulse-response convolution
+        of Za (slower but always passive if causal).
+  R2 Large-signal stiffness (Le(x) with fast electrical time constants) slows the integration.
+     -> Implicit integrator, numba, adaptive step in quiet periods.
+  R3 bempp-cl packaging on Windows / macOS (OpenCL drivers, PyInstaller).
+     -> Numba back-end fallback, or Option B.
+  R4 Reduced-basis sweeps on very sharp, lightly damped resonances may need many basis vectors.
+     -> The greedy residual estimator adds them where needed; worst case falls back to the
+        current direct method per group.
+  R5 Conformal FDTD cut cells can destabilise the scheme.
+     -> Cell merging, long-run stability tests, a switch to the staircase mode.
+  R6 Shell FEM locking and coupling scale.
+     -> Standard remedies (reduced integration, MITC-type elements), validated step by step
+        against plate / cap / cone references before coupling.
+  R7 External data (Klippel files, measured cone data, Hornresp runs) may be hard to obtain.
+     -> Every gate has a physics-only fallback (analytic or published), recorded honestly.
+  R8 Help and docs growing out of date with features.
+     -> The definition of done includes help updates; test_eli5 checks links and page lengths.
+
+
+=====================================================================================================
+14. SUMMARY TABLE
+=====================================================================================================
+
+  ID    Item                                         Phase  Effort  Depends on   Main gate
+  ----  -------------------------------------------  -----  ------  -----------  ------------------
+  A6    Safe threaded 2D sweeps                      0      S       -            300 runs, no crash
+  P0-B  Benchmark harness                            0      S       -            repeatable +-5 %
+  C3    Passive radiators                            1      S-M     -            Small's PR theory
+  D1    VituixCAD export                             1      S       -            round-trip + sum
+  D2    CEA-2034 CSV                                 1      S       -            synthetic balloon
+  D4a   WAV impulse responses                        1      S       -            FFT = transfer fn
+  C6    R-OSSE + free-form waveguides                1      S       -            Ath coordinates
+  C11   Tolerance study                              1      S       -            analytic spread
+  B4    Hornresp cross-check                         1      S       D4           3 % / 1 dB
+  D8    IGES import                                  1      S       -            same fc as STEP
+  C1-a  Acoustic load state-space fit                2      M       -            0.05 dB, passive
+  C1-b  Nonlinear driver + thermal                   2      L       C1-a, C3     small-signal limit,
+                                                                                 Duffing, energy
+  B2    Port compression                             2      M       C3, C1       quasi-steady theory
+  C4    Helmholtz band-stop cavities                 2      S-M     -            notch within 2 %
+  D6a   Large-signal parameter import                2      S-M     D3           -
+  A1    Mirror symmetry                              3      M       P0-B         0.05 dB, >=2.5x
+  A2    Reduced-order sweeps                         3      L       P0-B         0.05 dB, >=5x
+  A3    BEM at scale                                 3      M-L     A1, D6       spheres 1 %, 50k el.
+  A4    Adaptive mesh refinement                     3      M       -            -30 % unknowns
+  A5    Conformal FDTD walls                         3      M       -            throat mass 5 %
+  C5    Optimiser                                    4      M-L     A2           known optima 1 %
+  D7    Scripting API                                4      S-M     -            examples in CI
+  D3    CLF (CF2) export                             5      M       A3 (helps)   CLF viewer
+  D4b   SOFA export                                  5      S-M     -            conventions check
+  D5    Mesh import (meshio)                         5      M       -            fc within 0.5 %
+  C10   Active DSP                                   5      M       -            analytic blocks
+  C2    Shell FEM cones / domes                      6      XL      -            Leissa, caps, D10
+  B1    Leak paths                                   6      M       -            annulus, Panzer
+  C9    Sector 3D models                             6      M-L     -            axisym limit
+  B3    Westervelt in FDTD                           6      M       C1 tools     Fubini 3 %
+  C7    Panel vibration (one-way)                    6      M       -            plate modes 1 %
+  C8    Motor FEM                                    6      L       -            solenoid 1 %, 5 %
+  B5    Validation programme                         all    ongoing -            honest numbers
+
+End of plan.

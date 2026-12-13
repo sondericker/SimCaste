@@ -59,7 +59,7 @@
 | FDTD CPU kernels | numba vs CuPy | identical to 4e-6; 0.9-1.1 G cell-updates/s on 24 threads (GPU 6-13, NumPy 0.02) |
 | FEM lining correction | 1 in lining vs a volume-meshed foam layer | cone load error at low f: naive 30-230 % → corrected 5-37 % (FDTD 6-13 %); exact for an air "lining" |
 
-**Comparison with other tools (2026-12-13):** [STATE_OF_THE_ART_COMPARISON.md](STATE_OF_THE_ART_COMPARISON.md): where SimCaste stands against COMSOL, AKABAK, LOUDSOFT, Klippel, Hornresp, Boundary Lab and VituixCAD, and a ranked list of improvements (speed, accuracy, capabilities, data exchange). Nothing in it is approved work yet.
+**Comparison with other tools (2026-12-13):** [STATE_OF_THE_ART_COMPARISON.md](STATE_OF_THE_ART_COMPARISON.md): where SimCaste stands against COMSOL, AKABAK, LOUDSOFT, Klippel, Hornresp, Boundary Lab and VituixCAD, and a ranked list of improvements (speed, accuracy, capabilities, data exchange). Nothing in it is approved work yet. The phased work plan built from it (goals, design per item, files, gates, effort, decisions needed) is [IMPROVEMENT_PLAN.txt](IMPROVEMENT_PLAN.txt).
 
 **Ideas for later** (none requested)
 - Real driver datasheets in the built-in library (only a few verified entries today).
