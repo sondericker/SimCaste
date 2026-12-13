@@ -364,7 +364,9 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
         x0.7: 2.95 dB at 1.97 x paper; x1.3: 3.83 dB at 0.70 x). Every variant lands at 2.9-3.8 dB. Without the
         measured cone depth / profile and plug size the RS180P-8's top end can't be pinned down from published
         data: stop tuning here. Side finding: the "curved" profile is exactly flat at the rim (CURVED_EXP 1.6), so
-        its outer ring frequency goes to ~0 (onset 365 Hz for this cone): to fix in P0a (a rim slope > 0).
+        its outer ring frequency goes to ~0 (onset 365 Hz for this cone). Fixed 2026-12-13: recess
+        depth (1 - t)(1 - 0.6 t) (`CURVED_BEND`: 1.6 x the chord slope at the coil as before, 0.4 x at the rim);
+        RS180P-8 curved onset 1.33 kHz (straight 2.73), cavity 192 vs 248 cm3; test in `test_cone.py`.
       - fixed on the way: the baffle-factor cache keyed on the gate / smoothing / voltage / temperature too.
 - [ ] **P1: phase plug designer (symmetric).**
   - Progress 2026-12-12 (engine side, no UI yet):

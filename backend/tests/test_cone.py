@@ -233,3 +233,19 @@ def test_cone_flex_ring_frequency_and_weights():
     assert cone.FLEX_RIGID < abs(m_hi) < 0.5 and m_hi.imag < 0
     with pytest.raises(ValueError):
         cone.ConeShape(depth=0.01, cap_radius=0.01, cap_height=0, material="unobtainium").check()
+
+
+def test_curved_profile_meets_the_surround_at_an_angle():
+    from dataclasses import replace
+    from speakersim.drivers import DriverLibrary
+    d = DriverLibrary().get("generic-6.5-mid")
+    s = d.cone_shape()
+    gs = cone.resolve(s, d.Sd, max_outer=d.piston_radius + 0.009)
+    gc = cone.resolve(replace(s, profile="curved"), d.Sd, max_outer=d.piston_radius + 0.009)
+    pts = dict(gc.segments(n_cone=41))["cone"]
+    z = [p[1] for p in pts]
+    assert all(b >= a - 1e-12 for a, b in zip(z, z[1:]))              # rises monotonically to the rim
+    cos_rim, cos_coil = gc._cone_slope(gc.r_cone - 1e-4), gc._cone_slope(gc.r_hole + gc.r_cap + 1e-4)
+    assert cos_rim > 0.05 and cos_coil > cos_rim                       # steep at the coil, not flat at the rim
+    assert 0.3 * gs.flex_onset() < gc.flex_onset() < gs.flex_onset()   # the flatter rim flexes earlier
+    assert gc.cavity_volume() < gs.cavity_volume()

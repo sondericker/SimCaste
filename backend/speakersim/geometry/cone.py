@@ -47,7 +47,9 @@ SUR_ZETA = 0.25     # damping of the surround's own resonance when only its freq
 FLEX_SOURCES = ("", "datasheet", "measurement")
 PROFILES = ("straight", "curved")
 SOURCES = ("measured", "datasheet", "estimated")
-CURVED_EXP = 1.6          # curvilinear cone: recess = depth (1 - t)^1.6 (steep at the coil, flat at the rim)
+CURVED_BEND = 0.6         # curvilinear cone: recess = depth (1 - t)(1 - 0.6 t): 1.6 x the chord's slope at the
+#                           coil, 0.4 x at the rim. Not flat at the rim: a real curvilinear cone still meets its
+#                           surround at an angle, and a flat rim would give the outer ring no ring stiffness at all.
 
 
 @dataclass
@@ -190,7 +192,7 @@ class ConeGeometry:
         for k in range(n_cone if s.profile == "curved" else 2):
             t = k / ((n_cone if s.profile == "curved" else 2) - 1)
             r = r_in + t * (self.r_cone - r_in)
-            rec = (1 - t) ** (CURVED_EXP if s.profile == "curved" else 1.0)
+            rec = (1 - t) * (1 - CURVED_BEND * t) if s.profile == "curved" else 1 - t
             cone.append((r, ze - (ze - zi) * rec))
         out.append(("cone", cone))
         if self.r_sur - self.r_cone > 1e-6:
