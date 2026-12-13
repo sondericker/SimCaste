@@ -462,6 +462,7 @@ class AxiDesign:
     edge_maxh: dict = field(default_factory=dict)
     narrow: dict = field(default_factory=dict)
     order: int = 2
+    wall_losses: bool = True          # viscothermal boundary layers on rigid walls (off: lossless checks)
 
     def model(self, f_top: float, ppw: float = 6.0) -> AxiModel:
         """Mesh for frequencies up to f_top (ppw elements per wavelength, P2) and assemble."""
@@ -474,9 +475,12 @@ class AxiDesign:
                 lo, hi = e.bounding_box
                 hh = min(hh, max(float(np.linalg.norm([hi.x - lo.x, hi.y - lo.y])) / 6, 1e-4))
             e.maxh = hh
-        ng = occ.OCCGeometry(face, dim=2).GenerateMesh(maxh=min(h, self.R / 8))
+        # closeedgefac: cells across narrow passages (a tube, a horn throat, a plug gap) even where the
+        # wavelength alone would allow big ones; without it their end corrections come out wrong at low f
+        ng = occ.OCCGeometry(face, dim=2).GenerateMesh(maxh=min(h, self.R / 8), closeedgefac=2)
         mesh = from_netgen_2d(ng, self.R, self.baffle)
-        return AxiModel(mesh, self.sources, order=self.order, f_top=f_top, narrow=self.narrow)
+        return AxiModel(mesh, self.sources, order=self.order, f_top=f_top, narrow=self.narrow,
+                        wall_losses=self.wall_losses)
 
 
 def bands(freqs, octaves: float = 1.0):
@@ -590,3 +594,35 @@ def cone_in_baffle(geom, R: float = None, index: int = 0, plug=None, flex: bool 
         edge_maxh["plug"] = max(plug.base_radius / 6, 2e-4)
     return AxiDesign(face, R, True, [AxiSource(index, taper=geom.taper, flex=geom if flex else None)],
                      edge_maxh=edge_maxh)
+
+
+def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool = False) -> AxiDesign:
+    """A round horn / waveguide (geometry.horn.Horn) on an infinite baffle, its throat over a driver: a real cone
+    (geometry.cone.ConeGeometry, set in the baffle as cone_in_baffle does) or, with geom=None, a flat piston filling
+    the throat (a compression driver's exit, plane-wave source)."""
+    import netgen.occ as occ
+    top = horn.depth
+    R = R or max(1.6 * (top + horn.mouth_radius + horn.rim), 0.12)
+    if geom is not None:
+        base = cone_in_baffle(geom, R=R, index=index, flex=flex)
+        face, sources = base.air, base.sources
+    else:
+        a = horn.throat_radius
+        wp = occ.WorkPlane()
+        wp.MoveTo(0, 0).LineTo(a, 0, name=f"cone_front_{index}").LineTo(R, 0, name="baffle")
+        wp.ArcTo(0, R, occ.gp_Vec2d(0, 1), name="outer").LineTo(0, 0, name="axis")
+        face = wp.Face()
+        if face.mass < 0:
+            face = face.Reversed()
+        sources = [AxiSource(index)]
+    pts = horn.polygon()
+    wp = occ.WorkPlane()
+    wp.MoveTo(*pts[0])
+    for q in pts[1:]:
+        wp.LineTo(*q, name="horn")
+    wp.Close(name="horn")
+    cut = wp.Face()
+    if cut.mass < 0:
+        cut = cut.Reversed()
+    face = face - cut
+    return AxiDesign(face, R, True, sources, edge_maxh={"horn": max(horn.throat_radius / 4, 5e-4)})

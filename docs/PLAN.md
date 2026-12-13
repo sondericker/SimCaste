@@ -293,6 +293,18 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
   - Templates: bullet, Centauri-style Types 1–3, multi-ring, radial segment (periodic sector), symmetric cone-loaded
     mid horn. Auto equal-path / area profile / optimise.
   - Horn wizard: conical, exponential, tractrix, OS, rectangular constant-directivity.
+    - [x] Stage 1 (2026-12-13), engine: `geometry/horn.py` (Horn record in mm; profiles OS / exponential /
+      tractrix / conical; block body with rim + Bezier roundover; cut-off, coverage, mouth frequency, `fit()` to
+      the driver, `starting_horn`; 1-D Webster throat impedance as a reference); `fem/axisym.horn_in_baffle`
+      (horn on an infinite baffle over a real cone or a flat exit). `AxiDesign.wall_losses` switch.
+      Validation (`test_horn.py`): flanged tube resonance = exact line within 2 Hz at two outer radii;
+      exponential horn: no load below cut-off, rho c / S within 10 % well above (FEM vs Webster); a 90-degree
+      OS waveguide gains > 3 dB on axis at 4-8 kHz and narrows the beam. Found and fixed on the way: the 2D
+      mesher didn't resolve narrow passages at low frequencies (tube end correction off, peak moving with the
+      outer radius by 2 %): `closeedgefac=2` in `AxiDesign.model` (plug previews unchanged).
+    - [ ] Stage 2: horn as a device on a placement (OCC / STL / FDTD routes, exterior sized for it), preflight
+      + engine rule; horn wizard dialog (profile, throat from the driver, coverage, mouth, length, rim;
+      section + axisymmetric preview: on-axis, 30/60 degrees, throat impedance); 3D view; help.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own
