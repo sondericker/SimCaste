@@ -340,7 +340,16 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       narrows more (6.4 vs 1.5 dB at 700 Hz).
       Multi-cell 3D (3 cells, 5 mm vanes): on axis within 0.4 dB, 60 degrees within 0.62 dB, FEM 80 s (slow test
       parametrised over cells 1 / 3).
-    - [ ] Next: horn in the wizard.
+    - [x] Horn in the wizard (2026-12-13): 2-way Tune step "Tweeter waveguide" (none / round 90 / rect 90 x 50,
+      sized for the tweeter; "your own" when edited in the inspector). `wizard_design.horn_gain`: the waveguide's
+      on-axis gain (complex) from the 2D solver, cached per horn (1-1.5 s), faded out below 300 Hz; rect = geometric
+      mean of its two planes. Prediction + level match include it; the baffle layout reserves the waveguide's block;
+      the built tweeter carries the horn; the 3D preview draws it; Edit design keeps a hand-edited horn unless the
+      wizard's own setting changes. Fixed on the way: the 2D horn model's dipped throat left a micrometre sliver of
+      baffle beside a flat exit (curved mesh failed at some sizes): the throat wall now rises straight to the baffle;
+      plus a finer-mesh retry if a curved element still fails. Tests `test_design_edit.py` (engine + GUI).
+    - [ ] Next: check on the delay notch (a crossover check could suggest polarity / delay); horn templates for
+      cone-loaded mids.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

@@ -109,3 +109,84 @@ def test_wizard_edit_navigation_on_a_two_way(tmp_path):
     dlg.steps.setCurrentRow(2); app.processEvents()
     assert dlg.pages.currentIndex() == 2
     dlg.done(0)
+
+
+def test_tweeter_waveguide_in_the_wizard():
+    """A tweeter waveguide from the wizard: the prediction carries its on-axis gain (the 2D solver's, cached), the
+    level match follows it, the built tweeter carries the horn and the baffle makes room for it; re-editing keeps a
+    hand-edited horn unless the wizard's waveguide setting itself changes."""
+    import numpy as np
+    drv, t = LIB.get(W), LIB.get(T)
+    c, params, insts = _design(1)
+    flat = wd.predict(c, drv, tw=t)
+    lvl0 = wd.match_tweeter_level(c, drv, t)
+    c.tweeter_horn = wd.tweeter_horn_preset("round", t)
+    assert wd.tweeter_horn_key(c.tweeter_horn, t) == "round"
+    g = wd.horn_gain(c.tweeter_horn, t.piston_radius, flat["f"])
+    assert abs(g[flat["f"] < 100]).max() == pytest.approx(1.0, abs=1e-9)        # no effect in the bass
+    k = np.argmin(np.abs(flat["f"] - 4000))
+    assert 20 * np.log10(abs(g[k])) > 3.0
+    withh = wd.predict(c, drv, tw=t)
+    assert withh["spl_tweeter"][k] - flat["spl_tweeter"][k] == pytest.approx(20 * np.log10(abs(g[k])), abs=1e-6)
+    assert wd.match_tweeter_level(c, drv, t) < lvl0 - 3
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        params2, insts2, info = wd.build(c, drv, t)
+    tw_inst = next(i for i in insts2 if i["driver_id"] == t.id)
+    assert tw_inst["horn"] == c.tweeter_horn and not info["layout_problems"]
+    room = dict((k_, r) for k_, r, _ in info["layout_items"])["T1"]
+    from speakersim.geometry import horn as hm
+    assert room == pytest.approx(hm.outer_radius(hm.from_record(c.tweeter_horn)))
+    # edit merge: a hand-edited horn survives an unrelated edit, the wizard's own change replaces it
+    p = _project(n=1)
+    p.enclosure.wizard_choice = wd.choice_to_dict(c)
+    tw_p = next(d for d in p.drivers if d.driver_id == t.id)
+    mine = hm.starting_horn(t.piston_radius, 60.0).to_record()
+    tw_p.horn = mine
+    c2 = wd.choice_from_dict(p.enclosure.wizard_choice)
+    c2.xo_freq = c.xo_freq * 1.1
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pr, ins, _ = wd.build(c2, drv, t)
+    apply_wizard_edit(p, _result(c2, pr, ins), LIB)
+    assert next(d for d in p.drivers if d.driver_id == t.id).horn == mine
+    c3 = wd.choice_from_dict(p.enclosure.wizard_choice)
+    c3.tweeter_horn = None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pr, ins, _ = wd.build(c3, drv, t)
+    apply_wizard_edit(p, _result(c3, pr, ins), LIB)
+    assert next(d for d in p.drivers if d.driver_id == t.id).horn is None
+
+
+def test_wizard_waveguide_control(tmp_path):
+    """The Tune step of a 2-way has the waveguide choice; picking one fits it, re-levels the tweeter and builds
+    the tweeter with it; a hand-edited horn on the project's tweeter shows as "your own"."""
+    import sys
+    from PySide6.QtWidgets import QApplication, QComboBox
+    app = QApplication.instance() or QApplication(sys.argv)
+    from speakersim_app.wizard.design_wizard import DesignWizard
+    p = _project(n=1)
+    dlg = DesignWizard(units="in", edit=p, start="driver")
+    for _ in range(5):
+        app.processEvents()
+    dlg.b_next.click(); app.processEvents()
+    combos = [w for w in dlg.findChildren(QComboBox) if w.findData("rect") >= 0]
+    assert combos
+    lvl = dlg.c.tweeter_level_db
+    combos[0].setCurrentIndex(combos[0].findData("rect")); app.processEvents()
+    assert dlg.c.tweeter_horn and dlg.c.tweeter_horn["kind"] == "rect" and dlg.c.tweeter_level_db < lvl
+    dlg.b_next.click(); app.processEvents()                   # the next step builds the design
+    assert any(i.get("horn") for i in dlg.insts)
+    dlg.done(0)
+    from speakersim.geometry import horn as hm
+    tw_p = next(d for d in p.drivers if d.driver_id == T)
+    tw_p.horn = hm.starting_horn(LIB.get(T).piston_radius, 60.0).to_record()
+    dlg = DesignWizard(units="in", edit=p, start="driver")
+    for _ in range(5):
+        app.processEvents()
+    assert dlg.c.tweeter_horn == tw_p.horn
+    dlg.b_next.click(); app.processEvents()
+    combos = [w for w in dlg.findChildren(QComboBox) if w.findData("rect") >= 0]
+    assert combos[0].currentData() == "custom"
+    dlg.done(0)

@@ -927,11 +927,39 @@ class DesignWizard(QDialog):
             match = QPushButton("Match tweeter level"); match.setAutoDefault(False)
             match.clicked.connect(self._match_level)
             f.addRow(QLabel(""), match)
+            hz = QComboBox()
+            for k, name in wd.TWEETER_HORNS.items():
+                hz.addItem(name, k)
+            cur = wd.tweeter_horn_key(c.tweeter_horn, self.tw)
+            if cur == "custom":
+                hz.addItem("Your own waveguide (edit it from the tweeter's properties)", "custom")
+            hz.setCurrentIndex(max(hz.findData(cur), 0))
+            hz.setToolTip("A waveguide narrows and lifts the tweeter")
+            hz.currentIndexChanged.connect(lambda i, w=hz: self._set_tweeter_horn(w.itemData(i)))
+            hlab = QLabel("Tweeter waveguide"); f.addRow(hlab, hz)
+            from ..explain import tag as _t6
+            _t6(hz, "device:horn"); _t6(hlab, "device:horn")
             from ..explain import tag as _t5
             for wdg, k in ((xt, "wiz:xo_type"), (lab, "wiz:xo_type"), (pol, "wiz:tweeter_polarity"),
                            (match, "wiz:tweeter_level_db")):
                 _t5(wdg, k)
         self._sync_port_rows()
+
+    def _set_tweeter_horn(self, key):
+        """Fit (or remove) a waveguide on the tweeter and re-level it: the waveguide's gain (often 6-10 dB in the
+        crossover region) would otherwise leave the tweeter far too loud."""
+        if key == "custom" or self.tw is None:
+            return
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)     # the waveguide's gain is solved once (~1-2 s)
+        try:
+            self.c.tweeter_horn = wd.tweeter_horn_preset(key, self.tw)
+            self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, self.tw)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        if "tweeter_level_db" in self.ctl:
+            self.ctl["tweeter_level_db"].set_value(self.c.tweeter_level_db)
+        self._update_tune()
 
     def _match_level(self):
         if self.tw is not None:
@@ -1324,6 +1352,11 @@ class DesignWizard(QDialog):
             if dd.kind == "tweeter":   # a dome, not a cone
                 v.add_mesh(pv.Sphere(radius=a * 0.86, center=front - ax * a * 0.55, phi_resolution=24,
                                      theta_resolution=24), color=t.cone)
+            if ins.get("horn"):        # the waveguide on the baffle's front face
+                from speakersim.geometry import horn as hm
+                face = np.array(ins["center"], float) + 0.5 * float(self.params.get("wall", 0.019)) * ax
+                V, F = hm.surface_mesh(hm.from_record(ins["horn"]), face, ax, 96)
+                v.add_mesh(pv.PolyData(V, np.c_[np.full(len(F), 3), F].ravel()), color="#2b2b2f", specular=0.5)
             else:
                 v.add_mesh(pv.Cone(center=front - ax * a * 0.1, direction=-ax, height=a * 0.2, radius=a * 0.86,
                                    resolution=64, capping=False), color=t.cone)
@@ -1424,6 +1457,11 @@ class DesignWizard(QDialog):
             it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
         self.drv = self.lib.get(c.driver_id) if c.driver_id else self.lib.get(ids[0])
         c.driver_id = self.drv.id
+        if c.tweeter_id:                 # a waveguide edited from the tweeter's properties is the one to keep
+            for d in p.drivers:
+                if d.driver_id == c.tweeter_id:
+                    c.tweeter_horn = dict(d.horn) if d.horn else None
+                    break
         self.c = c
         multi = wd.supports_multi(self.kind)
         self._tweeter_id = c.tweeter_id if multi else None

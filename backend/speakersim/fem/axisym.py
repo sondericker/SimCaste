@@ -466,6 +466,16 @@ class AxiDesign:
 
     def model(self, f_top: float, ppw: float = 6.0) -> AxiModel:
         """Mesh for frequencies up to f_top (ppw elements per wavelength, P2) and assemble."""
+        # a mesh size can leave one badly curved element by a wall (skfem's inverse mapping then fails); a slightly
+        # finer mesh is still within the accuracy target, so try that before giving up
+        for k, fac in enumerate((1.0, 0.91, 0.83, 0.75)):
+            try:
+                return self._model(f_top, ppw / fac)
+            except Exception as e:  # noqa: BLE001
+                if "Newton iteration" not in str(e) or k == 3:
+                    raise
+
+    def _model(self, f_top: float, ppw: float) -> AxiModel:
         import netgen.occ as occ
         h = C0 / max(f_top, 1.0) / ppw * (self.order / 2)
         face = self.air
@@ -623,8 +633,24 @@ def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool 
         sources = [AxiSource(index)]
     if horn is None:
         return AxiDesign(face, R, True, sources)
-    # the base reaches 1 mm under the baffle (outside the air) so no horn edge lies along the baffle line
-    pts = [(r, z if z > 1e-9 else -1e-3) for r, z in horn.polygon()]
+    # the base reaches 1 mm under the baffle (outside the air) so no horn edge lies along the baffle line; the
+    # throat wall rises straight from there to the baffle (a dipped first profile segment would cross the baffle a
+    # hair outside the throat radius and leave a micrometre sliver that breaks the curved mesh)
+    P = horn.polygon()
+    a0 = horn.throat_radius
+    pts = []
+    for i, (r, z) in enumerate(P):
+        if z > 1e-9:
+            pts.append((r, z))
+            continue
+        if abs(r - a0) < 1e-12:
+            nxt = P[(i + 1) % len(P)]
+            if nxt[1] > 1e-9:                # the profile follows: under, then up to the baffle
+                pts += [(r, -1e-3), (r, 0.0)]
+            else:                            # the profile came before (reversed order): baffle, then under
+                pts += [(r, 0.0), (r, -1e-3)]
+            continue
+        pts.append((r, -1e-3))
     wp = occ.WorkPlane()
     wp.MoveTo(*pts[0])
     for q in pts[1:]:

@@ -63,6 +63,8 @@ def apply_wizard_edit(p, result: dict, lib) -> list[str]:
             o = pool.pop(0)
             for f in ("label", "driver_id", "center", "axis", "seal_radius", "thickness", "cut_hole", "hole_depth"):
                 setattr(o, f, getattr(ni, f))
+            if _role(lib, ni.driver_id) == "high" and (old_c is None or old_c.tweeter_horn != new_c.tweeter_horn):
+                o.horn = ni.horn            # the wizard's tweeter waveguide changed (a hand-edited horn stays)
             out.append(o)
         else:
             out.append(ni)

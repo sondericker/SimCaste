@@ -597,6 +597,14 @@ solves the bare driver and the driver with the horn on a large flat baffle and o
 off axis. The 3D run then uses the horn as drawn; above the 3D range the transient solver takes over (the faster
 solvers would not see the horn).
 
+**In the design wizard** a 2-way (sealed or ported box with a tweeter) has **Tweeter waveguide** on the Tune step:
+none, a round 90° waveguide or a rectangular 90° × 50° one, sized for the tweeter. The prediction then includes the
+waveguide's real on-axis effect (solved once, about 2 s) and the tweeter is levelled again, since a waveguide often
+adds 6 to 10 dB around the crossover. It also delays the tweeter a little (the sound travels the waveguide's
+depth), which can leave a notch at the crossover: try **Invert tweeter polarity** and watch the sum. The baffle
+layout makes room for the waveguide. A waveguide you edit from the tweeter's properties stays when you edit the
+design again (it shows as "your own").
+
 To build it, **Export build plans** ([[act:plans]]) adds the horn's section, a disc-stack cut list and a 1:1
 template, plus the profile as a CSV for a CNC lathe.
 

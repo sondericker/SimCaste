@@ -56,6 +56,7 @@ class Choice:
     layout: dict = field(default_factory=dict)   # custom positions {"W1"|"W2"|"T1"|"P": [x, y]} in metres from the
                                                  # OUTER left and bottom edges of the baffle (or back, for "P" on back)
     port_face: str = "front"           # "front" | "back" (round ports)
+    tweeter_horn: dict | None = None   # waveguide on the tweeter (geometry/horn.py record, mm); None = flush
 
 
 def seal_radius(drv: Driver) -> float:
@@ -296,6 +297,8 @@ def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: 
         bs = _baffle_step(f, bw)
         rt = pv.predict("sealed", tw, {"volume": 1.0}, V=2.83, f=f)   # rear chamber is in the tweeter's own data
         pt = _complex_p(rt)
+        if c.tweeter_horn:
+            pt = pt * horn_gain(c.tweeter_horn, tw.piston_radius, f)
         lp = _filter(tuple(xo_spec(c, False)), f, high=False)
         hp = _filter(tuple(xo_spec(c, True)), f, high=True)
         gt = 10 ** (c.tweeter_level_db / 20) * (1 if c.tweeter_polarity >= 0 else -1)
@@ -413,12 +416,85 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
 
 
 # ------------------------------------------------------------------ baffle layout (multi-driver)
+TWEETER_HORNS = {"none": "None (flush on the baffle)", "round": "Round waveguide, 90°",
+                 "rect": "Rectangular waveguide, 90° × 50°"}
+
+
+def tweeter_horn_preset(key: str, tw: Driver) -> dict | None:
+    """A waveguide sized for this tweeter (record), or None."""
+    from . import horn as hm
+    if key == "round":
+        return hm.starting_horn(tw.piston_radius, 90.0).to_record()
+    if key == "rect":
+        return hm.starting_rect_horn(tw.piston_radius, 90.0, 50.0).to_record()
+    return None
+
+
+def tweeter_horn_key(rec: dict | None, tw: Driver | None) -> str:
+    """Which preset a record is ("custom" if it was edited)."""
+    if not rec:
+        return "none"
+    if tw is not None:
+        for k in ("round", "rect"):
+            if tweeter_horn_preset(k, tw) == rec:
+                return k
+    return "custom"
+
+
+def _tweeter_room(c: Choice, tw: Driver) -> float:
+    """Radius the tweeter needs on the baffle: its frame, or its waveguide's block (largest half side)."""
+    r = seal_radius(tw)
+    if c.tweeter_horn:
+        from . import horn as hm
+        h = hm.from_record(c.tweeter_horn)
+        r = max(r, max(h.outer) if hm.is_rect(h) else hm.outer_radius(h))
+    return r
+
+
+_GAIN_CACHE: dict = {}
+GAIN_F = np.geomspace(300.0, 20000.0, 33)
+
+
+def horn_gain(rec: dict, a: float, f) -> np.ndarray:
+    """On-axis gain (complex ratio, with / without) of a waveguide on a flat exit of radius a, on an infinite
+    baffle, from the axisymmetric solver (cached per horn; ~2 s the first time). A rectangular waveguide: the
+    geometric mean of its two planes solved as round waveguides (approximate). 1 below 300 Hz (no effect there)."""
+    import json
+    from . import horn as hm
+    key = (json.dumps(rec, sort_keys=True), round(a, 6))
+    if key not in _GAIN_CACHE:
+        from ..fem import axisym
+        h = hm.from_record(rec)
+        bare = axisym.sweep(axisym.horn_in_baffle(None, a=a), GAIN_F, angles_deg=(0.0,)).H[:, 0, 0]
+        if hm.is_rect(h):
+            w, hh = (float(v) for v in h.half_widths(h.length))
+            planes = [hm.Horn(profile="os", throat_radius=h.throat_radius, mouth_radius=m, length=h.length,
+                              rim=h.rim) for m in (w, hh)]
+        else:
+            planes = [h]
+        g = [axisym.sweep(axisym.horn_in_baffle(ph, a=a), GAIN_F, angles_deg=(0.0,)).H[:, 0, 0] / bare
+             for ph in planes]
+        mag = np.exp(np.mean([np.log(np.abs(x)) for x in g], axis=0))
+        ph = np.mean([np.unwrap(np.angle(x)) for x in g], axis=0)
+        _GAIN_CACHE[key] = (np.log(GAIN_F), np.log(mag), ph)
+    lf, lm, ph = _GAIN_CACHE[key]
+    x = np.log(np.asarray(f, float))
+    lo = x < lf[0]
+    m = np.interp(x, lf, lm)
+    p = np.interp(x, lf, ph)
+    # fade to no effect below 300 Hz over an octave (the horn does nothing for a tweeter there)
+    t = np.clip((x - (lf[0] - np.log(2))) / np.log(2), 0.0, 1.0)
+    m = np.where(lo, m * t, m)
+    p = np.where(lo, p * t, p)
+    return np.exp(m + 1j * p)
+
+
 def layout_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float | None = None):
     """[(key, hole radius, label)] in the default top-to-bottom order of the chosen arrangement. "P" = round port on
     the front (absent for slot or rear ports)."""
     nw = max(1, min(MAX_WOOFERS, int(c.n_woofers))) if supports_multi(c.kind) else 1
     W = [(f"W{k + 1}", seal_radius(drv), "Woofer" if nw == 1 else f"Woofer {k + 1}") for k in range(nw)]
-    T = [("T1", seal_radius(tw), "Tweeter")] if (tw is not None and is_two_way(c)) else []
+    T = [("T1", _tweeter_room(c, tw), "Tweeter")] if (tw is not None and is_two_way(c)) else []
     if c.arrangement == "mtm" and T and nw == 2:
         items = [W[0], T[0], W[1]]
     else:
@@ -641,6 +717,8 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
         did = tw.id if key == "T1" else drv.id
         insts.append({"label": label, "driver_id": did, "center": [float(pos[key][0]), float(pos[key][1]),
                                                                    float(fr["baffle_z_mid"])], "axis": [0.0, 0.0, 1.0]})
+        if key == "T1" and c.tweeter_horn:
+            insts[-1]["horn"] = dict(c.tweeter_horn)
     if port_r:
         if c.port_face == "front":
             port["x"], port["y"] = float(pos["P"][0]), float(pos["P"][1])
