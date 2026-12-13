@@ -84,6 +84,8 @@ class DriverInstance:
     mount: str = "wall"
     # loading device in front of the driver (geometry/device.py record, mm), e.g. a phase plug; None = none
     device: Optional[dict] = None
+    # round horn / waveguide on the baffle in front of the driver (geometry/horn.py record, mm); None = none
+    horn: Optional[dict] = None
     drive: DriveSpec = field(default_factory=DriveSpec)
     id: str = field(default_factory=_new_id)
 

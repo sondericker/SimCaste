@@ -47,6 +47,13 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
         placements[-1].device = dev if placements[-1].cone is not None else None
         if dev is not None and placements[-1].cone is None:
             log.warning("%s: the loading device needs a cone driver in the wall; it is left out", inst.label)
+        if getattr(inst, "horn", None):
+            from ..geometry import horn as hornmod
+            if placements[-1].behind:
+                log.warning("%s: a horn needs the driver in the wall (not behind a panel); it is left out",
+                            inst.label)
+            else:
+                placements[-1].horn = hornmod.from_record(inst.horn)
         drivers.append(drv)
     if not placements:
         raise ValueError("the project has no drivers; place at least one driver before running")
@@ -276,7 +283,8 @@ def _stl_mesh_key(doc: ProjectDocument, placements, settings, holes) -> str:
                  settings.domain_margin, settings.pml_thickness],
         "drivers": [[r(pl.center), r(pl.axis), r(pl.radius), r(pl.seal_radius), r(pl.thickness), pl.one_sided,
                      bool(getattr(pl, "behind", False)), _cone_key(pl),
-                     pl.device.to_record() if getattr(pl, "device", None) is not None else None]
+                     pl.device.to_record() if getattr(pl, "device", None) is not None else None,
+                     pl.horn.to_record() if getattr(pl, "horn", None) is not None else None]
                     for pl in placements],
         "holes": [[r(c), r(a), r(rr), r(L)] for c, a, rr, L in holes],
     }, sort_keys=True, default=str).encode())

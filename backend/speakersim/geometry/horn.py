@@ -183,3 +183,52 @@ def webster_throat_impedance(horn: Horn, f, n: int = 3000):
     for Si in S[::-1]:                                 # mouth -> throat
         Z = (c * Z + 1j * sn / Si) / (1j * Si * sn * Z + c)
     return Z * np.pi * horn.throat_radius ** 2
+
+
+# -------------------------------------------------------------------- the horn as a part on a placement
+def contains(horn: Horn, r, z) -> np.ndarray:
+    """True where (r, z) (arrays, the horn's coordinates) is inside the horn's body: even-odd test on its
+    half-section."""
+    P = np.asarray(horn.polygon(), float)
+    r = np.asarray(r, float); z = np.asarray(z, float)
+    inside = np.zeros(np.broadcast(r, z).shape, bool)
+    for (r0, z0), (r1, z1) in zip(P, np.roll(P, -1, axis=0)):
+        if z0 == z1:
+            continue
+        cross = ((z0 <= z) & (z < z1)) | ((z1 <= z) & (z < z0))
+        rx = r0 + (z - z0) * (r1 - r0) / (z1 - z0)
+        inside ^= cross & (r < rx)
+    return inside
+
+
+def outer_radius(horn: Horn) -> float:
+    return horn.mouth_radius + max(horn.rim, 1e-3)
+
+
+def extent(horn: Horn, front_center, axis):
+    """(lo, hi) corners of a box around the horn placed at the driver's frame plane."""
+    c = np.asarray(front_center, float)
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    R = outer_radius(horn)
+    # a disc of radius R in the plane normal to a: per coordinate the half-width is R * sqrt(1 - a_k^2)
+    w = R * np.sqrt(np.clip(1 - a * a, 0, 1))
+    ends = np.array([c, c + horn.depth * a])
+    return ends.min(axis=0) - w, ends.max(axis=0) + w
+
+
+def occ_solid(horn: Horn, front_center, axis):
+    """The horn body as an OpenCASCADE solid at the placement (faces 'wall')."""
+    import netgen.occ as occ
+    from .cone import _place
+    pts = horn.polygon()
+    wp = occ.WorkPlane()
+    wp.MoveTo(*pts[0])
+    for q in pts[1:]:
+        wp.LineTo(*q, name="wall")
+    wp.Close(name="wall")
+    s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
+    if s.mass < 0:
+        s = s.Reversed()
+    for f in s.faces:
+        f.name = "wall"
+    return _place(s, occ, np.asarray(front_center, float), np.asarray(axis, float))

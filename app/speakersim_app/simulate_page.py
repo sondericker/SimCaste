@@ -542,8 +542,9 @@ class SimulatePage(QScrollArea):
                 f"{'slower' if level < 4 else 'faster'} · {uses}</span>")
         lines = self._plan_text(eng).replace("<br>", "<br>• ")
         if eng.get("device_forced"):
-            lines += ("<br>• a phase plug is fitted, so the transient solver runs above the 3D range (the other "
-                      "solvers would not see it)")
+            from speakersim.project.engines import device_names
+            lines += (f"<br>• {device_names(self.doc.project) or 'a loading device'} fitted, so the transient "
+                      "solver runs above the 3D range (the other solvers would not see it)")
         note = (eng.get("fdtd") or {}).get("gap_note")
         if note:
             lines += f"<br>• {note}"

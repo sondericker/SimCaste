@@ -82,3 +82,96 @@ def test_waveguide_gives_on_axis_gain():
     off_wg = 20 * np.log10(np.abs(wg[:, 1]) / np.abs(wg[:, 0]))
     off_bare = 20 * np.log10(np.abs(bare[:, 1]) / np.abs(bare[:, 0]))
     assert np.all(off_wg < off_bare)
+
+
+def _sealed_with_horn():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_fdtd import _sealed_doc
+    from speakersim.project import pipeline as pp
+    doc = _sealed_doc(f_max=800.0)
+    pls, drv = pp.resolve_drivers(doc.project)
+    doc.project.drivers[0].horn = hm.starting_horn(drv[0].piston_radius, 90.0).to_record()
+    return doc
+
+
+def test_horn_on_a_placement_reaches_the_fdtd_grid_and_the_engine_rule():
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.project import engines
+    from speakersim.project import pipeline as pp
+    from speakersim.project.model import Project
+    from speakersim.project.preflight import checks
+    doc = _sealed_with_horn()
+    p = doc.project
+    assert Project.from_dict(p.to_dict()).drivers[0].horn == p.drivers[0].horn
+    pls, _ = pp.resolve_drivers(p)
+    pl = pls[0]
+    assert pl.horn is not None
+    g = build_grid(doc, pls, 0.004)
+    assert any("horn as" in x for x in g.log)
+    hz = pl.horn
+    front = pl.center + 0.5 * max(float(pl.thickness), 2 * g.h) * pl.axis
+    u = np.cross(pl.axis, [1.0, 0, 0] if abs(pl.axis[0]) < 0.9 else [0, 1.0, 0])
+    u /= np.linalg.norm(u)
+    z = 0.5 * hz.depth
+    inside_wall = front + z * pl.axis + (float(hz.radius_at(z)) + 0.5 * hz.rim) * u
+    in_air = front + z * pl.axis + 0.5 * float(hz.radius_at(z)) * u
+    cell = lambda x: tuple(np.floor((x - g.origin) / g.h).astype(int))   # noqa: E731
+    assert g.solid[cell(inside_wall)] and not g.solid[cell(in_air)]
+    assert (g.cab_hi - g.cab_lo).max() >= hz.depth                       # the grid holds the horn
+    p.sweep.engines = {"preset": "fast"}
+    assert engines.settings(p)["device_forced"] and engines.device_names(p) == "a horn"
+    assert any("A horn fitted" in m for _l, m, _a in checks(p))
+
+
+def test_horn_on_the_occ_route_meshes():
+    """The wizard box's air mesh (OCC route) has the horn cut out, and the air ball holds it."""
+    from speakersim.project import pipeline as pp
+    doc = _sealed_with_horn()
+    p = doc.project
+    p.mesh.f_max = 400.0
+    pls, _ = pp.resolve_drivers(p)
+    m_h = pp.build_mesh(doc, pls)
+    p.drivers[0].horn = None
+    pls0, _ = pp.resolve_drivers(p)
+    m_0 = pp.build_mesh(doc, pls0)
+    hz = pls[0].horn
+    assert m_h.tag_area("wall") > m_0.tag_area("wall") + 2 * math.pi * hz.mouth_radius * hz.depth * 0.8
+    tip = pls[0].front_center + hz.depth * pls[0].axis
+    assert np.linalg.norm(tip - m_h.domain_center) < m_h.domain_radius - 0.01
+
+
+def test_stl_route_with_a_horn():
+    """STL models: the rebuilt surface takes the horn as one more solid of revolution and stays closed; the
+    enclosed solid grows by about the horn body's volume."""
+    pytest.importorskip("manifold3d")
+    trimesh = pytest.importorskip("trimesh")
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry import stl_repair as sr
+    from speakersim.geometry.scene import DriverPlacement
+    drv = DriverLibrary().get("generic-6.5-mid")
+    a = drv.piston_radius
+    W, H, D, t = 0.30, 0.36, 0.20, 0.019
+    outer = trimesh.creation.box((W + 2 * t, H + 2 * t, D + 2 * t))
+    outer.apply_translation([W / 2 + t, H / 2 + t, D / 2 + t])
+    inner = trimesh.creation.box((W, H, D))
+    inner.apply_translation([W / 2 + t, H / 2 + t, D / 2 + t])
+    inner.invert()
+    box = trimesh.util.concatenate([outer, inner])
+    c = np.array([W / 2 + t, H / 2 + t, D + 1.5 * t])
+    hz = hm.Horn(profile="conical", throat_radius=a, mouth_radius=a + 0.04, length=0.05, rim=0.01)
+    vols = {}
+    for with_horn in (False, True):
+        pl = DriverPlacement("w", drv.id, c, [0, 0, 1], a, a + 0.015, t)
+        pl.horn = hz if with_horn else None
+        m, _log = sr.rebuild(box, h=0.03, placements=[pl], holes=[(c, [0, 0, 1], pl.seal_radius - 0.005, 3 * t)])
+        assert m.is_watertight
+        vols[with_horn] = abs(m.volume)
+    P = np.array(hz.polygon())
+    # Pappus: volume of revolution = 2 pi * (area-weighted centroid radius) * area
+    x, y = P[:, 0], P[:, 1]
+    cr = x * np.roll(y, -1) - np.roll(x, -1) * y
+    A = 0.5 * cr.sum()
+    rc = (cr * (x + np.roll(x, -1))).sum() / (6 * A)
+    assert vols[True] - vols[False] == pytest.approx(2 * np.pi * rc * A, rel=0.08)

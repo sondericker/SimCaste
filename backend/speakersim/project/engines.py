@@ -83,7 +83,18 @@ def settings(project) -> dict:
 
 
 def has_device(project) -> bool:
-    return any(getattr(d, "device", None) for d in project.drivers)
+    """A loading device (phase plug) or a horn on any driver: only the 3D solvers see them."""
+    return any(getattr(d, "device", None) or getattr(d, "horn", None) for d in project.drivers)
+
+
+def device_names(project) -> str:
+    """What is fitted, for messages: "a phase plug", "a horn" or "a phase plug and a horn"."""
+    kinds = []
+    if any(getattr(d, "device", None) for d in project.drivers):
+        kinds.append("a phase plug")
+    if any(getattr(d, "horn", None) for d in project.drivers):
+        kinds.append("a horn")
+    return " and ".join(kinds)
 
 
 def device_gap(project, lib=None):

@@ -302,8 +302,12 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       OS waveguide gains > 3 dB on axis at 4-8 kHz and narrows the beam. Found and fixed on the way: the 2D
       mesher didn't resolve narrow passages at low frequencies (tube end correction off, peak moving with the
       outer radius by 2 %): `closeedgefac=2` in `AxiDesign.model` (plug previews unchanged).
-    - [ ] Stage 2: horn as a device on a placement (OCC / STL / FDTD routes, exterior sized for it), preflight
-      + engine rule; horn wizard dialog (profile, throat from the driver, coverage, mouth, length, rim;
+    - [x] Stage 2a (2026-12-13): `DriverInstance.horn` / `DriverPlacement.horn` (independent of the plug, works
+      on flat pistons too; not behind a panel); OCC route cuts the revolved body and sizes the air ball for it;
+      STL route adds it as a manifold revolve; FDTD adds cubes (point-in-polygon on the section) and grows the
+      grid; the engine rule treats it like a plug (`device_names` in the messages); preflight checks the throat
+      against the driver. Tests: FDTD cells + rule, OCC mesh (wall area, air ball), STL closed + Pappus volume.
+    - [ ] Stage 2b: horn wizard dialog (profile, throat from the driver, coverage, mouth, length, rim;
       section + axisymmetric preview: on-axis, 30/60 degrees, throat impedance); 3D view; help.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front

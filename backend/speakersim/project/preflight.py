@@ -97,6 +97,19 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                 out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
         except (KeyError, ValueError) as e:
             out.append(("warn", f"{d.label}: the loading device can't be used ({e}).", "edit_driver"))
+    for d in p.drivers:                       # horns: does the throat match the driver?
+        if not getattr(d, "horn", None):
+            continue
+        try:
+            from ..geometry import horn as hornmod
+            drv = lib.get(d.driver_id)
+            for msg in hornmod.from_record(d.horn).fit(drv.piston_radius):
+                out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+            if getattr(d, "mount", "wall") == "behind":
+                out.append(("warn", f"{d.label}: a horn needs the driver in the wall; it is left out.",
+                            "edit_driver"))
+        except (KeyError, ValueError) as e:
+            out.append(("warn", f"{d.label}: the horn can't be used ({e}).", "edit_driver"))
     if p.drivers:
         out += _cone_items(p, lib)
     n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1 if s.f_min < s.f_max else 0
@@ -130,8 +143,9 @@ def _cone_items(p: Project, lib) -> list:
     from . import engines
     if engines.has_device(p):
         if engines.settings(p)["device_forced"]:
-            out.append(("ok", "A phase plug is fitted: above the 3D range the transient solver runs (the other "
-                              "engines would not see the plug).", "edit_sweep"))
+            what = engines.device_names(p)
+            out.append(("ok", f"{what[0].upper() + what[1:]} fitted: above the 3D range the transient solver runs "
+                              "(the other engines would not see it).", "edit_sweep"))
         fd = engines.fdtd_plan(p, lib, on=engines.settings(p)["preset"] == "fdtd")
         if fd.get("gap_note"):
             lvl = "warn" if "approximate" in fd["gap_note"] else "ok"

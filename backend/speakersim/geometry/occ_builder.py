@@ -44,11 +44,23 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
                    domain: Domain | None = None) -> AcousticMesh:
     occ = _occ()
     bmin, bmax = shape_bounds(solid)
+    horns = []
+    for pl in placements:                     # horns stand out of the baffle: the air ball has to hold them
+        if getattr(pl, "horn", None) is not None:
+            from .horn import extent, occ_solid as horn_solid
+            lo, hi = extent(pl.horn, pl.front_center, pl.axis)
+            bmin, bmax = np.minimum(bmin, lo), np.maximum(bmax, hi)
+            hs = horn_solid(pl.horn, pl.front_center, pl.axis)
+            for f in hs.faces:
+                f.maxh = max(settings.h_min, min(settings.h_max, 2 * pl.horn.throat_radius))
+            horns.append(hs)
     domain = domain or Domain.around(bmin, bmax, settings.domain_margin + settings.pml_thickness)
 
     sph = occ.Sphere(occ.Pnt(*domain.center), domain.radius)
     sph.faces.name = "outer"
     air = sph - solid
+    for hs in horns:
+        air = air - hs
     cores = []
     for i, pl in enumerate(placements):
         d = occ.Vec(*pl.axis)

@@ -291,6 +291,25 @@ def _driver(solid, origin, h, pl, log_):
     return solid, full, lay
 
 
+def _horn_cells(solid, origin, h, pl, lay) -> int:
+    """Put a horn (geometry/horn.py) into the grid as solid cubes, its base on the driver's frame plane."""
+    from ..geometry import stl_repair as sr
+    from ..geometry.horn import contains, extent
+    front = pl.center + lay["front"] * sr._unit(pl.axis)
+    lo, hi = extent(pl.horn, front, pl.axis)
+    ax = _cell_axes(origin, h, solid.shape)
+    sl = [slice(max(0, np.searchsorted(ax[k], lo[k] - h)), min(len(ax[k]), np.searchsorted(ax[k], hi[k] + h)))
+          for k in range(3)]
+    X, Y, Z = np.meshgrid(ax[0][sl[0]], ax[1][sl[1]], ax[2][sl[2]], indexing="ij")
+    d = np.stack([X, Y, Z], -1) - front
+    a = sr._unit(pl.axis)
+    z = d @ a
+    r = np.linalg.norm(d - z[..., None] * a, axis=-1)
+    cells = contains(pl.horn, r, z)
+    solid[sl[0], sl[1], sl[2]] |= cells
+    return int(cells.sum())
+
+
 def _cone_faces(solid, plug, origin, h, pl, lay):
     """The faces between this driver's plug and air within the cone radius, split into front and back."""
     from ..geometry import stl_repair as sr
@@ -439,6 +458,10 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
     for pl in placements:
         cab_lo = np.minimum(cab_lo, pl.center - pl.seal_radius)
         cab_hi = np.maximum(cab_hi, pl.center + pl.seal_radius)
+        if getattr(pl, "horn", None) is not None:       # a horn stands out of the baffle
+            from ..geometry.horn import extent
+            lo_h, hi_h = extent(pl.horn, pl.front_center, pl.axis)
+            cab_lo, cab_hi = np.minimum(cab_lo, lo_h), np.maximum(cab_hi, hi_h)
     margin = margin if margin is not None else max(0.03, 8 * h)
     lo = cab_lo - margin - (pml + 1) * h
     hi = cab_hi + margin + (pml + 1) * h
@@ -447,6 +470,10 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
     for pl in placements:      # a compression driver is one-sided: its front faces are the throat (engine.run)
         solid, plug, lay = _driver(solid, origin, h, pl, log_)
         cones.append((plug, lay))
+    for pl, (plug, lay) in zip(placements, cones):
+        if getattr(pl, "horn", None) is not None:
+            n = _horn_cells(solid, origin, h, pl, lay)
+            log_.append(f"driver '{pl.label}': horn as {n} cubes")
     out = []
     for pl, (plug, lay) in zip(placements, cones):
         f = _cone_faces(solid, plug, origin, h, pl, lay)
