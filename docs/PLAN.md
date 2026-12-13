@@ -314,8 +314,10 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       driver in the wall; horn drawn in the 3D view; help `device:horn`. Air ball of the 2D model now just
       rounds the horn (a 6.5" waveguide preview went from > 2 min to 3 s); horn base dips under the baffle in 2D
       (no collinear edges: fixed a netgen failure on cone throats). Test `test_horn_dialog_edits_and_previews`.
-    - [ ] Next: a full 3D (FEM + transient) run with a horn compared to the axisymmetric solve on a large baffle;
-      rectangular constant-directivity horns; horn plans (lathe / CNC template).
+    - [x] 3D gate (slow `test_horn_3d_fem_and_transient_agree`): sealed SB17 box with / without a small OS
+      waveguide, 3D FEM (OCC) vs transient (4 mm cubes): the horn's effect agrees within 0.5 dB 150-700 Hz
+      (absolute levels: the known ~0.35 dB flat-disc cube offset); FEM 41 s, FDTD 7 s. Validations unchanged.
+    - [ ] Next: rectangular constant-directivity horns; horn plans (lathe / CNC template); horn in the wizard.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

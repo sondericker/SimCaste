@@ -204,3 +204,38 @@ def test_horn_dialog_edits_and_previews():
     k = np.argmin(np.abs(f - 8000))
     assert 20 * np.log10(abs(hh[k, 0]) / abs(hb[k, 0])) > 3.0
     assert len(f) == len(PREVIEW_F)
+
+
+@pytest.mark.slow
+def test_horn_3d_fem_and_transient_agree():
+    """The same sealed box with and without a small waveguide, solved by the 3D FEM (OCC route) and the transient
+    solver (4 mm cubes): the horn's effect on the on-axis level agrees within 0.6 dB from 150 to 700 Hz, and it is
+    real (several dB at the top). Measured 2026-12-13: FEM 41 s, FDTD 7 s; horn effect within 0.5 dB."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_fdtd import _sealed_doc
+    from speakersim.fdtd import engine
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.fem.simulation import SweepResult
+    from speakersim.project import pipeline as pp
+    out = {}
+    for with_horn in (False, True):
+        doc = _sealed_doc(f_max=700.0)
+        p = doc.project
+        p.mesh.cone_model = "flat"
+        pls, drv = pp.resolve_drivers(p)
+        if with_horn:
+            a = pls[0].seal_radius + 0.002
+            p.drivers[0].horn = hm.Horn(profile="os", throat_radius=a, mouth_radius=a + 0.05, length=0.07,
+                                        rim=0.012).to_record()
+        p.sweep.engines = {"preset": "all3d"}
+        p.sweep.fem_fmax = 700.0
+        fem = SweepResult.load(doc.results_dir(pp.run(doc, "FEM").id))
+        pls, drv = pp.resolve_drivers(p)
+        res = engine.run(build_grid(doc, pls, 0.004), pls, drv, fem.freqs, fem.obs, f_top=2000.0, window=0.02)
+        out[with_horn] = (20 * np.log10(np.abs(fem.H[:, 0, 0])), 20 * np.log10(np.abs(res.H[:, 0, 0])))
+    d_fem = out[True][0] - out[False][0]
+    d_fdtd = out[True][1] - out[False][1]
+    assert np.max(np.abs(d_fem - d_fdtd)) < 0.6
+    assert d_fem[-1] > 3.0
