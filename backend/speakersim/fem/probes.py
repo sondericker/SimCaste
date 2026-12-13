@@ -61,8 +61,14 @@ def _disc_samples(center, normal, radius, rings=4):
     return np.array(pts), np.array(w), n
 
 
+def _pb(model):
+    """The basis to sample points with: the straight-sided twin of a curved mesh (point location on curved
+    elements is fragile; the DOFs are the same)."""
+    return getattr(model, "probe_basis", model.basis)
+
+
 def _inside(model, pts):
-    finder = model.m.element_finder()
+    finder = getattr(model, "m_straight", model.m).element_finder()
     ok = np.zeros(len(pts), bool)
     for i, x in enumerate(pts):
         try:
@@ -86,7 +92,7 @@ def build_probe_operator(model, probes: list[ProbeSpec]):
                 d.update(valid=False, rows=[r0, r0])
                 meta.append(d)
                 continue
-            rows.append(model.basis.probes(x.T))
+            rows.append(_pb(model).probes(x.T))
             d.update(valid=True, rows=[r0, r0 + 1], layout=["p"])
             r0 += 1
         elif spec.kind == "disc":
@@ -100,7 +106,7 @@ def build_probe_operator(model, probes: list[ProbeSpec]):
                 continue
             area = np.pi * spec.radius ** 2
             w = w[ok] * area / w[ok].sum()
-            Pc, Pp, Pm = (model.basis.probes(x[ok].T) for x in (pts, pp, pm))
+            Pc, Pp, Pm = (_pb(model).probes(x[ok].T) for x in (pts, pp, pm))
             p_mean = sp.csr_matrix(w[None] / area) @ Pc
             dpdn = sp.csr_matrix(w[None]) @ ((Pp - Pm) / (2 * delta))
             rows += [p_mean, dpdn]
@@ -122,9 +128,9 @@ def build_probe_operator(model, probes: list[ProbeSpec]):
                 d.update(valid=False, rows=[r0, r0])
                 meta.append(d)
                 continue
-            P0 = model.basis.probes(pts[keep].T)
-            Pd = (model.basis.probes((pts[keep] + delta * tang[keep]).T)
-                  - model.basis.probes((pts[keep] - delta * tang[keep]).T)) / (2 * delta)
+            P0 = _pb(model).probes(pts[keep].T)
+            Pd = (_pb(model).probes((pts[keep] + delta * tang[keep]).T)
+                  - _pb(model).probes((pts[keep] - delta * tang[keep]).T)) / (2 * delta)
             rows += [P0, Pd]
             k = len(keep)
             d.update(valid=True, rows=[r0, r0 + 2 * k], layout=["p"] * k + ["dpds"] * k,

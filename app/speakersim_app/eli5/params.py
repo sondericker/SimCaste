@@ -373,6 +373,34 @@ The depth from the mounting flange to the back of the magnet.
 In folded lines, para-flex designs and small boxes, the magnet can collide with internal panels or block a channel. A magnet that fills most of a line's cross-section acts like a constriction and shifts the tuning. Check that the box depth minus the baffle thickness exceeds the mounting depth with room for air to flow.
 """)
 
+add("param:cone_shape", "The shape of the moving cone: depth, dust cap, surround. Measure it for phase-plug work.", """
+## What it is
+The sizes of the parts of a cone driver that move air, used when **Real cone shapes** is on (Simulation ▸ More
+options):
+- **Cone depth**: from the edge of the cone (where it meets the surround) down to where it meets the dust cap.
+- **Dust cap diameter and height**: the dome in the middle. *Inverted* caps dip in; *none* means an open centre
+  with a fixed pole piece or a stock phase plug.
+- **Surround width and roll height**: the rubber or foam ring at the edge.
+- **Voice coil diameter**.
+- **Cone profile**: *straight* (a plain cone) or *curved* (steep near the coil, flattening towards the edge).
+- **Shape data**: whether you measured it, took it from the datasheet drawing, or it is estimated.
+
+## How to measure your driver
+1. Lay a straight edge across the frame, over the surround.
+2. With a depth gauge or ruler, measure down to where the cone meets the dust cap: that, minus the roll height, is the
+   cone depth.
+3. Measure the dust cap's diameter, and its height above (or below) where it meets the cone.
+4. Measure the surround from where it meets the cone to where it meets the frame, and how high its roll stands.
+5. The voice coil diameter is on most datasheets.
+
+Leave the sizes empty and SimCaste estimates them from Sd (marked *estimated*). That is fine for boxes. For phase
+plugs and anything close to the cone, measured sizes matter: the gap between plug and cone is what the plug is about.
+
+## What SimCaste keeps exact
+Whatever the sizes, the moving area is fitted so it equals the datasheet Sd exactly (the surround counts with its
+outer half moving less), so bass behaviour never changes.
+""")
+
 add("param:throat_diameter_mm", "Exit diameter of a compression driver; it must match the horn's throat.", """
 ## What it is
 For compression drivers (horn drivers), the diameter of the opening where sound leaves the driver and enters the horn: typically 1", 1.4" or 2".

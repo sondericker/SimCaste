@@ -79,6 +79,22 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         unit = d.cd_source_pressure(f, 1.0 ** 2 / R)  # per 1 V rms
         s[c] = V[j] * unit
     Zm = np.array([drivers[j].Zm(w) for j in widx])
+    dM = getattr(sweep, "mass_correction", None)
+    if dM:      # real cones: the shaped cone's extra air load is already in Za, so it comes off the moving mass
+        Zm = Zm - 1j * w[None, :] * np.array([float(dM[j] or 0.0) for j in widx])[:, None]
+    fx = getattr(sweep, "flex", None)
+    if fx:
+        # cone flex: as the outer cone decouples the coil carries less of the moving mass (Adams 1981), up to the
+        # highest frequency a flex-aware solver covered (above it the result is a rigid piston's)
+        from ..geometry.cone import flex_mass_factor
+        f_ = w / (2 * np.pi)
+        for row, j in enumerate(widx):
+            rec = fx[j] if j < len(fx) else None
+            if not rec:
+                continue
+            m = np.where(f_ <= float(rec.get("top") or 0.0), flex_mass_factor(rec, f_), 1.0)
+            Mmd = drivers[j].Mmd - float((dM[j] if dM else 0.0) or 0.0)
+            Zm[row] = Zm[row] + 1j * w * Mmd * (m - 1.0)
     Ze = np.array([drivers[j].Ze(w) for j in widx])
     Bl = np.array([drivers[j].Bl for j in widx])
     pos = {j: k for k, j in enumerate(widx)}
@@ -215,6 +231,8 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     out["cd_power"] = {sweep.source_labels[j]: np.abs(V[j]) ** 2 / (drivers[j].nominal_impedance or 8.0)
                        for j in cidx}
     out["fem_fmax"] = sweep.timings.get("fem_fmax") if sweep.timings.get("hybrid") else None
+    fx = [r for r in (getattr(sweep, "flex", None) or []) if r]
+    out["flex_onset"] = min(float(r["onset"]) for r in fx) if fx else None   # lowest cone-flex onset (Hz)
     on = [d.voltage for d in drives if d.enabled]
     out["drive_voltage"] = float(max(on)) if on else None   # the amplifier setting, before filters and trims
     out["sphere"] = sweep.obs.sphere(total)  # (n_sphere, nf), normalised to 1 m

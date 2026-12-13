@@ -33,6 +33,7 @@ def test_grid_cone_faces_give_exact_area():
     from speakersim.fdtd.grid import build_grid
     from speakersim.project.pipeline import resolve_drivers
     doc = _sealed_doc()
+    doc.project.mesh.cone_model = "flat"                 # the flat disc's cube faces (real cones: their own test)
     pls, _ = resolve_drivers(doc.project)
     g = build_grid(doc, pls, 0.006)
     c = g.cones[0]
@@ -180,3 +181,76 @@ def test_fdtd_matches_fem_with_a_compression_driver():
         assert np.max(np.abs(db(res.H[:, 0, j]) - db(fem.H[:, 0, j]))) < 0.6
     assert np.median(np.abs(res.Za[:, 0, 0] - fem.Za[:, 0, 0]) / np.abs(fem.Za[:, 0, 0])) < 0.08
     assert np.max(np.abs(res.D[:, 0, 0] - fem.D[:, 0, 0]) / np.abs(fem.D[:, 0, 0])) < 0.1
+
+
+def test_grid_real_cone_shape():
+    """Real cone shapes on the FDTD grid: shell + motor as cubes, force weights still integrate to +-Sd, and the
+    cone's cavity is air in front of the frame plane."""
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.project.pipeline import resolve_drivers
+    doc = _sealed_doc()
+    doc.project.mesh.cone_model = "real"
+    pls, _ = resolve_drivers(doc.project)
+    assert pls[0].cone is not None
+    g = build_grid(doc, pls, 0.004)
+    assert any("real cone shape" in x for x in g.log)
+    c = g.cones[0]
+    sd = np.pi * pls[0].radius ** 2
+    for side, sign in ((c["front"], 1), (c["back"], -1)):
+        assert side.wf.sum() == pytest.approx(sign * sd, rel=1e-9)
+        assert abs(side.area_vox - sd) / sd < 0.2
+    # a cube on the axis halfway down the cone cavity is air; one in the magnet is solid
+    pl, geo = pls[0], pls[0].cone
+    front = pl.center + 0.5 * max(float(pl.thickness), 2 * g.h) * pl.axis
+    cav = front + 0.5 * geo.z_inner * pl.axis + 0.5 * geo.r_cone * np.cross(pl.axis, [1, 0, 0] if abs(pl.axis[0]) < 0.9 else [0, 1, 0])
+    mag = front + 0.5 * (geo.z_back + geo.z_mag_top) * pl.axis
+    ijk = lambda x: tuple(np.floor((x - g.origin) / g.h).astype(int))   # noqa: E731
+    assert not g.solid[ijk(cav)] and g.solid[ijk(mag)]
+
+
+@pytest.mark.slow
+def test_fdtd_matches_fem_with_real_cones():
+    """Real cone shapes: the transient solver's staircase cone agrees with the 3D FEM's curved one (150-500 Hz)."""
+    from speakersim.fdtd import engine
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.fem.simulation import SweepResult
+    from speakersim.project import pipeline as pp
+    doc = _sealed_doc()
+    doc.project.mesh.cone_model = "real"
+    rec = pp.run(doc, "FEM")
+    fem = SweepResult.load(doc.results_dir(rec.id))
+    pls, drv = pp.resolve_drivers(doc.project)
+    g = build_grid(doc, pls, 0.004)
+    res = engine.run(g, pls, drv, fem.freqs, fem.obs, f_top=2000.0, window=0.02)
+    db = lambda x: 20 * np.log10(np.abs(x))   # noqa: E731
+    assert np.max(np.abs(db(res.H[:, 0, 0]) - db(fem.H[:, 0, 0]))) < 0.5
+    rel = np.abs(res.Za[:, 0, 0] - fem.Za[:, 0, 0]) / np.abs(fem.Za[:, 0, 0])
+    assert np.median(rel) < 0.05
+
+
+@pytest.mark.slow
+def test_fdtd_matches_fem_with_cone_flex(monkeypatch):
+    """Cone flex: with a slow cone material (flex from ~550 Hz, inside the 3D range) the transient solver's ring
+    drives and the 3D solver's ring loads agree (< 0.6 dB), while flex itself moves the response by several dB."""
+    from speakersim.fdtd import engine
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.fem.simulation import SweepResult
+    from speakersim.geometry import cone
+    from speakersim.project import pipeline as pp
+    monkeypatch.setitem(cone.MATERIALS, "paper", 300.0)
+    doc = _sealed_doc(f_max=700.0)
+    doc.project.mesh.cone_model = "real"
+    doc.project.sweep.engines = {"preset": "fast"}
+    doc.project.sweep.fem_fmax = 700.0
+    rec = pp.run(doc, "FEM")
+    fem = SweepResult.load(doc.results_dir(rec.id))
+    assert fem.flex and fem.flex[0]["onset"] < 700
+    pls, drv = pp.resolve_drivers(doc.project)
+    g = build_grid(doc, pls, 0.004)
+    res = engine.run(g, pls, drv, fem.freqs, fem.obs, f_top=2000.0, window=0.02)
+    pls[0].cone.shape.wave_speed = 1e6                                   # the same cone, rigid
+    rig = engine.run(g, pls, drv, fem.freqs, fem.obs, f_top=2000.0, window=0.02)
+    db = lambda x: 20 * np.log10(np.abs(x))   # noqa: E731
+    assert np.max(np.abs(db(res.H[:, 0, 0]) - db(fem.H[:, 0, 0]))) < 0.6
+    assert np.median(np.abs(res.Za[:, 0, 0] - fem.Za[:, 0, 0]) / np.abs(fem.Za[:, 0, 0])) < 0.07
+    assert db(res.H[-1, 0, 0]) - db(rig.H[-1, 0, 0]) < -3.0

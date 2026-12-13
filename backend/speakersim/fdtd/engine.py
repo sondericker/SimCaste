@@ -151,6 +151,7 @@ class _Stepper:
         self.p, self.px, self.py, self.pz = z(), z(), z(), z()
         self.v = [z(), z(), z()]
         self.src = [(None, None, 0)] * 3
+        self.ring = None          # cone flex: per axis (base weights, ring shapes (m, K)); step() then takes K drives
         self.thr = None
         if use_gpu:
             mod = xp.RawModule(code=_KERNELS)
@@ -193,14 +194,34 @@ class _Stepper:
         for a in (self.p, self.px, self.py, self.pz, *self.v):
             a.fill(0)
 
-    def set_sources(self, sides):
-        """sides: list of ConeSide that move with the driven cone (its front and back)."""
+    def set_sources(self, sides, geom=None):
+        """sides: list of ConeSide that move with the driven cone (its front and back). geom: the cone's
+        geometry.cone.ConeGeometry when it flexes: each face's velocity is then the sum of the ring drives weighted
+        by its ring shapes, and step() takes one drive per ring."""
         xp = self.xp
         self.src = []
+        self.ring = None
+        nodes = geom.ring_nodes() if geom is not None else None
+        rings = []
         for k in range(3):
             idx = np.concatenate([s.face[s.axis == k] for s in sides]) if sides else np.zeros(0, np.int64)
             w = np.concatenate([s.wv[s.axis == k] for s in sides]) if sides else np.zeros(0)
             self.src.append((xp.asarray(idx.astype(np.int64)), xp.asarray(w.astype(np.float32)), len(idx)))
+            if nodes is not None:
+                r = np.concatenate([s.rad[s.axis == k] for s in sides]) if sides else np.zeros(0)
+                rings.append((xp.asarray(w.astype(np.float32)),
+                              xp.asarray(geom.ring_shapes(r, nodes).astype(np.float32))))
+        if nodes is not None:
+            self.ring = rings
+
+    def _ring_weights(self, u):
+        """With flex: the per-face weights for this step's ring drives u (K,), and a unit drive."""
+        for k in range(3):
+            idx, _w, m = self.src[k]
+            if m:
+                w0, S = self.ring[k]
+                self.src[k] = (idx, w0 * (S @ u), m)
+        return 1.0
 
     def set_throats(self, throats, driven=None):
         """Compression-driver throats: faces with a matched (rho c) source impedance, v_n = (p_s - p) / (rho c), the
@@ -264,6 +285,8 @@ class _Stepper:
         g = self.g
         nx, ny, nz = g.shape
         pr = self.prof
+        if self.ring is not None:
+            u = self._ring_weights(u)
         if self.gpu:
             self.k_v(self.grid, (self.block,), (self.p, self.v[0], self.v[1], self.v[2], self.solid,
                                                 pr[0][0], pr[0][1], pr[1][0], pr[1][1], pr[2][0], pr[2][1],
@@ -474,10 +497,25 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     # ---- recording rows: cone forces, then probe samples
     import scipy.sparse as sp
     rows = []
-    for c in g.cones:
-        air = np.concatenate([sd.air for sd in (c["front"], c["back"]) if sd is not None])
-        wf = np.concatenate([sd.wf for sd in (c["front"], c["back"]) if sd is not None])
-        rows.append(sp.csr_matrix((wf, (np.zeros(len(air), int), air)), shape=(1, g.ncells)))
+    # cone flex (geometry/cone.py): a flexing cone's force is recorded per ring and combined with the ring weights
+    # at each frequency after the transform (the same reciprocity as the 3D solver); its drive is one signal per
+    # ring, the pulse through that ring's roll-off
+    flexg = [getattr(pl, "cone", None) if (not is_cd[j] and hasattr(getattr(pl, "cone", None), "ring_nodes"))
+             else None for j, pl in enumerate(placements)]
+    cone_rows = []
+    for j, c in enumerate(g.cones):
+        sds = [sd for sd in (c["front"], c["back"]) if sd is not None]
+        air = np.concatenate([sd.air for sd in sds])
+        wf = np.concatenate([sd.wf for sd in sds])
+        if flexg[j] is None:
+            cone_rows.append((len(rows), None))
+            rows.append(sp.csr_matrix((wf, (np.zeros(len(air), int), air)), shape=(1, g.ncells)))
+        else:
+            S = flexg[j].ring_shapes(np.concatenate([sd.rad for sd in sds]))
+            cone_rows.append((len(rows), flexg[j]))
+            for k in range(S.shape[1]):
+                rows.append(sp.csr_matrix((wf * S[:, k], (np.zeros(len(air), int), air)), shape=(1, g.ncells)))
+    n_cone_rows = len(rows)
     probe_rows, probe_meta = _probe_rows(g, list(probes))
     R = sp.vstack(rows + ([probe_rows] if probe_rows is not None else [])).tocsr().astype(np.float32)
     nrow = R.shape[0]
@@ -553,6 +591,21 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         lp_k = float(1.0 - np.exp(-lp_a * dt)) if lp_a else 0.0
     st = _Stepper(g, dt, use_gpu)
     throats = [g.cones[j]["front"] for j in cidx]
+    ring_drive, ring_w = {}, {}
+    for j, gm in enumerate(flexg):
+        if gm is None:
+            continue
+        from scipy.signal import butter, lfilter
+        fr = gm.ring_frequency(gm.ring_nodes())
+        sigs = []
+        for f_r in fr:              # the coil pulse through each ring's 2nd-order Butterworth roll-off
+            if not np.isfinite(f_r) or f_r > 0.45 / dt:
+                sigs.append(u_all)
+            else:
+                b_, a_ = butter(2, f_r, fs=1.0 / dt)
+                sigs.append(lfilter(b_, a_, u_all))
+        ring_drive[j] = np.array(sigs).T.astype(np.float32)              # (nsteps, K)
+        ring_w[j] = np.array([gm.ring_weights(f) for f in freqs])       # (nf, K)
     if use_gpu:
         acc_k = xp.ElementwiseKernel("float32 x, complex64 e", "complex64 acc", "acc += x * e", "fdtd_acc")
     Za = np.zeros((nf, ns, ns), complex)     # every driver's row (cone force, or the force on a throat) per run
@@ -567,7 +620,8 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     for j in range(ns):
         st.reset()
         c = g.cones[j]
-        st.set_sources([] if is_cd[j] else [s for s in (c["front"], c["back"]) if s is not None])
+        st.set_sources([] if is_cd[j] else [s for s in (c["front"], c["back"]) if s is not None], flexg[j])
+        drive = xp.asarray(ring_drive[j]) if j in ring_drive else None
         st.set_throats(throats, cidx.index(j) if is_cd[j] else None)
         rec = xp.zeros((nrec, nrow), xp.float32)
         # CPU: keep the surface histories and transform them in one matrix product at the end (much faster than
@@ -588,7 +642,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         fr = 0
         lp = [xp.zeros(len(mov["idx"]), xp.float32) for _ in range(4)] if (mov is not None and lp_k) else None
         for n in range(nsteps):
-            st.step(u_all[n])
+            st.step(drive[n] if drive is not None else u_all[n])
             if lp is not None and fr < movie_frames:
                 x = st.p[midx]
                 for y in lp:
@@ -641,6 +695,15 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                 Pacc_h, Vacc_h = Pacc, Vacc
         specs = np.array([(Ep[q][:r].T @ recH[:r].astype(np.complex64)).astype(complex) / U[q][:, None]
                           for q in range(nw)])                                        # (nw, nf, nrow)
+        if any(gm is not None for gm in flexg):       # per-ring force rows -> one row per cone
+            comb = []
+            for i, (start, gm) in enumerate(cone_rows):
+                if gm is None:
+                    comb.append(specs[:, :, start])
+                else:
+                    K = len(gm.ring_nodes())
+                    comb.append(np.einsum("qfk,fk->qf", specs[:, :, start:start + K], ring_w[i]))
+            specs = np.concatenate([np.stack(comb, axis=2), specs[:, :, n_cone_rows:]], axis=2)
         Pqs = np.array([Pacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])  # (nw, nq, nf)
         Vqs = np.array([Vacc_h[q].astype(complex) / U[q][None, :] for q in range(nw)])
         if nw == 3:

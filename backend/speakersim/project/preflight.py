@@ -81,8 +81,52 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                                     f"(lowest Fs {fs:.0f} Hz).", "edit_sweep"))
         except KeyError:
             pass
+    for d in p.drivers:                       # loading devices (phase plugs): do they fit the driver at Xmax?
+        if not getattr(d, "device", None):
+            continue
+        try:
+            from ..geometry import cone as conemod
+            from ..geometry import device as devmod
+            drv = lib.get(d.driver_id)
+            dev = devmod.from_record(d.device)
+            shape = drv.cone_shape()
+            if shape is None or drv.kind != "woofer":
+                out.append(("warn", f"{d.label}: a phase plug needs a cone driver; it is left out.", "edit_driver"))
+                continue
+            for msg in dev.fit(conemod.resolve(shape, drv.Sd), float(drv.Xmax or 0.0)):
+                out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+        except (KeyError, ValueError) as e:
+            out.append(("warn", f"{d.label}: the loading device can't be used ({e}).", "edit_driver"))
+    if p.drivers:
+        out += _cone_items(p, lib)
     n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1 if s.f_min < s.f_max else 0
     out.append(("ok", f"{n} frequencies, {s.f_min:g}–{s.f_max:g} Hz.", "edit_sweep"))
+    return out
+
+
+def _cone_items(p: Project, lib) -> list:
+    """How each cone driver is modelled (real shape or flat disc, and why), and what to watch for."""
+    from .pipeline import cone_choice, resolve_drivers
+    out = []
+    try:
+        placements, drivers = resolve_drivers(p, lib)
+    except (KeyError, ValueError):
+        return out
+    est = []
+    for pl, drv in zip(placements, drivers):
+        if drv.kind != "woofer":
+            continue
+        geom, why = cone_choice(p, drv, pl, device=getattr(pl, "device", None) is not None)
+        out.append(("ok", f"{pl.label}: {why}.", "edit_sweep"))
+        if geom is not None:
+            out.append(("ok", f"{pl.label}: the {geom.shape.material} cone flexes from about "
+                              f"{geom.flex_onset():.0f} Hz (modelled: its edge moves less and lags above that).",
+                        "edit_driver"))
+        if geom is not None and not drv.cone:
+            est.append(pl.label)
+    if est:
+        out.append(("warn", f"Cone shape estimated from Sd for {', '.join(est)}: add the measured cone sizes in "
+                            "the driver library for results above about 1 kHz.", "edit_driver"))
     return out
 
 

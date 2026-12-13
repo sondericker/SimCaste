@@ -50,23 +50,48 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     sph.faces.name = "outer"
     air = sph - solid
     cores = []
-    for pl in placements:
-        base = occ.Pnt(*(pl.center - 0.5 * pl.thickness * pl.axis))
+    for i, pl in enumerate(placements):
         d = occ.Vec(*pl.axis)
-        core = occ.Cylinder(base, d, r=pl.radius, h=pl.thickness)
-        ring = occ.Cylinder(base, d, r=pl.seal_radius, h=pl.thickness) - core
+        if getattr(pl, "cone", None) is not None:
+            # real cone: a thin cone shell (air on both sides, as through an open basket) and a fixed motor, inside a
+            # frame flange that seals the hole around the surround; the flange's face is at the surround's clamping
+            # height (z_edge) and the roll stands above it into the hole
+            from .cone import occ_body
+            g = pl.cone
+            maxh = max(settings.h_min, settings.h_cone_factor * pl.radius)
+            core, motor = occ_body(g, pl.front_center, pl.axis, i, maxh, settings.h_min)
+            hr = max(pl.thickness, 1.5 * g.thickness)
+            base = occ.Pnt(*(pl.front_center + (g.z_edge - hr) * pl.axis))
+            ring = occ.Cylinder(base, d, r=pl.seal_radius, h=hr) - occ.Cylinder(base, d, r=g.r_sur, h=hr)
+            air = air - motor
+            if getattr(pl, "device", None) is not None:          # a phase plug in front of / through the cone
+                from .device import occ_solid
+                plug = occ_solid(pl.device, g, pl.front_center, pl.axis)
+                for f in plug.faces:
+                    f.maxh = max(settings.h_min, pl.device.base_radius / 4)
+                air = air - plug
+        else:
+            base = occ.Pnt(*(pl.center - 0.5 * pl.thickness * pl.axis))
+            core = occ.Cylinder(base, d, r=pl.radius, h=pl.thickness)
+            ring = occ.Cylinder(base, d, r=pl.seal_radius, h=pl.thickness) - core
         air = air - ring
         air = air - core
         cores.append(core)
+    shaped = {i for i, pl in enumerate(placements) if getattr(pl, "cone", None) is not None}
 
     # Tag faces
     for f in air.faces:
         if f.name == "outer":
             continue
+        nm = f.name or ""
+        if nm.startswith("cone_") and int(nm.rsplit("_", 1)[1]) in shaped:
+            continue                                   # named on the real-cone body (geometry/cone.py)
         f.name = "wall"
         c = f.center
         cc = np.array([c.x, c.y, c.z])
         for i, pl in enumerate(placements):
+            if i in shaped:
+                continue
             if abs(f.mass - np.pi * pl.radius**2) > 0.02 * np.pi * pl.radius**2:
                 continue
             if np.linalg.norm(cc - pl.front_center) < 1e-6 + 1e-3 * pl.radius:
@@ -79,7 +104,8 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     geo = occ.OCCGeometry(air)
     ngmesh = geo.GenerateMesh(maxh=settings.h_max, grading=settings.grading)
     mesh = from_netgen(ngmesh, domain.center, domain.radius,
-                       info={"route": "occ", "h_max": settings.h_max})
+                       info={"route": "occ", "h_max": settings.h_max},
+                       curved=bool(getattr(settings, "curved", False) or shaped))
     if settings.pml_thickness:
         mesh.info["pml"] = (domain.radius - settings.pml_thickness, settings.pml_thickness)
     _check_tags(mesh, placements)

@@ -35,6 +35,8 @@ class DriverPlacement:
     thickness: float = 0.01
     one_sided: bool = False
     behind: bool = False
+    device: Optional["object"] = None    # geometry.device.PhasePlug in front of the cone, None = none
+    cone: Optional["object"] = None   # geometry.cone.ConeGeometry: real curved cone (None = flat disc)
     # electrical drive
     voltage: float = 2.83
     polarity: int = 1
@@ -95,6 +97,11 @@ class MeshSettings:
     # outside air (fem/exterior.py): clearance of the air ball around the cabinet, and a PML shell beyond it
     domain_margin: float = 0.3
     pml_thickness: float = 0.0
+    # cone drivers as their real shape (geometry/cone.py: cap + cone + surround) or as a flat disc of area Sd:
+    # "auto" (project/pipeline.cone_choice: real where the shape changes the answer), "real" or "flat".
+    # A loading device (phase plug) always uses the real shape for its driver.
+    cone_model: str = "auto"
+    curved: bool = False         # second-order (curved) elements on the exact-geometry route; on with real cones
 
     @property
     def h_max(self) -> float:

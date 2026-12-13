@@ -82,6 +82,8 @@ class DriverInstance:
     cut_hole: bool = True
     hole_depth: float = 0.06
     mount: str = "wall"
+    # loading device in front of the driver (geometry/device.py record, mm), e.g. a phase plug; None = none
+    device: Optional[dict] = None
     drive: DriveSpec = field(default_factory=DriveSpec)
     id: str = field(default_factory=_new_id)
 
@@ -172,7 +174,7 @@ class Project:
             units=d.get("units", "in"),
             enclosure=_build(EnclosureSpec, d.get("enclosure", {})),
             drivers=[_driver_from(x) for x in d.get("drivers", [])],
-            mesh=_build(MeshSettings, d.get("mesh", {})),
+            mesh=_build(MeshSettings, _mesh_dict(d.get("mesh") or {})),
             sweep=_build(SweepSettings, d.get("sweep", {})),
             runs=[_build(RunRecord, x) for x in d.get("runs", [])],
             notes=d.get("notes", ""),
@@ -209,6 +211,16 @@ def _band(b) -> list:
         except (TypeError, ValueError):
             out.append(None)
     return out
+
+
+def _mesh_dict(m: dict) -> dict:
+    """Mesh settings saved before cone_model existed: real_cones on -> "real", else automatic."""
+    m = dict(m)
+    if "cone_model" not in m:
+        m["cone_model"] = "real" if m.get("real_cones") else "auto"
+    if m["cone_model"] not in ("auto", "real", "flat"):
+        m["cone_model"] = "auto"
+    return m
 
 
 def _legacy(d: dict) -> dict:

@@ -283,6 +283,7 @@ def lined_walls(project, mesh) -> np.ndarray:
     """Boolean mask over mesh.tris: inside walls of the cabinet that get the lining (not ports, not the outside)."""
     wall = mesh.tri_tag == mesh.tag_names.index("wall") if "wall" in mesh.tag_names else np.zeros(len(mesh.tris), bool)
     c = mesh.points[mesh.tris].mean(axis=1)
+    wall &= ~_driver_bodies(project, c)
     enc = project.enclosure
     if enc.kind == "wizard" and enc.params:
         p = enc.params
@@ -291,6 +292,26 @@ def lined_walls(project, mesh) -> np.ndarray:
             mask &= ~zone(c)
         return mask
     return wall & _enclosed(mesh, wall, c)
+
+
+def _driver_bodies(project, c) -> np.ndarray:
+    """Points on a real-shaped driver's own body (motor, cone shell): no lining or wall loss model there."""
+    out = np.zeros(len(c), bool)
+    try:
+        from ..project.pipeline import resolve_drivers
+        placements, _ = resolve_drivers(project)
+    except (KeyError, ValueError):
+        return out
+    for pl in placements:
+        g = getattr(pl, "cone", None)
+        if g is None:
+            continue
+        ax = np.asarray(pl.axis, float) / np.linalg.norm(pl.axis)
+        d = c - pl.front_center
+        t = d @ ax
+        rad = np.linalg.norm(d - t[:, None] * ax, axis=1)
+        out |= (t > g.z_back - 1e-3) & (t < 1e-3) & (rad < g.r_sur + 1e-3)
+    return out
 
 
 def _enclosed(mesh, wall, c):

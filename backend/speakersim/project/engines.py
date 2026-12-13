@@ -465,6 +465,15 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     return out
 
 
+def geometry_top(project) -> float:
+    """Highest frequency solved by an engine that sees the real driver geometry (the 3D solver, and the transient
+    solver when it runs); above it the analytic / 1D engines model drivers as pistons."""
+    from .pipeline import fem_top, no_fem
+    if settings(project)["preset"] == "fdtd":
+        return float(project.sweep.f_max)
+    return 0.0 if no_fem(project) else float(fem_top(project))
+
+
 def fem_only_top(project) -> float:
     """Below this frequency a hybrid run's answer is the 3D solver's alone (extend blends other engines in above)."""
     pl_ = plan(project)

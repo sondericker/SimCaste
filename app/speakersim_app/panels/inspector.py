@@ -413,6 +413,7 @@ class Inspector(QScrollArea):
         hole.setChecked(d.cut_hole)
         hole.toggled.connect(lambda v: self._set_driver(d, cut_hole=v))
         form.addRow(hole)
+        self._device_rows(d, form)
         try:
             drv = self._lib.get(d.driver_id)
             self._ro(form, "Fs · Qts · Vas", f"{drv.Fs:.1f} Hz · {drv.Qts:.3f} · {drv.Vas * 1e3:.1f} L")
@@ -428,6 +429,42 @@ class Inspector(QScrollArea):
         delete.clicked.connect(lambda: self.deleteDriver.emit(d.id))
         lay.addWidget(delete)
         lay.addStretch(1)
+
+    def _device_rows(self, d, form):
+        """Loading device in front of the driver (a phase plug): what is fitted, and the designer."""
+        try:
+            drv = self._lib.get(d.driver_id)
+        except KeyError:
+            return
+        if drv.kind != "woofer" or getattr(d, "mount", "wall") == "behind":
+            return
+        eb = QLabel("LOADING DEVICE"); eb.setObjectName("eyebrow"); form.addRow(eb)
+        dev = getattr(d, "device", None)
+        if dev:
+            from speakersim.geometry import device as devmod
+            try:
+                p = devmod.from_record(dev)
+                from .plug_text import describe
+                txt = describe(p, self.doc.project.units)
+            except ValueError:
+                txt = "Phase plug (unreadable: open the designer)"
+        else:
+            txt = "None"
+        self._ro(form, "Phase plug", txt)
+        b = QPushButton("Design a phase plug…" if not dev else "Edit the phase plug…")
+        b.setToolTip("Add, check and preview a plug in front of the cone")
+        b.clicked.connect(lambda: self._design_plug(d, drv))
+        form.addRow("", b)
+        from ..explain import tag
+        tag(eb, "device:phase_plug"); tag(b, "device:phase_plug")
+
+    def _design_plug(self, d, drv):
+        from ..devices.plug_dialog import PlugDialog
+        dlg = PlugDialog(drv, d, self.doc.project.units, self)
+        if dlg.exec():
+            self._set_driver(d, device=dlg.result_record())
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     # ------------------------------------------------------------------ driver placement: move + rotate
     NUDGE = {"in": [("1/16 in", 0.0015875), ("1/8 in", 0.003175), ("1/4 in", 0.00635), ("1 in", 0.0254)],

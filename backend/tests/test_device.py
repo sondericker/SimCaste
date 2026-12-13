@@ -1,0 +1,170 @@
+"""Loading devices (geometry/device.py): the phase plug's record, shape, fit checks, and its axisymmetric model."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from speakersim.geometry import cone, device
+
+SD = 0.0133
+
+
+def _open_centre():
+    return cone.resolve(replace(cone.estimate(SD), cap="none"), SD)
+
+
+def test_record_round_trip_and_profiles():
+    p = device.PhasePlug(mount="front", profile="ellipse", length=0.05, base_radius=0.02, gap=0.006)
+    q = device.from_record(p.to_record())
+    assert q == p
+    assert p.to_record()["length_mm"] == pytest.approx(50.0)
+    for prof in device.PROFILES:
+        r = replace(p, profile=prof).radius_at(np.linspace(0, 0.05, 11))
+        assert r[0] == pytest.approx(0.02) and r[-1] == pytest.approx(0.0, abs=1e-9)
+        assert np.all(np.diff(r) <= 1e-12)                       # tapers to the tip
+    with pytest.raises(ValueError):
+        device.from_record({"kind": "phase_plug", "mount": "sideways"})
+
+
+def test_fit_checks():
+    g_open = _open_centre()
+    g_cap = cone.resolve(cone.estimate(SD), SD)
+    pole = device.bullet_for(g_open, xmax=0.005)
+    assert pole.mount == "pole" and pole.fit(g_open, 0.005) == []
+    assert pole.fit(g_cap, 0.005)                                # a dust cap is in the way
+    fat = replace(pole, base_radius=g_open.r_hole * 1.05)
+    assert fat.fit(g_open, 0.005)                                # rubs the cone's inner edge
+    front = device.bullet_for(g_cap, xmax=0.005)
+    assert front.mount == "front" and front.fit(g_cap, 0.005) == []
+    assert replace(front, gap=0.004).fit(g_cap, 0.005)          # the cone would hit it at Xmax
+    # polygon: closed on the axis, above the cone for a front plug
+    pts = np.array(front.polygon(g_cap))
+    assert pts[:, 0].min() == pytest.approx(0.0) and pts[:, 1].min() >= g_cap.z_front(0.0) + front.gap - 1e-9
+
+
+def test_axisymmetric_plug_leaves_the_bass_alone():
+    """A pole plug changes nothing in the bass (< 0.1 dB at 300 Hz), changes the top end, and the mesh is
+    converged (< 0.2 dB)."""
+    pytest.importorskip("netgen.occ")
+    from speakersim.fem import axisym
+    g = _open_centre()
+    plug = device.bullet_for(g, xmax=0.005)
+    f = np.array([300.0, 800.0, 3000.0, 6000.0])
+    bare = axisym.sweep(axisym.cone_in_baffle(g, R=0.3), f)
+    wp = axisym.sweep(axisym.cone_in_baffle(g, R=0.3, plug=plug), f, check=True)
+    d = 20 * np.log10(np.abs(wp.H[:, 0, 0] / bare.H[:, 0, 0]))
+    assert abs(d[0]) < 0.1 and abs(d[1]) < 0.6               # (it fills part of the cone cavity: a little at 800 Hz)
+    assert np.max(np.abs(d[2:])) > 1.0
+    assert wp.convergence_db < 0.2
+
+
+def _sealed_with_plug():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_fdtd import _sealed_doc
+    from speakersim.project import pipeline as pp
+    doc = _sealed_doc(f_max=800.0)
+    p = doc.project
+    p.sweep.f_min = 100.0
+    pls, drv = pp.resolve_drivers(p)
+    xmax = drv[0].Xmax or 0.005
+    geo = cone.resolve(drv[0].cone_shape(), drv[0].Sd)
+    p.drivers[0].device = device.bullet_for(geo, xmax=xmax).to_record()
+    return doc
+
+
+def test_plug_in_a_project_turns_on_the_real_cone_and_reaches_the_fdtd_grid():
+    """A device on a driver instance: the placement gets a real cone (even with the flat-disc setting) and the plug; the
+    transient solver's grid has the plug as solid cubes on the axis in front of the cone."""
+    from speakersim.fdtd.grid import build_grid
+    from speakersim.project import pipeline as pp
+    doc = _sealed_with_plug()
+    doc.project.mesh.cone_model = "flat"           # a plug overrides even "flat"
+    pls, _ = pp.resolve_drivers(doc.project)
+    pl = pls[0]
+    assert pl.cone is not None and pl.device is not None
+    g = build_grid(doc, pls, 0.004)
+    assert any("phase plug as" in x for x in g.log)
+    front = pl.center + 0.5 * max(float(pl.thickness), 2 * g.h) * pl.axis
+    mid = front + (pl.device.base_z(pl.cone) + 0.3 * pl.device.length) * pl.axis
+    assert g.solid[tuple(np.floor((mid - g.origin) / g.h).astype(int))]
+
+
+@pytest.mark.slow
+def test_plug_in_a_3d_run_leaves_the_bass_alone():
+    """Full 3D run (OCC route, curved P2) of the sealed SB17 box with a front bullet plug: the mesh has the plug,
+    and the on-axis response below 400 Hz is the bare driver's within 0.25 dB."""
+    from speakersim.project import pipeline as pp
+    res = {}
+    for plug in (False, True):
+        doc = _sealed_with_plug()
+        doc.project.mesh.cone_model = "real"
+        if not plug:
+            doc.project.drivers[0].device = None
+        rec = pp.run(doc, "r")
+        out = pp.evaluate_run(doc, rec.id)
+        res[plug] = (np.asarray(out["freqs"]), np.abs(np.asarray(out["on_axis"])), rec.mesh_summary["nodes"])
+    f, s0, n0 = res[False]
+    _f, s1, n1 = res[True]
+    assert n1 > n0
+    lo = f < 400
+    # a constant ~0.1 dB: the axisymmetric solver puts ~0.04 dB of it on the air the plug adds to the cone's load
+    # (0.07 g on 13.9 g Mms); the rest is the different 3D mesh round the plug
+    assert np.max(np.abs(20 * np.log10(s1[lo] / s0[lo]))) < 0.25
+
+
+def test_stl_route_with_a_plug():
+    """STL models: the rebuilt surface takes the plug as one more solid of revolution and stays closed."""
+    pytest.importorskip("manifold3d")
+    trimesh = pytest.importorskip("trimesh")
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry import stl_repair as sr
+    from speakersim.geometry.scene import DriverPlacement
+    drv = DriverLibrary().get("generic-6.5-mid")
+    a = drv.piston_radius
+    W, H, D, t = 0.22, 0.30, 0.20, 0.019
+    outer = trimesh.creation.box((W + 2 * t, H + 2 * t, D + 2 * t))
+    outer.apply_translation([W / 2 + t, H / 2 + t, D / 2 + t])
+    inner = trimesh.creation.box((W, H, D))
+    inner.apply_translation([W / 2 + t, H / 2 + t, D / 2 + t])
+    inner.invert()
+    box = trimesh.util.concatenate([outer, inner])
+    c = np.array([W / 2 + t, H / 2 + t, D + 1.5 * t])
+    out = {}
+    for with_plug in (False, True):
+        pl = DriverPlacement("w", drv.id, c, [0, 0, 1], a, a + 0.015, t)
+        pl.cone = cone.resolve(drv.cone_shape(), drv.Sd, max_outer=a + 0.009, min_depth=t)
+        if with_plug:
+            pl.device = device.bullet_for(pl.cone, xmax=0.005)
+        m, _log = sr.rebuild(box, h=0.03, placements=[pl], holes=[(c, [0, 0, 1], pl.seal_radius - 0.005, 3 * t)])
+        assert m.is_watertight
+        out[with_plug] = m
+    # the plug's solid adds volume in front of the cone (the surface encloses solid material)
+    assert abs(out[True].volume) > abs(out[False].volume) + 0.5 * 1e-6
+
+
+def test_plug_dialog_edits_and_returns_record():
+    """The phase-plug designer: starts from a bullet that clears the cone, flags a plug that hits the cone, gives
+    back the record (or None after Remove), and its preview function returns bare vs plug far fields."""
+    import sys
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.plug_dialog import PlugDialog
+    drv = DriverLibrary().get("generic-6.5-mid")
+    inst = DriverInstance(label="W", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1])
+    dlg = PlugDialog(drv, inst, "mm")
+    assert dlg.fit.text().startswith("✓")
+    rec = dlg.result_record()
+    assert rec["kind"] == "phase_plug" and rec["mount"] == "front"
+    dlg.gap.setValue(0.0)                                      # touching the cap at rest: must warn
+    assert dlg.fit.text().startswith("⚠")
+    dlg._remove()
+    assert dlg.result_record() is None
+    dlg.done(0)
+    inst.device = rec                                          # reopening edits the stored plug
+    dlg2 = PlugDialog(drv, inst, "in")
+    assert abs(dlg2.plug.length - rec["length_mm"] / 1000) < 0.0001 and dlg2.remove_btn.isEnabled()
+    dlg2.done(0)

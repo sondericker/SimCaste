@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-08 |
+| **Last updated** | 2026-12-12 |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -63,6 +63,233 @@
 - Sign / notarise the Mac app (needs an Apple developer account).
 - GitHub Actions matrix build for Windows and macOS.
 - A coupled FEM-BEM on the cabinet surface (beyond the spherical exact boundary).
+
+## Milestone: loading devices (phase plugs, compression drivers, slot loading), approved 2026-12-12
+
+**Goal:** design phase plugs, compression drivers and front-loading devices in Design, inside the existing design/edit
+flow, and simulate them well enough that the results match real measurements (to within the uncertainty of the data
+we can get).
+
+**Why the current model can't do it.** A cone is a flat rigid disc in its hole (`scene.DriverPlacement`, `occ_builder`
+cylinder, FDTD cube faces). Problems for a plug:
+1. No cone cavity, and a plug sits inside it.
+2. The engines above the 3D range (1D model, baffled piston, BEM) don't see the plug.
+3. FDTD cubes are bigger than plug gaps.
+4. Cone breakup sits in the plug band.
+5. Surround motion isn't modelled.
+6. No voice-coil gap or pole-vent leak (Panzer, ICA 2019: first-order for compression drivers).
+7. FDTD has no narrow-gap losses.
+8. `Mmd` subtracts a flat piston's air load.
+9. Gap vs Xmax isn't checked.
+
+**Data for validation (the user cannot measure).**
+- **Tier A, exact benchmarks:**
+  - analytic piston and rigid cone;
+  - Stinson narrow slit;
+  - Smith chamber modes;
+  - lumped compression chamber;
+  - Berggren et al. 2024 CutFEM compression driver (geometry published);
+  - axisymmetric FEM vs 3D FEM.
+- **Tier B, published simulation vs measurement:**
+  - TKK/Aalto 2010 thesis (19 mm dome in a 33° conical waveguide, 40 mm faceplate, axisymmetric FEM vs measured
+    directivity, measured velocity profile): first external check;
+  - Panzer ICA 2019 compression driver (86 mm dome, 36 mm exit, SPL at 180 mm, impedance): resonance pattern;
+  - Christensen & Skov (JBL 2446J): lessons only;
+  - Cinanni (CIARE): plane-wave-tube curve + simulated horn = horn/driver response, a method we adopt;
+  - Macdonald & Hargreaves (Salford 2020, cone mid horn + plug): blocked for automated download; use if the user
+    supplies the PDF.
+- **Tier C, datasheets / test benches:**
+  - Dayton RS180P-8 (stock bullet plug), audioXpress Test Bench (8 x 15 in baffle, gated, 0/15/30/45°, two samples),
+    plus the Dayton datasheet and Parts Express FRD/ZMA;
+  - compression-driver datasheets (plane-wave tube or a named horn + impedance).
+  - Caveats: smoothing, near-field splices, undocumented baffles, ±1 dB unit spread. Matches are judged within that.
+  - No public measured same-driver plug-vs-dust-cap pair exists.
+
+**Meshing (big gains, all netgen/scikit-fem).** skfem 12 has tets up to P2, triangles up to P4; our P2 tets are
+straight-sided on faceted surfaces; one mesh per sweep today.
+1. **Narrow-region model:** gaps/slots below ~1 mm as an equivalent fluid with exact viscothermal complex density and
+   bulk modulus. Thin layers (compression chamber) as a 2D thin-film layer coupled to the 3D air.
+2. **Curved P2 geometry** (netgen curving carried into skfem).
+3. **A mesh per frequency group**, sized for the group's top frequency.
+4. **Error-driven adaptive refinement**, weighted by the output (dual-weighted residual using the reciprocal solve).
+5. **P3/P4 in the axisymmetric solver.**
+6. **Device-focused size rule:** min(λ/6, gap/4, curvature, 2 δ_v) near cone/plug/gaps, graded out. The rest of the
+   model stays coarse. Mesh settings "Device detail", preview highlight, preflight elements-across-gap.
+
+Later options:
+- condensing the device region (interactive 3D edits, exact source module);
+- mirror symmetry;
+- reduced models for sweeps and shape optimisation;
+- FDTD thin-slot sub-cells (optional).
+
+Skipped: prism layers (skfem can't mix element types; item 1 covers it).
+
+**Phases**
+- [ ] **P0a: curved rigid cone.**
+  - Driver shape fields: cone profile/depth, dust cap or stock plug, surround, voice-coil diameter, pole vent,
+    voice-coil gap. Each marked measured / datasheet / estimated.
+  - Motion: v_n = u (axis·n) on cone + cap; surround taper 1 → 0, normalised so the volume velocity is u·Sd;
+    F = ∫p (n·axis) dS, so `Za` and the T/S coupling keep their form.
+  - `Mmd` from the same curved cone's free-air load.
+  - Geometry: OCC revolve + manifold3d on the STL route; per-face sizes + refinement zone; curved P2.
+  - Gate: the flat-disc limit equals today's results; validation scripts within 2 %.
+  - Progress 2026-12-12:
+    - [x] `geometry/cone.py`: ConeShape (records in mm, source measured/datasheet/estimated, `estimate(Sd)`);
+      ConeGeometry (Sd-exact cone radius, linear surround taper, spline profile cap/cone/roll, cavity volume);
+      OCC solid of revolution with named faces.
+    - [x] `Driver.cone` + `cone_shape()`; library passes the record through.
+    - [x] `DriverPlacement.cone`; `MeshSettings.real_cones` (default off); `pipeline.real_cone` (cone drivers,
+      exact-geometry route only).
+    - [x] `occ_builder`: body + annular frame ring; faces named on the body.
+    - [x] `FEMModel`: weighted cone loads `_asm_cone_load` (taper · axis·ν). Weighted areas = Sd (350.0 cm² for a
+      10"; the flat disc's facets give 346).
+    - [x] UI: Simulation ▸ More options "Real cone shapes"; driver library "Cone shape" group; preflight notes
+      (estimated shapes, STL, transient); help topics mesh:real_cones and param:cone_shape.
+    - [x] `test_cone.py` (14 tests, incl. the air-load helper).
+    - [x] Thin cone shell (air on both sides, open basket) + fixed motor (pole under the cap, magnet behind).
+    - [x] `fem/airload.py`: extra free-air mass of the real shape over the flat disc (both sides, each in an
+      infinite baffle, 3D FEM at ka 0.06; flat disc 0.913 g vs 8/3 rho a^3 0.925 g). Stored per source as
+      `SweepResult.mass_correction`; `evaluate()` takes it off Mmd, so Fs stays at the datasheet value.
+    - [x] Curved vs flat comparison. 6.5" in a sealed box: on-axis +0.1 dB at 60 Hz up to +2.3 dB at 900 Hz (cone
+      cavity resonance ~1.8 kHz). 10" in the 15 L sealed example: fc 96.7 -> 100.2 Hz. The fitted box volume drops
+      1.60 L = cone cavity 1.05 L + motor 0.57 L (real driver displacement, physical); in-box air mass +1.57 g.
+      Validations unchanged (sealed 106.3/106.3 Hz, ported 37.7/37.7 Hz); quick suite 216 passed.
+    - [x] Viewport drawing of the real cone (revolved profile, surround in brand pink).
+    - [x] STL route: `cone.manifold_body` (manifold3d revolve of the same profile) replaces the flat disc in
+      `stl_repair.insert_drivers` (opening r_sur through the frame, frame ring, shell, motor; faces tagged by
+      `cone.classify_faces`); drivers mounted behind a panel keep the flat disc. The panel rebuild keeps the
+      revolved facets unsplit (`keep_facets`). Test: plain sealed-box STL, weighted cone area = Sd both sides.
+    - [x] FDTD staircase cone (`fdtd/grid.py`): opening, ring, shell (>= 1 cube) and motor as cubes; moving faces
+      = shell faces, front/back by the profile, weighted by the surround taper, scaled to Sd; air pockets the cubes
+      seal in (under the cap, gap < 1 cube) are filled. FDTD vs FEM with real cones (SB17 sealed, 150-500 Hz):
+      on-axis within 0.35 dB, cone load median 1.9 % at 4 mm cubes (7.6 % at 6 mm). Slow test added.
+    - [x] Curved P2: `from_netgen(curved=True)` runs netgen SecondOrder and keeps the moved edge midpoints;
+      `FEMModel` builds an isoparametric MeshTet2 (probes use the straight twin, same DOFs). On with real cones.
+      Ball volume error 9.4 % -> 0.12 %; baffled piston air mass vs 8/3 rho a^3: -1.3 % -> 0.03 %; dM 0.215 g
+      (6.5"). 10" sealed: fc 100.12 Hz (was 100.16, straight). Quick suite 219 passed; validations unchanged.
+    - [x] STL vs OCC, same sealed box, real cones (60-400 Hz, 10 mm repair cubes): on-axis within 0.36 dB, box
+      stiffness within 0.5 %, cone air mass +15 % on the STL route. Cause: the STL route seats every driver in a
+      frame disc max(t, 4 cubes) thick (40 mm here), so the cone's back works into a short tube; the flat STL
+      cone has the same plug. Finer repair cubes shrink it.
+    - [x] 2026-12-13: **automatic cone model** (`MeshSettings.cone_model` auto | real | flat; old files with
+      real_cones on load as "real", others as auto). `pipeline.cone_choice` -> (geometry or None, reason): real
+      when the 3D range (`engines.geometry_top`: FEM top, or the sweep top with the transient solver) reaches
+      ka = 0.6 (axisymmetric study: real vs flat differs by 0.5 dB from ka ~0.6 for every size, 1 dB at 0.86), or
+      the driver displaces >= 2 % of a wizard box's net air (`ConeGeometry.displaced_volume` = cavity + motor), or a
+      plug is fitted. Preflight lists the choice and reason per driver. Both shipped examples now pick the real
+      shape on volume (10" 11.3 % of 14.7 L; 12" 5.3 % of 59 L). Lining is no longer applied to a real driver's
+      own body (`damping._driver_bodies`).
+    - [x] 2026-12-13: **cone flex** (`geometry/cone.py`). Ring frequency f_R = c cos(alpha) / (2 pi r) (Kaizer,
+      via Ni/Elliott/Langley): reproduces Adams (Audio 1981) 1.8 kHz paper / ~5 kHz aluminium for a 16 cm 60 deg
+      cone. Cone split into hat-function rings; ring weight = 2nd-order Butterworth at its ring frequency; the
+      same weights drive the air and return the force (reciprocity) in `FEMModel.src_load`, `AxiModel`, and the
+      FDTD (one filtered drive per ring, per-ring force rows recombined per frequency). Moving mass seen by the
+      coil: Mmd (rigid + (1 - rigid) |mean ring weight|), FLEX_RIGID = 0.35 (assumption to calibrate), applied in
+      `evaluate()` up to `flex.top`. Materials: paper 1800, polypropylene 1400, aluminium 5400 m/s
+      (`ConeShape.material` / `wave_speed`). Checks: FEM vs FDTD with flex from 550 Hz agree within 0.4 dB while
+      flex moves the response 5 dB (slow test); axisymmetric 8NDL51 (estimated shape): flex fills the rigid
+      cone's -4..-17 dB holes at 2.5-5 kHz. Analysis SPL graph marks "Cone flex" at the onset; help mesh:cone_flex.
+    - Why (user's plugtest.ssim, 2026-12-12): rigid real cone + plug vs flat in the transient solver collapsed
+      above 2.4 kHz (-11 dB at 3 kHz, -23 dB at 6-8 kHz) and the phase climbed; the axisymmetric solver
+      reproduced the same holes, so it was the rigid-cone model, not the solver.
+    - Follow-up (not real-cone specific): at the same settings the STL route's air mesh is ~5x the OCC route's
+      (37k vs 7k DOFs for this box at 500 Hz; one solve 85 s vs 3 s), because the rebuilt surface is finer than
+      netgen's own CAD surface mesh. Worth a look: coarser rebuilt panels, or `h` from f_max instead of 0.04.
+- [ ] **P0b: axisymmetric FEM (`fem/axisym.py`).**
+  - Progress 2026-12-12:
+    - [x] r-z P2 on curved triangles (netgen 2D SecondOrder -> MeshTri2), every integral x 2 pi r; exact
+      Legendre DtN on the outer arc (free space: all orders; infinite baffle: even orders on the quarter disc),
+      solved as sparse + rank-L Woodbury (the local part is first-order absorbing, exact for n = 0).
+    - [x] Narrow regions: named faces get the Stinson slit model (complex rho, kappa for the gap width).
+    - [x] Wall boundary-layer losses (as the 3D solver), skipped beside narrow regions.
+    - [x] A mesh per octave band sized for its top (`AxiDesign.model`, `sweep`), moving surfaces >= 6 elements
+      across, R/8 cap; `sweep(check=True)` re-solves each band top on a 1.5x finer mesh (convergence, dB).
+    - [x] Tier A tests (`test_axisym.py`, 7, ~1.5 s): baffled piston Za + on-axis 1 m within 0.2 % at ka 0.1-7
+      (4 digits to ka 15, 0.02 % at ka 30 in a 20 kHz run); directivity 2 J1(x)/x; pulsating sphere in free
+      space (Za, |p| at 4 angles within 0.3 %); slit-model limits (Poiseuille, isothermal); closed annular slit
+      = lossy line within 1 %; wall losses = slit model in a 3 mm gap at the quarter-wave resonance within 3 %;
+      band sweep within 0.5 % of exact, convergence < 0.2 dB.
+    - [x] Real cones in r-z: `profile_in_baffle`, `cone_in_baffle(geom, plug=...)` (the designer's bare-driver
+      reference). Cross-check: front air mass of a real 6.5" / 10" cone, 2D vs 3D within 0.33 %.
+      `fem/airload.py` now uses the 2D solve (0.14 s instead of ~12 s; flat piston -0.13 % = the true ka 0.06
+      value; 2D-vs-3D test kept). A rigid real 6.5" cone vs a flat piston in a baffle: +2.8 dB on axis at
+      1.4 kHz (cavity), then deep on-axis dips (-6 dB 3.7 kHz, -18 dB 7.2 kHz): what plugs are for.
+    - [ ] Leak paths (voice-coil gap, pole vent, suspension chamber, basket); adaptive refinement in 2D;
+      TKK waveguide gate (needs the published curve); hooking it into a run (P0c).
+  - Curved-mesh robustness (found with a plug run): `_curved` straightens the edges of any tet whose Jacobian
+    drops below 10 % of the straight one; skfem's inverse isoparametric map is replaced (`_robust_invF`: affine
+    start, per-point stop at 1e-10) because 0.1 mm elements at the frame ring never met skfem's summed 1e-12
+    although the residual was 1e-16 m.
+  - Note: one full quick-suite run ended with a segfault at interpreter exit after all tests passed (232); three
+    reruns exited cleanly. Native teardown (netgen / VTK / CuPy); keep an eye on it.
+  - r–z netgen mesh, P2–P4, Legendre DtN / PML, wall losses, narrow-region model, leak paths (voice-coil gap, pole
+    vent, suspension chamber, basket).
+  - Same `Za/D/H/G` outputs.
+  - A mesh per frequency group; adaptive refinement in 2D.
+  - Gates: Tier A; TKK waveguide within 1 dB below breakup; refining again changes the response < 0.2 dB.
+- [ ] **P0c: engine rule + source module.**
+  - Any band containing a device is solved by an engine that sees it: axisymmetric, source module (p_s, Z_s at the
+    exit, valid to ka = 3.83), or 3D with device refinement.
+  - FDTD only if the gap is at least 4 cubes; gap losses as a per-cell loss.
+  - Datasheet compression drivers: p_s, Z_s from the plane-wave-tube SPL + impedance (Cinanni).
+  - Gates: source module within 0.5 dB of a full solve; Berggren reproduced.
+- [ ] **P0d: measurement setup + calibration.**
+  - Setup object: baffle/enclosure, mic distance and angles, gate, smoothing, near-field splice, voltage,
+    temperature. Presets: audioXpress bench, IEC baffle, 2π.
+  - Reference curves (FRD/ZMA, digitised datasheet graphs via `tools/digitize_curve.py`) for overlay and
+    calibration only, no capture.
+  - Breakup velocity-profile fit (2–3 parameters) to the bare driver's datasheet curve; labels: physics only /
+    calibrated to datasheet / to your measurement. Delta view (with device minus bare).
+  - Gate: RS180P-8 on the bench setup below about 2 kHz within the two-sample spread + 1 dB; impedance peak 3 %.
+- [ ] **P1: phase plug designer (symmetric).**
+  - Progress 2026-12-12 (engine side, no UI yet):
+    - [x] `geometry/device.py`: PhasePlug (record in mm; mounts "pole" through an open centre / "front" in front
+      of the cap; profiles ogive / ellipse / cone), `fit()` (inner-edge clearance at +-Xmax, gap > Xmax + 0.5 mm),
+      `bullet_for(geom)` starting plug, `occ_solid`.
+    - [x] `DriverInstance.device` (saved in .ssim); a device turns on the real cone for that driver; OCC route
+      subtracts the plug, STL route adds it as a manifold3d revolve, FDTD makes it cubes; preflight runs `fit()`.
+    - [x] Tests (`test_device.py`): record/profiles, fit checks, axisymmetric bass unchanged (< 0.1 dB at 300 Hz)
+      with a converged mesh, project -> FDTD grid has the plug, STL rebuild stays closed, slow 3D run (bass within
+      0.25 dB; ~0.1 dB constant, half of it the plug's added air mass per the 2D solver, half mesh).
+  - Progress 2026-12-12 (UI, first version):
+    - [x] Inspector "LOADING DEVICE" section on woofers in the wall: what is fitted + "Design / Edit the phase
+      plug…" (`panels/inspector.py::_device_rows`, summary text in `panels/plug_text.py`).
+    - [x] `devices/plug_dialog.py`: mount, shape, length, base diameter, gap in the user's units; section over the
+      real cone (cone at ±Xmax dotted, motor outline); `fit()` warnings live; "Start from a bullet"; Remove;
+      axisymmetric A/B preview (bare vs plug, 0° and 45°, 200 Hz–16 kHz at 1/8 octave, per unit cone acceleration,
+      ~30 s for a 6.5" in a worker thread).
+    - [x] The plug drawn in the 3D view (revolved outline on the real cone).
+    - [x] Help: `device:phase_plug` page (+ the missing title of `mesh:real_cones`), tagged on the controls.
+    - [x] Test: `test_plug_dialog_edits_and_returns_record`.
+    - [ ] Still to do here: path-length / area / compression read-outs; preview under the measurement setup and
+      over a reference curve; a faster preview (cache the bare driver per cone; reuse meshes between bands).
+  - 2D section with path-length, area-along-path, compression ratio, chamber volume / low-pass, mode nodes, gap vs
+    Xmax collision warning. Axisymmetric A/B preview against the bare driver, under the measurement setup and over
+    any reference curve.
+  - Templates: bullet, Centauri-style Types 1–3, multi-ring, radial segment (periodic sector), symmetric cone-loaded
+    mid horn. Auto equal-path / area profile / optimise.
+  - Horn wizard: conical, exponential, tractrix, OS, rectangular constant-directivity.
+  - Simulate page limited to engines that see the device.
+  - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
+    part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own
+    object attached to the placement (editable, removable), for wizard, STEP and STL enclosures alike.
+  - Then 3D adaptive refinement and mirror symmetry.
+- [ ] **P2: compression driver designer.**
+  - Dome or ring, rear chamber + foam, d and κ, Smith / equal-path slots, voice-coil gap + suspension chamber, dome
+    bending profile.
+  - Library entry "designed (simulated)" with p_s, Z_s.
+  - Gates: Berggren; Panzer pattern.
+- [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
+  mount), slant-plate and perforated lenses; plans PDF (sections, disc-stack cut list, 1:1 lathe template) + STL/STEP
+  export; condensing the device region; reduced models; examples.
+- [ ] **Help (every phase):** ELI5 + deep pages for:
+  - path difference, what plugs can't fix, compression ratio, chamber low-pass, chamber modes and Smith;
+  - annular vs radial slots, plug families, cone-loaded mid horns, slot loading / lenses, drawbacks;
+  - "How accurate is this?" and "Reading a datasheet curve";
+  - tutorials + example projects (the RS180P-8 calibration case ships).
+
+Out of scope, stated in the app: breakup physics (calibrated, not predicted), air nonlinearity (estimate only),
+cone-plug contact (checked, not simulated).
 
 ## Plan by phase (original plan, all phases done)
 **Engine (done before the GUI work started)**
@@ -170,6 +397,13 @@
 - 2026-12-08: **Visible tick boxes; Analysis opens on one graph** (user: ticking runs and hiding traces were hidden features; "Analysis should default to a single window"). `theme._CalmStyle.drawPrimitive` draws every check box (widgets and list items) with `theme.draw_check_box`: an outlined box, accent-filled with a white tick when on (Fusion's box was the panel colour, invisible unticked). Graph legends use `plotkit.CheckLegend`/`CheckSample` (`plotkit.add_legend`): a tick box per trace, faint line + dimmed name when hidden, the name is clickable too. The workspace starts in layout 1 with SPL (`START_GRAPH`); 1x2/2x2 bring the Overview graphs; layout buttons follow presets.
 - 2026-12-08: **Levels instead of Drive & crossover in Analysis; version 0.3.2** (user agreed: a design feature lived in two places). `analysis/drive_panel.py` keeps only what-if drive changes: each driver plays or not, voltage / level / delay / polarity for drivers outside a channel, and per crossover channel the amplifier voltage, level (active only), delay and polarity. Channel membership, wiring and every filter are edited only in Design ▸ Filters & crossover; Analysis shows them read-only with an "Edit in Design ▸" button (old projects' per-driver filters still apply and are shown as such). Tagline "Loudspeaker Design · Simulation · Analysis" (splash, welcome, about), the suite description in the installer, pyproject and README, and the remaining "Simulate" labels in help and the tour. Also in 0.3.2: the pressure-field animation follows the cones (the cycle is referenced to the cone that moves most, so changing frequency no longer moves the cones).
 - 2026-12-08: **Measurement removed** (user: "remove the measurement portion of the application and just have it be a Design and Simulation application ... there are other programs that do that well already. Let's tighten our focus."). Deleted: the Measure workspace (`app/.../measure/`: MLS / sweep capture dialog, audio-interface settings, mic calibration, combine dialog), the engine package `backend/speakersim/measure/` (MLS, log sweep, capture, analysis, combine, WAV/FRD I/O), the measurement graphs (`analysis/mgraphs.py`), every measurement help page (`eli5/measure.py`: guide:mls, meas:*, cap:*, graph:m_*; the MLS concept figure), `test_measure.py`, the Measure button, menu and Ctrl+4, Help ▸ How MLS works, Settings ▸ Audio interface, `--mode measure` and `--audio-check`, and sounddevice / PortAudio (requirements, PyInstaller spec, third-party licences, the macOS microphone permission). The glossary keeps its terms (user). Tagline now "Loudspeaker Design · Simulation" (theme, installer, pyproject, README, tour). Old projects: `measurements` / `measure_settings` are kept as they were in the new `Project.legacy` dict and the `measurements/` folder is zipped back unchanged, so opening and saving never throws measurement data away (`test_old_measurements_survive_open_and_save`).
+- 2026-12-12: **Loading devices milestone approved** (see the milestone section). The user wants phase plugs,
+  compression drivers and slot loading in Design, inside the existing design/edit flow, with simulations that match
+  real measurements. The user cannot measure or build, so validation uses published benchmarks and datasheets
+  (Tiers A–C). Reference curves (FRD/ZMA, digitised datasheet graphs) may be imported for overlay and calibration
+  only; capture stays removed. The order is engine first (P0a → P0d) so the first designer the user sees already
+  simulates correctly. The user asked for mesh density around the cone and plug only, and for more sophisticated
+  meshing: device-focused sizing, narrow-region model, curved P2, a mesh per frequency group, adaptive refinement.
 
 ---
 

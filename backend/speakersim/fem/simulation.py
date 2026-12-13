@@ -111,6 +111,12 @@ class SweepResult:
     # probes (see fem/probes.py): G[f, row, src] per unit excitation; layout per probe
     probes: list = field(default_factory=list)  # [ProbeSpec dict + {"rows": [start, stop], "kind_rows": ...}]
     G: np.ndarray = None  # (nf, nrows, nsrc)
+    # real cones (geometry/cone.py): extra air mass of the real shape over the flat disc the driver's Mmd assumes,
+    # per source in kg (fem/airload.py); evaluate() takes it off Mmd so Fs stays where the datasheet puts it
+    mass_correction: list = None
+    # cone flex per source (geometry/cone.ConeGeometry.flex_record + "top": the highest frequency whose solver
+    # modelled the flex), or None; evaluate() lowers the moving mass the coil carries accordingly
+    flex: list = None
 
     def save(self, folder):
         folder = Path(folder)
@@ -123,7 +129,8 @@ class SweepResult:
                             obs_planes=np.array(self.obs.planes, float).reshape(-1, 2))
         (folder / "sweep.json").write_text(json.dumps({
             "source_labels": self.source_labels, "source_kinds": self.source_kinds,
-            "timings": self.timings, "mesh": self.mesh_summary, "probes": self.probes}, indent=2))
+            "timings": self.timings, "mesh": self.mesh_summary, "probes": self.probes,
+            "mass_correction": self.mass_correction, "flex": self.flex}, indent=2))
 
     @staticmethod
     def load(folder):
@@ -136,7 +143,7 @@ class SweepResult:
         G = z["G"] if "G" in z else None
         return SweepResult(z["freqs"], meta["source_labels"], meta["source_kinds"], z["Za"], z["D"], z["H"], obs,
                            z["snap_freqs"], z["snap_fields"], meta["timings"], meta["mesh"],
-                           meta.get("probes", []), G)
+                           meta.get("probes", []), G, meta.get("mass_correction"), meta.get("flex"))
 
 
 def default_workers() -> int:
@@ -212,7 +219,7 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             snaps[np.searchsorted(snap_freqs, f)] = P[vdofs]
         if f in freq_set:
             i = np.searchsorted(freqs, f)
-            F = model.piston_forces(P)
+            F = model.piston_forces(P, f)
             Za[i] = F[np.ix_(widx, widx)]
             D[i] = F[np.ix_(widx, cidx)]
             t1 = time.time()

@@ -18,6 +18,10 @@ class AcousticMesh:
     tet_region: np.ndarray = None  # (M,) int: 0 air, i>0 -> foam_materials[i-1]
     foam_materials: list = field(default_factory=list)
     info: dict = field(default_factory=dict)
+    # curved (second-order) geometry: edges whose midpoint lies off the straight line (on a curved CAD face), as
+    # vertex pairs (E, 2) and the true midpoint positions (E, 3); None = straight-sided elements
+    edge_nodes: np.ndarray = None
+    edge_points: np.ndarray = None
 
     def __post_init__(self):
         if self.tet_region is None:
@@ -55,11 +59,16 @@ class AcousticMesh:
                             domain_radius=self.domain_radius, tet_region=self.tet_region)
 
 
-def from_netgen(ngmesh, domain_center, domain_radius, info=None) -> AcousticMesh:
+def from_netgen(ngmesh, domain_center, domain_radius, info=None, curved: bool = False) -> AcousticMesh:
+    """curved: also take netgen's second-order nodes (edge midpoints moved onto the CAD faces), for isoparametric
+    P2 elements (fem/solver.py). Only meaningful for meshes with geometry (the OCC route)."""
     # copy: Coordinates() is a view into netgen memory freed with the mesh object
     pts = np.array(ngmesh.Coordinates(), dtype=float, copy=True)
     e3 = ngmesh.Elements3D().NumPy()
     tets = e3["nodes"][:, :4].astype(np.int64) - 1
+    edge_nodes = edge_points = None
+    if curved:
+        edge_nodes, edge_points = _curved_edges(ngmesh, pts, tets)
     e2 = ngmesh.Elements2D().NumPy()
     tris = e2["nodes"][:, :3].astype(np.int64) - 1
     fd_index = e2["index"].astype(int)
@@ -75,8 +84,46 @@ def from_netgen(ngmesh, domain_center, domain_radius, info=None) -> AcousticMesh
     # Drop interior faces between air sub-solids (both sides air): netgen reports
     # them as surface elements too. They carry no BC; keep only true boundary.
     tris, tag = _boundary_only(tets, tris, tag)
-    return AcousticMesh(pts, tets, tris, tag, names, np.asarray(domain_center, float), float(domain_radius),
-                        info=info or {})
+    out = AcousticMesh(pts, tets, tris, tag, names, np.asarray(domain_center, float), float(domain_radius),
+                       info=info or {}, edge_nodes=edge_nodes, edge_points=edge_points)
+    if edge_nodes is not None:
+        out.info["curved_edges"] = int(len(edge_nodes))
+    return out
+
+
+_TET_EDGES = np.array([(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)])
+
+
+def _curved_edges(ngmesh, pts, tets):
+    """Run netgen's SecondOrder (midpoints projected onto the geometry) and return the edges that moved: (vertex
+    pairs (E, 2), midpoints (E, 3)). The vertices keep their numbers. Each tet's mid-nodes are matched to its edges
+    by position (independent of netgen's node order)."""
+    nv = len(pts)
+    try:
+        ngmesh.SecondOrder()
+    except Exception:  # noqa: BLE001 - no geometry: stay straight-sided
+        return None, None
+    P = np.array(ngmesh.Coordinates(), dtype=float, copy=True)
+    T = ngmesh.Elements3D().NumPy()["nodes"].astype(np.int64) - 1
+    if T.shape[1] < 10 or (T[:, 4:10] < 0).any() or not np.allclose(P[:nv], pts):
+        return None, None
+    V = T[:, :4]
+    if not (V == tets).all():
+        return None, None
+    a, b = V[:, _TET_EDGES[:, 0]], V[:, _TET_EDGES[:, 1]]            # (M, 6) edge ends
+    straight = 0.5 * (P[a] + P[b])                                     # (M, 6, 3)
+    mids = P[T[:, 4:10]]                                               # (M, 6, 3) in netgen's order
+    d = np.linalg.norm(mids[:, :, None, :] - straight[:, None, :, :], axis=-1)   # (M, mid, edge)
+    which = d.argmin(axis=2)
+    rows = np.arange(len(T))[:, None]
+    ea, eb = a[rows, which], b[rows, which]
+    q = mids
+    moved = np.linalg.norm(q - straight[rows, which], axis=-1) > 1e-9 * max(1.0, float(np.ptp(pts, axis=0).max()))
+    if not moved.any():
+        return np.zeros((0, 2), np.int64), np.zeros((0, 3))
+    e = np.sort(np.stack([ea[moved], eb[moved]], 1), axis=1)
+    e, idx = np.unique(e, axis=0, return_index=True)
+    return e, q[moved][idx]
 
 
 def _boundary_only(tets, tris, tag):

@@ -28,8 +28,9 @@ from __future__ import annotations
 from collections import defaultdict
 
 import numpy as np
+from . import cone as cone_mod
 
-REPAIR_VERSION = 2         # bump when the rebuild changes its output (keys the mesh cache)
+REPAIR_VERSION = 3         # bump when the rebuild changes its output (keys the mesh cache)
 SLIVER_ASPECT = 100.0      # longest edge / height above which a triangle counts as a sliver
 
 
@@ -505,12 +506,14 @@ def _straight_vertices(m, lab, V):
     return keep
 
 
-def remesh_panels(m, h, cls=None, log=None):
+def remesh_panels(m, h, cls=None, log=None, keep_facets=None):
     """Re-triangulate every flat panel with well-shaped triangles of size about h (see the module docstring).
 
     Every edge on a panel boundary is divided into the same points for the panels on both sides, and those points
     are kept exactly, so the panels fit together without gaps. Straight runs of short edges between the same two
-    panels are treated as one edge. The result carries metadata["cls"] (each triangle's class)."""
+    panels are treated as one edge. The result carries metadata["cls"] (each triangle's class).
+    keep_facets: mask of faces on curved surfaces made of facets (real cones): their one- or two-triangle panels
+    are not split up."""
     import trimesh
     log = log if log is not None else []
     cls = np.zeros(len(m.faces), int) if cls is None else np.asarray(cls)
@@ -528,6 +531,8 @@ def remesh_panels(m, h, cls=None, log=None):
         ids = np.unique(m.faces[g])
         width = area[gi] / max(np.linalg.norm(np.ptp(V[ids], axis=0)), 1e-12)
         narrow[gi] = float(np.clip(2.0 * width, 2e-3, 0.7 * h))
+        if keep_facets is not None and len(g) <= 2 and keep_facets[g].all():   # a facet of a real cone / motor
+            narrow[gi] = 0.7 * h
     for _attempt in range(4):
         spacing = defaultdict(lambda: 0.7 * h)
         loops_of = {}
@@ -957,6 +962,13 @@ def _side_fit(solid, origin, pitch, pl, side, reach):
     return {"ok": True, "lay": lay, "depth": depth, "frac": frac, "msg": msg}
 
 
+def real_cone_of(pl):
+    """The placement's curved cone (geometry/cone.py) when the STL route should build it: in-the-wall drivers only
+    (a driver behind a panel keeps the flat disc)."""
+    g = getattr(pl, "cone", None)
+    return None if g is None or getattr(pl, "behind", False) else g
+
+
 def _cyl_manifold(center, axis, radius, s0, s1, n):
     import manifold3d as mf
     u, v, a = _frame(axis)
@@ -992,10 +1004,34 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
         raise RepairError(f"The rebuilt surface could not be prepared for the drivers ({body.status().name}).")
     reach = max(4 * pitch, 0.04)
     dl = 0.3 * pitch
-    pockets, cones = [], []
+    pockets, cones, bodies = [], [], []
     for i, pl in enumerate(placements):
         lay = _layout(pl, pitch)
         body = body + _cyl_manifold(pl.center, pl.axis, pl.seal_radius, *lay["frame"], _segments(pl.seal_radius, h))
+        g = real_cone_of(pl)
+        if g is not None:
+            span = []
+            for side in (1, -1):
+                fit = _side_fit(solid, origin, pitch, pl, side, reach)
+                if not fit["ok"]:
+                    raise RepairError(f"Driver '{pl.label}': {fit['msg']}")
+                span.append(fit["depth"])
+                cones.append((i, side, fit["depth"], fit))
+            # the opening through the frame (radius r_sur, through any wall in front up to air, and past the frame's
+            # back into the box), then the frame ring the surround is glued to, the cone shell and the motor
+            step = float(np.clip(0.25 * pl.radius, 0.006, 0.02))   # cone facets, as the OCC route sizes the cone faces
+            nc = _segments(g.r_sur, min(h, step))
+            front = np.asarray(pl.center, float) + lay["front"] * _unit(pl.axis)
+            pockets.append(_cyl_manifold(pl.center, pl.axis, g.r_sur / np.cos(np.pi / nc),
+                                         lay["back"] - dl - span[1], lay["front"] + dl + span[0], nc))
+            hr = max(pl.thickness, 1.5 * g.thickness, 2 * pitch)
+            ring = (_cyl_manifold(front, pl.axis, pl.seal_radius, g.z_edge - hr, g.z_edge, _segments(pl.seal_radius, h))
+                    - _cyl_manifold(front, pl.axis, g.r_sur, g.z_edge - hr - 1e-3, g.z_edge + 1e-3, nc))
+            shell, motor = cone_mod.manifold_body(g, front, pl.axis, nc, min(h / 2, step), rim_overlap=0.5 * pitch)
+            bodies += [ring, shell, motor]
+            if getattr(pl, "device", None) is not None:          # a phase plug: one more solid of revolution
+                bodies.append(cone_mod.manifold_revolve(pl.device.polygon(g), front, pl.axis, nc))
+            continue
         nc = _segments(pl.radius, h)
         rc = _equal_area(pl.radius, nc)
         for side in (1, -1):
@@ -1015,6 +1051,8 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
             cones.append((i, side, depth, fit))
     for p in pockets:
         body = body - p
+    for b in bodies:
+        body = body + b
     if body.status() != mf.Error.NoError or body.is_empty():
         raise RepairError("Putting the drivers into the rebuilt surface failed. Try a different repair resolution.")
     mm = body.to_mesh64()
@@ -1029,6 +1067,14 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
     for i, side, depth, fit in cones:
         pl = placements[i]
         a = _unit(pl.axis)
+        g = real_cone_of(pl)
+        if g is not None:
+            front = np.asarray(pl.center, float) + fit["lay"]["front"] * a
+            hit = cone_mod.classify_faces(g, front, a, cen, nrm) == side
+            cls[hit] = (1 if side > 0 else 2) + 2 * i
+            log.append(f"driver '{pl.label}': real cone shape ({'front' if side > 0 else 'back'}, "
+                       f"{int(hit.sum())} triangles)")
+            continue
         s_face = fit["lay"]["front"] if side > 0 else fit["lay"]["back"]
         d = cen - pl.center
         sa = d @ a
@@ -1044,6 +1090,26 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
             msg += f" ({fit['frac'] * 100:.0f}% of the cone area sees open air beyond it, e.g. through slots)"
         log.append(msg)
     return V2, F2, cls
+
+
+def _driver_body_faces(V, F, placements, pitch):
+    """Faces of the real cones' revolved bodies (shell, motor, the opening through the frame): faceted curved
+    surfaces, kept as they are by the panel rebuild."""
+    out = np.zeros(len(F), bool)
+    cen = np.asarray(V)[np.asarray(F)].mean(axis=1)
+    for pl in placements:
+        g = real_cone_of(pl)
+        if g is None:
+            continue
+        a = _unit(pl.axis)
+        d = cen - pl.center
+        s = d @ a
+        r = np.linalg.norm(d - s[:, None] * a, axis=1)
+        top = plug_thickness(pl, pitch) / 2 + max(4 * pitch, 0.04) + pitch
+        if getattr(pl, "device", None) is not None:
+            top = max(top, plug_thickness(pl, pitch) / 2 + max(q[1] for q in pl.device.polygon(g)) + pitch)
+        out |= (r <= g.r_sur * 1.05 + 1e-3) & (s <= top) & (s >= plug_thickness(pl, pitch) / 2 + g.z_back - 1e-3)
+    return out
 
 
 def _cone_shell_check(out, placements, log):
@@ -1142,9 +1208,10 @@ def rebuild(m, h=0.03, pitch=None, placements=(), holes=(), max_wall=0.03, progr
     if placements:
         step("putting the drivers in")
         V, F, tags = insert_drivers(V, F, placements, model_solid, origin, pitch, h, log)
+        facets = _driver_body_faces(V, F, placements, pitch)
     surf = trimesh.Trimesh(V, F, process=False)
     step("rebuilding the panels")
-    out = remesh_panels(surf, h, tags, log)
+    out = remesh_panels(surf, h, tags, log, keep_facets=facets if placements else None)
     if not out.is_watertight:
         raise RepairError("The rebuilt surface isn't closed (an internal check failed). Try a different repair "
                           "resolution.")

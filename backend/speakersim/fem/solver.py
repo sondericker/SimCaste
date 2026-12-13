@@ -65,8 +65,12 @@ class FEMModel:
         self.order = order
         t0 = time.time()
         self.m = MeshTet(mesh.points.T.copy(), mesh.tets.T.copy())
+        self.m_straight = self.m          # point location / probes (same DOF numbering as the curved mesh)
+        if order == 2 and getattr(mesh, "edge_points", None) is not None and len(mesh.edge_points):
+            self.m = _curved(self.m, mesh)
         self.elem = ElementTetP2() if order == 2 else ElementTetP1()
         self.basis = Basis(self.m, self.elem)
+        self.probe_basis = self.basis if self.m is self.m_straight else Basis(self.m_straight, self.elem)
         self.ndofs = self.basis.N
         self._facet_index = self._build_facet_lookup()
 
@@ -119,18 +123,29 @@ class FEMModel:
         self.B_outer = _asm_mass(self.fb_outer)
         self.load = {}
         self.B_throat = {}
+        self.flex, self.ring_load = {}, {}      # cone flex: per source, its ConeGeometry and one load per ring
         for s in sources:
             i = s.index
             fbf = FacetBasis(self.m, self.elem, facets=self._facets_for(f"cone_front_{i}"))
-            self.load[f"front_{i}"] = _asm_load(fbf)
+            g = getattr(s.placement, "cone", None)
+            self.load[f"front_{i}"] = _asm_load(fbf) if g is None else _asm_cone_load(fbf, s.placement, +1)
+            flex = g is not None and hasattr(g, "ring_nodes") and not s.is_cd
+            if flex:
+                self.flex[i] = g
+                self.ring_load[f"front_{i}"] = _asm_ring_loads(fbf, s.placement, +1)
             if s.is_cd:
                 self.B_throat[i] = _asm_mass(fbf)
             elif getattr(s.placement, "one_sided", False):   # sealed-back velocity source (dome tweeter)
                 self.load[f"back_{i}"] = np.zeros_like(self.load[f"front_{i}"])
+                if flex:
+                    self.ring_load[f"back_{i}"] = np.zeros_like(self.ring_load[f"front_{i}"])
             else:
                 fbb = FacetBasis(self.m, self.elem, facets=self._facets_for(f"cone_back_{i}"))
-                self.load[f"back_{i}"] = _asm_load(fbb)
-        # exact piston areas from the mesh (used to report Sd mismatch)
+                self.load[f"back_{i}"] = _asm_load(fbb) if g is None else _asm_cone_load(fbb, s.placement, -1)
+                if flex:
+                    self.ring_load[f"back_{i}"] = _asm_ring_loads(fbb, s.placement, -1)
+        # exact piston areas from the mesh (used to report Sd mismatch); for a real cone the projected, taper-weighted
+        # area, which must equal Sd (a cone partly hidden behind a wall shows here)
         self.areas = {k: float(v.sum()) for k, v in self.load.items()}
 
         # exact boundary: low-rank spherical-harmonic update of the sparse matrix
@@ -268,6 +283,15 @@ class FEMModel:
     CPU_FALLBACK_MAX = 300_000   # unknowns: above this a failed GPU run is not retried on the CPU
     CPU_PARALLEL_MAX = 150_000   # unknowns: above this CPU factorisations take turns
 
+    def src_load(self, s, f: float):
+        """Front minus back load of woofer s at f: with a flexing real cone, the rings weighted by their motion per
+        unit voice-coil velocity (geometry/cone.ConeGeometry.ring_weights), else the rigid load."""
+        i = s.index
+        if i in self.flex:
+            wk = self.flex[i].ring_weights(f)
+            return self.ring_load[f"front_{i}"] @ wk - self.ring_load[f"back_{i}"] @ wk
+        return self.load[f"front_{i}"] - self.load[f"back_{i}"]
+
     def rhs(self, f: float):
         w = 2 * np.pi * f
         k = w / C0
@@ -277,7 +301,7 @@ class FEMModel:
             if s.is_cd:
                 rhs[:, j] = (1j * k / RHO0) * self.load[f"front_{i}"]
             else:
-                rhs[:, j] = 1j * w * (self.load[f"front_{i}"] - self.load[f"back_{i}"])
+                rhs[:, j] = 1j * w * self.src_load(s, f)
         return rhs
 
     def solve_unit_fields_precond(self, f: float, lu, rtol: float = 1e-10, maxiter: int = 80):
@@ -312,16 +336,8 @@ class FEMModel:
     def solve_unit_fields(self, f: float):
         """Return (P, lu_time): P[:, j] is the field for unit excitation of source j
         (unit piston velocity for woofers, unit p_s for compression drivers)."""
-        w = 2 * np.pi * f
-        k = w / C0
         A = self.system(f)
-        rhs = np.zeros((self.ndofs, len(self.sources)), dtype=complex)
-        for j, s in enumerate(self.sources):
-            i = s.index
-            if s.is_cd:
-                rhs[:, j] = (1j * k / RHO0) * self.load[f"front_{i}"]
-            else:
-                rhs[:, j] = 1j * w * (self.load[f"front_{i}"] - self.load[f"back_{i}"])
+        rhs = self.rhs(f)
         t0 = time.time()
         if self.backend == "gpu" or getattr(self, "U_dtn", None) is not None:
             lu = self.factor(f)
@@ -333,14 +349,18 @@ class FEMModel:
         P = solve_complex(A, rhs)
         return P, time.time() - t0
 
-    def piston_forces(self, P):
-        """F[i, j] = <P_j>_front_i - <P_j>_back_i for woofer i (rows: all sources, CD rows = 0)."""
+    def piston_forces(self, P, f: float = None):
+        """F[i, j] = <P_j>_front_i - <P_j>_back_i for woofer i (rows: all sources, CD rows = 0). A flexing cone's
+        force on its voice coil goes through the same ring weights (reciprocity), so f is needed then."""
         n = len(self.sources)
         F = np.zeros((n, P.shape[1]), dtype=complex)
         for r, s in enumerate(self.sources):
             if s.is_cd:
                 continue
-            F[r] = self.load[f"front_{s.index}"] @ P - self.load[f"back_{s.index}"] @ P
+            if s.index in self.flex and f is None:
+                raise ValueError("piston_forces: a flexing cone needs the frequency")
+            F[r] = (self.src_load(s, f) if s.index in self.flex else
+                    self.load[f"front_{s.index}"] - self.load[f"back_{s.index}"]) @ P
         return F
 
     def far_field(self, P, f: float, obs: np.ndarray) -> np.ndarray:
@@ -433,6 +453,94 @@ def _asm_mass(b):
     def a(u, v, w):
         return u * v
     return asm(a, b)
+
+
+def _robust_invF(self, x, tind=None, newton_max_iters=50, newton_tol=1e-12):
+    """Inverse isoparametric map for skfem (replaces MappingIsoparametric.invF): Newton from the straight
+    element's (affine) inverse, which is already close, without clipping to the unit box, and a convergence test
+    per point that tiny (0.1 mm) elements can meet."""
+    t = self.mesh.t if tind is None else self.mesh.t[:, tind]
+    p = self.mesh.p
+    p0 = p[:, t[0]]                                               # (dim, nel)
+    A = np.stack([p[:, t[k]] - p0 for k in range(1, t.shape[0])], axis=1)   # (dim, dim, nel)
+    Ainv = np.linalg.inv(np.moveaxis(A, -1, 0))                   # (nel, dim, dim)
+    X = np.einsum("eij,jep->iep", Ainv, x - p0[:, :, None])
+    for _ in range(newton_max_iters):
+        F = self.F(X, tind)
+        dX = np.einsum("ijkl,jkl->ikl", self.invDF(X, tind), x - F)
+        X = X + dX
+        # per point, in reference coordinates: 1e-10 is far below any quadrature error and above the round-off
+        # floor of 0.1 mm elements (skfem's summed 1e-12 never stops there although the residual is 1e-16 m)
+        if np.abs(dX).max() < max(newton_tol, 1e-10):
+            return X
+    raise Exception(f"Newton iteration didn't converge up to TOL={newton_tol}")
+
+
+def _curved(m1, mesh):
+    """Isoparametric P2 mesh: the straight mesh with the curved edges' midpoints moved onto the true surface
+    (mesh.edge_nodes/edge_points, from netgen's SecondOrder). Element and vertex numbering stay as they are."""
+    from skfem import MeshTet2
+    from skfem.mapping import MappingIsoparametric
+    if MappingIsoparametric.invF is not _robust_invF:
+        MappingIsoparametric.invF = _robust_invF
+    M = MeshTet2.from_mesh(m1)
+    D = M.doflocs.copy()
+    nv = m1.p.shape[1]
+    E = np.sort(M.edges.T, axis=1)
+    key = E[:, 0] * nv + E[:, 1]
+    ce = np.sort(np.asarray(mesh.edge_nodes, np.int64), axis=1)
+    ck = ce[:, 0] * nv + ce[:, 1]
+    order = np.argsort(key)
+    pos = np.searchsorted(key[order], ck)
+    ok = (pos < len(key)) & (key[order][np.minimum(pos, len(key) - 1)] == ck)
+    D[:, nv + order[pos[ok]]] = np.asarray(mesh.edge_points, float)[ok].T
+    straight = M.doflocs.copy()
+    t2e = M.t2e                                    # (6, nel) edge numbers of each tet
+    X = np.array([[0, 1, 0, 0, .5, .5, 0, .5, 0, 0, .25], [0, 0, 1, 0, .5, 0, .5, 0, .5, 0, .25],
+                  [0, 0, 0, 1, 0, .5, .5, 0, 0, .5, .25]], float)       # reference vertices, mid-edges, centre
+    det0 = np.abs(np.linalg.det(np.stack([m1.p[:, m1.t[k]] - m1.p[:, m1.t[0]] for k in (1, 2, 3)], axis=1).T))
+    for _ in range(6):
+        Mc = MeshTet2(D, M.t.copy(), sort_t=False)
+        det = Mc._mapping().detDF(X)                # (nel, npts)
+        bad = np.nonzero((det.min(axis=1) * np.sign(det.mean(axis=1)) < 0.1 * det0))[0]
+        if not len(bad):
+            return Mc
+        e = np.unique(t2e[:, bad])                  # straighten every edge of the over-bent tets
+        D[:, nv + e] = straight[:, nv + e]
+    return MeshTet2(D, M.t.copy(), sort_t=False)
+
+
+def _asm_ring_loads(b, pl, side):
+    """(ndofs, K): the cone load split over the flex rings (hat functions of the ring nodes in r)."""
+    g = pl.cone
+    nodes = g.ring_nodes()
+    return np.column_stack([
+        _asm_cone_load(b, pl, side, shape=lambda r, k=k: g.ring_shapes(r.ravel(), nodes)[:, k].reshape(r.shape))
+        for k in range(len(nodes))])
+
+
+def _asm_cone_load(b, pl, side, shape=None):
+    """Load vector of a real (curved) cone surface: <w, q> with w = taper(r) * (axis . nu) * side, nu the unit
+    normal into the air (skfem's facet normal points out of the air domain, so nu = -n). side = +1 on the front
+    (w = +taper on a flat front face, like the flat disc's <1, q>), -1 on the back (also +taper on a flat back face,
+    the solver subtracts the back load). Rigid axial motion u then gives the air normal velocity u w, and
+    F = <w, p> is the force on the cone (reciprocity)."""
+    from skfem import LinearForm, asm
+
+    axis = np.asarray(pl.axis, float)
+    axis = axis / np.linalg.norm(axis)
+    c = np.asarray(pl.front_center, float)
+    g = pl.cone
+
+    @LinearForm
+    def l(v, w):
+        x = w.x
+        d0, d1, d2 = x[0] - c[0], x[1] - c[1], x[2] - c[2]
+        along = d0 * axis[0] + d1 * axis[1] + d2 * axis[2]
+        r = np.sqrt(np.maximum(d0 * d0 + d1 * d1 + d2 * d2 - along * along, 0.0))
+        an = -(w.n[0] * axis[0] + w.n[1] * axis[1] + w.n[2] * axis[2])
+        return (side * an) * g.taper(r) * (1.0 if shape is None else shape(r)) * v
+    return asm(l, b)
 
 
 def _asm_load(b):

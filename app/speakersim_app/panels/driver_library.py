@@ -37,6 +37,13 @@ GROUPS = [
                             ("f_high_Hz", "High corner", "Hz")]),
 ]
 TEXT_FIELDS = {"manufacturer", "model", "id", "kind"}
+# cone shape (geometry/cone.py ConeShape, stored as the record's "cone" dict in mm; radii shown as diameters)
+CONE_FIELDS = [("depth_mm", "Cone depth", "mm", 1.0), ("cap_radius_mm", "Dust cap diameter", "mm", 2.0),
+               ("cap_height_mm", "Dust cap height", "mm", 1.0), ("surround_width_mm", "Surround width", "mm", 1.0),
+               ("roll_mm", "Surround roll height", "mm", 1.0), ("vc_radius_mm", "Voice coil diameter", "mm", 2.0)]
+CONE_CHOICES = [("cap", "Dust cap", ["dome", "inverted", "flat", "none"]),
+                ("profile", "Cone profile", ["straight", "curved"]),
+                ("source", "Shape data", ["measured", "datasheet", "estimated"])]
 KINDS = ["woofer", "tweeter", "compression"]      # Driver.kind values (drivers/model.py)
 
 
@@ -129,13 +136,26 @@ class DriverLibraryDialog(QDialog):
                 form.addRow(f"{label}" + (f" ({unit})" if unit else ""), w)
                 tag(form.labelForField(w), f"param:{key}")
             grid.addWidget(box, gi // 2, gi % 2)
-        notes = QGroupBox("Source & notes"); nf = QFormLayout(notes)
+        cbox = QGroupBox("Cone shape (for real cones and phase plugs)"); cf = QFormLayout(cbox)
+        self.cone_fields = {}
+        for key, label, unit, _k in CONE_FIELDS:
+            w = QLineEdit(); w.setPlaceholderText("estimated from Sd"); w.textEdited.connect(self._changed)
+            self.cone_fields[key] = w
+            cf.addRow(f"{label} ({unit})", w)
+            tag(w, "param:cone_shape")
+        for key, label, items in CONE_CHOICES:
+            w = QComboBox(); w.addItems(items); w.currentTextChanged.connect(self._changed)
+            self.cone_fields[key] = w
+            cf.addRow(label, w)
+            tag(w, "param:cone_shape")
+        grid.addWidget(cbox, 2, 0, 1, 2)
+        notes = QGroupBox("Source && notes"); nf = QFormLayout(notes)
         self.source = QLineEdit(); self.source.setPlaceholderText("Datasheet URL or reference")
         self.notes = QLineEdit()
         for w in (self.source, self.notes):
             w.textEdited.connect(self._changed)
         nf.addRow("Source", self.source); nf.addRow("Notes", self.notes)
-        grid.addWidget(notes, 2, 0, 1, 2)
+        grid.addWidget(notes, 3, 0, 1, 2)
         sc.setWidget(host)
         rv.addWidget(sc, 1)
         self.derived = QLabel(""); self.derived.setTextFormat(Qt.RichText); self.derived.setWordWrap(True)
@@ -269,6 +289,18 @@ class DriverLibraryDialog(QDialog):
             else:
                 w.setText("" if v is None else (f"{v:g}" if isinstance(v, (int, float)) else str(v)))
                 w.setReadOnly(read_only)
+        cone = rec.get("cone") or {}
+        for key, label, unit, k in CONE_FIELDS:
+            w = self.cone_fields[key]
+            v = cone.get(key)
+            w.setText("" if v is None else f"{v * k:g}")
+            w.setReadOnly(read_only)
+        for key, _l, items in CONE_CHOICES:
+            w = self.cone_fields[key]
+            w.blockSignals(True)
+            w.setCurrentText(cone.get(key) or {"cap": "dome", "profile": "straight", "source": "measured"}[key])
+            w.blockSignals(False)
+            w.setEnabled(not read_only)
         self.source.setText(rec.get("source", "")); self.notes.setText(rec.get("notes", ""))
         self.source.setReadOnly(read_only); self.notes.setReadOnly(read_only)
         self.title.setText(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip() or "New driver")
@@ -299,6 +331,28 @@ class DriverLibraryDialog(QDialog):
                     rec[key] = float(txt.replace(",", "."))
                 except ValueError:
                     raise ValueError(f"'{txt}' is not a number")
+        cone = {}
+        for key, label, unit, k in CONE_FIELDS:
+            txt = self.cone_fields[key].text().strip()
+            if txt:
+                try:
+                    cone[key] = float(txt.replace(",", ".")) / k
+                except ValueError:
+                    raise ValueError(f"'{txt}' is not a number")
+        if cone:
+            if "depth_mm" not in cone:
+                raise ValueError("Cone shape: give at least the cone depth (or leave the cone sizes empty)")
+            # sizes not given are filled from the size estimate, and the record says the shape is partly estimated
+            from speakersim.geometry import cone as _cone
+            sd = rec.get("Sd_cm2")
+            if sd:
+                est = _cone.estimate(sd * 1e-4).to_record()
+                for key, *_ in CONE_FIELDS:
+                    cone.setdefault(key, est[key])
+            for key, _l, _i in CONE_CHOICES:
+                cone[key] = self.cone_fields[key].currentText()
+            _cone.ConeShape.from_record(cone)          # raises on bad values
+            rec["cone"] = cone
         if self.source.text().strip():
             rec["source"] = self.source.text().strip()
         if self.notes.text().strip():

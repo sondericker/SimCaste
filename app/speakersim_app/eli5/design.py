@@ -1,5 +1,5 @@
 """Box types, wizard controls, metrics, placement, setup, simulation settings, drive and graph tools."""
-from . import add
+from . import add, related
 
 # ------------------------------------------------------------------ box types
 add("type:sealed", "Air-tight enclosure: 12 dB/oct roll-off, tight and forgiving. Needs the most excursion per dB of bass.", """
@@ -470,6 +470,96 @@ Viscothermal boundary-layer losses: the thin layer of air at every wall loses en
 ## Why you should care
 Without them, narrow ports and long lines show unrealistically sharp resonances. SimCaste's implementation is validated against Kirchhoff's duct theory (within about 2 %). Leave it on unless you compare with a lossless textbook model.
 """)
+add("mesh:real_cones", "Cone drivers as their real shape or as a flat disc: Automatic picks where it matters.", """
+## What it is
+A cone driver can be simulated as a flat disc of area Sd sitting in its mounting hole, or with its real moving
+surface: a dust cap, a cone recessed into the frame and a rolled surround. The cap and cone move with the voice coil;
+the surround moves less towards its outer edge. The sizes come from the driver library (or are estimated from Sd when
+the driver has none, which the library marks as estimated).
+
+## Automatic (the default)
+SimCaste uses the real shape for a driver when it changes the answer, and says why in the setup checklist:
+- **The 3D range reaches the cone's size.** Above ka ≈ 0.6 (about 500 Hz for a 6.5", 300 Hz for a 10", 200 Hz for a
+  15") the cone's cavity and depth change the response by half a decibel or more: a lift of 2–3 dB around ka ≈ 1.3,
+  then the cone's own dips.
+- **The driver takes up a noticeable part of the box.** The motor and the cone's cavity are not box air. Once they
+  take 2 % of a wizard box's air, the box resonance moves up by up to about 1 %, just as in the real cabinet.
+- **A phase plug is fitted.** The plug's effect depends entirely on the cone's shape.
+
+Otherwise the flat disc is used: it gives the same answer there and meshes faster. Choose **Real shape** or **Flat
+disc** to decide yourself.
+
+## Cone flex
+A real cone is not rigid. Each part of it stops following the voice coil above its local ring frequency, which
+depends on the cone material, its radius and how steep the cone is: the outer edge goes first, and the part that still
+moves shrinks towards the centre as the frequency rises. SimCaste models this for every real-shaped cone (in the 3D
+solver, the transient solver and the phase-plug preview): above the flex onset the edge moves less and lags, and the
+voice coil carries less mass. Without it, a rigid deep cone shows deep, sharp dips at a few kHz that real drivers
+mostly do not have. See [[mesh:cone_flex]].
+
+## Limits
+The real shape is built for drivers in the wall (wizard boxes, STEP files and STL models); a driver mounted behind a
+panel keeps the flat disc. The transient solver builds the shape from its cubes, so it is only as fine as the cube
+size: a cone shell thinner than one cube is drawn one cube thick, and the narrow gap under the dust cap may close up.
+""")
+add("mesh:cone_flex", "How SimCaste models the cone bending at high frequencies (break-up).", """
+## What it is
+Below a certain frequency a cone is stiff in its own plane and moves as one piece. Above the **ring frequency** of a
+point on the cone, f = c·cos(α) / (2π r), that point is in bending instead: c is the speed of sound in the cone
+material, r the radius and α the angle between the cone surface and the axis. The outer edge has the lowest ring
+frequency, so it starts to flex first (the **flex onset**); as the frequency rises the still-rigid centre shrinks
+until, above the ring frequency at the voice coil, the whole cone is bending.
+
+For a 16 cm paper cone at 60° this gives about 1.8 kHz, and about 5 kHz for aluminium, as the laser measurements of
+Adams (Audio, 1981) found.
+
+## How SimCaste uses it
+The cone is split into rings. Each ring follows the voice coil below its ring frequency and moves less and later
+above it (a smooth second-order roll-off). The same ring motion drives the air in the 3D solver, the transient solver
+and the phase-plug preview, and the force of the air on the rings comes back to the voice coil the same way. As the
+outer rings let go, the voice coil carries less of the moving mass, which keeps the on-axis level up while the
+radiating area shrinks; that is why real drivers keep playing above break-up and get wider dispersion.
+
+## Watch out for
+- The cone material sets c. Paper, polypropylene and aluminium are built in; drivers without a material in the
+  library are treated as paper.
+- This is the average behaviour. Real cones also show a fine structure of narrow peaks and dips above the onset
+  (standing waves in the outer part), which depends on details no datasheet gives. Treat results above the onset as
+  the trend, not the exact curve.
+- The share of the mass that never lets go (voice coil, former, dust cap) is set to 35 % until it can be calibrated
+  against measurements.
+""")
+related("mesh:cone_flex", "mesh:real_cones", "device:phase_plug")
+add("device:phase_plug", "A fixed solid in front of the cone that smooths its high-frequency response.", """
+## What it is
+A phase plug is a solid shape, often a bullet, that sits in front of a cone driver and does not move. It is either
+mounted on the pole piece (through a cone with an open centre, in place of a dust cap) or held just in front of the
+dust cap. The cone still moves exactly as before; only the air in front of it is shaped differently.
+
+## Why you should care
+Sound from the middle of a cone and from its edge travels different distances to you. At high frequencies those
+paths differ by half a wavelength, and the two cancel: the on-axis response gets dips, and the cavity in front of
+the cone adds a peak. A plug fills the middle of that cavity and changes the path lengths, which moves and smooths
+those dips. It mostly matters above about 2 kHz for a 6.5" driver and above about 1 kHz for a 10".
+
+## How to use it
+Select a driver, scroll to **Loading device** in its properties and press **Design a phase plug…**. The designer:
+- draws the plug in section over the real cone, with the cone at ±Xmax dotted, so you can see it clears;
+- warns when the plug would touch the cone, the pole or the frame;
+- **Preview the response** solves the bare driver and the driver with the plug in a large flat baffle (about half a
+  minute) and overlays them, on axis and 45° off axis.
+
+The full 3D run (and the transient solver) then uses the plug exactly as drawn. A plug turns on the real cone shape
+for that driver, because the cone's shape decides what the plug does.
+
+## Watch out for
+- A driver without measured cone sizes in the library gets a shape estimated from Sd. The preview still shows the
+  trend, but measure the real cone before building a plug.
+- The cone is simulated as rigid. Real cones also bend ("break up") at high frequencies, and a plug cannot fix that.
+- A plug in front of the dust cap needs a support (a bridge or the frame); the simulation does not include it.
+""")
+related("device:phase_plug", "mesh:real_cones")
+related("mesh:real_cones", "device:phase_plug")
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is
 A parameter sweep: pick a design value (a line length, box depth, port tuning, wall distance), a range and a number of steps. SimCaste simulates each variant in turn and opens the results overlaid in Results.

@@ -311,6 +311,9 @@ class Viewport(QWidget):
         c, ax = np.asarray(pl.center), np.asarray(pl.axis)
         front = c + 0.5 * pl.thickness * ax
         name = f"drv_{pl.label}"
+        if getattr(pl, "cone", None) is not None:
+            self._add_real_cone(pl, front, ax, name)
+            return
         # cone (dark, satin), red surround (brand), black frame, dust cap
         cone = pv.Cone(center=front + ax * pl.radius * 0.12, direction=-ax, height=pl.radius * 0.24,
                        radius=pl.radius * 0.86, resolution=96, capping=False)
@@ -323,6 +326,33 @@ class Viewport(QWidget):
         dust = pv.Disc(center=front + ax * 3e-4, inner=0, outer=pl.radius * 0.24, normal=ax, c_res=64)
         self.plotter.add_mesh(dust, name=name + "_dust", color="#0a0a0b", specular=0.8, specular_power=50,
                               pickable=False)
+        self.plotter.add_point_labels([front + ax * pl.radius * 0.35], [pl.label], font_size=11,
+                                      text_color="#ffffff", shape_color="#000000", shape_opacity=0.75,
+                                      show_points=False, name=name + "_label", always_visible=True)
+
+    def _add_real_cone(self, pl, front, ax, name):
+        """Real cone shapes on: the actual cap / cone / surround profile, revolved (the same shape the 3D model uses)."""
+        t = theme.current()
+        g = pl.cone
+        ax = ax / np.linalg.norm(ax)
+        ref = np.array([1.0, 0, 0]) if abs(ax[0]) < 0.9 else np.array([0, 1.0, 0])
+        e = np.cross(ax, ref)
+        e /= np.linalg.norm(e)
+        for piece, pts in g.segments(n_cone=17, n_roll=17, n_cap=13):
+            P = np.array([r * e + z * ax for r, z in pts])       # about the origin, then moved to the driver
+            line = pv.lines_from_points(P)
+            surf = line.extrude_rotate(resolution=96, rotation_axis=ax, capping=False).translate(front)
+            col = theme.BRAND_RED if piece == "roll" else ("#0a0a0b" if piece in ("cap", "pole") else t.cone)
+            self.plotter.add_mesh(surf, name=f"{name}_{piece}", color=col, specular=0.5, specular_power=25,
+                                  smooth_shading=True, pickable=False)
+        dev = getattr(pl, "device", None)
+        if dev is not None:                                      # phase plug: its outline revolved, a fixed solid
+            P = np.array([r * e + z * ax for r, z in dev.polygon(g, n=24)])
+            surf = pv.lines_from_points(P).extrude_rotate(resolution=96, rotation_axis=ax, capping=False)
+            self.plotter.add_mesh(surf.translate(front), name=f"{name}_plug", color="#2b2b2f", specular=0.8,
+                                  specular_power=40, smooth_shading=True, pickable=False)
+        self.plotter.add_mesh(_ring(front + ax * 1e-4, ax, g.r_sur, pl.seal_radius), name=name + "_frame",
+                              color="#0d0d0e", specular=0.7, specular_power=40, pickable=False)
         self.plotter.add_point_labels([front + ax * pl.radius * 0.35], [pl.label], font_size=11,
                                       text_color="#ffffff", shape_color="#000000", shape_opacity=0.75,
                                       show_points=False, name=name + "_label", always_visible=True)

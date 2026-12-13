@@ -26,6 +26,7 @@ class ConeSide:
     air: np.ndarray        # flat index of the air cell next to each face
     wf: np.ndarray
     area_vox: float        # projected area of the voxel faces (before scaling to Sd)
+    rad: np.ndarray = None  # distance of each face from the driver axis (cone flex rings)
 
 
 @dataclass
@@ -198,9 +199,14 @@ def _driver(solid, origin, h, pl, log_):
             need = float(np.quantile(d[open_], 0.05))
             depths[side] = max(1.25 * h, need + h) if need > 0.5 * h else 0.0
     ax = _cell_axes(origin, h, solid.shape)
+    g = sr.real_cone_of(pl)
     # cells near the driver only
     rr = pl.seal_radius + 2 * h
     span = max(abs(lay["frame"][0]), abs(lay["frame"][1])) + max(depths.values()) + 2 * h
+    if g is not None:
+        span = max(span, lay["front"] + g.depth_total + 2 * h)
+        if getattr(pl, "device", None) is not None:
+            span = max(span, lay["front"] + max(q[1] for q in pl.device.polygon(g)) + 2 * h)
     ext = rr + span
     sl = []
     for k in range(3):
@@ -224,6 +230,58 @@ def _driver(solid, origin, h, pl, log_):
             s0, s1 = lay["back"] - dl - depth, lay["back"]
         if s1 > s0:
             pocket |= (r <= pl.radius) & (s > s0) & (s <= s1)
+    if g is not None:
+        # the real cone as cubes: the opening through the frame (radius r_sur) is cleared, then the frame ring, the
+        # cone shell (at least one cube thick) and the motor go in (geometry/cone.py, as on the 3D routes)
+        z = s - lay["front"]
+        pts = [q for n_, seg in g.segments(n_roll=9) if n_ != "pole" for q in seg]
+        zf = np.interp(r, [q[0] for q in pts], [q[1] for q in pts])
+        th = max(g.thickness, 1.01 * h)
+        r0 = pts[0][0]
+        lo_s = lay["back"] - dl - depths.get(-1, 0.0)
+        hi_s = lay["front"] + dl + depths.get(1, 0.0)
+        pocket = (r <= g.r_sur) & (s > lo_s) & (s <= hi_s)
+        hr = max(pl.thickness, 1.5 * g.thickness, 2 * h)
+        ring = (r > g.r_sur) & (r <= pl.seal_radius) & (z <= g.z_edge) & (z > g.z_edge - hr)
+        shell = (r <= g.r_sur + 0.5 * h) & (r >= r0) & (z <= zf) & (z > zf - th)
+        motor = (((r <= g.r_mag) & (z >= g.z_back) & (z <= g.z_mag_top))
+                 | ((r <= g.r_pole) & (z > g.z_mag_top) & (z <= g.z_pole_top)))
+        body = ring | shell | motor
+        dev = getattr(pl, "device", None)
+        if dev is not None:                                   # a phase plug as cubes
+            zb = dev.base_z(g)
+            sz = z - zb
+            plug_cells = (sz >= 0) & (sz <= dev.length) & (r <= dev.radius_at(sz))
+            body |= plug_cells
+            log_.append(f"driver '{pl.label}': phase plug as {int(plug_cells.sum())} cubes")
+        block = solid[sl[0], sl[1], sl[2]]
+        block |= plug
+        block &= ~pocket
+        block |= body
+        # air the cubes cut off from the rest (under the dust cap, when the gap to the pole is under a cube): a
+        # sealed pocket of a few cubes would be a stiff spring on the cone, so it is filled (the real gap leaks)
+        from scipy import ndimage
+        lab, n = ndimage.label(~block)
+        if n > 1:
+            edge = np.unique(np.concatenate([lab[0].ravel(), lab[-1].ravel(), lab[:, 0].ravel(), lab[:, -1].ravel(),
+                                             lab[:, :, 0].ravel(), lab[:, :, -1].ravel()]))
+            size = np.bincount(lab.ravel())
+            small = np.nonzero(size * h ** 3 < 0.2 * g.cavity_volume())[0]   # pockets, never a box's air
+            sealed = np.isin(lab, small) & ~np.isin(lab, edge) & (lab > 0)
+            if sealed.any():
+                block |= sealed
+                body |= sealed
+                shell &= ~sealed
+                log_.append(f"driver '{pl.label}': {int(sealed.sum())} cubes of air sealed in by the cone were "
+                            "filled (gap under the dust cap narrower than a cube)")
+        solid[sl[0], sl[1], sl[2]] = block
+        full = np.zeros(solid.shape, bool)
+        full[sl[0], sl[1], sl[2]] = (plug & ~pocket) | body
+        sh = np.zeros(solid.shape, bool)
+        sh[sl[0], sl[1], sl[2]] = shell
+        lay = {**lay, "shell": sh}
+        log_.append(f"driver '{pl.label}': real cone shape on {h * 1000:.1f} mm cubes")
+        return solid, full, lay
     block = solid[sl[0], sl[1], sl[2]]
     block |= plug & ~pocket
     block &= ~pocket
@@ -239,6 +297,15 @@ def _cone_faces(solid, plug, origin, h, pl, lay):
     a = sr._unit(pl.axis)
     s_mid = 0.5 * (lay["front"] + lay["back"])
     air = ~solid
+    g = sr.real_cone_of(pl) if "shell" in lay else None
+    if g is not None:            # the moving cubes are the cone shell's; front/back by the profile, surround taper
+        plug = lay["shell"]
+        pts = [q for n_, seg in g.segments(n_roll=9) if n_ != "pole" for q in seg]
+        prof = ([q[0] for q in pts], [q[1] for q in pts])
+        th = max(g.thickness, 1.01 * h)
+        r_lim = g.r_sur
+    else:
+        r_lim = pl.radius
     shape = np.array(solid.shape)
     sides = {1: [], -1: []}
     for k in range(3):
@@ -259,16 +326,23 @@ def _cone_faces(solid, plug, origin, h, pl, lay):
             dd = fc - pl.center
             ss = dd @ a
             rad = np.linalg.norm(dd - ss[:, None] * a, axis=1)
-            inside = rad < pl.radius
+            inside = rad < r_lim
             if not inside.any():
                 continue
-            idx, upper, ss = idx[inside], upper[inside], ss[inside]
+            idx, upper, ss, rad = idx[inside], upper[inside], ss[inside], rad[inside]
             aircell = upper if nsign > 0 else idx
+            if g is not None:
+                mid = lay["front"] + np.interp(rad, *prof) - 0.5 * th
+                wt = g.taper(rad)
+            else:
+                mid = np.full(len(ss), s_mid)
+                wt = np.ones(len(ss))
             for side in (1, -1):
-                sel = (ss > s_mid) if side > 0 else (ss <= s_mid)
+                sel = (ss > mid) if side > 0 else (ss <= mid)
+                sel &= wt > 0
                 if sel.any():
                     sides[side].append((k, nsign, np.ravel_multi_index(upper[sel].T, solid.shape),
-                                        np.ravel_multi_index(aircell[sel].T, solid.shape)))
+                                        np.ravel_multi_index(aircell[sel].T, solid.shape), wt[sel], rad[sel]))
     out = {}
     sd = np.pi * pl.radius ** 2
     for side in (1, -1):
@@ -278,20 +352,22 @@ def _cone_faces(solid, plug, origin, h, pl, lay):
         if not sides[side]:
             raise ValueError(f"Driver '{pl.label}': the {'front' if side > 0 else 'back'} of the cone has no air "
                              "next to it on the FDTD grid")
-        ax_, face, air_, an = [], [], [], []
-        for k, nsign, f_, a_ in sides[side]:
+        ax_, face, air_, an, wt, rr = [], [], [], [], [], []
+        for k, nsign, f_, a_, w_, r_ in sides[side]:
             ax_.append(np.full(len(f_), k))
             face.append(f_)
             air_.append(a_)
             an.append(np.full(len(f_), a[k] * nsign))
-        ax_, face, air_, an = map(np.concatenate, (ax_, face, air_, an))
-        A_proj = float(an.sum() * h * h)                       # + Sd for the front, - Sd for the back
+            wt.append(w_)
+            rr.append(r_)
+        ax_, face, air_, an, wt, rr = map(np.concatenate, (ax_, face, air_, an, wt, rr))
+        A_proj = float((an * wt).sum() * h * h)                # + Sd for the front, - Sd for the back
         if side * A_proj < 0.5 * sd:
             raise ValueError(f"Driver '{pl.label}': only {abs(A_proj) / sd * 100:.0f}% of the cone's "
                              f"{'front' if side > 0 else 'back'} faces air on the FDTD grid")
         scale = sd / abs(A_proj)
-        out[side] = ConeSide(ax_, face, np.array([a[k] for k in ax_]) * scale, air_, an * h * h * scale,
-                             abs(A_proj))
+        out[side] = ConeSide(ax_, face, np.array([a[k] for k in ax_]) * wt * scale, air_,
+                             an * wt * h * h * scale, abs(A_proj), rr)
     return out
 
 

@@ -47,7 +47,7 @@ UNIT_MAP = {
     "f_low_Hz": ("f_low", 1.0),
     "f_high_Hz": ("f_high", 1.0),
 }
-PLAIN = ("id", "manufacturer", "model", "kind", "source", "verified", "generic", "notes")
+PLAIN = ("id", "manufacturer", "model", "kind", "source", "verified", "generic", "notes", "cone")
 
 BUILTIN_PATH = Path(__file__).with_name("data") / "builtin_drivers.json"
 
@@ -79,7 +79,7 @@ def record_to_driver(rec: dict) -> Driver:
 
 
 def driver_to_record(d: Driver) -> dict:
-    rec = {k: getattr(d, k) for k in PLAIN}
+    rec = {k: getattr(d, k) for k in PLAIN if not (k == "cone" and d.cone is None)}
     for key, (fld, mult) in UNIT_MAP.items():
         v = getattr(d, fld)
         if v is not None:

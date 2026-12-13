@@ -160,6 +160,9 @@ def g_spl(ds, o):
             v.append((m["F3_hi"], "Upper −3 dB", None))
     else:                            # a band: both edges
         v = [(m[k], lab, None) for k, lab in (("F3", "Low −3 dB"), ("F3_hi", "High −3 dB")) if m.get(k)]
+    fo = ds.A.get("flex_onset")
+    if fo and _f(ds)[0] < fo < _f(ds)[-1]:   # real-shaped cones: the trend above here, not the exact curve
+        v.append((fo, "Cone flex", None))
     return XY(cs, "SPL", "dB", vlines=v, shade=[(m["ref_band"][0], m["ref_band"][1], "reference band", None)],
               note=f"{m.get('drive_voltage', 0):.2f} V · 1 m · free field")
 

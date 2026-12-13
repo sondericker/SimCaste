@@ -44,6 +44,9 @@ NEW = [
     ("wiz:port_shape", "Port shape", "Round tube or a slot along the bottom of the box."),
     ("wiz:reset", "Reset to the recommended design", "Throw away your slider changes and go back to the wizard's suggested design."),
     ("wiz:project_name", "Project name", "The name of the project the wizard creates (and its default file name)."),
+    ("mesh:real_cones", "Cone drivers: real shape or flat disc", "Simulate each cone driver with its real dust cap, cone and surround, or as a flat disc."),
+    ("mesh:cone_flex", "Cone flex (break-up)", "Above its ring frequency each part of a cone bends instead of moving with the voice coil."),
+    ("device:phase_plug", "Phase plug", "A fixed solid in front of a cone that changes how its sound adds up at high frequencies."),
 ]
 for key, title, plain in NEW:
     if key not in T:

@@ -61,6 +61,9 @@ class Driver:
     pwt_sensitivity_db: Optional[float] = None  # dB SPL in plane wave tube at 1 mW
     f_low: Optional[float] = None  # Hz, -3 dB high-pass corner (diaphragm resonance region)
     f_high: Optional[float] = None  # Hz, -3 dB low-pass corner
+    # --- Cone shape (optional): JSON record of geometry.cone.ConeShape in mm, with its own "source"
+    # (measured / datasheet / estimated). Used by the real-cone geometry (MeshSettings.cone_model).
+    cone: Optional[dict] = None
     # --- Provenance ---
     source: str = ""
     verified: bool = False
@@ -74,6 +77,16 @@ class Driver:
         if self.kind == "compression":
             return 0.5 * self.throat_diameter
         return math.sqrt(self.Sd / math.pi)
+
+    def cone_shape(self):
+        """The cone's shape (geometry.cone.ConeShape): from the record when given, else estimated from Sd (marked
+        'estimated'). None for compression drivers."""
+        from ..geometry import cone as _cone
+        if self.kind == "compression" or not self.Sd:
+            return None
+        if self.cone:
+            return _cone.ConeShape.from_record(self.cone)
+        return _cone.estimate(self.Sd)
 
     def air_load_mass(self) -> float:
         """Radiation mass of a baffled piston, one side: 8/3 rho a^3."""

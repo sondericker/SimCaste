@@ -39,6 +39,14 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
             seal_radius=inst.seal_radius or a + 0.015, thickness=inst.thickness,
             one_sided=drv.kind in ("compression", "tweeter"),
             behind=getattr(inst, "mount", "wall") == "behind" and project.enclosure.kind == "stl"))
+        dev = None
+        if getattr(inst, "device", None):
+            from ..geometry import device as devmod
+            dev = devmod.from_record(inst.device)
+        placements[-1].cone = real_cone(project, drv, placements[-1], force=dev is not None)
+        placements[-1].device = dev if placements[-1].cone is not None else None
+        if dev is not None and placements[-1].cone is None:
+            log.warning("%s: the loading device needs a cone driver in the wall; it is left out", inst.label)
         drivers.append(drv)
     if not placements:
         raise ValueError("the project has no drivers; place at least one driver before running")
@@ -46,6 +54,71 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
     if len(set(labels)) != len(labels):
         raise ValueError("driver labels must be unique")
     return placements, drivers
+
+
+CONE_KA = 0.6          # the real shape changes the response by 0.5 dB from ka ~0.6 (axisymmetric study, any size)
+CONE_VOLUME = 0.02     # ... and the box resonance by up to ~1 % once the driver takes 2 % of the box air
+
+
+def shape_matters_from(a: float) -> float:
+    """Frequency (Hz) above which a cone of radius a responds differently from a flat disc (ka = CONE_KA)."""
+    from ..constants import C0
+    return CONE_KA * C0 / (2 * np.pi * a)
+
+
+def cone_choice(project: Project, drv, pl, device: bool = False):
+    """(geometry or None, reason): whether this placed driver is simulated with its real cone shape
+    (geometry.cone.ConeGeometry) or as a flat disc (None), and why, in plain words. Cone drivers in the wall only
+    (tweeters and compression drivers keep their own models; an STL driver behind a panel keeps the flat disc)."""
+    if drv.kind != "woofer":
+        return None, "not a cone driver"
+    if getattr(pl, "behind", False):
+        return None, "mounted behind a panel: flat disc"
+    mode = getattr(project.mesh, "cone_model", "auto") or "auto"
+    if mode == "flat" and not device:
+        return None, "flat disc (set by you)"
+    from ..geometry import cone
+    shape = drv.cone_shape()
+    if shape is None:
+        return None, "no cone"
+    geom = cone.resolve(shape, drv.Sd, max_outer=pl.seal_radius - 0.006, min_depth=pl.thickness,
+                        mounting_depth=getattr(drv, "mounting_depth", None))
+    if geom.shape.surround_width < shape.surround_width - 1e-6:
+        log.info("%s: surround narrowed to %.1f mm to fit inside the frame", pl.label, geom.shape.surround_width * 1e3)
+    if device:
+        return geom, "real shape: a phase plug is fitted"
+    if mode == "real":
+        return geom, "real shape (set by you)"
+    from . import engines
+    top = engines.geometry_top(project)
+    f_shape = shape_matters_from(drv.piston_radius)
+    if top >= f_shape:
+        return geom, (f"real shape: the 3D range reaches {top:.0f} Hz and this cone's shape matters from about "
+                      f"{f_shape:.0f} Hz")
+    vol = _box_volume(project)
+    if vol:
+        share = geom.displaced_volume() / vol
+        if share >= CONE_VOLUME:
+            return geom, f"real shape: the driver takes up {100 * share:.1f} % of the box air"
+    return None, (f"flat disc: the 3D range stops at {top:.0f} Hz, below where this cone's shape matters "
+                  f"(about {f_shape:.0f} Hz)")
+
+
+def _box_volume(project: Project):
+    """Net box volume (m^3) when it is known before meshing (design-wizard boxes), else None."""
+    enc = project.enclosure
+    if enc.kind != "wizard" or not enc.params:
+        return None
+    try:
+        from ..geometry import wizard
+        return float(wizard.describe(enc.params)["net_volume"]) or None
+    except Exception:  # noqa: BLE001 - an unusual wizard design: no volume test
+        return None
+
+
+def real_cone(project: Project, drv, pl, force: bool = False):
+    """The placement's curved cone (geometry.cone.ConeGeometry) or None (flat disc): see cone_choice."""
+    return cone_choice(project, drv, pl, device=force)[0]
 
 
 # ------------------------------------------------------------------ geometry + mesh
@@ -202,11 +275,21 @@ def _stl_mesh_key(doc: ProjectDocument, placements, settings, holes) -> str:
         "mesh": [settings.h_max, settings.h_min, settings.h_cone_factor, settings.grading,
                  settings.domain_margin, settings.pml_thickness],
         "drivers": [[r(pl.center), r(pl.axis), r(pl.radius), r(pl.seal_radius), r(pl.thickness), pl.one_sided,
-                     bool(getattr(pl, "behind", False))]
+                     bool(getattr(pl, "behind", False)), _cone_key(pl),
+                     pl.device.to_record() if getattr(pl, "device", None) is not None else None]
                     for pl in placements],
         "holes": [[r(c), r(a), r(rr), r(L)] for c, a, rr, L in holes],
     }, sort_keys=True, default=str).encode())
     return h.hexdigest()
+
+
+def _cone_key(pl):
+    g = getattr(pl, "cone", None)
+    if g is None:
+        return None
+    return [g.shape.to_record(), [round(float(getattr(g, k)), 7) for k in
+            ("Sd", "r_hole", "r_cap", "r_cone", "r_sur", "z_edge", "z_inner", "thickness", "r_pole", "z_pole_top",
+             "r_mag", "z_mag_top", "z_back")]]
 
 
 def _mesh_cache_load(key):
@@ -421,6 +504,19 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                 log.info("  resonance %d: %.1f Hz, Q %.1f, %s", k + 1, fm, qm, wm)
         except Exception as e:  # noqa: BLE001 - a failed mode search never loses the run
             log.warning("the box resonance search failed (%s: %s); the run is kept without it", type(e).__name__, e)
+    if any(getattr(pl, "cone", None) is not None for pl in placements):
+        from ..fem.airload import mass_correction
+        progress("extend", -1.0, "air load of the real cone shapes")
+        dm = [float(mass_correction(pl.cone)) if getattr(pl, "cone", None) is not None else 0.0
+              for pl in placements]
+        sweep.mass_correction = dm
+        log.info("real cones: extra air mass over a flat disc %s g", ", ".join(f"{x * 1e3:.3f}" for x in dm))
+        top = engines.geometry_top(p)
+        sweep.flex = [({**pl.cone.flex_record(), "top": top} if getattr(pl, "cone", None) is not None else None)
+                      for pl in placements]
+        for pl, fx in zip(placements, sweep.flex):
+            if fx:
+                log.info("%s: cone flex from %.0f Hz (%s cone)", pl.label, fx["onset"], pl.cone.shape.material)
     log.info("storing results")
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")

@@ -305,6 +305,8 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     w = 2 * np.pi * f
     on = res["on_axis"]
     A = {"freqs": f}
+    if res.get("flex_onset"):  # real-shaped cones flex above here (geometry/cone.py)
+        A["flex_onset"] = float(res["flex_onset"])
     if res.get("fem_fmax"):   # hybrid run: the 3D solver covers up to here, the analytic model above
         A["fem_fmax"] = float(res["fem_fmax"])
     A["channels"] = {}

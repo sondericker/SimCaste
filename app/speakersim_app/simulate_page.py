@@ -242,6 +242,11 @@ class SimulatePage(QScrollArea):
         self.sphere = QSpinBox(); self.sphere.setRange(0, 2000); self.sphere.setSingleStep(64)
         self.sphere.setSpecialValueText("off"); self.sphere.setToolTip("For sound power, DI and the balloon")
         self.losses = QCheckBox("Air friction and heat loss at the walls")
+        self.real_cones = QComboBox()
+        for text, key in (("Automatic", "auto"), ("Real shape (cap, cone, surround)", "real"),
+                          ("Flat disc", "flat")):
+            self.real_cones.addItem(text, key)
+        self.real_cones.setToolTip("Automatic: real shape where it changes the answer")
         self.snaps = QLineEdit(); self.snaps.setPlaceholderText("automatic (8 across the 3D range)")
         self.snaps.setToolTip("Hz, comma separated")
         from speakersim.fem.exterior import EXTERIORS
@@ -262,6 +267,7 @@ class SimulatePage(QScrollArea):
         af.addRow("Full-sphere points", self.sphere)
         af.addRow("3D field at", self.snaps)
         af.addRow("", self.losses)
+        af.addRow("Cone drivers", self.real_cones)
         af.addRow("", self.modes_cb)
         self.adv.setVisible(False)
         c1.layout().addWidget(self.adv)
@@ -365,6 +371,7 @@ class SimulatePage(QScrollArea):
         self.quality.currentIndexChanged.connect(self._edited)
         self.sphere.valueChanged.connect(self._edited)
         self.losses.toggled.connect(self._edited)
+        self.real_cones.currentIndexChanged.connect(self._edited)
         self.snaps.editingFinished.connect(self._edited)
         self._set_running(False)
         from .explain import tag
@@ -372,6 +379,7 @@ class SimulatePage(QScrollArea):
         for w, k in ((self.f_min, "sweep:range"), (self.f_max, "sweep:range"), (self.cut, "sweep:fem_fmax"),
                      (self.ppo, "sweep:density"), (self.quality, "mesh:quality"), (self.b_reset, "sim:reset"),
                      (self.b_full, "sim:reset"), (self.sphere, "sweep:sphere"), (self.losses, "sweep:losses"),
+                     (self.real_cones, "mesh:real_cones"),
                      (self.snaps, "sim:snaps"), (c2, "sim:estimate"), (self.b_run, "act:run"),
                      (self.b_cancel, "act:cancel"), (self.b_sweep, "sweep:param"), (self.bar, "sim:progress"),
                      (self.p_stage, "sim:progress"), (self.p_time, "sim:progress"), (self.b_design, "setup:preflight"),
@@ -429,6 +437,7 @@ class SimulatePage(QScrollArea):
         self.quality.setCurrentText(q)
         self.sphere.setValue(int(s.sphere_points))
         self.losses.setChecked(bool(s.boundary_losses))
+        self.real_cones.setCurrentIndex(max(0, self.real_cones.findData(getattr(m, "cone_model", "auto"))))
         self.snaps.setText(", ".join(f"{x:g}" for x in s.snap_freqs))
         self._loading = False
         self._sync_gpu()
@@ -469,6 +478,7 @@ class SimulatePage(QScrollArea):
         m.elements_per_wavelength = est.QUALITY[self.quality.currentText()]
         s.sphere_points = int(self.sphere.value())
         s.boundary_losses = bool(self.losses.isChecked())
+        m.cone_model = self.real_cones.currentData() or "auto"
         try:
             s.snap_freqs = [float(x) for x in self.snaps.text().replace(";", ",").split(",") if x.strip()]
         except ValueError:
@@ -867,7 +877,7 @@ class SimulatePage(QScrollArea):
         if hasattr(self, "gpu_cb"):
             self.gpu_cb.setEnabled(not on and self.gpu_cb.text().find("not available") < 0)
         for w in (self.f_min, self.ppo, self.quality, self.b_reset, self.b_full, self.sphere, self.losses, self.snaps,
-                  self.air):
+                  self.air, self.real_cones):
             w.setEnabled(not on)
         for w in (self.solver, self.f_max, self.modes_cb, self.ext):
             w.setEnabled(not on)
