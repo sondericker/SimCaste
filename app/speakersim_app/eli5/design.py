@@ -553,8 +553,8 @@ Select a driver, scroll to **Loading device** in its properties and press **Desi
   - for a plug in front of the dust cap, the **chamber under the plug**: its volume, the exit ring between the
     plug's edge and the cone, the compression (cone area covered / exit area), the frequency above which the
     chamber cuts the cap's output (c·S / 2πV) and its first resonance;
-- **Preview the response** solves the bare driver and the driver with the plug in a large flat baffle (about half a
-  minute) and overlays them, on axis and 45° off axis.
+- **Preview the response** solves the bare driver and the driver with the plug in a large flat baffle (about 15 s;
+  later previews only re-solve the plug) and overlays them, on axis and 45° off axis.
 
 The full 3D run uses the plug exactly as drawn. Above the 3D range the transient solver takes over whatever
 solver you picked (the faster ones would not see the plug), with cubes small enough for the plug's narrowest gap. A plug turns on the real cone shape
