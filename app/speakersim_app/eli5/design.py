@@ -696,6 +696,38 @@ drawing, a 1:1 template of the plate and an STL for a 3D printer.
 """)
 related("device:cover", "device:horn", "device:phase_plug", "act:plans")
 related("mesh:real_cones", "device:phase_plug")
+add("device:compression_driver", "Design your own compression driver: diaphragm, chamber, phase plug, throat.", """
+## What it is
+A compression driver pushes a large, light diaphragm against a very thin layer of air, the **chamber**. The air
+leaves through the **phase plug**: a solid block with ring-shaped slots that guide it from the diaphragm to a
+small **throat**, where a horn takes over. Squeezing a large area into a small one (the **compression ratio**)
+matches the light diaphragm to the air, which is why these drivers are so efficient.
+
+## Why you should care
+- **The chamber knee:** the chamber's air is a spring. Above a certain frequency it stops passing the diaphragm's
+  motion on, and the top end rolls off. A thinner chamber or a lower compression ratio moves the knee up.
+- **Chamber modes:** across the chamber the pressure is not even at high frequencies. At the first radial mode
+  the output can fall into a deep dip. Smith's rule puts the slots where they cancel these modes: each slot drains
+  its own share of the diaphragm, at the radius where that mode has no net effect.
+- **The slots and the exit bore** add their own small resonances and friction losses.
+
+## How to use it
+In the driver library press **Design a compression driver…**. Set the diaphragm diameter, chamber depth,
+compression ratio and number of ring slots (0 gives one central exit), the plug length, throat diameter and the
+straight exit bore. The slots are placed by Smith's rule automatically; the read-out lists their radii and widths,
+the ideal chamber knee, the first chamber mode and the throat's own compression. Enter your motor values
+(Re, Le, BL, moving mass, Fs, Qms, rear chamber). **Preview the response** solves the chamber and plug in 2D with
+the losses in the narrow gaps and shows the level in an endless plane-wave tube at 1 mW, next to the ideal
+chamber model, and the impedance. **Save to my library** stores the solved design: put it on any horn like a
+catalogue driver.
+
+## Watch out for
+- The result is a simulated design, not a product, and the library marks it so.
+- Only flat diaphragms and ring slots are modelled for now; dome diaphragms, radial slots, the voice-coil gap and
+  the rear chamber's lining are not.
+- The motor values are yours: the defaults are an example, not a real driver's data.
+""")
+related("device:compression_driver", "device:horn", "panel:driver_library")
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is
 A parameter sweep: pick a design value (a line length, box depth, port tuning, wall distance), a range and a number of steps. SimCaste simulates each variant in turn and opens the results overlaid in Results.

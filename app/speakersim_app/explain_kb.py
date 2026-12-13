@@ -113,6 +113,10 @@ _t("param:vc_fit", "Voice coil fitted to an impedance curve",
    "Le, L2 and R2 fitted to the driver's measured impedance (a ZMA file), instead of the datasheet's single Le.",
    "The datasheet Le alone makes the response droop too early above about 1 kHz.",
    "Fitted values are marked as fitted; the datasheet values are kept.")
+_t("device:compression_driver", "Compression driver designer",
+   "Design a chamber, phase plug and throat; solved in 2D into a driver you can put on any horn.",
+   "The chamber knee and its modes decide the top end; slot positions tame the modes.",
+   "A simulated design, not a product; the motor values are your own.")
 _t("param:measurement_setup", "Measurement setup",
    "How a measured curve was taken: baffle or test box, mic distance, gate, smoothing, near-field splice.",
    "The preview is put through the same conditions, so it compares like for like with the curve.",

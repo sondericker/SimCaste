@@ -111,6 +111,10 @@ class DriverLibraryDialog(QDialog):
             b = QPushButton(txt); b.clicked.connect(fn); b.setAutoDefault(False); row2.addWidget(b)
             setattr(self, "b_import_json" if txt.startswith("Import") else "b_export", b)
         lv.addLayout(row2)
+        self.b_design_cd = QPushButton("Design a compression driver…"); self.b_design_cd.setAutoDefault(False)
+        self.b_design_cd.setToolTip("Chamber, phase plug and motor, solved in 2D")
+        self.b_design_cd.clicked.connect(self._design_cd)
+        lv.addWidget(self.b_design_cd)
         split.addWidget(left)
         # ---- editor
         right = QWidget(); rv = QVBoxLayout(right)
@@ -206,6 +210,7 @@ class DriverLibraryDialog(QDialog):
                      (self.quality, "lib:filter_data"), (self.b_new, "lib:new"), (self.b_duplicate, "lib:duplicate"),
                      (self.b_delete, "lib:delete"), (self.b_import_pdf, "lib:import_pdf"),
                      (self.b_import_json, "lib:import_json"), (self.b_export, "lib:export"),
+                     (self.b_design_cd, "device:compression_driver"),
                      (self.b_sheet, "lib:open_datasheet"), (self.b_save, "lib:save"), (self.b_use, "lib:use"),
                      (self.source, "param:source"), (self.notes, "lib:notes")):
             tag(w, k)
@@ -568,6 +573,27 @@ class DriverLibraryDialog(QDialog):
         self.badge.setText(f"<span style='color:{t.warn}'>Read {len(found)} values from the datasheet. Check every value "
                            "against the PDF, fill in the model name and anything missing, then Save.</span>")
         self.badge.setTextFormat(Qt.RichText)
+
+    def _design_cd(self):
+        """The compression driver designer; with a designed driver selected, edit that design."""
+        from ..devices.cd_dialog import CDDialog
+        rec = self.current if (self.current or {}).get("cd_design") else None
+        units, w = "in", self.parent()
+        while w is not None:                       # the open project's units (inches by default)
+            u = getattr(getattr(getattr(w, "doc", None), "project", None), "units", None)
+            if isinstance(u, str):
+                units = u
+                break
+            w = w.parent()
+        dlg = CDDialog(units, self, record=rec)
+        if not dlg.exec() or not dlg.saved:
+            return
+        try:
+            self.lib.add(dlg.saved)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Compression driver designer", str(e))
+            return
+        self._fill(select_id=dlg.saved["id"])
 
     def _new(self):
         self._load({"kind": "woofer", "manufacturer": "", "model": "New driver"}, read_only=False)

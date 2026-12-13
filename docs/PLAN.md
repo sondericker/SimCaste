@@ -537,9 +537,13 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       two-port predicts a third load within 1 %; the designed library driver = the direct coupled solve within
       0.15 dB / 1 %. Lesson: the two-port must be taken a throat radius up the bore (the slots' cross modes die
       out there), not at the exit plane.
-    - [ ] Next: the designer dialog (Design ▸ compression driver: sizes, slots, motor, preview of PWT SPL /
-      impedance / excursion with the ideal curve, save to library); dome diaphragms; ring (annular) diaphragms;
-      rear chamber + foam; voice-coil gap / suspension chamber leaks; Panzer pattern.
+    - [x] Designer dialog (`devices/cd_dialog.py`, Driver library ▸ "Design a compression driver…"): sizes in the
+      user's units, Smith slots read-out (radii, widths, ideal knee, first chamber mode, throat compression), motor
+      values (an example, labelled as design inputs), true-scale section, preview (~3 s: PWT SPL at 1 mW vs the
+      ideal chamber into the throat, impedance), Save only after a preview of the unchanged design; reopening a
+      designed entry edits it. Help page `device:compression_driver`.
+    - [ ] Next: dome diaphragms; ring (annular) diaphragms; rear chamber + foam; voice-coil gap / suspension
+      chamber leaks; Panzer pattern; excursion in the preview.
 - [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
   mount), slant-plate and perforated lenses; plans PDF (sections, disc-stack cut list, 1:1 lathe template) + STL/STEP
   export; condensing the device region; reduced models; examples.

@@ -101,3 +101,26 @@ def test_two_port_predicts_another_load_and_the_designed_driver():
     lib = DriverLibrary(user_path=None)
     assert rec["id"] == "designed-test-44-mm" and "not a product" in rec["source"]
     del lib
+
+
+def test_cd_dialog_previews_and_saves():
+    """The designer dialog: Save stays off until a preview of the unchanged design, then gives a designed record."""
+    import os
+    import sys
+    import time
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QDialogButtonBox
+    app = QApplication.instance() or QApplication(sys.argv)
+    from speakersim_app.devices.cd_dialog import CDDialog
+    dlg = CDDialog("mm")
+    save = dlg.bb.button(QDialogButtonBox.Save)
+    assert not save.isEnabled() and "Smith" in dlg.readout.text()
+    dlg._preview_clicked()
+    t0 = time.time()
+    while dlg._job is not None and time.time() - t0 < 120:
+        app.processEvents(); time.sleep(0.05); dlg._check()
+    assert save.isEnabled(), dlg.status.text()
+    assert "PWT sensitivity" in dlg.status.text()
+    dlg._save()
+    rec = dlg.saved
+    assert rec["kind"] == "compression" and "not a product" in rec["source"] and rec.get("cd_twoport")

@@ -237,10 +237,17 @@ def smith_radii(n: int) -> tuple:
     return tuple(float(v) for v in x)
 
 
-def ideal(design: CDDesign, f) -> np.ndarray:
-    """|p / u| of the ideal lumped model (Berggren et al. 2024): rho c / sqrt((k d)^2 + 1 / kappa^2)."""
+def ideal(design: CDDesign, f, ratio: float | None = None) -> np.ndarray:
+    """|p / u| of the ideal lumped model (Berggren et al. 2024): rho c / sqrt((k d)^2 + 1 / kappa^2), kappa the
+    design's compression ratio (the waveguide as wide as the slots), or `ratio` (e.g. the throat's own
+    compression, diaphragm area / throat area, for a throat wider than the slots)."""
     k = 2 * np.pi * np.asarray(f, float) / C0
-    return RHO0 * C0 / np.sqrt((k * design.depth) ** 2 + 1.0 / design.ratio ** 2)
+    return RHO0 * C0 / np.sqrt((k * design.depth) ** 2 + 1.0 / (ratio or design.ratio) ** 2)
+
+
+def throat_ratio(design: CDDesign) -> float:
+    """Diaphragm area over throat area."""
+    return design.area / (math.pi * design.throat_radius ** 2)
 
 
 @dataclass
