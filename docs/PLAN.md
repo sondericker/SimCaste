@@ -36,7 +36,7 @@
 | Loading devices (milestone in progress) | Phase plugs, horns and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
 | Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
 | Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
-| Tests | 344 tests (quick `-m "not slow"`: 323, ~5 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models |
+| Tests | 345 tests (quick `-m "not slow"`: 324, ~8 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
 
 **Solver accuracy (2026-12-02, against full-3D or exact references)**
 
@@ -60,6 +60,31 @@
 | FEM lining correction | 1 in lining vs a volume-meshed foam layer | cone load error at low f: naive 30-230 % → corrected 5-37 % (FDTD 6-13 %); exact for an air "lining" |
 
 **Comparison with other tools (2026-12-13):** [STATE_OF_THE_ART_COMPARISON.md](STATE_OF_THE_ART_COMPARISON.md): where SimCaste stands against COMSOL, AKABAK, LOUDSOFT, Klippel, Hornresp, Boundary Lab and VituixCAD, and a ranked list of improvements (speed, accuracy, capabilities, data exchange). Nothing in it is approved work yet. The phased work plan built from it (goals, design per item, files, gates, effort, decisions needed) is [IMPROVEMENT_PLAN.txt](IMPROVEMENT_PLAN.txt).
+
+**Improvement plan, Phase 0: foundations (approved and done 2026-12-13).** The user has no measurements (plan
+decisions D3 / D10: published data and physics gates only).
+- [x] **A6 safe threaded sweeps.** `fem/threads.py` `blas_single()`: BLAS (both OpenBLAS copies, numpy's and
+  scipy's, 24 threads each) runs single-threaded while a threaded sweep runs (`axisym.sweep`, `ring_sweep`, the 3D
+  `run_sweep`); reference-counted for overlapping sweeps; via threadpoolctl 3.8.0 (BSD-3, pinned, in the licence
+  notice). OpenBLAS only lets the main thread raise its thread count again, so jobs and the CLI get full BLAS
+  back and the GUI process keeps 1 BLAS thread after its first preview (harmless). `SIMCASTE_SWEEP_BLAS=all`
+  restores the old behaviour for A/B runs. Stress test `tools/stress_axisym.py`: the abort did NOT reproduce on
+  demand (old behaviour: ~100 sweeps serial, 120 with 3 overlapping sweeps, 120 more with numba's pool loaded:
+  0 crashes); with the fix, the gate: 300 sweeps, 3 overlapping, numba loaded, 0 crashes; quick suite 324
+  passed, no abort, no exit segfault. Oversubscription was the likely trigger, and removing it was also a
+  speed-up: 2D sweeps 1.12 → 0.82 s each (3 overlapping), 3D ported example 149 → 88.5 s (1.69x), sealed 1.11x,
+  run-to-run spread 21 % → 0.6 %, results identical. If an abort is ever seen again: serialise `factor()`.
+- [x] **Benchmark harness** `tools/bench.py`: seven fixed cases (sealed, ported, para-flex top, SB Tifa 6 2-way
+  with "Full detail" BEM and with "Transient" to 18 kHz, 2D horn preview, 2D compression driver two-port), each in
+  its own process: wall time, the run's timings, peak memory, size (unknowns, tetrahedra), key results (impedance
+  peak / minimum per driver, SPL at fixed frequencies); `--repeat`, `--compare` (result changes + speed-up), a
+  calibration workload per file (this machine's speed drifts up to ~2x between sessions: compare runs made back to
+  back, or let `--compare` scale by the calibration). Baseline `docs/benchmarks/2026-12-13-MSI-baseline.*`: every
+  case repeats within 5 % with identical results (the harness gate). Baseline (slow session): sealed 20.6 s,
+  ported 82.8 s, para-flex 25.5 s, 2-way BEM 252 s, 2-way transient 411 s (FDTD 170 s of it, 11 M cells), horn 2D
+  8.1 s, CD 2D 3.4 s; peak memory 0.1-5.2 GB.
+- [ ] Next (needs approval, plan decision D2 / Phase 1): passive radiators, VituixCAD / CEA-2034 / WAV export,
+  R-OSSE, tolerance study, Hornresp cross-check, IGES.
 
 **Ideas for later** (none requested)
 - Real driver datasheets in the built-in library (only a few verified entries today).
@@ -562,9 +587,8 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       guess no longer reads "@ 2.83V" / "@1m" as angles; help renderer joins indented continuation lines to their
       bullet and renders *italic* (both showed wrong on ~20 pages); help `guide:devices` (how loading devices are
       simulated and checked), `guide:accuracy` no longer says the cone is always a rigid piston.
-      Open: an intermittent native abort in the threaded 2D sweep (`axisym.sweep`, SuperLU / BLAS in 4 threads)
-      seen once in a full quick-suite run (test_mid_horn_templates; passes alone, 323 passed on the rerun), plus
-      the known segfault at interpreter exit. If it recurs: serialise `factor()` with a lock and measure the cost.
+      The intermittent native abort in the threaded 2D sweep (seen once in a quick-suite run) is addressed by
+      improvement plan Phase 0 (A6, below the status table): BLAS single-threaded inside the sweeps.
     - [ ] Next: ring (annular) diaphragms; rear chamber + foam; voice-coil gap / suspension chamber leaks; Panzer
       pattern; excursion in the preview.
 - [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
@@ -692,6 +716,10 @@ cone-plug contact (checked, not simulated).
   only; capture stays removed. The order is engine first (P0a → P0d) so the first designer the user sees already
   simulates correctly. The user asked for mesh density around the cone and plug only, and for more sophisticated
   meshing: device-focused sizing, narrow-region model, curved P2, a mesh per frequency group, adaptive refinement.
+
+- 2026-12-13: **Improvement plan Phase 0 approved and done** (user: "I don't have measurements. Go ahead and do
+  phase 0"). Phase 0 = safe threaded sweeps + benchmark harness ([IMPROVEMENT_PLAN.txt](IMPROVEMENT_PLAN.txt)).
+  No measurements: every later gate uses published data or physics only.
 
 ---
 

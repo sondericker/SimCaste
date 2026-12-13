@@ -1,0 +1,25 @@
+SimCaste benchmark 2026-12-13  commit cfe63b1  baseline
+MSI  24 cores  GPU: NVIDIA GeForce RTX 4070 Ti  Python 3.12.10  calibration workload 2.991 s
+
+case            wall s   spread   peak MB  size / key results
+sealed            20.6     1.8%      1205  ndofs=21855, fem_freqs=46, analytic_freqs=11, tets=13022, nodes=3335
+                                           z[Woofer].peak_hz=100.37, z[Woofer].peak_ohm=46.212, spl_on_axis_db.100=85.95
+                                            repeat results identical: yes
+ported            82.8     0.7%      2870  ndofs=45264, fem_freqs=50, analytic_freqs=0, tets=27822, nodes=6760
+                                           z[Woofer].peak_hz=70.69, z[Woofer].peak_ohm=50.368, z[Woofer].min_hz=38.68, spl_on_axis_db.100=89.696
+                                            repeat results identical: yes
+paraflex          25.5     0.4%       581  ndofs=14048, fem_freqs=63, analytic_freqs=15, tets=8222, nodes=2179
+                                           z[Woofer].peak_hz=70.98, z[Woofer].peak_ohm=48.762, z[Woofer].min_hz=40.55, spl_on_axis_db.100=96.169
+                                            repeat results identical: yes
+twoway_bem       252.0     4.6%      5135  ndofs=63400, fem_freqs=48, analytic_freqs=77, tets=41138, nodes=9088
+                                           z[Tweeter].peak_hz=283.94, z[Tweeter].peak_ohm=4.604, z[Woofer].peak_hz=71.21, z[Woofer].peak_ohm=17.873, z[Woofer].min_hz=38.88, spl_on_axis_db.100=86.086, spl_on_axis_db.1000=90.474
+                                            repeat results identical: yes
+twoway_td        411.1     0.1%      5180  ndofs=63400, fem_freqs=48, analytic_freqs=84, tets=41138, nodes=9088
+                                           z[Tweeter].peak_hz=283.94, z[Tweeter].peak_ohm=4.605, z[Woofer].peak_hz=71.21, z[Woofer].peak_ohm=17.873, z[Woofer].min_hz=38.88, spl_on_axis_db.100=86.086, spl_on_axis_db.1000=93.582
+                                            repeat results identical: yes
+horn2d             8.1     3.5%       681  freqs=46
+                                           horn_db_on_axis.1000=-42.295
+                                            repeat results identical: yes
+cd2d               3.4     1.5%       131  freqs=40
+                                           throat_db.1000=62.358, load_db.1000=9.467
+                                            repeat results identical: yes

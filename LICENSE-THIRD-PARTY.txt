@@ -24,6 +24,7 @@ networkx 3.7: BSD-3-Clause  ()
 rtree 1.4.1: MIT  ()
 cffi 2.1.1: MIT-0  (https://cffi.readthedocs.io)
 pycparser 3.12: BSD-3-Clause  (https://github.com/eliben/pycparser)
+threadpoolctl 3.8.0: BSD-3-Clause  (https://github.com/joblib/threadpoolctl)
 
 Optional NVIDIA GPU acceleration component (installed into the gpu folder only when selected):
 cupy-cuda12x 13.6.0: MIT  (https://cupy.dev)

@@ -302,7 +302,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
              workers_inner)
 
     t_lu = t_ff = 0.0  # summed over threads (CPU-ish seconds)
-    with ThreadPoolExecutor(max_workers=workers) as ex:
+    from .threads import blas_single
+    with blas_single(workers_outer * workers_inner > 1), ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(task, c) for c in clusters]
         for fut in as_completed(futs):
             try:

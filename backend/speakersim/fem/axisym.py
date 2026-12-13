@@ -41,6 +41,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from ..constants import C0, RHO0
+from .threads import blas_single
 
 
 @dataclass
@@ -586,7 +587,7 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
         ndofs.append(m.ndofs)
         has_tube = has_tube or m.abs_vec is not None
         m.factor(band[0])                   # builds the shared pieces once, before the threads (SuperLU frees the GIL)
-        with ThreadPoolExecutor(max_workers=min(workers, len(band))) as ex:
+        with blas_single(), ThreadPoolExecutor(max_workers=min(workers, len(band))) as ex:
             for za, h, pt in ex.map(lambda f: one(m, f), band):
                 Za[k], H[k], Pt[k] = za, h, pt
                 k += 1
@@ -624,7 +625,7 @@ def ring_sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0,
             rhs = 2j * np.pi * f * R
             P = np.column_stack([sol(rhs[:, j]) for j in range(K)])
             return m.far_field(P, f, r_eval, th)
-        with ThreadPoolExecutor(max_workers=min(workers, len(band))) as ex:
+        with blas_single(), ThreadPoolExecutor(max_workers=min(workers, len(band))) as ex:
             for h in ex.map(one, band):
                 H[k0] = h
                 k0 += 1

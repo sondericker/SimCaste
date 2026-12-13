@@ -5,7 +5,7 @@ Subcaste Sound - SimCaste loudspeaker simulator
 Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at commit 93b3e04
 (branch loading-devices).
 
-Status: PROPOSAL. Nothing in this plan is approved work yet. Each phase ends at a decision point
+Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13, see docs/PLAN.md). Each phase ends at a decision point
 where you approve, reorder or drop the next phase.
 
 
@@ -909,6 +909,10 @@ C8  Motor FEM: Bl(x) and Le(x) from the motor geometry                          
   D3  Large-signal data: can you get Klippel LSI exports (or published Bl(x), Kms(x), Le(x)
       curves with matching distortion measurements) for one or two drivers? Needed for the
       Phase 2 real-world gate and for the LSI import format.
+      ANSWERED 2026-12-13: no measurements available. The Phase 2 real-world gate uses published
+      large-signal curves with published distortion only (Klippel application notes, audioXpress
+      Test Bench data), else the physics gates alone; the LSI import is built from the documented
+      CSV / polynomial forms only.
   D4  Hornresp references (B4): may I install and run Hornresp (free, closed source) on this
       machine to produce reference curves, or will you export them?
   D5  After Phase 2: approve Phase 3 (speed).
@@ -921,6 +925,8 @@ C8  Motor FEM: Bl(x) and Le(x) from the motor geometry                          
       C7 panels -> C8 motor FEM. Move C8 up if Subcaste Sound will design its own drivers.
   D10 Shell FEM gate: a driver whose cone profile, thickness and material we can measure or
       obtain (ideally with a laser scan or published break-up data).
+      ANSWERED 2026-12-13 (no measurements): published break-up data only (e.g. the RS180P-8
+      datasheet curves already used), plus the analytic plate / cap / cone gates.
 
 
 =====================================================================================================
