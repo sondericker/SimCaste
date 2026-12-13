@@ -271,7 +271,7 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
     code too (not from this work); left as is, to look at.
   - [ ] Still open: Berggren reproduction; a datasheet compression driver with published T/S + chamber data as a
     library entry (none added: no verified source yet); multi-driver throat coupling (each throat's own load only).
-- [ ] **P0d: measurement setup + calibration.**
+- [x] **P0d: measurement setup + calibration.** (done 2026-12-13; the RS180P-8 gate as an honest regression test)
   - Setup object: baffle/enclosure, mic distance and angles, gate, smoothing, near-field splice, voltage,
     temperature. Presets: audioXpress bench, IEC baffle, 2π.
     - [x] 2026-12-13: `post/measurement.py`: `Setup` (endless baffle or the front of a closed test box with the
@@ -283,7 +283,10 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       blend; small box LF -5 to -6 dB (4π limit). Gate on the impulse (flight time out, 0.5 ms fade), power
       smoothing with phase kept. Device previews: "Setup" choice (presets, custom via a setup dialog), the box
       computed in the background and cached; the status line names the conditions. The test box is applied as for
-      a flat piston (approximate for horns). Tests `test_measurement.py`. Not done: near-field splice.
+      a flat piston (approximate for horns). Tests `test_measurement.py`. Near-field splice (2026-12-13):
+      `Setup.splice_hz`, below it the cone's own (endless-baffle) shape, no gate, level matched to the far-field
+      curve at the splice, 1/3-octave raised-cosine crossfade; "Near-field below" in the setup dialog; help
+      `param:measurement_setup` (the setup had no help page before).
   - Reference curves (FRD/ZMA, digitised datasheet graphs via `tools/digitize_curve.py`) for overlay and
     calibration only, no capture.
     - [x] 2026-12-13: `post/reference.py` (FRD/ZMA parser: any separator, headers/comments skipped, thinned to 2000
@@ -355,6 +358,13 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
         RMS per angle; four-angle break-up fit < 3.7 dB and < 0.65 x physics only, wave speed 0.8-1.3 x paper.
         The original "spread + 1 dB at every point" wording stays failed (2.3 dB worst point); the gate is now
         what the model honestly reaches, as a regression guard.
+      - 2026-12-13, what's left at the top end: an estimated stock bullet (`device.bullet_for`, flush to +0.5 a)
+        lowers the four-angle fit error 3.45 -> 2.9-3.3 dB but raises physics only 5.9 -> 6.4-7.3 and pushes the
+        wave speed to 1.4-1.75 x paper; the cone depth trades off against the wave speed almost exactly (depth
+        x0.7: 2.95 dB at 1.97 x paper; x1.3: 3.83 dB at 0.70 x). Every variant lands at 2.9-3.8 dB. Without the
+        measured cone depth / profile and plug size the RS180P-8's top end can't be pinned down from published
+        data: stop tuning here. Side finding: the "curved" profile is exactly flat at the rim (CURVED_EXP 1.6), so
+        its outer ring frequency goes to ~0 (onset 365 Hz for this cone): to fix in P0a (a rim slope > 0).
       - fixed on the way: the baffle-factor cache keyed on the gate / smoothing / voltage / temperature too.
 - [ ] **P1: phase plug designer (symmetric).**
   - Progress 2026-12-12 (engine side, no UI yet):

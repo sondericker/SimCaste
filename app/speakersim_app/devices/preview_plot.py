@@ -108,6 +108,7 @@ class SetupDialog(QDialog):
         self.units = units
         sc, lab, dec = LENGTH[units]
         form = QFormLayout(self)
+        self.setProperty("eli5", "param:measurement_setup")
         intro = QLabel("The conditions the measured curve was taken under, applied to the preview so the two "
                        "compare like for like. Nothing is measured here.")
         intro.setWordWrap(True)
@@ -153,6 +154,9 @@ class SetupDialog(QDialog):
         self.smooth.setCurrentIndex(max(i, 0))
         self.smooth.setToolTip("Smoothing the curve was published with")
         form.addRow("Smoothing", self.smooth)
+        self.splice = number(setup.splice_hz, 0, 2000, " Hz", 0, "Near-field measured below this; 0 for none")
+        self.splice.setSpecialValueText("None")
+        form.addRow("Near-field below", self.splice)
         self.voltage = number(setup.voltage or d.voltage, 0.1, 100, " V", 2, "Drive voltage")
         form.addRow("Voltage", self.voltage)
         self.temp = number(setup.temperature, -10, 45, " °C", 0, "Air temperature")
@@ -175,7 +179,7 @@ class SetupDialog(QDialog):
                      width=self.width.value() * sc if box else 0.0, height=self.height.value() * sc if box else 0.0,
                      depth=self.depth.value() * sc if box else 0.0, x=self.x.value() / 100, y=self.y.value() / 100,
                      distance=self.distance.value(), gate_ms=self.gate.value(), smoothing=self.smooth.currentData(),
-                     voltage=self.voltage.value(), temperature=self.temp.value())
+                     splice_hz=self.splice.value(), voltage=self.voltage.value(), temperature=self.temp.value())
         s.check()
         return s
 
@@ -206,6 +210,8 @@ class PreviewView:
         self.measured.setToolTip("A measured curve of this project, over the level")
         self.setup_box = QComboBox(parent)
         self.setup_box.setToolTip("Baffle, mic, gate and smoothing of the measurement")
+        from ..explain import tag
+        tag(self.setup_box, "param:measurement_setup")
         self._fill_setups()
         self.row.addWidget(QLabel("Show"))
         self.row.addWidget(self.view)
@@ -262,6 +268,8 @@ class PreviewView:
             bits.append(f"gated {s.gate_ms:g} ms")
         if s.smoothing:
             bits.append(f"1/{s.smoothing} oct")
+        if s.splice_hz:
+            bits.append(f"near-field < {s.splice_hz:g} Hz")
         return ", ".join(bits)
 
     def _setup_chosen(self, i):
@@ -431,5 +439,6 @@ class PreviewView:
             return f"Level from the driver's T/S data at {s.voltage:g} V on an endless flat baffle. "
         where = "an endless baffle" if s.baffle == "infinite" else "the test box (taken as for a flat piston)"
         extra = "".join([f", gated {s.gate_ms:g} ms" if s.gate_ms else "",
-                         f", 1/{s.smoothing} oct" if s.smoothing else ""])
+                         f", 1/{s.smoothing} oct" if s.smoothing else "",
+                         f", near-field below {s.splice_hz:g} Hz" if s.splice_hz else ""])
         return f"Level at {s.voltage:g} V, {s.distance:g} m on {where}{extra}. "

@@ -13,6 +13,10 @@ baffle (the device previews' 2D solve) and returns the level at the microphone:
              off at 60 degrees through the baffle step (checked against a 2D solve of a piston on a closed can);
   gate       the impulse response (bulk delay removed) is cut after gate_ms with a 0.5 ms half-Hann fade, as a gated
              measurement does: below about 1 / gate the curve smears out the way the real measurement does;
+  splice     a near-field measurement below splice_hz: close to the cone the microphone hears the cone itself, not
+             the baffle or the room, so below the splice the curve has the endless-baffle shape (no baffle step,
+             no gate), its level matched to the far-field curve at the splice, crossfaded over a third of an
+             octave around it (as measurement software splices);
   smoothing  power average over 1/N octave (the phase is kept);
   level      the driver's acceleration at the setup's voltage from its T/S data (lumped.reference.infinite_baffle)
              and the air density at the setup's temperature.
@@ -41,6 +45,7 @@ class Setup:
     distance: float = 1.0             # m, microphone from the driver's centre
     gate_ms: float = 0.0              # 0: no gate
     smoothing: int = 0                # 1/N octave, 0: none
+    splice_hz: float = 0.0            # near-field measurement below this frequency, spliced; 0: none
     voltage: float = 2.83
     temperature: float = 20.0         # deg C
 
@@ -62,8 +67,8 @@ class Setup:
             raise ValueError("the driver must sit inside the baffle")
         if self.distance <= 0.05:
             raise ValueError("the microphone distance must be more than 5 cm")
-        if self.gate_ms < 0 or self.smoothing < 0:
-            raise ValueError("gate and smoothing can't be negative")
+        if self.gate_ms < 0 or self.smoothing < 0 or self.splice_hz < 0:
+            raise ValueError("gate, smoothing and splice can't be negative")
 
 
 # The presets name what they are; the box sizes are the user's to check against the source they compare with.
@@ -230,7 +235,7 @@ def is_plain(s: Setup) -> bool:
     """True when the setup changes nothing: an endless baffle at 1 m, no gate, no smoothing, 20 deg C (the voltage
     is applied by the caller)."""
     return (s.baffle == "infinite" and abs(s.distance - 1.0) < 1e-9 and not s.gate_ms and not s.smoothing
-            and abs(s.temperature - 20.0) < 1e-9)
+            and not s.splice_hz and abs(s.temperature - 20.0) < 1e-9)
 
 
 def apply(s: Setup, f, H, a: float, accel=None, angles=(0.0,), progress=None, factor=None):
@@ -241,10 +246,29 @@ def apply(s: Setup, f, H, a: float, accel=None, angles=(0.0,), progress=None, fa
     H = np.asarray(H, complex).reshape(len(f), -1)
     if factor is None:
         factor = baffle_factor(s, a, f, angles, progress)
-    p = H * np.asarray(factor).reshape(len(f), -1)
+    p = H
     if accel is not None:
         p = p * (s.voltage * np.asarray(accel, complex))[:, None]
     c, rho = air(s.temperature)
     p = p * (rho / RHO0)
+    near = p.copy() if s.splice_hz else None          # before the baffle factor: the cone alone
+    p = p * np.asarray(factor).reshape(len(f), -1)
     p = gate(f, p, s.gate_ms, s.distance, c)
+    if near is not None:
+        p = splice(f, near, p, s.splice_hz)
     return smooth(f, p, s.smoothing)
+
+
+def splice(f, near, far, f_s: float, width_oct: float = 1.0 / 3.0):
+    """near below f_s, far above, near's level matched to far's at f_s (per column), crossfaded over width_oct
+    (raised cosine in log frequency). The level match uses the curves' magnitudes at f_s; near keeps its phase."""
+    f = np.asarray(f, float)
+    lf = np.log2(f / f_s)
+    k = np.empty(near.shape[1])
+    for j in range(near.shape[1]):
+        a = np.interp(0.0, lf, np.abs(far[:, j]))
+        b = np.interp(0.0, lf, np.abs(near[:, j]))
+        k[j] = a / b if b > 0 else 1.0
+    t = np.clip(lf / width_oct + 0.5, 0.0, 1.0)
+    wf = (0.5 - 0.5 * np.cos(np.pi * t))[:, None]          # 0 below the band, 1 above
+    return (1 - wf) * near * k[None, :] + wf * far

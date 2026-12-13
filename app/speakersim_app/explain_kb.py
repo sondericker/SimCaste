@@ -113,6 +113,10 @@ _t("param:vc_fit", "Voice coil fitted to an impedance curve",
    "Le, L2 and R2 fitted to the driver's measured impedance (a ZMA file), instead of the datasheet's single Le.",
    "The datasheet Le alone makes the response droop too early above about 1 kHz.",
    "Fitted values are marked as fitted; the datasheet values are kept.")
+_t("param:measurement_setup", "Measurement setup",
+   "How a measured curve was taken: baffle or test box, mic distance, gate, smoothing, near-field splice.",
+   "The preview is put through the same conditions, so it compares like for like with the curve.",
+   "Datasheets: often a gated test box, 1/6 octave, near-field below a few hundred Hz.")
 _t("param:pwt_curve", "Plane-wave-tube curve",
    "The compression driver's measured response into a plane-wave tube, loaded from an FRD file.",
    "The simulation then uses the measured response instead of a generic one.", "")

@@ -421,6 +421,31 @@ The depth from the mounting flange to the back of the magnet.
 In folded lines, para-flex designs and small boxes, the magnet can collide with internal panels or block a channel. A magnet that fills most of a line's cross-section acts like a constriction and shifts the tuning. Check that the box depth minus the baffle thickness exceeds the mounting depth with room for air to flow.
 """)
 
+add("param:measurement_setup", "How a measured curve was taken, applied to the preview so the two compare like for like.", """
+## What it is
+A published response curve is never "the driver" on its own: it is the driver on some baffle, measured at some
+distance, with the room cut out by a time gate, smoothed, and often spliced with a close-up measurement at low
+frequencies. The measurement setup describes those conditions, and the device previews put the simulated driver
+through the same ones. Nothing is measured here.
+
+## The settings
+- **Baffle**: an endless flat baffle (2π, no edges), or the front of a closed test box of a given size with the
+  driver at a given place. A box adds the baffle step (about 6 dB less at low frequencies) and edge ripples.
+- **Mic distance**: how far away the microphone was.
+- **Gate**: the time window after the first arrival. Reflections after it are cut, and below about 1 / gate the
+  curve smears out, as the real measurement does.
+- **Smoothing**: the fractional-octave smoothing the curve was published with.
+- **Near-field below**: many datasheets splice a close-up (near-field) measurement in at low frequencies, where a
+  gated far-field measurement can't reach. Close to the cone the microphone hears the cone itself, not the baffle,
+  so below the splice the curve has the endless-baffle shape (no baffle step), its level matched to the far-field
+  curve at the splice frequency. Parts Express states its splice frequency with its FRD files (for example 450 Hz).
+- **Voltage** and **temperature**: the drive level and the air.
+
+## Where to find the conditions
+Datasheets and test reports usually state the voltage, distance and smoothing; the baffle and gate less often.
+When a condition isn't stated, compare shapes rather than absolute levels in that region.
+""")
+
 add("param:cone_breakup", "How the cone bends at high frequencies: physics only, or fitted to a curve.", """
 ## What it is
 Above a few kHz a real cone stops moving as one piece. The edge starts to bend first and, as the frequency rises,

@@ -108,3 +108,24 @@ def test_preview_setup_choice_is_kept_in_the_project():
     assert dlg2.pview.setup == ms.PRESETS["bench"] and dlg2.pview.setup_box.currentData() == "bench"
     dlg.done(0)
     dlg2.done(0)
+
+
+def test_near_field_splice():
+    """Below the splice the curve has the cone's own (endless-baffle) shape at the far-field level of the splice
+    point; above it, the far-field curve; on an endless baffle a splice changes nothing."""
+    f = np.geomspace(20, 5000, 400)
+    H = np.ones((len(f), 1), complex)
+    plain = ms.apply(ms.Setup(), f, H, 0.06)
+    assert np.allclose(ms.apply(ms.Setup(splice_hz=300.0), f, H, 0.06), plain)
+    # a baffle with a step and a ripple (given as the factor: no box solve needed)
+    fac = ((0.5 + 0.5 * f / (f + 300.0)) * (1 + 0.2 * np.sin(f / 40.0)))[:, None].astype(complex)
+    box = ms.Setup(name="b", baffle="box", width=0.3, height=0.4, depth=0.3)
+    far = ms.apply(box, f, H, 0.06, factor=fac)
+    sp = ms.apply(ms.Setup(**{**box.to_record(), "splice_hz": 400.0}), f, H, 0.06, factor=fac)
+    lo, hi = f < 400 / 2 ** (1 / 6) * 0.99, f > 400 * 2 ** (1 / 6) * 1.01
+    k = np.interp(0.0, np.log2(f / 400.0), np.abs(far[:, 0]))
+    assert np.allclose(np.abs(sp[lo, 0]), k, rtol=1e-6)           # flat like the cone alone, at the splice level
+    assert np.allclose(sp[hi], far[hi])
+    assert np.std(20 * np.log10(np.abs(far[lo, 0]))) > 1.0         # (the far-field curve itself isn't flat there)
+    with pytest.raises(ValueError):
+        ms.Setup(splice_hz=-1.0).check()
