@@ -45,14 +45,14 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     occ = _occ()
     bmin, bmax = shape_bounds(solid)
     horns = []
-    for pl in placements:                     # horns stand out of the baffle: the air ball has to hold them
-        if getattr(pl, "horn", None) is not None:
-            from .horn import extent, occ_solid as horn_solid
-            lo, hi = extent(pl.horn, pl.front_center, pl.axis)
+    from .cover import front_parts, part_maxh
+    for pl in placements:      # horns and slotted covers stand out of the baffle: the air ball has to hold them
+        for part, mod in front_parts(pl):
+            lo, hi = mod.extent(part, pl.front_center, pl.axis)
             bmin, bmax = np.minimum(bmin, lo), np.maximum(bmax, hi)
-            hs = horn_solid(pl.horn, pl.front_center, pl.axis)
+            hs = mod.occ_solid(part, pl.front_center, pl.axis)
             for f in hs.faces:
-                f.maxh = max(settings.h_min, min(settings.h_max, 2 * pl.horn.throat_radius))
+                f.maxh = part_maxh(part, settings.h_min, settings.h_max)
             horns.append(hs)
     domain = domain or Domain.around(bmin, bmax, settings.domain_margin + settings.pml_thickness)
 

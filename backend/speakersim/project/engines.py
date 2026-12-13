@@ -83,8 +83,9 @@ def settings(project) -> dict:
 
 
 def has_device(project) -> bool:
-    """A loading device (phase plug) or a horn on any driver: only the 3D solvers see them."""
-    return any(getattr(d, "device", None) or getattr(d, "horn", None) for d in project.drivers)
+    """A loading device (phase plug), a horn or a slotted cover on any driver: only the 3D solvers see them."""
+    return any(getattr(d, "device", None) or getattr(d, "horn", None) or getattr(d, "cover", None)
+               for d in project.drivers)
 
 
 def device_names(project) -> str:
@@ -94,11 +95,16 @@ def device_names(project) -> str:
         kinds.append("a phase plug")
     if any(getattr(d, "horn", None) for d in project.drivers):
         kinds.append("a horn")
+    if any(getattr(d, "cover", None) for d in project.drivers):
+        kinds.append("a slotted cover")
+    if len(kinds) > 2:
+        return ", ".join(kinds[:-1]) + " and " + kinds[-1]
     return " and ".join(kinds)
 
 
 def device_gap(project, lib=None):
-    """Narrowest gap (m) between a loading device and its cone over all drivers, or None without devices."""
+    """Narrowest gap (m) between a loading device and its cone (or a slotted cover's slot or chamber) over all
+    drivers, or None without devices."""
     if not has_device(project):
         return None
     from .pipeline import resolve_drivers
@@ -108,6 +114,8 @@ def device_gap(project, lib=None):
         return None
     gaps = [pl.device.min_gap(pl.cone) for pl in placements
             if getattr(pl, "device", None) is not None and getattr(pl, "cone", None) is not None]
+    from ..geometry.cover import min_gap
+    gaps += [min_gap(pl.cover, getattr(pl, "cone", None)) for pl in placements if getattr(pl, "cover", None) is not None]
     return min(gaps) if gaps else None
 
 

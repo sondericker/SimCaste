@@ -86,6 +86,8 @@ class DriverInstance:
     device: Optional[dict] = None
     # round horn / waveguide on the baffle in front of the driver (geometry/horn.py record, mm); None = none
     horn: Optional[dict] = None
+    # slotted cover (slot loading) on the baffle in front of the driver (geometry/cover.py record, mm); None = none
+    cover: Optional[dict] = None
     drive: DriveSpec = field(default_factory=DriveSpec)
     id: str = field(default_factory=_new_id)
 

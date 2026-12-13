@@ -628,6 +628,45 @@ Vanes thinner than the transient solver's cubes are drawn one cube thick there (
 - Below where its mouth takes control a horn can't hold its angle: a bigger mouth beams more in its own plane.
 """)
 related("device:horn", "device:phase_plug", "act:plans")
+add("device:cover", "A plate with slots a little in front of the driver: slot loading.", """
+## What it is
+A slotted cover is a plate held a few millimetres in front of a driver by a spacer ring. The sound has to leave
+through the plate's openings: parallel slots, ring slots, radial slots or one central hole. The thin layer of air
+between the driver and the plate is the **chamber**. Slot-loaded woofers, compact PA boxes and many "acoustic
+lens" covers work this way.
+
+## Why you should care
+- **A resonance:** the chamber's air acts as a spring and the air in the openings as a mass. Together they lift the
+  level around their resonance and roll the output off above it, like a built-in acoustic low-pass. A small open
+  area, a deep chamber or a thick plate lowers it.
+- **Compression:** the driver's area squeezed into a smaller open area (the *compression ratio*) loads the driver
+  harder at low frequencies, the way a horn throat does.
+- **Where the sound comes from:** the openings become the source, so slots shape the pattern; parallel slots
+  narrow it across the slots more than along them.
+- **Chamber modes:** at the chamber's first radial mode the pressure across the cone stops being even, which can
+  leave a dip.
+
+## How to use it
+Select a driver, scroll to **Loading device** and press **Design a slotted cover…**. Pick a pattern and set the
+chamber depth and diameter, the plate thickness, the ring around it, and the openings (width, number, the circle
+they stay in). **Start from a cover squeezing 3 : 1** sizes the openings for the compression you choose. The
+read-outs give the open area and compression, the chamber volume, the resonance and the first chamber mode.
+**Preview the response** solves the bare driver and the driver with the cover on a large flat baffle and overlays
+them on axis, 30° and 60° off axis. The preview is exact for a central hole and for ring slots without bridges;
+parallel and radial slots are previewed as rings with the same open area (marked *approximate*). The 3D run uses
+the real shape; above the 3D range the transient solver takes over (the faster solvers would not see the cover),
+with cubes small enough for the slots.
+
+A driver takes a horn or a slotted cover, not both. **Export build plans** ([[act:plans]]) adds the cover's
+drawing, a 1:1 template of the plate and an STL for a 3D printer.
+
+## Watch out for
+- The chamber must clear the cone, the surround and the dust cap at full excursion: give it at least Xmax plus a
+  few millimetres.
+- Ring slots need bridges to hold the rings; the 3D run and the STL include them, the quick preview leaves them out.
+- Very narrow slots (a few millimetres) add friction losses the 3D solvers only roughly include.
+""")
+related("device:cover", "device:horn", "device:phase_plug", "act:plans")
 related("mesh:real_cones", "device:phase_plug")
 add("sweep:param", "Run the design several times while stepping one value; results open overlaid.", """
 ## What it is

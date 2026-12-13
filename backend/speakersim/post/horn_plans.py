@@ -348,8 +348,11 @@ def rect_page(pdf, size, project, horn, name, units, page_no):
 
 
 def horn_pages(pdf, size, project, horn, name, units, page_no, board=None) -> int:
-    """All the pages for one horn; returns the next page number."""
+    """All the pages for one horn (or slotted cover); returns the next page number."""
     from ..geometry.horn import is_rect
+    if getattr(horn, "kind", "") == "cover":
+        from .cover_plans import cover_pages
+        return cover_pages(pdf, size, project, horn, name, units, page_no)
     if is_rect(horn):
         return rect_page(pdf, size, project, horn, name, units, page_no)
     board = board or board_for(units)
@@ -359,13 +362,14 @@ def horn_pages(pdf, size, project, horn, name, units, page_no, board=None) -> in
 
 
 def project_horns(doc, lib=None) -> list[tuple[str, object]]:
-    """[(label, Horn)] for every driver in the project that carries a horn."""
+    """[(label, Horn or Cover)] for every driver in the project that carries a horn or a slotted cover."""
     from ..drivers import DriverLibrary
+    from ..geometry.cover import from_record as cover_from
     from ..geometry.horn import from_record
     lib = lib or DriverLibrary()
     out = []
     for i, inst in enumerate(doc.project.drivers):
-        h = from_record(getattr(inst, "horn", None))
+        h = from_record(getattr(inst, "horn", None)) or cover_from(getattr(inst, "cover", None))
         if h is None:
             continue
         try:

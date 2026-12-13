@@ -37,6 +37,7 @@ class DriverPlacement:
     behind: bool = False
     device: Optional["object"] = None    # geometry.device.PhasePlug in front of the cone, None = none
     horn: Optional["object"] = None      # geometry.horn.Horn on the baffle in front of the driver
+    cover: Optional["object"] = None     # geometry.cover.Cover (slotted cover) on the baffle in front of the driver
     cone: Optional["object"] = None   # geometry.cone.ConeGeometry: real curved cone (None = flat disc)
     # electrical drive
     voltage: float = 2.83

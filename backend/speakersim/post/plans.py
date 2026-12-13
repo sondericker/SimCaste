@@ -519,13 +519,13 @@ def _is_wizard(doc) -> bool:
 
 
 def _has_horn(doc) -> bool:
-    return any(getattr(d, "horn", None) for d in doc.project.drivers)
+    return any(getattr(d, "horn", None) or getattr(d, "cover", None) for d in doc.project.drivers)
 
 
 def plans_available(doc) -> tuple[bool, str]:
     if not _is_wizard(doc) and not _has_horn(doc):
-        return False, ("Build plans can be made for boxes designed with the design wizard (and for horns on any "
-                       "driver). This project uses imported CAD, whose panels SimCaste cannot split into boards "
+        return False, ("Build plans can be made for boxes designed with the design wizard (and for horns and "
+                       "slotted covers on any driver). This project uses imported CAD, whose panels SimCaste cannot split into boards "
                        "automatically.")
     return True, ""
 
@@ -577,7 +577,7 @@ def write_plans(doc, path, units: str | None = None, lib=None, png_dir=None) -> 
             for name, h in horns:
                 page = horn_pages(pdf, size, project, h, name, units, page)
             meta = raw.infodict()
-            meta["Title"] = f"{project}: horn plans"
+            meta["Title"] = f"{project}: horn and cover plans"
             meta["Author"] = "SimCaste by Subcaste Sound"
         _write_csvs(path, horns, units)
         return str(path)
@@ -613,11 +613,19 @@ def write_plans(doc, path, units: str | None = None, lib=None, png_dir=None) -> 
 
 
 def _write_csvs(path, horns, units):
-    """Each horn's full profile as a CSV and its body as an STL (mm) next to the PDF ("<pdf name> horn 1.csv")."""
+    """Each horn's full profile as a CSV and its body as an STL (mm) next to the PDF ("<pdf name> horn 1.csv"); each
+    slotted cover as an STL ("<pdf name> cover 1.stl")."""
     from pathlib import Path
+    from ..geometry import cover as covmod
     from ..geometry.horn import write_stl
     from .horn_plans import profile_csv
     p = Path(path)
-    for i, (_, h) in enumerate(horns):
-        (p.parent / f"{p.stem} horn {i + 1}.csv").write_text(profile_csv(h, units), encoding="utf-8")
-        write_stl(h, p.parent / f"{p.stem} horn {i + 1}.stl")
+    nh = nc = 0
+    for _, h in horns:
+        if getattr(h, "kind", "") == "cover":
+            nc += 1
+            covmod.write_stl(h, p.parent / f"{p.stem} cover {nc}.stl")
+            continue
+        nh += 1
+        (p.parent / f"{p.stem} horn {nh}.csv").write_text(profile_csv(h, units), encoding="utf-8")
+        write_stl(h, p.parent / f"{p.stem} horn {nh}.stl")

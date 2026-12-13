@@ -313,6 +313,8 @@ class Viewport(QWidget):
         name = f"drv_{pl.label}"
         if getattr(pl, "horn", None) is not None:
             self._add_horn(pl, front, ax, name)
+        if getattr(pl, "cover", None) is not None:
+            self._add_cover(pl, front, ax, name)
         if getattr(pl, "cone", None) is not None:
             self._add_real_cone(pl, front, ax, name)
             return
@@ -350,6 +352,14 @@ class Viewport(QWidget):
         surf = pv.lines_from_points(P).extrude_rotate(resolution=120, rotation_axis=ax, capping=False)
         self.plotter.add_mesh(surf.translate(front), name=f"{name}_horn", color="#2b2b2f", specular=0.6,
                               specular_power=30, smooth_shading=True, pickable=False)
+
+    def _add_cover(self, pl, front, ax, name):
+        """A slotted cover on the baffle (the same solid the 3D model uses)."""
+        from speakersim.geometry import cover as covmod
+        V, F = covmod.surface_mesh(pl.cover, front, ax, 160)
+        surf = pv.PolyData(V, np.c_[np.full(len(F), 3), F].ravel())
+        self.plotter.add_mesh(surf, name=f"{name}_cover", color="#2b2b2f", specular=0.6, specular_power=30,
+                              pickable=False)
 
     def _add_real_cone(self, pl, front, ax, name):
         """Real cone shapes on: the actual cap / cone / surround profile, revolved (the same shape the 3D model uses)."""

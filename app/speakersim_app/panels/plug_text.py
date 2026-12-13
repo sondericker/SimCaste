@@ -13,6 +13,19 @@ HORN_NAMES = {"os": "Waveguide", "exponential": "Exponential horn", "tractrix": 
               "conical": "Conical horn"}
 
 
+def describe_cover(c, units: str) -> str:
+    """One line for the inspector: pattern, open area squeeze, gap and resonance."""
+    from speakersim.geometry.cover import PATTERN_NAMES
+    from ..units import LENGTH
+    s, lab, dec = LENGTH[units]
+    L = lambda x: f"{x / s:.{dec + 1}f} {lab}"                  # noqa: E731
+    f = c.resonance()
+    k = f"{f / 1000:.1f} kHz" if f >= 1000 else f"{f:.0f} Hz"
+    what = (f"Central hole {L(2 * c.open_radius)}" if c.pattern == "center" else
+            f"{c.count} {PATTERN_NAMES[c.pattern].lower()} {L(c.slot_width)} wide")
+    return f"{what}, {L(c.chamber_depth)} chamber, resonance about {k}"
+
+
 def describe_horn(h, units: str) -> str:
     """One line for the inspector: kind, mouth and depth, coverage."""
     from ..units import LENGTH

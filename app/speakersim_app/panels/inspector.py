@@ -440,6 +440,7 @@ class Inspector(QScrollArea):
             return
         eb = QLabel("LOADING DEVICE"); eb.setObjectName("eyebrow"); form.addRow(eb)
         self._horn_rows(d, drv, form)
+        self._cover_rows(d, drv, form)
         if drv.kind != "woofer":
             return
         dev = getattr(d, "device", None)
@@ -477,9 +478,42 @@ class Inspector(QScrollArea):
         b = QPushButton("Design a horn…" if not hr else "Edit the horn…")
         b.setToolTip("Add, shape and preview a horn on the baffle")
         b.clicked.connect(lambda: self._design_horn(d, drv))
+        if getattr(d, "cover", None) and not hr:
+            b.setEnabled(False)
+            b.setToolTip("Remove the slotted cover first: one or the other")
         form.addRow("", b)
         from ..explain import tag
         tag(b, "device:horn")
+
+    def _cover_rows(self, d, drv, form):
+        cr = getattr(d, "cover", None)
+        if cr:
+            from speakersim.geometry import cover as covmod
+            try:
+                from .plug_text import describe_cover
+                txt = describe_cover(covmod.from_record(cr), self.doc.project.units)
+            except ValueError:
+                txt = "Slotted cover (unreadable: open the designer)"
+        else:
+            txt = "None"
+        self._ro(form, "Slotted cover", txt)
+        b = QPushButton("Design a slotted cover…" if not cr else "Edit the slotted cover…")
+        b.setToolTip("Add a plate with slots in front of the driver")
+        b.clicked.connect(lambda: self._design_cover(d, drv))
+        if getattr(d, "horn", None) and not cr:
+            b.setEnabled(False)
+            b.setToolTip("Remove the horn first: one or the other")
+        form.addRow("", b)
+        from ..explain import tag
+        tag(b, "device:cover")
+
+    def _design_cover(self, d, drv):
+        from ..devices.cover_dialog import CoverDialog
+        dlg = CoverDialog(drv, d, self.doc.project.units, self)
+        if dlg.exec():
+            self._set_driver(d, cover=dlg.result_record())
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _design_horn(self, d, drv):
         from ..devices.horn_dialog import HornDialog

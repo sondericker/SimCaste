@@ -351,6 +351,23 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
     - [x] Crossover checks: `crossover_dip` (sum vs power sum, an octave each side) flags a notch and says whether
       inverting the tweeter fixes it; with a waveguide, a crossover below 1.5 x its mouth frequency is flagged (the
       gain climbs ~17 dB in half an octave there; gain grid now 1/12 octave, 73 points, 1.5-2 s per horn).
+    - [x] Slotted covers / slot loading (2026-12-13, user: "go ahead with slotted covers"): `geometry/cover.py`
+      `Cover` (record kind "cover", mm): spacer ring + plate on the baffle over a placed driver, openings parallel /
+      ring (with bridges) / radial / central hole, turnable. One 2D shape (manifold3d CrossSection) feeds the STL
+      route, drawing and STL export (`manifold_body`), the FEM route (`occ_solid`: prisms of the same contours) and
+      the transient grid (`contains_world`, analytic mask): volumes agree within 1 %. `DriverInstance.cover` /
+      `DriverPlacement.cover`; `front_parts(pl)` gives horn and cover the same hooks in occ_builder / stl_repair /
+      fdtd grid; a cover forces the real cone; engine rule (device_forced, `min_gap` = slot width or chamber gap
+      sets the cubes); preflight: fit (chamber narrower than the cone, plate on the cap), horn + cover = error (the
+      cover is left out). Read-outs: open area and compression (Sd / open), chamber volume (+ air in front of the
+      cone), chamber + openings resonance (lumped, end correction 0.9 w), first radial mode (k R = 3.832).
+      `axisym.cover_in_baffle`: exact for a hole and bridge-less rings, else rings of the same open area
+      (labelled); its peaks land within 5 % of the lumped estimate. Dialog `devices/cover_dialog.py` (front view,
+      section, "Start from a cover squeezing N : 1", A/B preview), inspector rows (horn and cover exclude each
+      other), viewport, help `device:cover`, plans (`post/cover_plans.py`: drawing with the real section cut, tiled
+      1:1 plate template, STL). 3D gate (sealed box, FEM vs transient 3 mm cubes, slow test): parallel slots within
+      0.25 dB (gain rising to +10.6 dB at 700 Hz); central hole within 0.6 dB up the rise, its +19 dB peak at 571 Hz
+      (FEM) vs 586 Hz (transient, 2.6 %: the hole's edge in cubes), 19.1 vs 18.0 dB.
     - [ ] Next: horn templates for cone-loaded mids.
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front

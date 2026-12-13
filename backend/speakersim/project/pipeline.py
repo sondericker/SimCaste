@@ -43,7 +43,8 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
         if getattr(inst, "device", None):
             from ..geometry import device as devmod
             dev = devmod.from_record(inst.device)
-        placements[-1].cone = real_cone(project, drv, placements[-1], force=dev is not None)
+        cov = getattr(inst, "cover", None)
+        placements[-1].cone = real_cone(project, drv, placements[-1], force=dev is not None or bool(cov))
         placements[-1].device = dev if placements[-1].cone is not None else None
         if dev is not None and placements[-1].cone is None:
             log.warning("%s: the loading device needs a cone driver in the wall; it is left out", inst.label)
@@ -54,6 +55,16 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
                             inst.label)
             else:
                 placements[-1].horn = hornmod.from_record(inst.horn)
+        if cov:
+            from ..geometry import cover as covmod
+            if placements[-1].behind:
+                log.warning("%s: a slotted cover needs the driver in the wall (not behind a panel); it is left out",
+                            inst.label)
+            elif placements[-1].horn is not None:
+                log.warning("%s: a driver takes a horn or a slotted cover, not both; the cover is left out",
+                            inst.label)
+            else:
+                placements[-1].cover = covmod.from_record(cov)
         drivers.append(drv)
     if not placements:
         raise ValueError("the project has no drivers; place at least one driver before running")
@@ -284,7 +295,8 @@ def _stl_mesh_key(doc: ProjectDocument, placements, settings, holes) -> str:
         "drivers": [[r(pl.center), r(pl.axis), r(pl.radius), r(pl.seal_radius), r(pl.thickness), pl.one_sided,
                      bool(getattr(pl, "behind", False)), _cone_key(pl),
                      pl.device.to_record() if getattr(pl, "device", None) is not None else None,
-                     pl.horn.to_record() if getattr(pl, "horn", None) is not None else None]
+                     pl.horn.to_record() if getattr(pl, "horn", None) is not None else None,
+                     pl.cover.to_record() if getattr(pl, "cover", None) is not None else None]
                     for pl in placements],
         "holes": [[r(c), r(a), r(rr), r(L)] for c, a, rr, L in holes],
     }, sort_keys=True, default=str).encode())

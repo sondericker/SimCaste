@@ -661,3 +661,45 @@ def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool 
         cut = cut.Reversed()
     face = face - cut
     return AxiDesign(face, R, True, sources, edge_maxh={"horn": max(horn.throat_radius / 4, 5e-4)})
+
+
+def cover_in_baffle(cover, geom=None, R: float = None, index: int = 0, flex: bool = False,
+                    a: float = None) -> AxiDesign:
+    """A slotted cover (geometry.cover.Cover) on an infinite baffle over a driver: a real cone (set in the baffle as
+    cone_in_baffle does, the roll standing out of it) or, with geom=None, a flat piston of radius a. Exact for a
+    central hole and ring slots without bridges; other patterns become rings with the same open area
+    (Cover.rz_rings)."""
+    import netgen.occ as occ
+    top = cover.depth
+    # the cover stands on the frame plane of the 3D model: the cone's roll top (cone_in_baffle puts the baffle at
+    # the roll's clamping height, the roll above it)
+    z0 = -geom.z_edge if geom is not None else 0.0
+    if R is None:
+        reach = math.hypot(top + z0, cover.outer_radius)
+        if geom is not None:
+            reach = max(reach, 1.2 * geom.r_sur)
+        R = max(1.1 * reach + 0.01, 0.1)
+    if geom is not None:
+        base = cone_in_baffle(geom, R=R, index=index, flex=flex)
+        face, sources = base.air, base.sources
+    else:
+        wp = occ.WorkPlane()
+        wp.MoveTo(0, 0).LineTo(a, 0, name=f"cone_front_{index}").LineTo(R, 0, name="baffle")
+        wp.ArcTo(0, R, occ.gp_Vec2d(0, 1), name="outer").LineTo(0, 0, name="axis")
+        face = wp.Face()
+        if face.mass < 0:
+            face = face.Reversed()
+        sources = [AxiSource(index)]
+    for poly in cover.rz_polygons(under=1e-3 + z0):
+        wp = occ.WorkPlane()
+        pts = [(r, z + z0) for r, z in poly]
+        wp.MoveTo(*pts[0])
+        for q in pts[1:]:
+            wp.LineTo(*q, name="cover")
+        wp.Close(name="cover")
+        cut = wp.Face()
+        if cut.mass < 0:
+            cut = cut.Reversed()
+        face = face - cut
+    from ..geometry.cover import min_gap
+    return AxiDesign(face, R, True, sources, edge_maxh={"cover": max(min_gap(cover) / 3, 3e-4)})

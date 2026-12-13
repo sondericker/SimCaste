@@ -110,6 +110,30 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                             "edit_driver"))
         except (KeyError, ValueError) as e:
             out.append(("warn", f"{d.label}: the horn can't be used ({e}).", "edit_driver"))
+    for d in p.drivers:                       # slotted covers: chamber over the cone, plate clear of it
+        if not getattr(d, "cover", None):
+            continue
+        try:
+            from ..geometry import cover as covmod
+            drv = lib.get(d.driver_id)
+            c = covmod.from_record(d.cover)
+            if getattr(d, "horn", None):
+                out.append(("error", f"{d.label}: a driver takes a horn or a slotted cover, not both; remove one.",
+                            "edit_driver"))
+            if getattr(d, "mount", "wall") == "behind":
+                out.append(("warn", f"{d.label}: a slotted cover needs the driver in the wall; it is left out.",
+                            "edit_driver"))
+            from .pipeline import resolve_drivers
+            geom = None
+            try:
+                pls, _ = resolve_drivers(p, lib)
+                geom = next((pl.cone for pl in pls if pl.label == d.label), None)
+            except (KeyError, ValueError):
+                pass
+            for msg in c.fit(drv.piston_radius, covmod.cone_protrusion(geom)):
+                out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+        except (KeyError, ValueError) as e:
+            out.append(("warn", f"{d.label}: the slotted cover can't be used ({e}).", "edit_driver"))
     if p.drivers:
         out += _cone_items(p, lib)
     n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1 if s.f_min < s.f_max else 0
