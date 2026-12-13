@@ -128,7 +128,8 @@ def plan(project, lib=None, extent=None) -> dict:
     hybrid = instant or (cut > 0 and s.f_max > cut * BLEND)
     out = {"fem": {"top": fem_top(project), "exterior": exterior(project),
                    "exterior_setting": getattr(s, "exterior", "auto") or "auto"},
-           "hybrid": hybrid, "cut": cut, "f_max": float(s.f_max), "preset": st["preset"], "no_fem": instant}
+           "hybrid": hybrid, "cut": cut, "f_max": float(s.f_max), "preset": st["preset"], "no_fem": instant,
+           "device_forced": st["device_forced"]}
     # 1D box & line model
     line = {"available": False, "forced": False, "on": False, "fmax": 0.0, "auto_fmax": 0.0, "reason": ""}
     if not p:

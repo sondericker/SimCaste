@@ -168,3 +168,27 @@ def test_plug_dialog_edits_and_returns_record():
     dlg2 = PlugDialog(drv, inst, "in")
     assert abs(dlg2.plug.length - rec["length_mm"] / 1000) < 0.0001 and dlg2.remove_btn.isEnabled()
     dlg2.done(0)
+
+
+def test_device_engine_rule_and_gap_cubes():
+    """A loading device is solved by an engine that sees it: any preset but All 3D becomes the transient solver
+    above the 3D range, with cubes at least 4 across the plug's narrowest gap (1.5 mm floor, then a warning)."""
+    from speakersim.project import engines
+    from speakersim.project.preflight import checks
+    doc = _sealed_with_plug()
+    p = doc.project
+    p.sweep.engines = {"preset": "fast"}
+    st = engines.settings(p)
+    assert st["preset"] == "fdtd" and st["device_forced"]
+    gap = engines.device_gap(p)
+    assert gap == pytest.approx(p.drivers[0].device["gap_mm"] * 1e-3, rel=0.02)
+    fd = engines.fdtd_plan(p, on=True)
+    assert fd["h"] <= gap / engines.FDTD_GAP_CUBES + 1e-12 or fd["h"] == engines.FDTD_GAP_MIN_H
+    p.sweep.engines = {"preset": "all3d"}
+    assert not engines.settings(p)["device_forced"]
+    p.sweep.engines = {"preset": "fast"}
+    p.drivers[0].device = dict(p.drivers[0].device, gap_mm=2.0)
+    msgs = [m for _l, m, _a in checks(p)]
+    assert any("phase plug is fitted" in m for m in msgs) and any("approximate" in m for m in msgs)
+    p.drivers[0].device = None
+    assert engines.settings(p)["preset"] == "fast" and engines.device_gap(p) is None

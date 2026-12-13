@@ -531,6 +531,8 @@ class SimulatePage(QScrollArea):
         """The chosen configuration: speed, what it does, and which solver covers which frequencies here."""
         t = theme.current()
         k = self.solver.currentData() or "fast"
+        if eng.get("device_forced"):              # a phase plug: the transient solver has to see it
+            k = "fdtd"
         name, speed, uses, desc = SOLVERS[k]
         level = SOLVER_ORDER.index(k) + 1                 # 1 = slowest ... 6 = fastest
         dots = (f"<span style='color:{theme.BRAND_RED}'>{'●' * level}</span>"
@@ -539,6 +541,12 @@ class SimulatePage(QScrollArea):
                 f"<span style='font-size:11pt'>{dots}</span> &nbsp; <span style='color:{t.text_dim}'>"
                 f"{'slower' if level < 4 else 'faster'} · {uses}</span>")
         lines = self._plan_text(eng).replace("<br>", "<br>• ")
+        if eng.get("device_forced"):
+            lines += ("<br>• a phase plug is fitted, so the transient solver runs above the 3D range (the other "
+                      "solvers would not see it)")
+        note = (eng.get("fdtd") or {}).get("gap_note")
+        if note:
+            lines += f"<br>• {note}"
         return (f"{head}<br><span style='color:{t.text}'>{desc}</span><br>"
                 f"<span style='color:{t.text_dim}'>• {lines}</span>")
 

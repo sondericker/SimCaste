@@ -127,6 +127,15 @@ def _cone_items(p: Project, lib) -> list:
     if est:
         out.append(("warn", f"Cone shape estimated from Sd for {', '.join(est)}: add the measured cone sizes in "
                             "the driver library for results above about 1 kHz.", "edit_driver"))
+    from . import engines
+    if engines.has_device(p):
+        if engines.settings(p)["device_forced"]:
+            out.append(("ok", "A phase plug is fitted: above the 3D range the transient solver runs (the other "
+                              "engines would not see the plug).", "edit_sweep"))
+        fd = engines.fdtd_plan(p, lib, on=engines.settings(p)["preset"] == "fdtd")
+        if fd.get("gap_note"):
+            lvl = "warn" if "approximate" in fd["gap_note"] else "ok"
+            out.append((lvl, f"Transient solver: {fd['gap_note']}.", "edit_driver"))
     return out
 
 
