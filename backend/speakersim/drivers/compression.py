@@ -15,7 +15,11 @@ excitation that makes the same throat flow is
 
 Valid while the throat carries a plane wave (below the throat's first cross mode, k a = 3.83).
 
-Three source models, best first:
+Source models, best first:
+  * designed: a driver from the compression driver designer (geometry/cd_design.py) carries the acoustic two-port
+    from its diaphragm to its throat, solved in 2D (`cd_twoport`: chamber, phase plug slots, their viscothermal
+    losses and the chamber's radial modes), in place of the lumped chamber + channel chain below; with its motor
+    (T/S data) it is a motor model like the next one.
   * motor: the driver's T/S data (Re, Le, Bl, Mms or Mmd, Cms or Fs, Rms or Qms, Sd) plus its front chamber volume
     (between the diaphragm and the phase plug, `front_chamber`), optionally its rear chamber (`rear_chamber`), the
     phase plug's channel length (`plug_length`) and, for a central exit, its radius (`chamber_exit_radius`). A
@@ -43,11 +47,19 @@ def throat_area(drv) -> float:
 
 
 def has_motor(drv) -> bool:
-    """True when the driver has the T/S data and the front chamber the two-port needs (after Driver.complete)."""
-    return all(getattr(drv, k, None) for k in ("Re", "Bl", "Mmd", "Cms", "Rms", "Sd", "front_chamber"))
+    """True when the driver has the T/S data and the front chamber (or a designed two-port) the source needs."""
+    if not all(getattr(drv, k, None) for k in ("Re", "Bl", "Mmd", "Cms", "Rms", "Sd")):
+        return False
+    return bool(getattr(drv, "front_chamber", None) or getattr(drv, "cd_twoport", None))
+
+
+def designed(drv) -> bool:
+    return bool(getattr(drv, "cd_twoport", None))
 
 
 def model_name(drv) -> str:
+    if has_motor(drv) and designed(drv):
+        return "designed"
     if has_motor(drv):
         return "motor + PWT curve" if getattr(drv, "pwt_curve", None) else "motor"
     return "PWT curve" if getattr(drv, "pwt_curve", None) else "generic"
@@ -94,6 +106,8 @@ def _chain(drv, f):
     """(p1, Z1, ABCD): the Thevenin source at the chamber's exit (diaphragm source with the chamber compliance in
     shunt and the radial flow's mass in series) and the channels to the throat."""
     P_d, Z_d, Z_c, _Zeb, _Zm = _two_port(drv, f)
+    if designed(drv):                     # the chamber and plug are inside the solved two-port
+        return P_d, Z_d, twoport_abcd(drv.cd_twoport, f)
     p1 = P_d * Z_c / (Z_d + Z_c)
     Z1 = Z_d * Z_c / (Z_d + Z_c) + _radial_mass(drv, f)
     return p1, Z1, _channel(drv, f)
@@ -111,8 +125,20 @@ def _two_port(drv, f):
     Sd = drv.Sd
     P_d = drv.Bl / (Zeb * Sd)
     Z_d = (Zm + drv.Bl ** 2 / Zeb) / Sd ** 2
-    Z_c = RHO0 * C0 ** 2 / (1j * w * drv.front_chamber)
+    Z_c = RHO0 * C0 ** 2 / (1j * w * drv.front_chamber) if drv.front_chamber else None
     return P_d, Z_d, Z_c, Zeb, Zm
+
+
+def twoport_abcd(tp: dict, f):
+    """The designed two-port's A, B, C, D at f (interpolated in log f on the real and imaginary parts; held at the
+    ends)."""
+    f = np.asarray(f, float)
+    lf, lq = np.log(np.asarray(tp["f"], float)), np.log(f)
+    out = []
+    for k in "ABCD":
+        v = np.asarray(tp[k], float)
+        out.append(np.interp(lq, lf, v[:, 0]) + 1j * np.interp(lq, lf, v[:, 1]))
+    return tuple(out)
 
 
 def _motor_source(drv, f):
@@ -218,10 +244,14 @@ def electrical(drv, f, zL, V):
         return None
     w = 2 * np.pi * np.asarray(f, float)
     P_d, Z_d, Z_c, Zeb, Zm = _two_port(drv, f)
-    A, B, C, D = _channel(drv, f)
     Z_A = zL / throat_area(drv)
-    Z_A = (A * Z_A + B) / (C * Z_A + D) + _radial_mass(drv, f)   # the throat load seen from the chamber
-    Zp = Z_c * Z_A / (Z_c + Z_A)                       # front chamber in parallel with it
+    if designed(drv):                                   # the load seen from the diaphragm through the solved plug
+        A, B, C, D = twoport_abcd(drv.cd_twoport, f)
+        Zp = (A * Z_A + B) / (C * Z_A + D)
+    else:
+        A, B, C, D = _channel(drv, f)
+        Z_A = (A * Z_A + B) / (C * Z_A + D) + _radial_mass(drv, f)   # the throat load seen from the chamber
+        Zp = Z_c * Z_A / (Z_c + Z_A)                   # front chamber in parallel with it
     Zmech_load = drv.Sd ** 2 * Zp
     Zin = Zeb + drv.Bl ** 2 / (Zm + Zmech_load)
     I = V / Zin

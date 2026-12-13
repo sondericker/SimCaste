@@ -513,6 +513,33 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
     bending profile.
   - Library entry "designed (simulated)" with p_s, Z_s.
   - Gates: Berggren; Panzer pattern.
+  - Progress 2026-12-13 (engine side, no UI yet):
+    - [x] Berggren et al. 2024 (arXiv 2403.17963) read: their reference is fully 3D (32 radial channels, half-sector
+      symmetry), driven by a prescribed acceleration; the channel shape is only in a figure and the chamber /
+      diaphragm radii aren't given; the only stated results are two damped resonances (9-10 and 14-15 kHz). Not
+      reproducible as published: what is checkable is their ideal lumped model (eq. 2.4,
+      |p/u| = rho c / sqrt((kd)^2 + 1/kappa^2)), used as a gate below. Revisit if the authors' geometry files appear.
+    - [x] `fem/axisym.py`: "absorber" edge (a tube's end, absorber_z x rho c; exact vs the line formula: rho c S to
+      0.3 %, the 2 rho c line input to 0.1 % / 1 % at 9 kHz), `AxiSweep.Pt` (mean pressure on it), "interface"
+      edges between glued regions (no wall).
+    - [x] `geometry/cd_design.py`: CDDesign (flat diaphragm, chamber depth, compression ratio, 0-5 annular slots or a
+      central exit, slots converging without flare to the exit plane, exit bore = the throat); Smith (1953) slot
+      positions with each slot draining its nearest diaphragm zone (1: 0.628, 2: 0.377/0.815, 3: 0.277/0.598/0.869);
+      chamber and slots as narrow regions (Stinson), the bore with wall losses; `simulate` (into an endless PWT),
+      `with_motor` (coil, mechanics, rear chamber), `twoport` (diaphragm -> throat ABCD from two solves, rho c and
+      2 rho c), `driver_record` (a library entry marked "simulated design, not a product").
+    - [x] Source model "designed" in `drivers/compression.py`: the solved two-port replaces the lumped chamber +
+      channel chain (source, impedance, excursion for any horn load).
+    - [x] Gates (`test_cd_design.py`, ~3 s): ideal model within 0.1 dB at the bottom; with the chamber's radial-flow
+      mass within 0.15 dB up to a quarter of the first chamber mode (the ideal model misses that mass: +6 dB at 0.35
+      of the mode for a 44 mm / 0.5 mm / 10:1 chamber); a Smith slot keeps the response within 12 dB of the ideal
+      shape around the first mode where a central exit or a 0.35 a slot notch far deeper (44 / 30 dB vs 7.5); the
+      two-port predicts a third load within 1 %; the designed library driver = the direct coupled solve within
+      0.15 dB / 1 %. Lesson: the two-port must be taken a throat radius up the bore (the slots' cross modes die
+      out there), not at the exit plane.
+    - [ ] Next: the designer dialog (Design ▸ compression driver: sizes, slots, motor, preview of PWT SPL /
+      impedance / excursion with the ideal curve, save to library); dome diaphragms; ring (annular) diaphragms;
+      rear chamber + foam; voice-coil gap / suspension chamber leaks; Panzer pattern.
 - [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
   mount), slant-plate and perforated lenses; plans PDF (sections, disc-stack cut list, 1:1 lathe template) + STL/STEP
   export; condensing the device region; reduced models; examples.

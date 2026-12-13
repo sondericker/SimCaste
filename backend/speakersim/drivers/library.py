@@ -54,8 +54,8 @@ UNIT_MAP = {
     "chamber_exit_radius_mm": ("chamber_exit_radius", 1e-3),
 }
 PLAIN = ("id", "manufacturer", "model", "kind", "source", "verified", "generic", "notes", "cone", "pwt_curve",
-         "vc_fit")
-OPTIONAL_PLAIN = ("cone", "pwt_curve", "vc_fit")          # left out of a record when not set
+         "vc_fit", "cd_twoport", "cd_design")
+OPTIONAL_PLAIN = ("cone", "pwt_curve", "vc_fit", "cd_twoport", "cd_design")          # left out of a record when not set
 
 BUILTIN_PATH = Path(__file__).with_name("data") / "builtin_drivers.json"
 

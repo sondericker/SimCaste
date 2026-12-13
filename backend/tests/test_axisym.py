@@ -155,3 +155,36 @@ def test_wall_losses_agree_with_the_slit_model_in_a_wide_gap():
         assert abs(zw - zs) / abs(zs) < 0.03, (f, zw, zs)
     zs, zb = (m.forces(m.solve(f0))[0, 0] for m in (slit, bare))
     assert abs(zb - zs) / abs(zs) > 0.5            # at f0 the lossless line's load goes to ~0: losses set it
+
+
+def _tube(rt=0.01, L=0.1, z=1.0):
+    import netgen.occ as occ
+    from speakersim.fem import axisym
+    wp = occ.WorkPlane()
+    wp.MoveTo(0, 0).LineTo(rt, 0, name="cone_front_0").LineTo(rt, L, name="wall").LineTo(0, L, name="absorber")
+    wp.LineTo(0, 0, name="axis")
+    face = wp.Face()
+    face = face if face.mass > 0 else face.Reversed()
+    des = axisym.AxiDesign(face, 1.0, False, [axisym.AxiSource(0)])
+    des.wall_losses = False
+    des.absorber_z = z
+    return des
+
+
+def test_plane_wave_tube_absorber():
+    """A piston at the end of a tube: an endless tube (absorber = rho c) loads it with rho c S exactly and the far end
+    reads rho c per unit velocity; a 2 rho c end gives the line's input impedance."""
+    import math
+    from speakersim.constants import C0, RHO0
+    from speakersim.fem import axisym
+    rt, L = 0.01, 0.1
+    f = np.array([500.0, 3000.0, 9000.0])
+    S = math.pi * rt ** 2
+    sw = axisym.sweep(_tube(rt, L), f)
+    assert np.allclose(sw.Za[:, 0, 0], RHO0 * C0 * S, rtol=4e-3)
+    assert np.allclose(np.abs(sw.Pt[:, 0]), RHO0 * C0, rtol=4e-3)
+    assert np.allclose(np.angle(sw.Pt[:, 0]), np.angle(np.exp(-1j * 2 * np.pi * f / C0 * L)), atol=0.01)
+    s2 = axisym.sweep(_tube(rt, L, 2.0), f)
+    t = np.tan(2 * np.pi * f / C0 * L)
+    zin = RHO0 * C0 * (2 + 1j * t) / (1 + 2j * t)
+    assert np.allclose(s2.Za[:2, 0, 0] / S, zin[:2], rtol=1e-3) and abs(s2.Za[2, 0, 0] / S / zin[2] - 1) < 0.01

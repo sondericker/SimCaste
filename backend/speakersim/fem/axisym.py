@@ -15,8 +15,13 @@ outside it p = sum_n a_n h_n(kr) P_n(cos theta). Two set-ups:
 
 Geometry comes as a netgen 2D mesh whose boundary edges are named: "outer" (the arc), "cone_front_<i>" /
 "cone_back_<i>" (moving surfaces), anything else is a rigid wall; the axis r = 0 and the baffle plane are left
-unnamed or named "axis" / "baffle" (natural boundary: nothing to add). Elements are P2 on curved (second-order)
+unnamed or named "axis" / "baffle" (natural boundary: nothing to add). Edges between two regions of a glued
+geometry are named "interface" (air on both sides: no wall). Elements are P2 on curved (second-order)
 triangles by default.
+
+An edge named "absorber" ends a plane-wave tube (a compression driver's test tube): an impedance boundary of
+absorber_z x rho c (1 = an endless tube for the plane wave; the tube's axisymmetric cross modes start at k a = 3.83
+of its radius). The sweep reports the mean pressure over it (AxiSweep.Pt), what a plane-wave-tube microphone reads.
 
 Narrow regions (phase-plug slots, the gap in front of a compression driver's dome, voice-coil gaps): faces of
 the geometry named in `narrow={name: gap width}` get the low-reduced-frequency slit model (Stinson 1991): a
@@ -184,7 +189,7 @@ class AxiModel:
     """Assembled axisymmetric problem. Za(f) and the far field per unit velocity of each source."""
 
     def __init__(self, mesh: AxiMesh, sources: list[AxiSource], order: int = 2, f_top: float = 20000.0,
-                 narrow: dict | None = None, wall_losses: bool = True):
+                 narrow: dict | None = None, wall_losses: bool = True, absorber_z: float = 1.0):
         from skfem import Basis, ElementTriP1, ElementTriP2, ElementTriP3, FacetBasis
         from skfem import BilinearForm, LinearForm
         from skfem.helpers import dot, grad
@@ -241,6 +246,18 @@ class AxiModel:
         def fb(name):
             return FacetBasis(self.m, self.elem, facets=self._facets_for(name), intorder=2 * order + 2)
 
+        # the plane-wave tube's absorbing end
+        self.M_abs, self.abs_vec, self.abs_area, self.absorber_z = None, None, 0.0, float(absorber_z)
+        if len(mesh.edges_with_tag("absorber")):
+            ba = fb("absorber")
+            self.M_abs = mass.assemble(ba).tocsr()
+
+            @LinearForm
+            def ones(v, w):
+                return v * 2 * np.pi * w.x[0]
+            self.abs_vec = ones.assemble(ba)
+            self.abs_area = float(self.abs_vec.sum())
+
         self.load, self.areas, self.ring_load = {}, {}, {}
         for s in sources:
             taper = s.taper or (lambda r: np.ones_like(r))
@@ -292,7 +309,7 @@ class AxiModel:
         skip = {self.mesh.domain_names.index(n) for n in skip_domains if n in self.mesh.domain_names}
         f2t = self.m_straight.f2t
         for k, name in enumerate(self.mesh.tag_names):
-            if name in ("outer", "axis", "baffle") or name.startswith("cone_"):
+            if name in ("outer", "axis", "baffle", "absorber", "interface") or name.startswith("cone_"):
                 continue
             fac = self._facets_for(name)
             if skip and len(fac):
@@ -351,7 +368,13 @@ class AxiModel:
         if self.S_wall is not None:
             from .solver import boundary_layer_terms
             A = A + boundary_layer_terms(self.S_wall, self.M_wall, w)
+        if self.M_abs is not None:                      # dp/dn = -j k p / z on the tube's end
+            A = A + (1j * w / C0 / (RHO0 * self.absorber_z)) * self.M_abs
         return A
+
+    def tube_pressure(self, P):
+        """Mean pressure over the absorber (nsrc,), or None without one."""
+        return None if self.abs_vec is None else (self.abs_vec @ P) / self.abs_area
 
     def factor(self, f):
         """The system as sparse part + rank-L correction (Woodbury): DtN = -(jk + 1/R) I + sum_n (gamma_n + jk +
@@ -463,6 +486,7 @@ class AxiDesign:
     narrow: dict = field(default_factory=dict)
     order: int = 2
     wall_losses: bool = True          # viscothermal boundary layers on rigid walls (off: lossless checks)
+    absorber_z: float = 1.0           # the "absorber" edge's impedance in rho c
 
     def model(self, f_top: float, ppw: float = 6.0) -> AxiModel:
         """Mesh for frequencies up to f_top (ppw elements per wavelength, P2) and assemble."""
@@ -490,7 +514,7 @@ class AxiDesign:
         ng = occ.OCCGeometry(face, dim=2).GenerateMesh(maxh=min(h, self.R / 8), closeedgefac=2)
         mesh = from_netgen_2d(ng, self.R, self.baffle)
         return AxiModel(mesh, self.sources, order=self.order, f_top=f_top, narrow=self.narrow,
-                        wall_losses=self.wall_losses)
+                        wall_losses=self.wall_losses, absorber_z=self.absorber_z)
 
 
 def bands(freqs, octaves: float = 1.0):
@@ -513,6 +537,7 @@ class AxiSweep:
     r_eval: float
     ndofs: list                       # per band
     convergence_db: float = None      # largest change in |H| (dB) when each band's mesh is refined once more
+    Pt: np.ndarray = None             # (nf, ns): mean pressure on the "absorber" (a tube's end) per unit velocity
 
 
 class Cancelled(Exception):
@@ -537,6 +562,8 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
     ns = len(design.sources)
     Za = np.zeros((len(freqs), ns, ns), complex)
     H = np.zeros((len(freqs), len(th), ns), complex)
+    Pt = np.zeros((len(freqs), ns), complex)
+    has_tube = False
     ndofs, worst, k = [], 0.0, 0
     from concurrent.futures import ThreadPoolExecutor
     workers = max(1, min(4, (os.cpu_count() or 2) // 2))
@@ -548,7 +575,8 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
     def one(m, f):
         stop()
         P = m.solve(f)
-        out = m.forces(P, f), m.far_field(P, f, r_eval, th)
+        pt = m.tube_pressure(P)
+        out = m.forces(P, f), m.far_field(P, f, r_eval, th), (np.zeros(ns) if pt is None else pt)
         if tick is not None:
             tick(f)
         return out
@@ -556,17 +584,19 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
         stop()
         m = design.model(band[-1], ppw)
         ndofs.append(m.ndofs)
+        has_tube = has_tube or m.abs_vec is not None
         m.factor(band[0])                   # builds the shared pieces once, before the threads (SuperLU frees the GIL)
         with ThreadPoolExecutor(max_workers=min(workers, len(band))) as ex:
-            for za, h in ex.map(lambda f: one(m, f), band):
-                Za[k], H[k] = za, h
+            for za, h, pt in ex.map(lambda f: one(m, f), band):
+                Za[k], H[k], Pt[k] = za, h, pt
                 k += 1
         if check:
             mf = design.model(band[-1], 1.5 * ppw)
             Pf = mf.solve(band[-1])
             Hf = mf.far_field(Pf, band[-1], r_eval, th)
             worst = max(worst, float(np.max(np.abs(20 * np.log10(np.abs(Hf) / np.abs(H[k - 1]))))))
-    return AxiSweep(freqs, Za, np.asarray(angles_deg, float), H, r_eval, ndofs, worst if check else None)
+    return AxiSweep(freqs, Za, np.asarray(angles_deg, float), H, r_eval, ndofs, worst if check else None,
+                    Pt if has_tube else None)
 
 
 def ring_sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw: float = 6.0):
