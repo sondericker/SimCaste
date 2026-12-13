@@ -39,6 +39,11 @@ FLEX_RIGID = 0.35   # share of the moving mass that never decouples (voice coil,
 #                     assumption until calibrated against measurements
 FLEX_ZETA = 0.707   # damping of each ring's roll-off (Butterworth: flat, no peak; the real fine structure of
 #                     break-up peaks is averaged out; an assumption to calibrate)
+SUR_ZETA = 0.25     # damping of the surround's own resonance when only its frequency is given
+# The surround (half roll) has a resonance of its own: its roll moves on the cone edge like a mass on a spring
+# (base excitation), with more motion than the edge around its frequency and less above it, and the response shows
+# a bump (or a dip where the roll radiates out of phase) there. Off unless fitted (sur_freq), as it depends on the
+# surround's material and build, which the T/S data don't give.
 FLEX_SOURCES = ("", "datasheet", "measurement")
 PROFILES = ("straight", "curved")
 SOURCES = ("measured", "datasheet", "estimated")
@@ -62,6 +67,8 @@ class ConeShape:
     wave_speed: float = 0.0     # m/s; 0 = from the material
     flex_zeta: float = 0.0      # damping of the rings' roll-off; 0 = FLEX_ZETA
     flex_rigid: float = 0.0     # share of the moving mass that never decouples; 0 = FLEX_RIGID
+    sur_freq: float = 0.0       # Hz, the surround's own resonance (0 = none: the roll follows the cone edge)
+    sur_zeta: float = 0.0       # its damping; 0 = SUR_ZETA
     flex_source: str = ""       # "" physics only | "datasheet" | "measurement": what the flex was calibrated to
     flex_note: str = ""         # the curve it was calibrated to, and the fit's error
 
@@ -99,6 +106,8 @@ class ConeShape:
             raise ValueError("cone flex damping must be between 0 and 5")
         if not 0 <= self.flex_rigid < 1:
             raise ValueError("cone rigid share must be from 0 to below 1")
+        if self.sur_freq < 0 or self.sur_zeta < 0 or self.sur_zeta > 5:
+            raise ValueError("surround resonance: frequency must not be negative, damping from 0 to 5")
         if self.flex_source not in FLEX_SOURCES:
             raise ValueError(f"cone flex calibration must be one of {FLEX_SOURCES}")
         for k in self._MM:
@@ -208,6 +217,10 @@ class ConeGeometry:
     def flex_rigid(self) -> float:
         return float(self.shape.flex_rigid or FLEX_RIGID)
 
+    def surround(self):
+        """(frequency Hz, damping) of the surround's own resonance, or None."""
+        return [float(self.shape.sur_freq), float(self.shape.sur_zeta or SUR_ZETA)] if self.shape.sur_freq else None
+
     def _cone_slope(self, r):
         """cos(alpha) of the cone profile at radius r (alpha = angle between the cone surface and the axis)."""
         pts = dict(self.segments(n_cone=41))["cone"]
@@ -271,14 +284,15 @@ class ConeGeometry:
         for the force on the coil (power-consistent)."""
         return flex_weights({"fr": [None if not np.isfinite(x) else x
                                     for x in self.ring_frequency(self.ring_nodes() if nodes is None else nodes)],
-                             "zeta": self.flex_zeta()}, [f])[0]
+                             "zeta": self.flex_zeta(), "sur": self.surround()}, [f])[0]
 
     def flex_record(self, n: int = 8) -> dict:
         """What the post-processing needs to account for flex: ring frequencies, ring areas, the rigid share."""
         nodes = self.ring_nodes(n)
         fr = self.ring_frequency(nodes)
         return {"fr": [float(x) if np.isfinite(x) else None for x in fr], "area": self.ring_areas(nodes).tolist(),
-                "rigid": self.flex_rigid(), "zeta": self.flex_zeta(), "onset": self.flex_onset()}
+                "rigid": self.flex_rigid(), "zeta": self.flex_zeta(), "onset": self.flex_onset(),
+                "sur": self.surround()}
 
     def displaced_volume(self) -> float:
         """Box air the driver takes up compared with a flat disc in the panel: the cone's cavity (that air is in
@@ -506,7 +520,19 @@ def flex_weights(rec: dict, f) -> np.ndarray:
     f = np.atleast_1d(np.asarray(f, float))
     fr = np.array([np.inf if x is None else float(x) for x in rec["fr"]])
     x = np.where(np.isfinite(fr)[None, :], f[:, None] / np.where(np.isfinite(fr), fr, 1.0)[None, :], 0.0)
-    return 1.0 / (1.0 - x * x + 2j * float(rec.get("zeta") or FLEX_ZETA) * x)
+    w = 1.0 / (1.0 - x * x + 2j * float(rec.get("zeta") or FLEX_ZETA) * x)
+    if rec.get("sur"):           # the last node (the frame side of the roll) rides on the edge: transmissibility
+        w[:, -1] *= surround_transmissibility(f, *rec["sur"])
+    return w
+
+
+def surround_transmissibility(f, f_s: float, zeta: float) -> np.ndarray:
+    """Motion of the surround's roll per unit motion of the cone edge it sits on: a base-excited resonator,
+    (1 + 2 j z x) / (1 - x^2 + 2 j z x), x = f / f_s: 1 well below, about 1 / (2 z) at f_s, falling above. It
+    always draws energy from the edge (Im of the matching mass <= 0), like the rings."""
+    x = np.asarray(f, float) / float(f_s)
+    z = float(zeta or SUR_ZETA)
+    return (1.0 + 2j * z * x) / (1.0 - x * x + 2j * z * x)
 
 
 def flex_mass_factor(rec: dict, f) -> np.ndarray:

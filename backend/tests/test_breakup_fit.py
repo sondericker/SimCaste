@@ -77,3 +77,47 @@ def test_fit_finds_the_numbers_of_a_known_cone(tmp_path):
     assert bf.physics_only(s).flex_source == "" and bf.physics_only(s).wave_speed == 0.0
     with pytest.raises(ValueError):
         bf.fit(drv, g, {**ref, "kind": "z"})
+
+
+def test_surround_resonance():
+    # the roll rides on the cone edge: transmissibility 1 below, 1 / (2 zeta)-ish at its frequency, falling above
+    _drv, g = _cone({"sur_freq": 2500.0, "sur_zeta": 0.2})
+    assert g.surround() == [2500.0, 0.2] and g.flex_record()["sur"] == [2500.0, 0.2]
+    _d, g0 = _cone()
+    assert g0.surround() is None and g0.flex_record()["sur"] is None
+    T = conemod.surround_transmissibility(np.array([100.0, 2500.0, 25000.0]), 2500.0, 0.2)
+    assert abs(T[0] - 1) < 0.01 and abs(abs(T[1]) - np.hypot(1, 0.4) / 0.4) < 1e-9 and abs(T[2]) < 0.1
+    f = np.geomspace(100, 20000, 400)
+    w, w0 = conemod.flex_weights(g.flex_record(), f), conemod.flex_weights(g0.flex_record(), f)
+    assert np.allclose(w[:, :-1], w0[:, :-1]) and not np.allclose(w[:, -1], w0[:, -1])   # the last node only
+    assert np.all(conemod.flex_mass_factor(g.flex_record(), f).imag <= 1e-9)            # still absorbs energy
+    with pytest.raises(ValueError):
+        conemod.ConeShape.from_record({**g.shape.to_record(), "sur_zeta": -0.1})
+    # the transient solver's digital form
+    from scipy.signal import freqz
+    from speakersim.fdtd.engine import _surround_filter
+    dt = 1e-6
+    b, a = _surround_filter(2500.0, dt, 0.2)
+    _w, h = freqz(b, a, worN=[2 * np.pi * 2500.0 * dt])
+    assert abs(abs(h[0]) - abs(T[1])) < 0.02
+
+
+def test_fit_finds_a_known_surround_resonance(tmp_path):
+    drv, g = _cone()
+    f = np.geomspace(300, 16000, 60)
+    b = bf.basis(drv, g, f)
+    truth = (0.8 * g.wave_speed(), 0.4, 0.45, 2200.0, 0.12)
+    p = ms.apply(ms.PRESETS["endless"], f, bf.response(b, *truth), b.a, accel=b.accel)
+    y = 20 * np.log10(np.abs(p[:, 0]) / 2e-5) + 1.0
+    ref = {"name": "sheet", "kind": "spl", "f": list(f), "mag": list(y), "phase": None, "offset_db": 0.0,
+           "source": ""}
+    r = bf.fit(drv, g, ref, per_octave=8, surround=True)
+    assert abs(r.sur_freq / 2200 - 1) < 0.05 and abs(r.sur_zeta - 0.12) < 0.04
+    assert r.rms_db < 0.3 and r.rms_db_no_sur > r.rms_db + bf.SUR_GAIN_DB
+    s = conemod.ConeShape.from_record(bf.calibrated_record({}, drv.cone_shape(), r, "measurement", "m")["cone"])
+    assert abs(s.sur_freq - r.sur_freq) < 0.1 and "surround" in s.flex_note
+    assert bf.physics_only(s).sur_freq == 0.0
+    r0 = bf.fit(drv, g, {**ref, "mag": list(20 * np.log10(np.abs(ms.apply(
+        ms.PRESETS["endless"], f, bf.response(b, *truth[:3]), b.a, accel=b.accel)[:, 0]) / 2e-5))},
+        per_octave=8, surround=True)
+    assert r0.sur_freq == 0.0                  # no surround in the curve: none kept

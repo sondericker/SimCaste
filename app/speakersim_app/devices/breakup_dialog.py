@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout)
 
 from speakersim.post import breakup_fit as bf
@@ -75,6 +75,10 @@ class BreakupDialog(QDialog):
         self.lo.setToolTip("Start of the band the fit looks at")
         self.hi.setToolTip("End of the band the fit looks at")
         form.addRow("Band", band)
+        self.sur = QCheckBox("Also fit the surround's own resonance")
+        self.sur.setToolTip("Kept only if it clearly lowers the error")
+        self.sur.setChecked(bool(geom.shape.sur_freq))
+        form.addRow("", self.sur)
         root.addLayout(form)
         row = QHBoxLayout()
         self.fit_btn = QPushButton("Fit")
@@ -127,7 +131,8 @@ class BreakupDialog(QDialog):
 
         def prog(x, msg):
             self._msg = (msg, x)
-        self._job = self._pool.submit(bf.fit, self.drv, self.geom, ref, setup, band, 12, prog)
+        self._job = self._pool.submit(bf.fit, self.drv, self.geom, ref, setup, band, 12, prog,
+                                      self.sur.isChecked())
         self._poll.start(150)
 
     def _check(self):
@@ -150,7 +155,10 @@ class BreakupDialog(QDialog):
         self.status.setText(
             f"Fitted: wave speed {r.wave_speed:.0f} m/s ({r.wave_speed / c0:.2f} × the {self.geom.shape.material} "
             f"estimate), damping {r.zeta:.2f}, rigid share {r.rigid:.2f}. Error {r.rms_db:.1f} dB RMS, physics only "
-            f"{r.rms_db_before:.1f} dB. The curve sits {r.offset_db:+.1f} dB from the T/S level.")
+            f"{r.rms_db_before:.1f} dB. The curve sits {r.offset_db:+.1f} dB from the T/S level."
+            + (f" Surround resonance {r.sur_freq / 1000:.2f} kHz (damping {r.sur_zeta:.2f}); without it "
+               f"{r.rms_db_no_sur:.1f} dB." if r.sur_freq else
+               " The surround's resonance didn't lower the error enough to keep." if self.sur.isChecked() else ""))
         self.bb.button(QDialogButtonBox.Ok).setEnabled(True)
         self._draw()
 

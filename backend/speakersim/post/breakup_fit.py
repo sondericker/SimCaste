@@ -7,7 +7,8 @@ The flex model (geometry/cone.py) has three numbers the physics only estimates:
               0.707: flat; higher: an early, soft roll-off);
   rigid       the share of the moving mass that never decouples (coil, former, cap): with less of the mass left on
               the coil, the level rises as the edge decouples.
-They are fitted to the curve. The bare cone is solved once per flex ring (fem/axisym.ring_sweep, the far field of
+Optionally (surround=True) the surround's own resonance too (geometry/cone.surround_transmissibility: its frequency
+and damping), kept only when it lowers the error clearly (by SUR_GAIN_DB). They are fitted to the curve. The bare cone is solved once per flex ring (fem/axisym.ring_sweep, the far field of
 each ring on its own); the driver's level for any set of numbers is then the rings weighted by their motion,
 divided by the coil's mass factor and times the cone's acceleration from its T/S data at the measurement setup's
 voltage (post/measurement.py: its baffle, distance and smoothing; the gate is left out of the search, it only acts
@@ -28,7 +29,9 @@ from ..geometry.cone import FLEX_RIGID, FLEX_ZETA, MATERIALS, flex_mass_factor, 
 ZETAS = (0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3)
 RIGIDS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
 SPEED_SCALES = np.geomspace(0.35, 3.0, 28)
-LIMITS = {"zeta": (0.05, 2.0), "rigid": (0.02, 0.9)}
+LIMITS = {"zeta": (0.05, 2.0), "rigid": (0.02, 0.9), "sur_zeta": (0.04, 2.0)}
+SUR_ZETAS = (0.08, 0.15, 0.25, 0.4, 0.7)
+SUR_GAIN_DB = 0.25        # the surround term is kept only if it lowers the RMS error by at least this much
 
 
 @dataclass
@@ -54,6 +57,9 @@ class FitResult:
     ref_db: np.ndarray = field(repr=False)
     before_db: np.ndarray = field(repr=False)     # the model's level (dB SPL) under the setup, physics only
     after_db: np.ndarray = field(repr=False)      # ... and fitted
+    sur_freq: float = 0.0    # Hz, the surround's resonance (0: none fitted)
+    sur_zeta: float = 0.0
+    rms_db_no_sur: float = 0.0   # the error of the best fit without the surround term
 
 
 def basis(drv, geom, f, angle: float = 0.0, progress=None) -> Basis:
@@ -65,10 +71,13 @@ def basis(drv, geom, f, angle: float = 0.0, progress=None) -> Basis:
     return Basis(f, H[:, 0, :], geom.flex_record(), geom.wave_speed(), np.asarray(a, complex), drv.piston_radius)
 
 
-def response(b: Basis, wave_speed: float, zeta: float, rigid: float) -> np.ndarray:
-    """Pressure at 1 m on an endless baffle per unit rigid-cone acceleration (as the device previews' H)."""
+def response(b: Basis, wave_speed: float, zeta: float, rigid: float, sur_freq: float = 0.0,
+             sur_zeta: float = 0.0) -> np.ndarray:
+    """Pressure at 1 m on an endless baffle per unit rigid-cone acceleration (as the device previews' H).
+    sur_freq 0: no surround resonance."""
     s = wave_speed / b.c0
-    rec = {**b.rec, "fr": [None if x is None else x * s for x in b.rec["fr"]], "zeta": zeta, "rigid": rigid}
+    rec = {**b.rec, "fr": [None if x is None else x * s for x in b.rec["fr"]], "zeta": zeta, "rigid": rigid,
+           "sur": [sur_freq, sur_zeta] if sur_freq > 0 else None}
     w = flex_weights(rec, b.f)
     m = flex_mass_factor(rec, b.f)
     return (b.H * w).sum(axis=1) / (2j * np.pi * b.f * m)
@@ -90,8 +99,10 @@ def band_for(geom, ref) -> tuple[float, float]:
     return lo, hi
 
 
-def fit(drv, geom, ref: dict, setup=None, band=None, per_octave: int = 12, progress=None) -> FitResult:
-    """Fit wave speed, damping and rigid share to the SPL reference curve ref (post/reference.py record)."""
+def fit(drv, geom, ref: dict, setup=None, band=None, per_octave: int = 12, progress=None,
+        surround: bool = False) -> FitResult:
+    """Fit wave speed, damping and rigid share (and with surround=True the surround's resonance) to the SPL
+    reference curve ref (post/reference.py record)."""
     from scipy.optimize import minimize
 
     from . import measurement as ms
@@ -132,14 +143,32 @@ def fit(drv, geom, ref: dict, setup=None, band=None, per_octave: int = 12, progr
                             "initial_simplex": np.vstack([x0, x0 + [0.08, 0, 0], x0 + [0, 0.05, 0],
                                                           x0 + [0, 0, 0.05]])})
     params = unpack(res.x) if res.fun <= best[0] else best[1]
+    e3 = err(params)
+    if surround:
+        if progress:
+            progress(0.85, "Fitting the surround…")
+        sf = np.geomspace(max(lo, 300.0), hi / 1.2, 18)
+        cand = min(((err(params + (fs, zs)), params + (fs, zs)) for fs in sf for zs in SUR_ZETAS), key=lambda t: t[0])
+
+        def unpack5(x):
+            return unpack(x[:3]) + (float(np.exp(x[3])), float(np.clip(x[4], *LIMITS["sur_zeta"])))
+        x5 = np.array([np.log(params[0] / b.c0), params[1], params[2], np.log(cand[1][3]), cand[1][4]])
+        steps = np.diag([0.08, 0.05, 0.05, 0.1, 0.05])
+        r5 = minimize(lambda x: err(unpack5(x)), x5, method="Nelder-Mead",
+                      options={"xatol": 1e-3, "fatol": 1e-4, "maxiter": 800,
+                               "initial_simplex": np.vstack([x5, x5 + steps])})
+        p5 = unpack5(r5.x) if r5.fun <= cand[0] else cand[1]
+        if err(p5) <= e3 - SUR_GAIN_DB:
+            params = p5
     y_before = _level(b, setup, factor, before, gate=True)
     y_after = _level(b, setup, factor, params, gate=True)
     d = y_after - target
     off = float(np.median(d))
     if progress:
         progress(1.0, "Done")
+    sur = params[3:] if len(params) == 5 else (0.0, 0.0)
     return FitResult(params[0], params[1], params[2], err(params), err(before), -off, (lo, hi), f, target,
-                     y_before, y_after)
+                     y_before, y_after, sur[0], sur[1], e3)
 
 
 def calibrated_record(drv_record: dict, shape, result: FitResult, source: str, curve_name: str) -> dict:
@@ -149,8 +178,11 @@ def calibrated_record(drv_record: dict, shape, result: FitResult, source: str, c
         raise ValueError("calibrated to a datasheet or a measurement")
     note = (f"fitted to '{curve_name}' {result.band[0]:.0f} Hz-{result.band[1] / 1000:.1f} kHz, "
             f"{result.rms_db:.1f} dB RMS (physics only {result.rms_db_before:.1f} dB)")
+    if result.sur_freq:
+        note += f"; surround resonance {result.sur_freq / 1000:.2f} kHz"
     new = replace(shape, wave_speed=round(result.wave_speed, 1), flex_zeta=round(result.zeta, 3),
-                  flex_rigid=round(result.rigid, 3), flex_source=source, flex_note=note)
+                  flex_rigid=round(result.rigid, 3), sur_freq=round(result.sur_freq, 1),
+                  sur_zeta=round(result.sur_zeta, 3), flex_source=source, flex_note=note)
     new.check()
     return {**drv_record, "cone": new.to_record()}
 
@@ -158,7 +190,8 @@ def calibrated_record(drv_record: dict, shape, result: FitResult, source: str, c
 def physics_only(shape):
     """The cone shape with the calibration taken off."""
     from dataclasses import replace
-    return replace(shape, wave_speed=0.0, flex_zeta=0.0, flex_rigid=0.0, flex_source="", flex_note="")
+    return replace(shape, wave_speed=0.0, flex_zeta=0.0, flex_rigid=0.0, sur_freq=0.0, sur_zeta=0.0, flex_source="",
+                   flex_note="")
 
 
 DEFAULTS = {"zeta": FLEX_ZETA, "rigid": FLEX_RIGID}

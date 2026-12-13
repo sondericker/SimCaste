@@ -321,7 +321,12 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       - impedance peak: model 45.5 Hz / 27.6 ohm vs ZMA 45.3 Hz / 27.8 ohm (0.4 %), passes;
       - above 1 kHz a plain Le (0.84 mH) gives 27 ohm at 5 kHz vs 14.8 measured, so the SPL is ~5 dB low there from
         the voice coil alone; Le 0.204 mH + L2 0.454 mH || R2 6.43 ohm fitted to the ZMA (3.9 % RMS) fixes it.
-        To do: a "fit the voice coil to a ZMA" step (labelled as fitted, like the break-up calibration);
+        Done 2026-12-13: `drivers/vc_fit.py` (log-|Z| least squares of Le/L2/R2 over 5 Fs (>= 300 Hz)-20 kHz, the
+        other T/S fixed; the record keeps `vc_fit` = curve, band, error, fitted and datasheet values), driver library
+        "Fit the coil to a ZMA…" (`panels/vc_fit_dialog.py`; on a built-in driver it stores your own version; editing
+        the coil by hand drops the label; "Back to the datasheet coil"), L2/R2 editable in the library, help
+        `param:vc_fit`, `param:L2_mH`, `param:R2_ohm`, tests `test_vc_fit.py` (on the RS180P-8 ZMA in
+        `backend/tests/data/rs180p8`);
       - 600 Hz-2 kHz, endless baffle, ZMA coil: 1.2 dB RMS vs Dayton (max 2.4); vs the audioXpress two-sample band
         0.6 dB mean outside, 2.3 dB max: the "spread + 1 dB" gate fails at its worst point;
       - audioXpress below 600 Hz is 3-5 dB under the endless baffle and Dayton: their box; our box model with guessed
@@ -329,8 +334,15 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       - break-up fit to Dayton 0 deg: with the plain Le 4-5 dB RMS (and a 6 dB level shift: the fit absorbs the coil
         error); with the ZMA coil 2.5 dB RMS (physics only 6.2), wave speed 0.9-1.0 x paper, zeta 0.08, rigid 0.15;
         vs the independent audioXpress band 2-5 kHz 2.1 dB mean outside, 5-10 kHz 3.2 dB. The 4-6 kHz rise
-        (audioXpress: surround break-up at the cone rim) is beyond the ring model: a surround resonance term is the
-        missing physics.
+        (audioXpress: surround break-up at the cone rim) is beyond the ring model.
+        Done 2026-12-13: a surround resonance term (`ConeShape.sur_freq/sur_zeta`, base-excited transmissibility on
+        the frame-side ring node, FDTD filter `_surround_filter`, off unless fitted) and an optional fit of it
+        (`breakup_fit.fit(surround=True)`, kept only if it lowers the error by >= 0.25 dB; dialog check box). On the
+        RS180P-8 it does NOT explain the misfit: 300 Hz-12 kHz 2.75 -> 2.49 dB (a 5.3 kHz spike at the damping
+        limit), 1-12 kHz no gain (not kept). The residual is broad: the model is ~3 dB high below 1 kHz vs Dayton
+        (their baffle, not endless), ~4 dB low at 2-3 kHz (the first rings decouple too abruptly?) and 2-3 dB low
+        at 5-10 kHz. Next suspects: the fixed aluminium plug's own diffraction (the stock plug isn't modelled in
+        the bare-driver basis) and per-ring damping.
       - fixed on the way: the baffle-factor cache keyed on the gate / smoothing / voltage / temperature too.
 - [ ] **P1: phase plug designer (symmetric).**
   - Progress 2026-12-12 (engine side, no UI yet):

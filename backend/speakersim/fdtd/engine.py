@@ -459,6 +459,14 @@ def _ring_filter(f_r, dt, zeta=None):
     return b, a
 
 
+def _surround_filter(f_s, dt, zeta):
+    """Digital form (bilinear, prewarped at f_s) of the surround's transmissibility (1 + 2 j z x) / (1 - x^2 + 2 j z x)."""
+    from scipy.signal import bilinear
+    w0 = 2 * np.pi * f_s
+    k = w0 / np.tan(w0 * dt / 2)
+    return bilinear([2 * zeta / w0, 1.0], [1.0 / w0 ** 2, 2 * zeta / w0, 1.0], fs=k / 2)
+
+
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
         movie_frames=0, movie_points=150_000, wall_losses=None, cabinet_loss=0.0, refine=False):
@@ -615,6 +623,10 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
             else:
                 b_, a_ = _ring_filter(f_r, dt, gm.flex_zeta())
                 sigs.append(lfilter(b_, a_, u_all))
+        sur = gm.surround()
+        if sur and sur[0] < 0.45 / dt:            # the roll's own resonance on the last node (geometry/cone.py)
+            b_, a_ = _surround_filter(sur[0], dt, sur[1])
+            sigs[-1] = lfilter(b_, a_, sigs[-1])
         ring_drive[j] = np.array(sigs).T.astype(np.float32)              # (nsteps, K)
         ring_w[j] = np.conj([gm.ring_weights(f) for f in freqs])        # (nf, K): force weights (conjugate)
     if use_gpu:

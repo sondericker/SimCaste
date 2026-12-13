@@ -436,6 +436,11 @@ datasheet graph you digitised (graph ⋯ menu ▸ Digitise a datasheet graph). S
 gate, smoothing) so like is compared with like. Only the curve's shape counts, not its level. The dialog shows the
 physics-only curve, the fitted one, and the error of each.
 
+**Also fit the surround's own resonance** adds a fourth effect: the rubber or foam roll at the edge can resonate on
+its own, riding on the cone edge, which shows as a bump or a dip in the response (often 1-3 kHz on big woofers). Its
+frequency and damping are fitted too, and kept only if they lower the error clearly (by at least 0.25 dB RMS), so a
+curve without such a feature doesn't get one invented.
+
 ## What it changes
 The fit is kept with the driver in your driver library, labelled *calibrated to the datasheet* or *to your
 measurement*. Phase plug, horn and cover previews and the 3D run then use it. It is a fit, not a prediction:
