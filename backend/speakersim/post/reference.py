@@ -70,8 +70,21 @@ def load(path: str | Path, kind: str | None = None, name: str | None = None) -> 
     if kind not in KINDS:
         raise ValueError(f"unknown reference kind {kind!r}")
     f, mag, ph = thin(f, mag, ph)
-    return {"name": name or p.stem, "kind": kind, "f": [float(x) for x in f], "mag": [float(x) for x in mag],
-            "phase": None if ph is None else [float(x) for x in ph], "offset_db": 0.0, "source": p.name}
+    rec = {"name": name or p.stem, "kind": kind, "f": [float(x) for x in f], "mag": [float(x) for x in mag],
+           "phase": None if ph is None else [float(x) for x in ph], "offset_db": 0.0, "source": p.name}
+    ang = guess_angle(p.stem) if kind == "spl" else None
+    if ang:
+        rec["angle"] = ang
+    return rec
+
+
+def guess_angle(name: str) -> float | None:
+    """The off-axis angle in a measurement's file name ("RS180P-8@30", "woofer_45deg", "15°"), or None."""
+    import re
+    m = re.search(r"@\s*(\d{1,3})(?!\d)", name) or re.search(r"(?<![\d.])(\d{1,3})\s*(?:deg|°)", name, re.I)
+    if m and 0 <= int(m.group(1)) <= 180:
+        return float(m.group(1))
+    return None
 
 
 def check(rec) -> dict | None:
@@ -86,7 +99,8 @@ def check(rec) -> dict | None:
             ph = None
         return {"name": str(rec.get("name") or "Measurement"), "kind": rec["kind"], "f": [float(x) for x in f],
                 "mag": [float(x) for x in mag], "phase": None if ph is None else [float(x) for x in ph],
-                "offset_db": float(rec.get("offset_db") or 0.0), "source": str(rec.get("source") or "")}
+                "offset_db": float(rec.get("offset_db") or 0.0), "source": str(rec.get("source") or ""),
+                **({"angle": float(rec["angle"])} if rec.get("angle") and 0 < float(rec["angle"]) <= 180 else {})}
     except (KeyError, TypeError, ValueError):
         return None
 

@@ -121,3 +121,47 @@ def test_fit_finds_a_known_surround_resonance(tmp_path):
         ms.PRESETS["endless"], f, bf.response(b, *truth[:3]), b.a, accel=b.accel)[:, 0]) / 2e-5))},
         per_octave=8, surround=True)
     assert r0.sur_freq == 0.0                  # no surround in the curve: none kept
+
+
+def test_fit_to_several_angles_shares_one_level():
+    from speakersim.post import reference
+    assert reference.guess_angle("RS180P-8@30") == 30 and reference.guess_angle("w_45deg_set") == 45
+    assert reference.guess_angle("woofer 2.83V") is None
+    rec = {"name": "x", "kind": "spl", "f": [1, 2, 3], "mag": [1, 2, 3], "angle": 30}
+    assert reference.check(rec)["angle"] == 30.0 and "angle" not in reference.check({**rec, "angle": 0})
+    drv, g = _cone()
+    f = np.geomspace(500, 16000, 50)
+    truth = (0.7 * g.wave_speed(), 0.35, 0.5)
+    refs = []
+    for ang, b in zip((0.0, 30.0, 60.0), bf.bases(drv, g, f, (0.0, 30.0, 60.0))):
+        p = ms.apply(ms.PRESETS["endless"], f, bf.response(b, *truth), b.a, accel=b.accel)
+        refs.append({"name": f"set@{ang:g}", "kind": "spl", "f": list(f), "angle": ang,
+                     "mag": list(20 * np.log10(np.abs(p[:, 0]) / 2e-5) - 3.0), "phase": None, "offset_db": 0.0})
+    r = bf.fit(drv, g, refs, per_octave=8)
+    assert abs(r.wave_speed / truth[0] - 1) < 0.05 and abs(r.zeta - 0.35) < 0.06 and abs(r.rigid - 0.5) < 0.06
+    assert len(r.curves) == 3 and [c["angle"] for c in r.curves] == [0, 30, 60]
+    assert r.rms_db < 0.5 and abs(r.offset_db + 3.0) < 0.3     # (the coarse synthetic curve, interpolated)
+    note = bf.calibrated_record({}, drv.cone_shape(), r, "measurement", "set")["cone"]["flex_note"]
+    assert "0/30/60 deg" in note
+
+
+def test_breakup_dialog_picks_one_measurement_set():
+    import os
+    import sys
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim_app.devices.breakup_dialog import BreakupDialog
+    drv, g = _cone()
+    f = list(np.geomspace(200, 20000, 30))
+    mk = lambda n, a=None: {"name": n, "kind": "spl", "f": f, "mag": [80.0] * 30, **({"angle": a} if a else {})}  # noqa: E731
+    refs = [mk("drv@0"), mk("drv@15", 15.0), mk("drv@30", 30.0), mk("other 2.83V"), mk("x", None) | {"kind": "z"}]
+    dlg = BreakupDialog(drv, g, refs, {})
+    sel = dlg.selected()
+    assert [r["name"] for r in sel] == ["drv@0", "drv@15", "drv@30"] and [r["angle"] for r in sel] == [0, 15, 30]
+    assert dlg.curve_name() == "drv"
+    dlg.angles[3].setValue(10.0)
+    from PySide6.QtCore import Qt
+    dlg.curves.item(3, 0).setCheckState(Qt.Checked)
+    assert dlg.selected()[-1]["angle"] == 10.0 and dlg.curve_name() == "drv@0"
+    dlg.done(0)

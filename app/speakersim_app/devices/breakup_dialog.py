@@ -5,15 +5,22 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFormLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout)
 
 from speakersim.post import breakup_fit as bf
 from speakersim.post import measurement as ms
 
 from .. import theme
 from ..analysis import plotkit
+
+def _base(name: str) -> str:
+    """A curve's name without its angle: curves of one measurement set share it."""
+    import re
+    return re.sub(r"@\s*\d+|(?<![\d.])\d{1,3}\s*(?:deg|°)", "", name, flags=re.I).strip(" _-·").lower()
+
 
 SOURCES = {"datasheet": "The driver's datasheet", "measurement": "My own measurement"}
 
@@ -33,7 +40,7 @@ class BreakupDialog(QDialog):
         self.setWindowTitle(f"Calibrate the break-up: {drv.manufacturer} {drv.model}".strip())
         self.resize(1050, 680)
         self.drv, self.geom = drv, geom
-        self.refs = [r for r in (references or []) if r.get("kind") == "spl"]
+        self.refs = [dict(r) for r in (references or []) if r.get("kind") == "spl"]
         self.result = None
         self._job = None
         self._msg = ("", 0.0)
@@ -46,11 +53,30 @@ class BreakupDialog(QDialog):
         intro.setWordWrap(True)
         root.addWidget(intro)
         form = QFormLayout()
-        self.curve = QComboBox()
+        self.curves = QTableWidget(len(self.refs), 2)
+        self.curves.setHorizontalHeaderLabels(["Curve", "Off axis"])
+        self.curves.verticalHeader().hide()
+        self.curves.setSelectionMode(QAbstractItemView.NoSelection)
+        self.curves.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.curves.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.curves.setToolTip("Tick the curves to fit: one set at several angles")
+        first = _base(self.refs[0]["name"]) if self.refs else ""
+        self.angles = []
         for k, r in enumerate(self.refs):
-            self.curve.addItem(r["name"], k)
-        self.curve.setToolTip("A measured or digitised SPL curve of this project")
-        form.addRow("Curve", self.curve)
+            it = QTableWidgetItem(r["name"])
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            on = k == 0 or (_base(r["name"]) == first and bool(r.get("angle")))
+            it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+            self.curves.setItem(k, 0, it)
+            sp = QDoubleSpinBox(); sp.setRange(0, 90); sp.setDecimals(0); sp.setSingleStep(5); sp.setSuffix("°")
+            sp.setValue(float(r.get("angle") or 0.0)); sp.setFrame(False)
+            sp.setToolTip("How far off axis the curve was measured")
+            sp.valueChanged.connect(self._curve_changed)
+            self.curves.setCellWidget(k, 1, sp)
+            self.angles.append(sp)
+        self.curves.setMaximumHeight(min(170, 34 + 30 * max(1, len(self.refs))))
+        self.curves.itemChanged.connect(self._curve_changed)
+        form.addRow("Curves", self.curves)
         self.source = QComboBox()
         for k, txt in SOURCES.items():
             self.source.addItem(txt, k)
@@ -102,7 +128,6 @@ class BreakupDialog(QDialog):
             self.physics_btn.clicked.connect(self._physics_only)
         root.addWidget(self.bb)
         self.reset = False
-        self.curve.currentIndexChanged.connect(self._curve_changed)
         self._poll = QTimer(self)
         self._poll.timeout.connect(self._check)
         self._curve_changed()
@@ -111,10 +136,29 @@ class BreakupDialog(QDialog):
             self.status.setText("Add the driver's SPL curve first: a graph's ⋯ menu ▸ Add a measured curve, or "
                                 "Digitise a datasheet graph.")
 
+    def selected(self) -> list:
+        """The ticked curves, each with its angle from the table."""
+        out = []
+        for k, r in enumerate(self.refs):
+            if self.curves.item(k, 0).checkState() == Qt.Checked:
+                out.append({**r, "angle": self.angles[k].value()})
+        return out
+
+    def curve_name(self) -> str:
+        sel = self.selected()
+        names = {_base(r["name"]) for r in sel}
+        return sel[0]["name"] if len(sel) == 1 or len(names) > 1 else sel[0]["name"].split("@")[0].strip()
+
     def _curve_changed(self, *_):
         if not self.refs:
             return
-        lo, hi = bf.band_for(self.geom, self.refs[self.curve.currentData()])
+        sel = self.selected()
+        self.fit_btn.setEnabled(bool(sel)) if hasattr(self, "fit_btn") else None
+        if not sel:
+            self.result = None
+            self._draw()
+            return
+        lo, hi = bf.band_for(self.geom, sel[0])
         self.lo.setValue(lo)
         self.hi.setValue(hi)
         self.result = None
@@ -122,9 +166,9 @@ class BreakupDialog(QDialog):
         self._draw()
 
     def run_fit(self):
-        if self._job is not None or not self.refs:
+        if self._job is not None or not self.selected():
             return
-        ref = self.refs[self.curve.currentData()]
+        ref = self.selected()
         setup = self.setup.currentData()
         band = (self.lo.value(), self.hi.value())
         self.fit_btn.setEnabled(False)
@@ -158,7 +202,9 @@ class BreakupDialog(QDialog):
             f"{r.rms_db_before:.1f} dB. The curve sits {r.offset_db:+.1f} dB from the T/S level."
             + (f" Surround resonance {r.sur_freq / 1000:.2f} kHz (damping {r.sur_zeta:.2f}); without it "
                f"{r.rms_db_no_sur:.1f} dB." if r.sur_freq else
-               " The surround's resonance didn't lower the error enough to keep." if self.sur.isChecked() else ""))
+               " The surround's resonance didn't lower the error enough to keep." if self.sur.isChecked() else "")
+            + ("<br>Per curve: " + " · ".join(f"{c['angle']:g}° {c['rms_db']:.1f} dB" for c in r.curves)
+               if len(r.curves) > 1 else ""))
         self.bb.button(QDialogButtonBox.Ok).setEnabled(True)
         self._draw()
 
@@ -169,15 +215,21 @@ class BreakupDialog(QDialog):
         if not self.refs:
             return
         from speakersim.post.reference import curve
-        ref = self.refs[self.curve.currentData()]
-        f, y = curve(ref)
-        pi.plot(f, y, pen=plotkit.pen(color=t.text, width=1.8, style="dashdot"), name=f"Curve: {ref['name']}")
+        sel = self.selected()
+        for k, ref in enumerate(sel):
+            f, y = curve(ref)
+            pi.plot(f, y, pen=plotkit.pen(color=t.text, width=1.8 if k == 0 else 1.2, style="dashdot"),
+                    name=("Curves" if len(sel) > 1 else f"Curve: {ref['name']}") if k == 0 else None)
         r = self.result
         if r is None:
             return
-        d0 = np.median(r.ref_db - r.before_db)
-        pi.plot(r.f, r.before_db + d0, pen=plotkit.pen(color=t.text_dim, width=2), name="Physics only")
-        pi.plot(r.f, r.after_db + r.offset_db, pen=plotkit.pen(color=theme.BRAND_RED, width=2.4), name="Fitted")
+        d0 = np.median(np.concatenate([c["ref_db"] - c["before_db"] for c in r.curves]))
+        for k, c in enumerate(r.curves):
+            pi.plot(r.f, c["before_db"] + d0, pen=plotkit.pen(color=t.text_dim, width=2 if k == 0 else 1.3),
+                    name="Physics only" if k == 0 else None)
+        for k, c in enumerate(r.curves):
+            pi.plot(r.f, c["after_db"] + r.offset_db,
+                    pen=plotkit.pen(color=theme.BRAND_RED, width=2.4 if k == 0 else 1.6), name="Fitted" if k == 0 else None)
 
     def _physics_only(self):
         self.reset = True

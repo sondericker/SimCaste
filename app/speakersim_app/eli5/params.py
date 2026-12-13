@@ -436,6 +436,11 @@ datasheet graph you digitised (graph ⋯ menu ▸ Digitise a datasheet graph). S
 gate, smoothing) so like is compared with like. Only the curve's shape counts, not its level. The dialog shows the
 physics-only curve, the fitted one, and the error of each.
 
+**Use several angles when you have them.** Tick the on-axis curve and the off-axis curves of the same measurement
+set (the off-axis angle is read from names like *driver@30* or *driver_30deg*, and can be set in the list). They
+are fitted together with one shared level. An on-axis curve alone can be matched by numbers that get the
+directivity wrong; with the off-axis curves too, the fit has to get the bending right, not just the on-axis level.
+
 **Also fit the surround's own resonance** adds a fourth effect: the rubber or foam roll at the edge can resonate on
 its own, riding on the cone edge, which shows as a bump or a dip in the response (often 1-3 kHz on big woofers). Its
 frequency and damping are fitted too, and kept only if they lower the error clearly (by at least 0.25 dB RMS), so a

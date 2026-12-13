@@ -8,8 +8,11 @@ The flex model (geometry/cone.py) has three numbers the physics only estimates:
   rigid       the share of the moving mass that never decouples (coil, former, cap): with less of the mass left on
               the coil, the level rises as the edge decouples.
 Optionally (surround=True) the surround's own resonance too (geometry/cone.surround_transmissibility: its frequency
-and damping), kept only when it lowers the error clearly (by SUR_GAIN_DB). They are fitted to the curve. The bare cone is solved once per flex ring (fem/axisym.ring_sweep, the far field of
-each ring on its own); the driver's level for any set of numbers is then the rings weighted by their motion,
+and damping), kept only when it lowers the error clearly (by SUR_GAIN_DB). They are fitted to the curve, or to
+several curves at once: on- and off-axis curves of one measurement set (each record's "angle", degrees off axis)
+share one level, and fitting them together keeps the fit from buying an on-axis match with a wrong directivity.
+The bare cone is solved once per flex ring (fem/axisym.ring_sweep, the far field of each ring on its own, at every
+angle in the same solve); the driver's level for any set of numbers is then the rings weighted by their motion,
 divided by the coil's mass factor and times the cone's acceleration from its T/S data at the measurement setup's
 voltage (post/measurement.py: its baffle, distance and smoothing; the gate is left out of the search, it only acts
 well below the break-up band). The level of the curve is free (a datasheet's sensitivity and the T/S data seldom
@@ -60,15 +63,24 @@ class FitResult:
     sur_freq: float = 0.0    # Hz, the surround's resonance (0: none fitted)
     sur_zeta: float = 0.0
     rms_db_no_sur: float = 0.0   # the error of the best fit without the surround term
+    curves: list = field(default_factory=list, repr=False)   # per curve: name, angle, ref_db, before_db, after_db,
+    #                                                          rms_db (after the fit; the first curve is f/ref_db/...)
 
 
-def basis(drv, geom, f, angle: float = 0.0, progress=None) -> Basis:
+def bases(drv, geom, f, angles=(0.0,)) -> list:
+    """One Basis per angle (degrees off axis), all from one ring-by-ring solve."""
     from ..fem import axisym
     from ..lumped.reference import infinite_baffle
     f = np.asarray(f, float)
-    _f, H = axisym.ring_sweep(axisym.cone_in_baffle(geom, R=max(0.3, 4 * geom.r_sur), flex=True), f, (angle,))
-    a = infinite_baffle(drv, f, 1.0)["a"]
-    return Basis(f, H[:, 0, :], geom.flex_record(), geom.wave_speed(), np.asarray(a, complex), drv.piston_radius)
+    _f, H = axisym.ring_sweep(axisym.cone_in_baffle(geom, R=max(0.3, 4 * geom.r_sur), flex=True), f,
+                              tuple(float(x) for x in angles))
+    a = np.asarray(infinite_baffle(drv, f, 1.0)["a"], complex)
+    return [Basis(f, H[:, i, :], geom.flex_record(), geom.wave_speed(), a, drv.piston_radius)
+            for i in range(len(angles))]
+
+
+def basis(drv, geom, f, angle: float = 0.0, progress=None) -> Basis:
+    return bases(drv, geom, f, (angle,))[0]
 
 
 def response(b: Basis, wave_speed: float, zeta: float, rigid: float, sur_freq: float = 0.0,
@@ -83,11 +95,20 @@ def response(b: Basis, wave_speed: float, zeta: float, rigid: float, sur_freq: f
     return (b.H * w).sum(axis=1) / (2j * np.pi * b.f * m)
 
 
-def _level(b: Basis, setup, factor, params, gate: bool = False):
+def _level(bs, setup, factor, params, gate: bool = False, angles=(0.0,)):
+    """dB SPL under the setup: (nf,) for one Basis, (nf, nang) for a list of them (one per angle)."""
     from . import measurement as ms
     s = setup if gate else ms.Setup(**{**setup.to_record(), "gate_ms": 0.0})
-    p = ms.apply(s, b.f, response(b, *params), b.a, accel=b.accel, factor=factor)
-    return 20 * np.log10(np.abs(p[:, 0]) / 2e-5)
+    one = isinstance(bs, Basis)
+    bl = [bs] if one else bs
+    H = np.stack([response(b, *params) for b in bl], axis=1)
+    p = ms.apply(s, bl[0].f, H, bl[0].a, accel=bl[0].accel, angles=tuple(angles), factor=factor)
+    y = 20 * np.log10(np.abs(p) / 2e-5)
+    return y[:, 0] if one else y
+
+
+def angle_of(ref) -> float:
+    return float(ref.get("angle") or 0.0)
 
 
 def band_for(geom, ref) -> tuple[float, float]:
@@ -99,33 +120,46 @@ def band_for(geom, ref) -> tuple[float, float]:
     return lo, hi
 
 
-def fit(drv, geom, ref: dict, setup=None, band=None, per_octave: int = 12, progress=None,
+def fit(drv, geom, ref, setup=None, band=None, per_octave: int = 12, progress=None,
         surround: bool = False) -> FitResult:
     """Fit wave speed, damping and rigid share (and with surround=True the surround's resonance) to the SPL
-    reference curve ref (post/reference.py record)."""
+    reference curve ref (post/reference.py record), or to a list of them (one measurement set at several angles:
+    one shared level)."""
     from scipy.optimize import minimize
 
     from . import measurement as ms
     from .reference import curve
-    if ref.get("kind") != "spl":
-        raise ValueError("the break-up fit needs an SPL curve")
+    refs = [ref] if isinstance(ref, dict) else list(ref)
+    if not refs or any(r.get("kind") != "spl" for r in refs):
+        raise ValueError("the break-up fit needs SPL curves")
     setup = setup or ms.PRESETS["endless"]
-    lo, hi = band or band_for(geom, ref)
+    lo, hi = band or band_for(geom, refs[0])
+    hi = min([hi] + [float(r["f"][-1]) for r in refs])
+    lo = max([lo] + [float(r["f"][0]) for r in refs])
     if hi < 2 * lo:
-        raise ValueError("the curve needs to reach at least an octave above the fit band's start")
+        raise ValueError("the curves need to reach at least an octave above the fit band's start")
     n = int(np.ceil(per_octave * np.log2(hi / lo))) + 1
     f = np.geomspace(lo, hi, n)
-    fr, yr = curve(ref)
-    target = np.interp(np.log(f), np.log(fr), yr)
+    targets = []
+    for r in refs:
+        fr, yr = curve(r)
+        targets.append(np.interp(np.log(f), np.log(fr), yr))
+    angles = sorted({angle_of(r) for r in refs})
+    col = [angles.index(angle_of(r)) for r in refs]
     if progress:
         progress(0.05, "Solving the cone ring by ring…")
-    b = basis(drv, geom, f)
+    bs = bases(drv, geom, f, angles)
+    b = bs[0]
     if progress:
         progress(0.5, "The measurement setup…")
-    factor = ms.baffle_factor(setup, b.a, f)
+    factor = ms.baffle_factor(setup, b.a, f, tuple(angles))
+
+    def resid(params, gate=False):
+        y = _level(bs, setup, factor, params, gate, angles)
+        return np.concatenate([y[:, c] - t for c, t in zip(col, targets)])
 
     def err(params):
-        d = _level(b, setup, factor, params) - target
+        d = resid(params)
         return float(np.sqrt(np.mean((d - np.median(d)) ** 2)))
 
     if progress:
@@ -160,15 +194,17 @@ def fit(drv, geom, ref: dict, setup=None, band=None, per_octave: int = 12, progr
         p5 = unpack5(r5.x) if r5.fun <= cand[0] else cand[1]
         if err(p5) <= e3 - SUR_GAIN_DB:
             params = p5
-    y_before = _level(b, setup, factor, before, gate=True)
-    y_after = _level(b, setup, factor, params, gate=True)
-    d = y_after - target
-    off = float(np.median(d))
+    Yb = _level(bs, setup, factor, before, True, angles)
+    Ya = _level(bs, setup, factor, params, True, angles)
+    off = float(np.median(np.concatenate([Ya[:, c] - t for c, t in zip(col, targets)])))
+    curves = [{"name": r.get("name", ""), "angle": angle_of(r), "ref_db": t, "before_db": Yb[:, c],
+               "after_db": Ya[:, c], "rms_db": float(np.sqrt(np.mean((Ya[:, c] - off - t) ** 2)))}
+              for r, c, t in zip(refs, col, targets)]
     if progress:
         progress(1.0, "Done")
     sur = params[3:] if len(params) == 5 else (0.0, 0.0)
-    return FitResult(params[0], params[1], params[2], err(params), err(before), -off, (lo, hi), f, target,
-                     y_before, y_after, sur[0], sur[1], e3)
+    return FitResult(params[0], params[1], params[2], err(params), err(before), -off, (lo, hi), f, targets[0],
+                     Yb[:, col[0]], Ya[:, col[0]], sur[0], sur[1], e3, curves)
 
 
 def calibrated_record(drv_record: dict, shape, result: FitResult, source: str, curve_name: str) -> dict:
@@ -178,6 +214,8 @@ def calibrated_record(drv_record: dict, shape, result: FitResult, source: str, c
         raise ValueError("calibrated to a datasheet or a measurement")
     note = (f"fitted to '{curve_name}' {result.band[0]:.0f} Hz-{result.band[1] / 1000:.1f} kHz, "
             f"{result.rms_db:.1f} dB RMS (physics only {result.rms_db_before:.1f} dB)")
+    if len(result.curves) > 1:
+        note = note.replace("' ", "' at " + "/".join(f"{c['angle']:g}" for c in result.curves) + " deg, ", 1)
     if result.sur_freq:
         note += f"; surround resonance {result.sur_freq / 1000:.2f} kHz"
     new = replace(shape, wave_speed=round(result.wave_speed, 1), flex_zeta=round(result.zeta, 3),

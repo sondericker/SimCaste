@@ -464,7 +464,7 @@ class Inspector(QScrollArea):
             rec["cone"] = bf.physics_only(shape).to_record()
         elif dlg.result is not None:
             rec = bf.calibrated_record(rec, shape, dlg.result, dlg.source.currentData(),
-                                       dlg.refs[dlg.curve.currentData()]["name"])
+                                       dlg.curve_name())
         else:
             return
         self._lib.add(rec)

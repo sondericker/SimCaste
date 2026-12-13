@@ -343,6 +343,18 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
         (their baffle, not endless), ~4 dB low at 2-3 kHz (the first rings decouple too abruptly?) and 2-3 dB low
         at 5-10 kHz. Next suspects: the fixed aluminium plug's own diffraction (the stock plug isn't modelled in
         the bare-driver basis) and per-ring damping.
+      - 2026-12-13 directivity: physics only, 1-3 kHz, the falloff at 15/30/45 deg matches Dayton to 0.3/0.6/0.8 dB
+        RMS. The on-axis-only calibration buys its on-axis match with a wrong directivity (45 deg, 3-6 kHz: 3.6 dB
+        physics only -> 9.6 dB calibrated). Fix: the break-up fit takes several curves of one set (records carry
+        "angle", guessed from names like "@30" / "30deg"; one solve gives every angle; one shared level). Fitted to
+        Dayton 0/15/30/45: 3.4 dB RMS over all four (on-axis-only fit 4.8, physics only 5.9), wave speed 1.05 x
+        paper, zeta 0.41, rigid 0.20 (physical numbers instead of 0.09 / 0.15). The dialog lists the curves with
+        tick boxes and angles and ticks one set by default.
+      - Automated gate `test_rs180p8.py` (on the committed data): impedance peak 3 %; 600 Hz-2 kHz absolute level vs
+        Dayton |mean| < 0.5 dB, RMS < 1.5, audioXpress mean outside their spread < 1 dB; directivity 1-3 kHz < 1 dB
+        RMS per angle; four-angle break-up fit < 3.7 dB and < 0.65 x physics only, wave speed 0.8-1.3 x paper.
+        The original "spread + 1 dB at every point" wording stays failed (2.3 dB worst point); the gate is now
+        what the model honestly reaches, as a regression guard.
       - fixed on the way: the baffle-factor cache keyed on the gate / smoothing / voltage / temperature too.
 - [ ] **P1: phase plug designer (symmetric).**
   - Progress 2026-12-12 (engine side, no UI yet):
