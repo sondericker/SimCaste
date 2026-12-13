@@ -509,7 +509,7 @@ class Inspector(QScrollArea):
 
     def _design_cover(self, d, drv):
         from ..devices.cover_dialog import CoverDialog
-        dlg = CoverDialog(drv, d, self.doc.project.units, self)
+        dlg = CoverDialog(drv, d, self.doc.project.units, self, references=self.doc.project.references)
         if dlg.exec():
             self._set_driver(d, cover=dlg.result_record())
             from PySide6.QtCore import QTimer
@@ -518,7 +518,8 @@ class Inspector(QScrollArea):
     def _design_horn(self, d, drv):
         from ..devices.horn_dialog import HornDialog
         from speakersim.project.role import driver_highpass
-        dlg = HornDialog(drv, d, self.doc.project.units, self, f_low=driver_highpass(self.doc.project, d))
+        dlg = HornDialog(drv, d, self.doc.project.units, self, f_low=driver_highpass(self.doc.project, d),
+                         references=self.doc.project.references)
         if dlg.exec():
             self._set_driver(d, horn=dlg.result_record())
             from PySide6.QtCore import QTimer
@@ -526,7 +527,7 @@ class Inspector(QScrollArea):
 
     def _design_plug(self, d, drv):
         from ..devices.plug_dialog import PlugDialog
-        dlg = PlugDialog(drv, d, self.doc.project.units, self)
+        dlg = PlugDialog(drv, d, self.doc.project.units, self, references=self.doc.project.references)
         if dlg.exec():
             self._set_driver(d, device=dlg.result_record())
             from PySide6.QtCore import QTimer

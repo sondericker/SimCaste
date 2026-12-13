@@ -585,23 +585,25 @@ def cone_in_baffle(geom, R: float = None, index: int = 0, plug=None, flex: bool 
         fixed = (0,)
     top = 0.0
     if plug is not None:
-        top = max(q[1] for q in plug.polygon(geom)) - ze
+        top = plug.top(geom) - ze
     R = R or max(4 * geom.r_sur, 2.5 * top, 0.1)
     face = profile_in_baffle(segs, R, index, fixed)
     edge_maxh = {}
     if plug is not None:
         import netgen.occ as occ
-        pts = [(r, z - ze) for r, z in plug.polygon(geom)]
-        wp = occ.WorkPlane()
-        wp.MoveTo(*pts[0])
-        for q in pts[1:]:
-            wp.LineTo(*q, name="plug")
-        wp.Close(name="plug")
-        cut = wp.Face()
-        if cut.mass < 0:
-            cut = cut.Reversed()
-        face = face - cut
-        edge_maxh["plug"] = max(plug.base_radius / 6, 2e-4)
+        for P in plug.polygons(geom):
+            pts = [(r, z - ze) for r, z in P]
+            wp = occ.WorkPlane()
+            wp.MoveTo(*pts[0])
+            for q in pts[1:]:
+                wp.LineTo(*q, name="plug")
+            wp.Close(name="plug")
+            cut = wp.Face()
+            if cut.mass < 0:
+                cut = cut.Reversed()
+            face = face - cut
+        edge_maxh["plug"] = max(min(plug.base_radius / 6, 1.5 * plug.gap if plug.mount == "conformal" else 1.0,
+                                    plug.slot_width if plug.slots else 1.0), 2e-4)
     return AxiDesign(face, R, True, [AxiSource(index, taper=geom.taper, flex=geom if flex else None)],
                      edge_maxh=edge_maxh)
 

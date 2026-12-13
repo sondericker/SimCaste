@@ -254,7 +254,12 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       log-spaced points), `Project.references` (saved, bad records dropped on load), graph ⋯ menu: add / line up
       levels (median difference over the reference band) / remove; dash-dot overlays on SPL and Impedance (with
       measured phase on the right axis); help on `graph:spl`. Tests `test_reference.py`.
-    - [ ] Digitiser for datasheet graphs; overlay in the plug designer preview; delta view.
+    - [x] 2026-12-13: device previews (plug, horn, cover; `devices/preview_plot.PreviewView`) show dB SPL at
+      2.83 V / 1 m (2D pressure per unit acceleration x the driver's acceleration on an infinite baffle,
+      `lumped.reference.infinite_baffle`; the 2D scale checked against rho Sd / 2 pi within 0.1 %) or the change
+      from bare (delta view), with one of the project's measured SPL curves over the level. Falls back to
+      relative dB when the T/S data is incomplete. Test `test_preview_levels_and_measured_overlay`.
+    - [ ] Digitiser for datasheet graphs.
   - Breakup velocity-profile fit (2–3 parameters) to the bare driver's datasheet curve; labels: physics only /
     calibrated to datasheet / to your measurement. Delta view (with device minus bare).
   - Gate: RS180P-8 on the bench setup below about 2 kHz within the two-sample spread + 1 dB; impedance peak 3 %.
@@ -286,7 +291,7 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       gap cubes, approximate-gap warning).
     - [x] Faster axisymmetric solver: SuperLU in symmetric mode (diag pivot 0.1; same residual, 1e-13 dB same
       curves) + the frequencies of a band on threads: plug preview 34 s -> 15 s (bare cached per dialog: 8 s after).
-    - [ ] Still to do here: preview under the measurement setup and over a reference curve.
+    - [x] Preview over a reference curve + delta view (see P0d). Still open: the measurement setup (P0d).
   - 2D section with path-length, area-along-path, compression ratio, chamber volume / low-pass, mode nodes, gap vs
     Xmax collision warning. Axisymmetric A/B preview against the bare driver, under the measurement setup and over
     any reference curve.
@@ -376,7 +381,23 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       the driver's high-pass (`role.driver_highpass`), preview starting below the band. Checked on a 6.5" mid from
       400 Hz (axisymmetric, infinite baffle): conical / OS -15 dB at 60° from 300 Hz (bare -0.2 dB), +10-13 dB on
       axis; exponential / tractrix +11-15 dB at 400 Hz. Help in device:horn. Test `test_mid_horn_templates`.
-    - [ ] Next: P1 templates (bullet / Centauri / multi-ring plugs) and equal-path optimisation.
+    - [x] Plug templates + equal-path optimisation (2026-12-13): new mount "conformal" (the underside follows the
+      cone at `gap`), optional ring `slots` (1-6, `slot_width`, equal-area centres rb sqrt((k + 0.5) / n) or
+      explicit `slot_radii`); pieces = manifold3d CrossSection minus slot bands, used by every route (OCC glue of
+      the revolved pieces, STL manifold revolve, FDTD `contains`, axisym subtracts every piece). `TEMPLATES` /
+      `template()`: bullet, cap dome, conformal, ring slots (slot width for 2:1 compression). `equalise()`:
+      Nelder-Mead on the path spread (slot radii + height for slotted plugs, length + base radius otherwise),
+      rejected if it doesn't fit or keeps < 80 % of the plug's own volume (otherwise a plug shrinks away: it can
+      only lengthen straight paths, so it can't beat the bare spread). 6.5" mid: rings 55.8 -> 38.4 mm, bullet
+      46.5 -> 43.4, cap 50.1 -> 39.8 (bare 35.1). Conformal read-outs: air layer, exits (slots + rim ring),
+      compression, low-pass, first mode (quarter wave axis -> first slot, half waves between exits); the bare
+      cone's volume / paths are measured to the same raised mouth plane; every ring the slots leave >= 2 mm.
+      Dialog: "Start from [template]", Ring slots / Slot width rows (conformal only), "Equalise the paths" with
+      the spread before -> after. Help in device:phase_plug. Tests in `test_device.py`.
+      3D check (not a test: 2 x 3 min): the ring plug's effect in the transient solver (sealed box, 1.5 mm cubes,
+      ~4 across the layer) vs the axisymmetric solver (flat baffle): within 0.5 dB to 1.3 kHz, both lifts (1.8-2 kHz,
+      ~4 kHz) within 1-2 dB in height, up to 3.8 dB apart in between. Gate it against the 3D FEM route later.
+    - [ ] Still open from the P1 list: Centauri-style types and radial-segment (sector) plugs (not axisymmetric).
   - Simulate page limited to engines that see the device.
   - Workflow (user note 2026-12-12): first place the driver in the (sealed) enclosure as now, then add a front
     part over it: a cover with phase slots (slot loading / slotted panel) or a phase plug. The part is its own

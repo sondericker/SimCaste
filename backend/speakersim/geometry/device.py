@@ -9,6 +9,10 @@ Mounts:
   base sits on the pole top; its sides must clear the cone's inner edge as the cone moves +-Xmax.
 - "front": held in front of the cone (from the frame or the baffle; supports are thin and not modelled). Its
   base must stay clear of the cone, dust cap and surround at +Xmax.
+- "conformal": its underside follows the cone (dust cap, cone) at `gap` out to base_radius, so the cone drives a
+  thin layer of air; with `slots` > 0 annular slots of `slot_width` cut through it (at the centres of equal cone
+  areas, or at `slot_radii`), the classic compression plug for a cone: every part of the cone reaches a slot after
+  about the same short path.
 
 Profiles (base radius rb, length L from the base to the tip):
 - "ogive": tangent ogive, r(s) = sqrt(q^2 - s^2) + rb - q with q = (rb^2 + L^2) / (2 rb) (vertical at the base);
@@ -23,9 +27,10 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 KINDS = ("phase_plug",)
-MOUNTS = ("pole", "front")
+MOUNTS = ("pole", "front", "conformal")
 PROFILES = ("ogive", "ellipse", "cone")
-_MM = ("length", "base_radius", "gap", "rounding")
+_MM = ("length", "base_radius", "gap", "rounding", "slot_width")
+MAX_SLOTS = 6
 
 
 @dataclass
@@ -38,11 +43,15 @@ class PhasePlug:
     gap: float = 0.002            # "front": axial clearance over the cone at rest; "pole": radial clearance to the
                                   # cone's inner edge (m)
     rounding: float = 0.0         # tip rounding radius (m), 0 = sharp
+    slots: int = 0                # "conformal": annular slots through the plug
+    slot_width: float = 0.004
+    slot_radii: tuple = ()        # slot centre radii (m); empty = centres of equal cone areas
 
     def to_record(self) -> dict:
         d = asdict(self)
         for k in _MM:
             d[f"{k}_mm"] = round(d.pop(k) * 1000.0, 4)
+        d["slot_radii_mm"] = [round(x * 1000.0, 4) for x in d.pop("slot_radii")]
         return d
 
     @staticmethod
@@ -55,6 +64,10 @@ class PhasePlug:
         for k in ("kind", "mount", "profile"):
             if k in d:
                 kw[k] = str(d[k])
+        if "slots" in d:
+            kw["slots"] = int(d["slots"])
+        if d.get("slot_radii_mm"):
+            kw["slot_radii"] = tuple(float(x) / 1000.0 for x in d["slot_radii_mm"])
         p = PhasePlug(**kw)
         p.check_values()
         return p
@@ -68,6 +81,13 @@ class PhasePlug:
             raise ValueError(f"unknown plug profile {self.profile!r}")
         if not (self.length > 0 and self.base_radius > 0 and self.gap >= 0):
             raise ValueError("the plug needs a positive length and base radius")
+        if self.slots:
+            if self.mount != "conformal":
+                raise ValueError("only a plug that follows the cone can have slots")
+            if not (1 <= self.slots <= MAX_SLOTS) or self.slot_width < 5e-4:
+                raise ValueError(f"1 to {MAX_SLOTS} slots of at least 0.5 mm")
+            if self.slot_radii and len(self.slot_radii) != self.slots:
+                raise ValueError("one radius per slot")
 
     # ---------------------------------------------------------------- shape
     def radius_at(self, s):
@@ -84,14 +104,82 @@ class PhasePlug:
         return np.clip(r, 0.0, None)
 
     def base_z(self, geom) -> float:
-        """z of the plug's base in the cone's coordinates."""
+        """z of the plug's base in the cone's coordinates (conformal: the highest point of its underside, where the
+        top profile starts)."""
         if self.mount == "pole":
             return float(geom.z_pole_top)
+        if self.mount == "conformal":
+            return float(self.underside(geom)[:, 1].max())
         r = np.linspace(0.0, min(self.base_radius, geom.r_sur), 41)
         return float(max(geom.z_front(x) for x in r) + self.gap)
 
+    def underside(self, geom, n: int = 61) -> np.ndarray:
+        """Conformal mount: the underside [(r, z)] from the axis out to base_radius, `gap` over the cone at rest."""
+        r = np.linspace(0.0, self.base_radius, n)
+        return np.c_[r, [geom.z_front(x) + self.gap for x in r]]
+
+    def slot_centres(self, geom) -> np.ndarray:
+        """Centre radii of the slots: given, or the centres of equal shares of the cone's area under the plug."""
+        if not self.slots:
+            return np.zeros(0)
+        if self.slot_radii:
+            return np.asarray(self.slot_radii, float)
+        n = self.slots
+        return self.base_radius * np.sqrt((np.arange(n) + 0.5) / n)
+
+    def polygons(self, geom, n: int = 24) -> list:
+        """The plug's half-section as closed polygons [[(r, z), ...], ...] counter-clockwise (several pieces when
+        slots cut it into rings)."""
+        if self.mount != "conformal" or not self.slots:
+            return [self.polygon(geom, n)]
+        import manifold3d as mf
+        P = self.polygon(geom, n)
+        cs = mf.CrossSection([[(float(a), float(b)) for a, b in P]])
+        lo = min(q[1] for q in P) - 0.01
+        hi = max(q[1] for q in P) + 0.01
+        w = self.slot_width
+        for rc in self.slot_centres(geom):
+            a, b = max(rc - w / 2, 0.0), rc + w / 2
+            cs = cs - mf.CrossSection([[(a, lo), (b, lo), (b, hi), (a, hi)]])
+        out = []
+        for poly in cs.to_polygons():
+            Q = [(float(x), float(y)) for x, y in poly]
+            if sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(Q, Q[1:] + Q[:1])) < 0:
+                Q = Q[::-1]
+            out.append(Q)
+        return out
+
+    def top(self, geom) -> float:
+        """The plug's highest z."""
+        return max(q[1] for P in self.polygons(geom) for q in P)
+
+    def contains(self, geom, r, z) -> np.ndarray:
+        """True where (r, z) is inside the plug (any piece)."""
+        from matplotlib.path import Path as MPath
+        r, z = np.broadcast_arrays(np.asarray(r, float), np.asarray(z, float))
+        pts = np.c_[r.ravel(), z.ravel()]
+        inside = np.zeros(len(pts), bool)
+        for P in self.polygons(geom, 48):
+            inside |= MPath(np.asarray(P)).contains_points(pts)
+        return inside.reshape(r.shape)
+
     def polygon(self, geom, n: int = 24):
-        """The plug's half-section [(r, z), ...] (closed along the axis), counter-clockwise."""
+        """The plug's half-section [(r, z), ...] (closed along the axis), counter-clockwise; a slotted conformal plug
+        without its slots (see polygons)."""
+        if self.mount == "conformal":
+            U = self.underside(geom)
+            z0 = float(U[:, 1].max())
+            s = np.linspace(0.0, self.length, n)
+            rr = self.radius_at(s)
+            pts = [(float(a), float(b)) for a, b in U]
+            if z0 - U[-1, 1] > 1e-9:
+                pts.append((float(self.base_radius), z0))
+            pts += [(float(ri), float(z0 + si)) for ri, si in zip(rr, s)][1:]
+            if pts[-1][0] > 1e-9:
+                pts.append((0.0, z0 + self.length))
+            pts = [p for i, p in enumerate(pts) if i == 0 or np.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-9]
+            a = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+            return pts if a > 0 else pts[::-1]
         z0 = self.base_z(geom)
         s = np.linspace(0.0, self.length, n)
         r = self.radius_at(s)
@@ -115,7 +203,7 @@ class PhasePlug:
             return np.array(out)
         step = max(1e-4, 0.01 * self.base_radius)
         C = dense(prof, step)
-        P = dense(np.array(self.polygon(geom, n=48)), step)
+        P = np.vstack([dense(np.array(Q), step) for Q in self.polygons(geom, n=48)])
         if self.mount == "pole":        # the pole piece itself is not the gap: only the moving surface counts
             C = C[C[:, 0] > geom.r_hole - 1e-9]
         if not len(C):
@@ -142,6 +230,16 @@ class PhasePlug:
                 out.append(f"the plug is {max(0.0, -clear) * 1000 + max(self.gap, margin) * 1000:.1f} mm too wide "
                            "where the cone's inner edge passes it (at +-Xmax)")
         else:
+            if self.mount == "conformal" and self.slots:
+                rc = self.slot_centres(geom)
+                w = self.slot_width
+                # every ring the slots leave (the centre piece and the rim ring too) at least 2 mm wide
+                rings = np.diff(np.r_[0.0, np.sort(rc), self.base_radius]) - \
+                    np.r_[w / 2, np.full(len(rc) - 1, w), w / 2]
+                if np.any(rings < 0.002 - 1e-9):
+                    out.append("the slots overlap, or run off the plug: keep them inside it, 2 mm apart at least")
+            if self.mount == "conformal" and self.base_radius > geom.r_sur:
+                out.append("a plug that follows the cone can't reach past the surround")
             if self.gap <= xmax + margin:
                 out.append(f"the gap over the cone ({self.gap * 1000:.1f} mm) must be larger than Xmax "
                            f"({xmax * 1000:.1f} mm) plus 0.5 mm, or the cone hits the plug")
@@ -174,15 +272,18 @@ def occ_solid(plug: PhasePlug, geom, front_center, axis):
     import netgen.occ as occ
 
     from .cone import _place
-    pts = plug.polygon(geom)
-    wp = occ.WorkPlane()
-    wp.MoveTo(*pts[0])
-    for q in pts[1:]:
-        wp.LineTo(*q, name="wall")
-    wp.Close(name="wall")
-    s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
-    if s.mass < 0:
-        s = s.Reversed()
+    solids = []
+    for pts in plug.polygons(geom):
+        wp = occ.WorkPlane()
+        wp.MoveTo(*pts[0])
+        for q in pts[1:]:
+            wp.LineTo(*q, name="wall")
+        wp.Close(name="wall")
+        s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
+        if s.mass < 0:
+            s = s.Reversed()
+        solids.append(s)
+    s = solids[0] if len(solids) == 1 else occ.Glue(solids)
     for f in s.faces:
         f.name = "wall"
     return _place(s, occ, np.asarray(front_center, float), np.asarray(axis, float))
@@ -192,7 +293,7 @@ def occ_solid(plug: PhasePlug, geom, front_center, axis):
 C_AIR = 343.0
 
 
-def _front_air(geom, plug, cells: int = 160):
+def _front_air(geom, plug, cells: int = 160, z_top: float | None = None):
     """The air in front of the cone at rest, in the (r, z) section up to the mouth plane (the highest point of the
     front profile), on a square grid. Returns (r, z, air mask [nz, nr], h, z_front(r))."""
     pts = np.array([q for _n, seg in geom.segments(n_cone=61, n_roll=31, n_cap=31) for q in seg])
@@ -200,22 +301,29 @@ def _front_air(geom, plug, cells: int = 160):
     r = (np.arange(int(np.ceil(geom.r_sur / h))) + 0.5) * h
     zf = np.interp(r, pts[:, 0], pts[:, 1])
     z_lo, z_m = float(pts[:, 1].min()), float(pts[:, 1].max())
+    if plug is not None and plug.mount == "conformal":     # its top stands out: the mouth plane is over it
+        z_m = max(z_m, plug.top(geom) + h)
+    if z_top is not None:
+        z_m = max(z_m, z_top)
     nz = max(2, int(np.ceil((z_m - z_lo) / h)))
     z = z_m - (np.arange(nz)[::-1] + 0.5) * (z_m - z_lo) / nz
     R, Z = np.meshgrid(r, z)
     air = Z > zf[None, :]
     if plug is not None:
-        s = Z - plug.base_z(geom)
-        air &= ~((s >= 0) & (s <= plug.length) & (R <= plug.radius_at(s)))
+        if plug.mount == "conformal":
+            air &= ~plug.contains(geom, R, Z)
+        else:
+            s = Z - plug.base_z(geom)
+            air &= ~((s >= 0) & (s <= plug.length) & (R <= plug.radius_at(s)))
     return r, z, air, h, zf
 
 
-def _path_spread(geom, plug) -> float:
+def _path_spread(geom, plug, z_top: float | None = None) -> float:
     """Spread (max - min, m) of the shortest air paths from the moving surface to the mouth plane, around the plug:
     a 16-neighbour Dijkstra on the section grid (paths in the meridional plane; < 1 % from the exact length)."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import dijkstra
-    r, z, air, h, zf = _front_air(geom, plug)
+    r, z, air, h, zf = _front_air(geom, plug, z_top=z_top)
     nz, nr = air.shape
     idx = -np.ones(air.shape, int)
     idx[air] = np.arange(int(air.sum()))
@@ -251,8 +359,8 @@ def _path_spread(geom, plug) -> float:
     return float(max(vals) - min(vals)) if vals else 0.0
 
 
-def _air_volume(geom, plug) -> float:
-    r, z, air, h, _zf = _front_air(geom, plug)
+def _air_volume(geom, plug, z_top: float | None = None) -> float:
+    r, z, air, h, _zf = _front_air(geom, plug, z_top=z_top)
     dz = z[1] - z[0] if len(z) > 1 else h
     return float((air * (2 * math.pi * r)[None, :]).sum() * h * dz)
 
@@ -265,12 +373,36 @@ def readouts(geom, plug) -> dict:
     - chamber (front mount): the air under the plug's base over the cone: volume, exit ring area, compression
       (moving area covered / exit area), low-pass corner c S / (2 pi V) and the first radial mode 2.405 c / (2 pi rb)
       (pressure release at the rim); None for a pole mount."""
-    out = {"volume_bare": _air_volume(geom, None), "volume": _air_volume(geom, plug),
-           "path_bare": _path_spread(geom, None), "path": _path_spread(geom, plug), "chamber": None}
+    # a plug that stands out past the cone's rim moves the mouth plane: the bare cone is measured to the same plane
+    zt = plug.top(geom) + geom.r_sur / 160 if plug.mount == "conformal" else None
+    out = {"volume_bare": _air_volume(geom, None, zt), "volume": _air_volume(geom, plug),
+           "path_bare": _path_spread(geom, None, zt), "path": _path_spread(geom, plug), "chamber": None}
     for k in ("bare", ""):
         p = out["path_" + k if k else "path"]
         out["f_path_" + k if k else "f_path"] = C_AIR / (2 * p) if p > 1e-6 else float("inf")
-    if plug.mount == "front":
+    if plug.mount == "conformal":
+        rb = min(plug.base_radius, geom.r_sur)
+        rr = np.linspace(0.0, rb, 401)
+        inside = np.ones_like(rr, bool)
+        for rc in plug.slot_centres(geom):
+            inside &= np.abs(rr - rc) >= plug.slot_width / 2
+        V = float(np.trapezoid(2 * math.pi * rr * plug.gap * inside, rr))
+        S = float(sum(math.pi * ((rc + plug.slot_width / 2) ** 2 - max(rc - plug.slot_width / 2, 0) ** 2)
+                      for rc in plug.slot_centres(geom)) + 2 * math.pi * rb * plug.gap)
+        covered = float(np.trapezoid(2 * math.pi * rr * geom.taper(rr), rr))
+        # the layer's first resonance: the stretch from the axis to the first exit is closed at the axis (a quarter
+        # wave), the others are open at both ends (half waves)
+        w2 = plug.slot_width / 2
+        edges = [0.0] + [e for rc in sorted(plug.slot_centres(geom)) for e in (max(rc - w2, 0.0), rc + w2)] + [rb]
+        stretches = [(edges[2 * i + 1] - edges[2 * i], i == 0) for i in range(len(edges) // 2)]
+        f_mode = min((C_AIR / ((4 if first else 2) * L) for L, first in stretches if L > 1e-6), default=float("inf"))
+        out["chamber"] = {
+            "volume": V, "exit_area": S, "covered": covered,
+            "compression": covered / S if S > 0 else float("inf"),
+            "f_lowpass": C_AIR * S / (2 * math.pi * V) if V > 0 else float("inf"),
+            "f_mode": f_mode,
+        }
+    elif plug.mount == "front":
         rb = min(plug.base_radius, geom.r_sur)
         z0 = plug.base_z(geom)
         rr = np.linspace(0.0, rb, 201)
@@ -286,3 +418,100 @@ def readouts(geom, plug) -> dict:
             "f_mode": 2.405 * C_AIR / (2 * math.pi * rb),
         }
     return out
+
+
+# -------------------------------------------------------------------- templates and equal-path optimisation
+TEMPLATES = {
+    "bullet": "Bullet (on the pole, or over the dust cap)",
+    "cap": "Dome over the dust cap",
+    "conformal": "Follows the cone (thin air layer, exit at the rim)",
+    "rings": "Ring slots (compression plug for a cone)",
+}
+
+
+def template(kind: str, geom, xmax: float = 0.0, compression: float = 2.0) -> PhasePlug:
+    """A starting plug of one family for this cone (Xmax: the driver's one-way excursion, m)."""
+    a = math.sqrt(geom.Sd / math.pi)
+    gap = xmax + 0.0015
+    if kind == "bullet":
+        return bullet_for(geom, xmax)
+    if kind == "cap":
+        rb = max(1.15 * geom.r_cap, 0.3 * a)
+        return PhasePlug(mount="front", profile="ellipse", base_radius=rb, length=0.6 * rb, gap=xmax + 0.002)
+    rb = 0.95 * geom.r_cone
+    p = PhasePlug(mount="conformal", profile="ellipse", base_radius=rb, length=0.25 * rb, gap=gap)
+    if kind == "conformal":
+        return p
+    if kind != "rings":
+        raise ValueError(f"unknown plug template {kind!r}")
+    n = 2 if a < 0.09 else 3
+    p.slots = n
+    # slot width for the compression asked: exits = slots + the rim ring of the layer
+    rr = np.linspace(0.0, rb, 401)
+    covered = float(np.trapezoid(2 * math.pi * rr * geom.taper(rr), rr))
+    rc = p.slot_centres(geom)
+    S_slots = max(covered / compression - 2 * math.pi * rb * gap, 1e-6)
+    w = S_slots / (2 * math.pi * float(rc.sum()))
+    spacing = float(np.min(np.diff(np.r_[0.0, rc, rb]))) if n else rb
+    p.slot_width = float(np.clip(w, 0.002, max(0.002, 0.8 * spacing)))
+    return p
+
+
+def solid_volume(geom, plug: PhasePlug) -> float:
+    """The plug's own volume (m^3), Pappus over its pieces."""
+    v = 0.0
+    for P in plug.polygons(geom, 48):
+        x, y = np.asarray(P, float).T
+        cr = x * np.roll(y, -1) - np.roll(x, -1) * y
+        v += abs(math.pi / 3 * float(np.sum(cr * (x + np.roll(x, -1)))))
+    return v
+
+
+def equalise(geom, plug: PhasePlug, xmax: float = 0.0, iters: int = 150, progress=None,
+             keep_volume: float = 0.8) -> tuple:
+    """Reshape the plug so the shortest paths from the moving surface to the mouth plane are as equal as possible
+    (smallest spread): a bullet / front plug by its length and base radius, a plug that follows the cone by its slot
+    positions and height. Plugs that would not fit the cone, or that keep less than keep_volume of the plug's own
+    volume (a plug in front of a cone only lengthens paths: without this it would shrink away), are not accepted.
+    Returns (plug, spread before, after)."""
+    from dataclasses import replace
+
+    from scipy.optimize import minimize
+    start = replace(plug)
+    if plug.mount == "conformal" and plug.slots:
+        x0 = np.r_[plug.slot_centres(geom) / plug.base_radius, plug.length / plug.base_radius]
+
+        def make(x):
+            rc = np.sort(np.clip(x[:-1], 0.0, 1.0)) * plug.base_radius
+            return replace(plug, slot_radii=tuple(float(v) for v in rc),
+                           length=float(np.clip(x[-1], 0.05, 1.5)) * plug.base_radius)
+        step = 0.08
+    else:
+        x0 = np.array([1.0, 1.0])
+
+        def make(x):
+            return replace(plug, length=float(start.length * np.clip(x[0], 0.2, 3.0)),
+                           base_radius=float(start.base_radius * np.clip(x[1], 0.3, 2.0)))
+        step = 0.15
+    count = [0]
+    v0 = solid_volume(geom, plug)
+
+    def cost(x):
+        q = make(x)
+        count[0] += 1
+        if progress:
+            progress(min(count[0] / iters, 1.0))
+        try:
+            q.check_values()
+            bad = len(q.fit(geom, xmax)) + (solid_volume(geom, q) < keep_volume * v0)
+            return _path_spread(geom, q) + 0.05 * bad
+        except ValueError:
+            return 1.0
+    before = _path_spread(geom, plug)
+    simplex = np.vstack([x0] + [x0 + step * np.eye(len(x0))[i] for i in range(len(x0))])
+    res = minimize(cost, x0, method="Nelder-Mead",
+                   options={"maxfev": iters, "initial_simplex": simplex, "xatol": 1e-3, "fatol": 1e-5})
+    best = make(res.x)
+    if best.fit(geom, xmax) or solid_volume(geom, best) < keep_volume * v0 or _path_spread(geom, best) >= before:
+        return plug, before, before
+    return best, before, _path_spread(geom, best)

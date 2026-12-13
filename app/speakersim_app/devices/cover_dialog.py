@@ -80,7 +80,7 @@ def _polygon(P, edge, fill, z=0):
 class CoverDialog(QDialog):
     """Edit (or add) the slotted cover of one placed driver. result_record(): the record, or None = no cover."""
 
-    def __init__(self, drv, inst, units: str, parent=None):
+    def __init__(self, drv, inst, units: str, parent=None, references=None):
         super().__init__(parent)
         self.setWindowTitle(f"Slotted cover · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -196,6 +196,9 @@ class CoverDialog(QDialog):
         rv.addWidget(self.status)
         self.graph = plotkit.freq_plot("Bare driver vs with the cover (1 m, flat baffle)", "Level", "dB")
         self.graph.setMinimumHeight(220)
+        from .preview_plot import PreviewView
+        self.pview = PreviewView(self.graph, drv, references, self)
+        rv.addLayout(self.pview.row)
         rv.addWidget(self.graph, 3)
         split.addWidget(right)
         split.setSizes([400, 680])
@@ -300,7 +303,7 @@ class CoverDialog(QDialog):
         self.readout.setText(readout_text(c, self.a_rad, self.units, self._extra))
         self._draw()
         if self._job is None and self.graph.getPlotItem().listDataItems():
-            self.graph.getPlotItem().clear()
+            self.pview.clear()
             self.status.setText("Changed: preview again to see the effect.")
 
     def _remove(self):
@@ -369,22 +372,19 @@ class CoverDialog(QDialog):
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return
-        pi = self.graph.getPlotItem()
-        pi.clear()
-        ref = np.abs(hb[0, 0])
-        db = lambda x: 20 * np.log10(np.abs(x) / ref)            # noqa: E731 - dB re the bare driver at 300 Hz
         t = theme.current()
         approx = "" if self.cover.exact_axisym else (
             "Approximate: the openings as rings with the same open area (the 3D run uses the real shape). ")
         if self.cover.pattern == "annular" and self.cover.bridges:
             approx = "The bridges are left out of this quick preview. "
-        self.status.setText(approx + "Pink: with the cover. Grey: bare driver. Solid on axis, dashed 30°, "
-                            "dotted 60°.")
+        curves = []
         for k, style in ((0, None), (1, "dash"), (2, "dot")):
-            pi.plot(f, db(hb[:, k]), pen=plotkit.pen(color=t.text_dim, width=1.8, style=style),
-                    name=f"bare {PREVIEW_ANGLES[k]:.0f}°")
-            pi.plot(f, db(hc[:, k]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
-                    name=f"with cover {PREVIEW_ANGLES[k]:.0f}°")
+            curves.append((hb[:, k], hb[:, k], f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 1.8, style, True))
+            curves.append((hc[:, k], hb[:, k], f"with cover {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
+                           False))
+        self.pview.set_curves(f, curves)
+        self.status.setText(approx + self.pview.note() + "Pink: with the cover. Grey: bare driver. Solid on axis, "
+                            "dashed 30°, dotted 60°.")
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)

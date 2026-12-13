@@ -74,3 +74,18 @@ def port_length_for(fb: float, Vb: float, port_r: float) -> float:
     """Physical port length that tunes a box of net volume Vb to fb."""
     Sp = np.pi * port_r**2
     return C0**2 * Sp / ((2 * np.pi * fb) ** 2 * Vb) - port_end_correction(port_r)
+
+
+def infinite_baffle(drv: Driver, f: np.ndarray, V: float = 2.83) -> dict:
+    """The driver on an infinite baffle (both sides open to half space), driven at V volts: cone velocity u,
+    acceleration a = j w u and electrical impedance Z. The air load on the cone is the low-frequency mass of both
+    sides (as closed_box); the device previews multiply their pressure per unit acceleration by a."""
+    w = 2 * np.pi * np.asarray(f, float)
+    k = w / C0
+    a_r = drv.piston_radius
+    m1 = 8.0 / 3.0 * RHO0 * a_r ** 3
+    Rrad = RHO0 * C0 * drv.Sd * (k * a_r) ** 2          # both sides, half space each (low ka)
+    Zmech = drv.Rms + Rrad + 1j * w * (drv.Mmd + 2 * m1) + 1 / (1j * w * drv.Cms)
+    Ze = drv.Ze(w)
+    u = drv.Bl * V / (Ze * Zmech + drv.Bl ** 2)
+    return {"u": u, "a": 1j * w * u, "Z": V / ((V - drv.Bl * u) / Ze)}

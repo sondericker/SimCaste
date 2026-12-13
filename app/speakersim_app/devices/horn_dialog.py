@@ -99,7 +99,7 @@ def readout_text(horn, units: str) -> str:
 class HornDialog(QDialog):
     """Edit (or add) the horn of one placed driver. result_record(): the horn record, or None = no horn."""
 
-    def __init__(self, drv, inst, units: str, parent=None, f_low: float = None):
+    def __init__(self, drv, inst, units: str, parent=None, f_low: float = None, references=None):
         super().__init__(parent)
         self.setWindowTitle(f"Horn · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -237,6 +237,9 @@ class HornDialog(QDialog):
         rv.addWidget(self.status)
         self.graph = plotkit.freq_plot("Bare driver vs with the horn (1 m, flat baffle)", "Level", "dB")
         self.graph.setMinimumHeight(220)
+        from .preview_plot import PreviewView
+        self.pview = PreviewView(self.graph, drv, references, self)
+        rv.addLayout(self.pview.row)
         rv.addWidget(self.graph, 3)
         split.addWidget(right)
         split.setSizes([380, 640])
@@ -371,7 +374,7 @@ class HornDialog(QDialog):
         self.readout.setText(readout_text(h, self.units))
         self._draw_section()
         if self._job is None and self.graph.getPlotItem().listDataItems():
-            self.graph.getPlotItem().clear()
+            self.pview.clear()
             self.status.setText("Changed: preview again to see the effect.")
 
     def _remove(self):
@@ -462,30 +465,29 @@ class HornDialog(QDialog):
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return
-        pi = self.graph.getPlotItem()
-        pi.clear()
-        ref = np.abs(hb[0, 0])
-        db = lambda x: 20 * np.log10(np.abs(x) / ref)            # noqa: E731 - dB re the bare driver at the bottom
         t = theme.current()
         rect = hh.ndim == 3
         if rect:
             cells = (" The cells' vanes are not in this quick preview." if self.horn.multicell else "")
-            self.status.setText("Approximate (each plane as a round waveguide of its profile; the 3D run uses the "
-                                "real shape)." + cells + " Pink: width plane. White: height plane. Grey: bare. "
-                                "Solid on axis, dashed 30°, dotted 60°.")
+            msg = ("Approximate (each plane as a round waveguide of its profile; the 3D run uses the real shape)."
+                   + cells + " Pink: width plane. White: height plane. Grey: bare. Solid on axis, dashed 30°, "
+                   "dotted 60°.")
         else:
-            self.status.setText("Pink: with the horn. Grey: bare driver. Solid on axis, dashed 30°, dotted 60°.")
+            msg = "Pink: with the horn. Grey: bare driver. Solid on axis, dashed 30°, dotted 60°."
+        curves = []
         for k, style in ((0, None), (1, "dash"), (2, "dot")):
-            pi.plot(f, db(hb[:, k]), pen=plotkit.pen(color=t.text_dim, width=1.8, style=style),
-                    name=f"bare {PREVIEW_ANGLES[k]:.0f}°")
+            b = hb[:, k]
+            curves.append((b, b, f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 1.8, style, True))
             if rect:
-                pi.plot(f, db(hh[:, k, 0]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
-                        name=f"width plane {PREVIEW_ANGLES[k]:.0f}°")
-                pi.plot(f, db(hh[:, k, 1]), pen=plotkit.pen(color=t.text, width=2.0, style=style),
-                        name=f"height plane {PREVIEW_ANGLES[k]:.0f}°")
+                curves.append((hh[:, k, 0], b, f"width plane {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4,
+                               style, False))
+                curves.append((hh[:, k, 1], b, f"height plane {PREVIEW_ANGLES[k]:.0f}°", t.text, 2.0, style,
+                               False))
             else:
-                pi.plot(f, db(hh[:, k]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
-                        name=f"with horn {PREVIEW_ANGLES[k]:.0f}°")
+                curves.append((hh[:, k], b, f"with horn {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
+                               False))
+        self.pview.set_curves(f, curves)
+        self.status.setText(self.pview.note() + msg)
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)

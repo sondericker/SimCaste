@@ -11,7 +11,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-                               QPushButton, QSplitter, QVBoxLayout, QWidget)
+                               QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget)
 
 from speakersim.geometry import cone as conemod
 from speakersim.geometry import device as devmod
@@ -20,7 +20,8 @@ from .. import theme
 from ..analysis import plotkit
 from ..units import LENGTH
 
-MOUNT_TEXT = {"pole": "On the pole piece (through the open centre)", "front": "In front of the dust cap"}
+MOUNT_TEXT = {"pole": "On the pole piece (through the open centre)", "front": "In front of the dust cap",
+              "conformal": "Following the cone (thin air layer over it)"}
 PROFILE_TEXT = {"ogive": "Bullet (ogive)", "ellipse": "Rounded (ellipse)", "cone": "Pointed (cone)"}
 PREVIEW_F = np.geomspace(200.0, 16000.0, 49)          # 1/8 octave
 PREVIEW_ANGLES = (0.0, 45.0)
@@ -76,11 +77,12 @@ def readout_text(geom, plug, units: str) -> str:
                  f"{_khz(ro['f_path'])} with the plug.")
     ch = ro["chamber"]
     if ch:
-        lines.append(f"<b>Chamber under the plug:</b> {V(ch['volume'])}, exit ring {ch['exit_area'] / s ** 2:.2f} "
+        lines.append(f"<b>{'Air layer' if plug.mount == 'conformal' else 'Chamber'} under the plug:</b> "
+                     f"{V(ch['volume'])}, {'exits' if plug.slots else 'exit ring'} {ch['exit_area'] / s ** 2:.2f} "
                      f"{lab}² ("
                      + (f"compression {ch['compression']:.1f}:1" if ch["compression"] >= 1.05 else
                         "no compression: the exit is as large as the area it covers")
-                     + f"). It cuts the cap's output above "
+                     + f"). It cuts the {'cone' if plug.mount == 'conformal' else 'cap'}'s output above "
                      f"{_khz(ch['f_lowpass'])}; first chamber resonance {_khz(ch['f_mode'])}.")
     return "<br>".join(lines)
 
@@ -88,7 +90,7 @@ def readout_text(geom, plug, units: str) -> str:
 class PlugDialog(QDialog):
     """Edit (or add) the phase plug of one placed driver. result_record(): the device record, or None = no plug."""
 
-    def __init__(self, drv, inst, units: str, parent=None):
+    def __init__(self, drv, inst, units: str, parent=None, references=None):
         super().__init__(parent)
         self.setWindowTitle(f"Phase plug · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -137,11 +139,29 @@ class PlugDialog(QDialog):
         form.addRow("Base diameter", self.diam)
         self.gap_label = QLabel("Gap")
         form.addRow(self.gap_label, self.gap)
+        self.slots = QSpinBox(); self.slots.setRange(0, devmod.MAX_SLOTS); self.slots.setKeyboardTracking(False)
+        self.slots.setToolTip("Annular slots through the plug; 0 = exit at the rim")
+        self.slot_w = spin(start.slot_width, 0.0005, 0.05)
+        form.addRow("Ring slots", self.slots)
+        form.addRow("Slot width", self.slot_w)
+        self.form = form
+        self._slot_radii = tuple(start.slot_radii)
         lv.addLayout(form)
-        auto = QPushButton("Start from a bullet for this driver")
-        auto.setToolTip("A plug sized from this cone, clear of it at Xmax")
+        row = QHBoxLayout()
+        auto = QPushButton("Start from")
+        auto.setToolTip("A plug of this family sized from this cone")
         auto.clicked.connect(self._auto)
-        lv.addWidget(auto)
+        self.template = QComboBox()
+        for k, txt in devmod.TEMPLATES.items():
+            self.template.addItem(txt, k)
+        row.addWidget(auto); row.addWidget(self.template, 1)
+        lv.addLayout(row)
+        self.eq_btn = QPushButton("Equalise the paths")
+        self.eq_btn.setToolTip("Reshape for the most equal path lengths")
+        self.eq_btn.clicked.connect(self._equalise)
+        lv.addWidget(self.eq_btn)
+        self.eq_note = QLabel(""); self.eq_note.setWordWrap(True); self.eq_note.setObjectName("dim")
+        lv.addWidget(self.eq_note)
         self.fit = QLabel(""); self.fit.setWordWrap(True)
         lv.addWidget(self.fit)
         self.readout = QLabel(""); self.readout.setWordWrap(True); self.readout.setTextFormat(Qt.RichText)
@@ -173,11 +193,15 @@ class PlugDialog(QDialog):
         self.run_btn.setObjectName("primary")
         self.run_btn.setToolTip("Bare vs with the plug, flat baffle (about 15 s)")
         self.run_btn.clicked.connect(self._run_preview)
-        self.status = QLabel(""); self.status.setObjectName("dim")
-        row.addWidget(self.run_btn); row.addWidget(self.status, 1)
+        self.status = QLabel(""); self.status.setObjectName("dim"); self.status.setWordWrap(True)
+        row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
+        rv.addWidget(self.status)
         self.graph = plotkit.freq_plot("Bare driver vs with the plug (1 m, flat baffle)", "Level", "dB")
         self.graph.setMinimumHeight(220)
+        from .preview_plot import PreviewView
+        self.pview = PreviewView(self.graph, drv, references, self)
+        rv.addLayout(self.pview.row)
         rv.addWidget(self.graph, 3)
         split.addWidget(right)
         split.setSizes([360, 640])
@@ -193,37 +217,82 @@ class PlugDialog(QDialog):
         self._load(start)
         for w in (self.mount, self.profile):
             w.currentIndexChanged.connect(self._edited)
-        for w in (self.length, self.diam, self.gap):
+        for w in (self.length, self.diam, self.gap, self.slot_w):
             w.valueChanged.connect(self._edited)
+        self.slots.valueChanged.connect(self._slots_changed)
         from ..explain import tag
-        for w in (intro, self.mount, self.profile, self.length, self.diam, self.gap, self.run_btn, self.graph):
+        for w in (intro, self.mount, self.profile, self.length, self.diam, self.gap, self.run_btn, self.graph,
+                  self.slots, self.slot_w, self.template, self.eq_btn):
             tag(w, "device:phase_plug")
         self.resize(1080, 720)
         theme.keep_on_screen(self)
 
     # ---------------------------------------------------------------- values
     def _load(self, p):
-        for w in (self.mount, self.profile, self.length, self.diam, self.gap):
+        ws = (self.mount, self.profile, self.length, self.diam, self.gap, self.slots, self.slot_w)
+        for w in ws:
             w.blockSignals(True)
+        self.slots.setValue(p.slots)
+        self.slot_w.setValue(p.slot_width / self._scale)
+        self._slot_radii = tuple(p.slot_radii)
         self.mount.setCurrentIndex(max(0, self.mount.findData(p.mount)))
         self.profile.setCurrentIndex(max(0, self.profile.findData(p.profile)))
         self.length.setValue(p.length / self._scale)
         self.diam.setValue(2 * p.base_radius / self._scale)
         self.gap.setValue(p.gap / self._scale)
-        for w in (self.mount, self.profile, self.length, self.diam, self.gap):
+        for w in ws:
             w.blockSignals(False)
         self._edited()
 
     def _read(self):
+        conf = self.mount.currentData() == "conformal"
+        n = self.slots.value() if conf else 0
         return devmod.PhasePlug(mount=self.mount.currentData(), profile=self.profile.currentData(),
                                 length=self.length.value() * self._scale,
-                                base_radius=0.5 * self.diam.value() * self._scale, gap=self.gap.value() * self._scale)
+                                base_radius=0.5 * self.diam.value() * self._scale, gap=self.gap.value() * self._scale,
+                                slots=n, slot_width=self.slot_w.value() * self._scale,
+                                slot_radii=self._slot_radii if n and len(self._slot_radii) == n else ())
 
     def _auto(self):
-        self._load(devmod.bullet_for(self.geom, self.xmax))
+        self.eq_note.setText("")
+        self._load(devmod.template(self.template.currentData(), self.geom, self.xmax))
+
+    def _slots_changed(self, *_):
+        self._slot_radii = ()                      # a new count: back to equal cone areas
+        self._edited()
+
+    def _equalise(self):
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(QCursor(Qt.WaitCursor))
+        try:
+            q, before, after = devmod.equalise(self.geom, self.plug, self.xmax)
+        except Exception as e:  # noqa: BLE001
+            self.eq_note.setText(f"Could not equalise: {e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        s, lab, dec = LENGTH[self.units]
+        if q is self.plug:
+            self.eq_note.setText(f"Already as even as this plug gets (path spread {before / s:.{dec + 1}f} {lab}).")
+            return
+        self._load(q)
+        what = "slot positions and height" if q.slots else "length and base"
+        self.eq_note.setText(f"Path spread {before / s:.{dec + 1}f} → {after / s:.{dec + 1}f} {lab} (by its {what}; "
+                             "it keeps most of its volume and clears the cone at ±Xmax).")
 
     def _edited(self, *_):
-        self.plug = self._read()
+        conf = self.mount.currentData() == "conformal"
+        self.form.setRowVisible(self.slots, conf)
+        self.form.setRowVisible(self.slot_w, conf and self.slots.value() > 0)
+        try:
+            self.plug = self._read()
+            self.plug.check_values()
+        except ValueError as e:
+            t = theme.current()
+            self.fit.setText(f"⚠ {str(e)[0].upper() + str(e)[1:]}.")
+            self.fit.setStyleSheet(f"color:{t.warn}")
+            return
         self.gap_label.setText("Gap to the cone's edge" if self.plug.mount == "pole" else "Gap over the cone")
         t = theme.current()
         probs = self.plug.fit(self.geom, self.xmax)
@@ -236,7 +305,7 @@ class PlugDialog(QDialog):
         self.readout.setText(readout_text(self.geom, self.plug, self.units))
         self._draw_section()
         if self._job is None and self.graph.getPlotItem().listDataItems():
-            self.graph.getPlotItem().clear()
+            self.pview.clear()
             self.status.setText("Changed: preview again to see the effect.")
 
     def _remove(self):
@@ -271,15 +340,12 @@ class PlugDialog(QDialog):
         # frame plane
         pi.plot([-g.r_sur * 1.3 / s, -g.r_sur / s], [0, 0], pen=pg.mkPen(t.edge, width=3))
         pi.plot([g.r_sur / s, g.r_sur * 1.3 / s], [0, 0], pen=pg.mkPen(t.edge, width=3))
-        # the plug, filled
-        poly = np.array(self.plug.polygon(g, n=40))
-        full = np.vstack([poly, (poly * [-1, 1])[::-1]])
-        item = pg.PlotDataItem(full[:, 0] / s, full[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=2))
-        pi.addItem(item)
-        curve = pg.PlotCurveItem(full[:, 0] / s, full[:, 1] / s)
-        fill = pg.FillBetweenItem(curve, pg.PlotCurveItem(np.zeros(len(full)), full[:, 1] / s),
-                                  brush=pg.mkBrush(theme.BRAND_DEEP))
-        pi.addItem(fill)
+        # the plug, filled: every piece, both halves
+        from .cover_dialog import _polygon
+        for P in self.plug.polygons(g, 40):
+            P = np.asarray(P, float)
+            for sign in (-1, 1):
+                pi.addItem(_polygon(np.c_[sign * P[:, 0], P[:, 1]] / s, theme.BRAND_RED, theme.BRAND_DEEP))
         pi.autoRange()
 
     # ---------------------------------------------------------------- preview
@@ -304,17 +370,15 @@ class PlugDialog(QDialog):
         except Exception as e:  # noqa: BLE001 - a failed preview never closes the dialog
             self.status.setText(f"The preview failed: {e}")
             return
-        self.status.setText("Pink: with the plug. Grey: bare driver. Solid on axis, dashed 45° off axis.")
-        pi = self.graph.getPlotItem()
-        pi.clear()
-        ref = np.abs(hb[0, 0])
-        db = lambda h: 20 * np.log10(np.abs(h) / ref)          # noqa: E731 - dB re the bare driver at 200 Hz
         t = theme.current()
+        curves = []
         for k, style in ((0, None), (1, "dash")):
-            pi.plot(f, db(hb[:, k]), pen=plotkit.pen(color=t.text_dim, width=2, style=style),
-                    name=f"bare {PREVIEW_ANGLES[k]:.0f}°")
-            pi.plot(f, db(hp[:, k]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.4, style=style),
-                    name=f"with plug {PREVIEW_ANGLES[k]:.0f}°")
+            curves.append((hb[:, k], hb[:, k], f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 2, style, True))
+            curves.append((hp[:, k], hb[:, k], f"with plug {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
+                           False))
+        self.pview.set_curves(f, curves)
+        self.status.setText(self.pview.note() + "Pink: with the plug. Grey: bare driver. Solid on axis, dashed 45° "
+                            "off axis.")
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)

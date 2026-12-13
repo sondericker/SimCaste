@@ -218,3 +218,145 @@ def test_device_engine_rule_and_gap_cubes():
     assert any("phase plug is fitted" in m for m in msgs) and any("approximate" in m for m in msgs)
     p.drivers[0].device = None
     assert engines.settings(p)["preset"] == "fast" and engines.device_gap(p) is None
+
+
+def _mid_cone():
+    from speakersim.drivers import DriverLibrary
+    drv = DriverLibrary().get("generic-6.5-mid")
+    return drv, cone.resolve(drv.cone_shape(), drv.Sd)
+
+
+def test_plug_templates_and_ring_slots():
+    """The four families fit the cone; a ring-slot plug is cut into slots + 1 pieces at equal-area radii, its
+    underside follows the cone at the gap, and its record (with explicit slot radii) round-trips."""
+    drv, g = _mid_cone()
+    xm = 0.004
+    for k in device.TEMPLATES:
+        p = device.template(k, g, xm)
+        p.check_values()
+        assert p.fit(g, xm) == [], k
+    r = device.template("rings", g, xm)
+    assert r.mount == "conformal" and len(r.polygons(g)) == r.slots + 1
+    assert r.slot_centres(g) == pytest.approx(r.base_radius * np.sqrt((np.arange(r.slots) + 0.5) / r.slots))
+    U = r.underside(g)
+    assert U[:, 1] == pytest.approx([g.z_front(x) + r.gap for x in U[:, 0]])
+    ch = device.readouts(g, r)["chamber"]
+    assert ch["compression"] == pytest.approx(2.0, rel=0.1)
+    # a slot is air, the plug next to it solid
+    rc = r.slot_centres(g)[0]
+    z = g.z_front(rc) + r.gap + 0.001
+    r2 = rc + r.slot_width
+    assert not r.contains(g, rc, z) and r.contains(g, r2, g.z_front(r2) + r.gap + 0.001)
+    q = replace(r, slot_radii=tuple(rc_ + 0.001 for rc_ in r.slot_centres(g)))
+    back = device.from_record(q.to_record())
+    assert back.slot_radii == pytest.approx(q.slot_radii) and back.slots == q.slots
+    with pytest.raises(ValueError):
+        replace(r, mount="front").check_values()                 # slots only on a plug that follows the cone
+    assert replace(r, slot_radii=(0.02, 0.021)).fit(g, xm)        # overlapping slots
+    assert replace(r, gap=0.003).fit(g, xm)                       # the cone hits it at Xmax
+
+
+def test_plug_solid_on_every_route():
+    """A ring-slot plug: OCC solid, manifold (STL route) and the r-z mask agree on its volume."""
+    pytest.importorskip("netgen.occ")
+    drv, g = _mid_cone()
+    r = device.template("rings", g, 0.004)
+    v = device.solid_volume(g, r)
+    s = device.occ_solid(r, g, np.zeros(3), np.array([0.0, 0.0, 1.0]))
+    assert s.mass == pytest.approx(v, rel=0.01)
+    from speakersim.geometry.cone import manifold_revolve
+    vm = sum(manifold_revolve(P, np.zeros(3), [0, 0, 1], 256).volume() for P in r.polygons(g))
+    assert vm == pytest.approx(v, rel=0.01)
+    h = 0.0003
+    rr = np.arange(0, r.base_radius + h, h) + h / 2
+    zz = np.arange(g.z_inner - 0.01, r.top(g) + h, h) + h / 2
+    R, Z = np.meshgrid(rr, zz)
+    vr = float((r.contains(g, R, Z) * 2 * np.pi * R).sum() * h * h)
+    assert vr == pytest.approx(v, rel=0.02)
+
+
+def test_equalise_paths():
+    """Equalising a ring-slot plug moves its slots and height for a much smaller path spread; a bullet keeps most of
+    its volume (a plug in front of a cone only lengthens paths: it must not just shrink away)."""
+    drv, g = _mid_cone()
+    xm = 0.004
+    r = device.template("rings", g, xm)
+    q, before, after = device.equalise(g, r, xm)
+    assert after < 0.8 * before and q.fit(g, xm) == [] and len(q.slot_radii) == r.slots
+    b = device.template("bullet", g, xm)
+    q, before, after = device.equalise(g, b, xm)
+    assert after <= before and device.solid_volume(g, q) >= 0.8 * device.solid_volume(g, b) - 1e-12
+
+
+def test_ring_plug_axisymmetric_preview():
+    """The ring-slot plug meshes in the axisymmetric solver (several pieces), leaves the bass alone and changes the
+    top."""
+    pytest.importorskip("netgen.occ")
+    from speakersim.fem import axisym
+    drv, g = _mid_cone()
+    r = device.template("rings", g, 0.004)
+    f = np.array([300.0, 3000.0, 8000.0])
+    bare = axisym.sweep(axisym.cone_in_baffle(g, R=0.3), f)
+    wp = axisym.sweep(axisym.cone_in_baffle(g, R=0.3, plug=r), f)
+    d = 20 * np.log10(np.abs(wp.H[:, 0, 0] / bare.H[:, 0, 0]))
+    assert abs(d[0]) < 0.3 and np.max(np.abs(d[1:])) > 1.0
+
+
+def test_plug_dialog_templates_and_equalise():
+    import os
+    import sys
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.plug_dialog import PlugDialog
+    drv = DriverLibrary().get("generic-6.5-mid")
+    dlg = PlugDialog(drv, DriverInstance(label="M", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1]), "mm")
+    assert not dlg.form.isRowVisible(dlg.slots)
+    dlg.template.setCurrentIndex(dlg.template.findData("rings"))
+    dlg._auto()
+    rec = dlg.result_record()
+    assert rec["mount"] == "conformal" and rec["slots"] >= 2 and dlg.form.isRowVisible(dlg.slot_w)
+    assert "Air layer" in dlg.readout.text()
+    dlg._equalise()
+    assert "→" in dlg.eq_note.text() and dlg.result_record()["slot_radii_mm"]
+    dlg.slots.setValue(dlg.slots.value() + 1)                    # a new count resets to equal areas
+    assert not dlg.result_record()["slot_radii_mm"]
+    dlg.done(0)
+
+
+def test_preview_levels_and_measured_overlay():
+    """The device previews in dB SPL at 2.83 V (2D pressure per unit acceleration x the driver's acceleration from
+    its T/S data), the change from bare, and a project's measured curve over the level."""
+    import os
+    import sys
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    from speakersim.constants import RHO0
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.lumped.reference import infinite_baffle
+    from speakersim.project.model import DriverInstance
+    from speakersim_app.devices.plug_dialog import PlugDialog
+    drv = DriverLibrary().get("generic-6.5-mid")
+    f = np.geomspace(300, 3000, 20)
+    # mass-controlled band: a = Bl V / (Re Mms), as the textbook
+    a = infinite_baffle(drv, np.array([800.0]))["a"][0]
+    mms = drv.Mmd + 2 * 8 / 3 * RHO0 * drv.piston_radius ** 3
+    assert abs(abs(a) / (drv.Bl * 2.83 / (drv.Re * mms)) - 1) < 0.1
+    ref = {"name": "datasheet", "kind": "spl", "f": list(f), "mag": [90.0] * len(f), "phase": None,
+           "offset_db": 0.0, "source": "x.frd"}
+    dlg = PlugDialog(drv, DriverInstance(label="M", driver_id=drv.id, center=[0, 0, 0], axis=[0, 0, 1]), "mm",
+                     references=[ref])
+    H = np.full(len(f), RHO0 * drv.Sd / (2 * np.pi), complex)      # a baffled piston: p / a at 1 m
+    pv = dlg.pview
+    pv.set_curves(f, [(H, H, "bare", "#888888", 2, None, True), (2 * H, H, "with", "#F2449A", 2, None, False)])
+    items = dlg.graph.getPlotItem().listDataItems()
+    assert len(items) == 3 and items[-1].name() == "Measured: datasheet"
+    spl = items[0].getData()[1]
+    assert 85 < spl[5] < 95                                         # a 6.5" mid at 2.83 V on a baffle
+    pv.view.setCurrentIndex(pv.view.findData("delta"))
+    items = dlg.graph.getPlotItem().listDataItems()
+    assert len(items) == 1 and np.allclose(items[0].getData()[1], 20 * np.log10(2))
+    dlg.done(0)

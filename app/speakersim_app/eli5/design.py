@@ -532,9 +532,10 @@ radiating area shrinks; that is why real drivers keep playing above break-up and
 related("mesh:cone_flex", "mesh:real_cones", "device:phase_plug")
 add("device:phase_plug", "A fixed solid in front of the cone that smooths its high-frequency response.", """
 ## What it is
-A phase plug is a solid shape, often a bullet, that sits in front of a cone driver and does not move. It is either
-mounted on the pole piece (through a cone with an open centre, in place of a dust cap) or held just in front of the
-dust cap. The cone still moves exactly as before; only the air in front of it is shaped differently.
+A phase plug is a solid shape, often a bullet, that sits in front of a cone driver and does not move. It is
+mounted on the pole piece (through a cone with an open centre, in place of a dust cap), held just in front of the
+dust cap, or shaped to follow the cone a few millimetres in front of it (**conformal**), usually with ring slots cut
+through it. The cone still moves exactly as before; only the air in front of it is shaped differently.
 
 ## Why you should care
 Sound from the middle of a cone and from its edge travels different distances to you. At high frequencies those
@@ -544,6 +545,14 @@ those dips. It mostly matters above about 2 kHz for a 6.5" driver and above abou
 
 ## How to use it
 Select a driver, scroll to **Loading device** in its properties and press **Design / Edit the phase plug…**. The designer:
+- **Start from** a template sized to the cone: **bullet** (on the pole), **cap** (a dome in front of the dust cap),
+  **conformal** (follows the cone, no slots) or **ring slots** (follows the cone, with ring slots at equal-area radii);
+- **Ring slots** and **Slot width** (conformal plugs only): 1 to 6 annular openings through the plug. Each slot takes the
+  sound from its own band of cone area, so the paths to the front come out nearly the same length;
+- **Equalise the paths** adjusts the plug's sizes (and the slot radii) to make the path spread to the front as small as
+  it can while keeping the plug clear of the cone at Xmax, and shows the spread before and after. It never makes the
+  spread smaller than the bare cone's: a plug can only lengthen a straight path, so it evens them out by lengthening
+  the short ones;
 - draws the plug in section over the real cone, with the cone at ±Xmax dotted, so you can see it clears;
 - warns when the plug would touch the cone, the pole or the frame;
 - gives the design numbers, bare vs with the plug, updated as you type:
@@ -553,8 +562,11 @@ Select a driver, scroll to **Loading device** in its properties and press **Desi
   - for a plug in front of the dust cap, the **chamber under the plug**: its volume, the exit ring between the
     plug's edge and the cone, the compression (cone area covered / exit area), the frequency above which the
     chamber cuts the cap's output (c·S / 2πV) and its first resonance;
+  - for a conformal plug, the **air layer** between plug and cone: its volume, the exits (slots plus the outer ring),
+    the compression, the low-pass of the layer and its first resonance (the longest stretch of layer between exits);
 - **Preview the response** solves the bare driver and the driver with the plug in a large flat baffle (about 15 s;
-  later previews only re-solve the plug) and overlays them, on axis and 45° off axis.
+  later previews only re-solve the plug) and overlays them, on axis and 45° off axis. **Show** switches the graph between the level at 2.83 V and 1 m (from the driver's T/S data) and the change
+  from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level.
 
 The full 3D run uses the plug exactly as drawn. Above the 3D range the transient solver takes over whatever
 solver you picked (the faster ones would not see the plug), with cubes small enough for the plug's narrowest gap. A plug turns on the real cone shape
@@ -566,7 +578,10 @@ for that driver, because the cone's shape decides what the plug does.
 - Cone flex is modelled from the cone's material and shape, not from a measurement. A plug cannot fix break-up.
 - A plug in front of a dust cap often makes the paths from the cap *longer* (the sound has to go round it): it
   smooths the response by filling the cavity and shaping the exit, not by shortening every path.
-- A plug in front of the dust cap needs a support (a bridge or the frame); the simulation does not include it.
+- A plug in front of the dust cap needs a support (a bridge or the frame); the simulation does not include it. The
+  rings of a slotted plug need bridges across the slots too; the simulation treats the slots as open all the way round.
+- A thin air layer behind a conformal plug resonates: keep its first resonance above the band you use the driver in.
+  More slots shorten the stretches between exits and push it up.
 """)
 related("device:phase_plug", "mesh:real_cones")
 add("device:horn", "A flared mouth on the baffle that steers the sound and loads the driver.", """
@@ -594,7 +609,8 @@ should match the driver's opening), the mouth, the length (a tractrix sets its o
 roundover at the mouth. **Start from a waveguide of** sizes an OS waveguide for the driver and the coverage you
 pick. The read-outs give depth, coverage, cut-off and where the mouth takes control. **Preview the response**
 solves the bare driver and the driver with the horn on a large flat baffle and overlays them on axis, 30° and 60°
-off axis. The 3D run then uses the horn as drawn; above the 3D range the transient solver takes over (the faster
+off axis. **Show** switches the graph between the level at 2.83 V and 1 m (from the driver's T/S data) and the change
+from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level. The 3D run then uses the horn as drawn; above the 3D range the transient solver takes over (the faster
 solvers would not see the horn).
 
 **In the design wizard** a 2-way (sealed or ported box with a tweeter) has **Tweeter waveguide** on the Tune step:
@@ -664,7 +680,8 @@ they stay in). **Start from a cover squeezing 3 : 1** sizes the openings for the
 read-outs give the open area and compression, the chamber volume, the resonance and the first chamber mode.
 **Preview the response** solves the bare driver and the driver with the cover on a large flat baffle and overlays
 them on axis, 30° and 60° off axis. The preview is exact for a central hole and for ring slots without bridges;
-parallel and radial slots are previewed as rings with the same open area (marked *approximate*). The 3D run uses
+parallel and radial slots are previewed as rings with the same open area (marked *approximate*). **Show** switches the graph between the level at 2.83 V and 1 m (from the driver's T/S data) and the change
+from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level. The 3D run uses
 the real shape; above the 3D range the transient solver takes over (the faster solvers would not see the cover),
 with cubes small enough for the slots.
 

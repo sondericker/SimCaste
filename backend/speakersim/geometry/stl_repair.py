@@ -1034,7 +1034,7 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
             shell, motor = cone_mod.manifold_body(g, front, pl.axis, nc, min(h / 2, step), rim_overlap=0.5 * pitch)
             bodies += [ring, shell, motor]
             if getattr(pl, "device", None) is not None:          # a phase plug: one more solid of revolution
-                bodies.append(cone_mod.manifold_revolve(pl.device.polygon(g), front, pl.axis, nc))
+                bodies += [cone_mod.manifold_revolve(P, front, pl.axis, nc) for P in pl.device.polygons(g)]
             continue
         nc = _segments(pl.radius, h)
         rc = _equal_area(pl.radius, nc)
@@ -1111,7 +1111,7 @@ def _driver_body_faces(V, F, placements, pitch):
         r = np.linalg.norm(d - s[:, None] * a, axis=1)
         top = plug_thickness(pl, pitch) / 2 + max(4 * pitch, 0.04) + pitch
         if getattr(pl, "device", None) is not None:
-            top = max(top, plug_thickness(pl, pitch) / 2 + max(q[1] for q in pl.device.polygon(g)) + pitch)
+            top = max(top, plug_thickness(pl, pitch) / 2 + pl.device.top(g) + pitch)
         out |= (r <= g.r_sur * 1.05 + 1e-3) & (s <= top) & (s >= plug_thickness(pl, pitch) / 2 + g.z_back - 1e-3)
     return out
 

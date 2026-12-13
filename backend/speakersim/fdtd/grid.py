@@ -206,7 +206,7 @@ def _driver(solid, origin, h, pl, log_):
     if g is not None:
         span = max(span, lay["front"] + g.depth_total + 2 * h)
         if getattr(pl, "device", None) is not None:
-            span = max(span, lay["front"] + max(q[1] for q in pl.device.polygon(g)) + 2 * h)
+            span = max(span, lay["front"] + pl.device.top(g) + 2 * h)
     ext = rr + span
     sl = []
     for k in range(3):
@@ -249,9 +249,12 @@ def _driver(solid, origin, h, pl, log_):
         body = ring | shell | motor
         dev = getattr(pl, "device", None)
         if dev is not None:                                   # a phase plug as cubes
-            zb = dev.base_z(g)
-            sz = z - zb
-            plug_cells = (sz >= 0) & (sz <= dev.length) & (r <= dev.radius_at(sz))
+            if dev.mount == "conformal":
+                plug_cells = dev.contains(g, r, z)
+            else:
+                zb = dev.base_z(g)
+                sz = z - zb
+                plug_cells = (sz >= 0) & (sz <= dev.length) & (r <= dev.radius_at(sz))
             body |= plug_cells
             log_.append(f"driver '{pl.label}': phase plug as {int(plug_cells.sum())} cubes")
         block = solid[sl[0], sl[1], sl[2]]
