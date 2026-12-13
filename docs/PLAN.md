@@ -274,6 +274,16 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
 - [ ] **P0d: measurement setup + calibration.**
   - Setup object: baffle/enclosure, mic distance and angles, gate, smoothing, near-field splice, voltage,
     temperature. Presets: audioXpress bench, IEC baffle, 2π.
+    - [x] 2026-12-13: `post/measurement.py`: `Setup` (endless baffle or the front of a closed test box with the
+      driver at a fraction across/up, mic distance, gate ms, 1/N oct smoothing, voltage, temperature),
+      presets endless / large (IEC 60268-5 size) / small test box 8 × 15 in gated 6 ms 1/6 oct, saved as
+      `Project.measurement` (bad records -> endless). Baffle factor = BEM (box + disc patch, meshed per
+      half-octave) up to `bem.max_freq`, blended over 1/3 oct into the edge-diffraction model (edge alone is
+      ~1 dB on axis but up to 2.4 dB off at 60° through the baffle step); BEM and edge meet within 0.3 dB at the
+      blend; small box LF -5 to -6 dB (4π limit). Gate on the impulse (flight time out, 0.5 ms fade), power
+      smoothing with phase kept. Device previews: "Setup" choice (presets, custom via a setup dialog), the box
+      computed in the background and cached; the status line names the conditions. The test box is applied as for
+      a flat piston (approximate for horns). Tests `test_measurement.py`. Not done: near-field splice.
   - Reference curves (FRD/ZMA, digitised datasheet graphs via `tools/digitize_curve.py`) for overlay and
     calibration only, no capture.
     - [x] 2026-12-13: `post/reference.py` (FRD/ZMA parser: any separator, headers/comments skipped, thinned to 2000
@@ -317,7 +327,7 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       gap cubes, approximate-gap warning).
     - [x] Faster axisymmetric solver: SuperLU in symmetric mode (diag pivot 0.1; same residual, 1e-13 dB same
       curves) + the frequencies of a band on threads: plug preview 34 s -> 15 s (bare cached per dialog: 8 s after).
-    - [x] Preview over a reference curve + delta view (see P0d). Still open: the measurement setup (P0d).
+    - [x] Preview over a reference curve + delta view (see P0d). Measurement setup choice added (P0d).
   - 2D section with path-length, area-along-path, compression ratio, chamber volume / low-pass, mode nodes, gap vs
     Xmax collision warning. Axisymmetric A/B preview against the bare driver, under the measurement setup and over
     any reference curve.

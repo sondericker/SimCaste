@@ -161,6 +161,8 @@ class Project:
     band: list = field(default_factory=lambda: [None, None])
     # measured / datasheet curves (FRD, ZMA) drawn over the simulated SPL and impedance: post/reference.py records
     references: list = field(default_factory=list)
+    # the measurement setup the reference curves were taken under (post/measurement.Setup record), {} = endless baffle
+    measurement: dict = field(default_factory=dict)
     # data from features this version no longer has (the measurements of SimCaste 0.3 and older), kept as it was
     # so opening and saving an old project never throws it away
     legacy: dict = field(default_factory=dict)
@@ -188,6 +190,7 @@ class Project:
             role=str(d.get("role") or "auto"),
             band=_band(d.get("band")),
             references=_references(d.get("references")),
+            measurement=_measurement(d.get("measurement")),
             legacy=_legacy(d),
             version=FORMAT_VERSION,
         )
@@ -228,6 +231,19 @@ def _mesh_dict(m: dict) -> dict:
     if m["cone_model"] not in ("auto", "real", "flat"):
         m["cone_model"] = "auto"
     return m
+
+
+def _measurement(rec) -> dict:
+    """A saved measurement setup, or {} when missing or unreadable (the endless baffle)."""
+    if not isinstance(rec, dict) or not rec:
+        return {}
+    try:
+        from ..post.measurement import Setup
+        s = Setup.from_record(rec)
+        s.check()
+        return s.to_record()
+    except (TypeError, ValueError):
+        return {}
 
 
 def _references(refs) -> list:

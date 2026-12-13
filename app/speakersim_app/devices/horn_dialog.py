@@ -99,7 +99,8 @@ def readout_text(horn, units: str) -> str:
 class HornDialog(QDialog):
     """Edit (or add) the horn of one placed driver. result_record(): the horn record, or None = no horn."""
 
-    def __init__(self, drv, inst, units: str, parent=None, f_low: float = None, references=None):
+    def __init__(self, drv, inst, units: str, parent=None, f_low: float = None, references=None,
+                 measurement=None):
         super().__init__(parent)
         self.setWindowTitle(f"Horn · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -235,10 +236,10 @@ class HornDialog(QDialog):
         rv.addLayout(row)
         self.status.setWordWrap(True)
         rv.addWidget(self.status)
-        self.graph = plotkit.freq_plot("Bare driver vs with the horn (1 m, flat baffle)", "Level", "dB")
+        self.graph = plotkit.freq_plot("Bare driver vs with the horn", "Level", "dB")
         self.graph.setMinimumHeight(220)
         from .preview_plot import PreviewView
-        self.pview = PreviewView(self.graph, drv, references, self)
+        self.pview = PreviewView(self.graph, drv, references, self, measurement, units)
         rv.addLayout(self.pview.row)
         rv.addWidget(self.graph, 3)
         split.addWidget(right)
@@ -477,18 +478,20 @@ class HornDialog(QDialog):
         curves = []
         for k, style in ((0, None), (1, "dash"), (2, "dot")):
             b = hb[:, k]
-            curves.append((b, b, f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 1.8, style, True))
+            curves.append((b, b, f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 1.8, style, True,
+                           PREVIEW_ANGLES[k]))
             if rect:
                 curves.append((hh[:, k, 0], b, f"width plane {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4,
-                               style, False))
+                               style, False, PREVIEW_ANGLES[k]))
                 curves.append((hh[:, k, 1], b, f"height plane {PREVIEW_ANGLES[k]:.0f}°", t.text, 2.0, style,
-                               False))
+                               False, PREVIEW_ANGLES[k]))
             else:
                 curves.append((hh[:, k], b, f"with horn {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
-                               False))
+                               False, PREVIEW_ANGLES[k]))
         self.pview.set_curves(f, curves)
-        self.status.setText(self.pview.note() + msg)
+        self.pview.describe(self.status, "", msg)
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)
+        self.pview.shutdown()
         super().done(r)

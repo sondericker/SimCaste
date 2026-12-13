@@ -80,7 +80,7 @@ def _polygon(P, edge, fill, z=0):
 class CoverDialog(QDialog):
     """Edit (or add) the slotted cover of one placed driver. result_record(): the record, or None = no cover."""
 
-    def __init__(self, drv, inst, units: str, parent=None, references=None):
+    def __init__(self, drv, inst, units: str, parent=None, references=None, measurement=None):
         super().__init__(parent)
         self.setWindowTitle(f"Slotted cover · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -194,10 +194,10 @@ class CoverDialog(QDialog):
         row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
         rv.addWidget(self.status)
-        self.graph = plotkit.freq_plot("Bare driver vs with the cover (1 m, flat baffle)", "Level", "dB")
+        self.graph = plotkit.freq_plot("Bare driver vs with the cover", "Level", "dB")
         self.graph.setMinimumHeight(220)
         from .preview_plot import PreviewView
-        self.pview = PreviewView(self.graph, drv, references, self)
+        self.pview = PreviewView(self.graph, drv, references, self, measurement, units)
         rv.addLayout(self.pview.row)
         rv.addWidget(self.graph, 3)
         split.addWidget(right)
@@ -379,13 +379,15 @@ class CoverDialog(QDialog):
             approx = "The bridges are left out of this quick preview. "
         curves = []
         for k, style in ((0, None), (1, "dash"), (2, "dot")):
-            curves.append((hb[:, k], hb[:, k], f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 1.8, style, True))
+            curves.append((hb[:, k], hb[:, k], f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 1.8, style, True,
+                           PREVIEW_ANGLES[k]))
             curves.append((hc[:, k], hb[:, k], f"with cover {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
-                           False))
+                           False, PREVIEW_ANGLES[k]))
         self.pview.set_curves(f, curves)
-        self.status.setText(approx + self.pview.note() + "Pink: with the cover. Grey: bare driver. Solid on axis, "
+        self.pview.describe(self.status, approx, "Pink: with the cover. Grey: bare driver. Solid on axis, "
                             "dashed 30°, dotted 60°.")
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)
+        self.pview.shutdown()
         super().done(r)

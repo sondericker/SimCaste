@@ -90,7 +90,7 @@ def readout_text(geom, plug, units: str) -> str:
 class PlugDialog(QDialog):
     """Edit (or add) the phase plug of one placed driver. result_record(): the device record, or None = no plug."""
 
-    def __init__(self, drv, inst, units: str, parent=None, references=None):
+    def __init__(self, drv, inst, units: str, parent=None, references=None, measurement=None):
         super().__init__(parent)
         self.setWindowTitle(f"Phase plug · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
@@ -197,10 +197,10 @@ class PlugDialog(QDialog):
         row.addWidget(self.run_btn); row.addStretch(1)
         rv.addLayout(row)
         rv.addWidget(self.status)
-        self.graph = plotkit.freq_plot("Bare driver vs with the plug (1 m, flat baffle)", "Level", "dB")
+        self.graph = plotkit.freq_plot("Bare driver vs with the plug", "Level", "dB")
         self.graph.setMinimumHeight(220)
         from .preview_plot import PreviewView
-        self.pview = PreviewView(self.graph, drv, references, self)
+        self.pview = PreviewView(self.graph, drv, references, self, measurement, units)
         rv.addLayout(self.pview.row)
         rv.addWidget(self.graph, 3)
         split.addWidget(right)
@@ -373,13 +373,15 @@ class PlugDialog(QDialog):
         t = theme.current()
         curves = []
         for k, style in ((0, None), (1, "dash")):
-            curves.append((hb[:, k], hb[:, k], f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 2, style, True))
+            curves.append((hb[:, k], hb[:, k], f"bare {PREVIEW_ANGLES[k]:.0f}°", t.text_dim, 2, style, True,
+                           PREVIEW_ANGLES[k]))
             curves.append((hp[:, k], hb[:, k], f"with plug {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
-                           False))
+                           False, PREVIEW_ANGLES[k]))
         self.pview.set_curves(f, curves)
-        self.status.setText(self.pview.note() + "Pink: with the plug. Grey: bare driver. Solid on axis, dashed 45° "
+        self.pview.describe(self.status, "", "Pink: with the plug. Grey: bare driver. Solid on axis, dashed 45° "
                             "off axis.")
 
     def done(self, r):
         self._pool.shutdown(wait=False, cancel_futures=True)
+        self.pview.shutdown()
         super().done(r)

@@ -507,10 +507,19 @@ class Inspector(QScrollArea):
         from ..explain import tag
         tag(b, "device:cover")
 
+    def _run_device_dialog(self, dlg) -> bool:
+        """Run a device designer; a measurement setup chosen in its preview is kept in the project either way."""
+        before = dict(self.doc.project.measurement)
+        ok = bool(dlg.exec())
+        if not ok and self.doc.project.measurement != before:
+            self.changed.emit("measurement")
+        return ok
+
     def _design_cover(self, d, drv):
         from ..devices.cover_dialog import CoverDialog
-        dlg = CoverDialog(drv, d, self.doc.project.units, self, references=self.doc.project.references)
-        if dlg.exec():
+        dlg = CoverDialog(drv, d, self.doc.project.units, self, references=self.doc.project.references,
+                          measurement=self.doc.project.measurement)
+        if self._run_device_dialog(dlg):
             self._set_driver(d, cover=dlg.result_record())
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
@@ -519,16 +528,17 @@ class Inspector(QScrollArea):
         from ..devices.horn_dialog import HornDialog
         from speakersim.project.role import driver_highpass
         dlg = HornDialog(drv, d, self.doc.project.units, self, f_low=driver_highpass(self.doc.project, d),
-                         references=self.doc.project.references)
-        if dlg.exec():
+                         references=self.doc.project.references, measurement=self.doc.project.measurement)
+        if self._run_device_dialog(dlg):
             self._set_driver(d, horn=dlg.result_record())
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _design_plug(self, d, drv):
         from ..devices.plug_dialog import PlugDialog
-        dlg = PlugDialog(drv, d, self.doc.project.units, self, references=self.doc.project.references)
-        if dlg.exec():
+        dlg = PlugDialog(drv, d, self.doc.project.units, self, references=self.doc.project.references,
+                         measurement=self.doc.project.measurement)
+        if self._run_device_dialog(dlg):
             self._set_driver(d, device=dlg.result_record())
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
