@@ -49,7 +49,7 @@ def main(argv=None):
             fh.write(("GPU OK: " if st["available"] else "GPU unavailable: ")
                      + (f"{st['device']} ({st['memory_gb']:.0f} GB)" if st["available"] else st["reason"]) + "\n")
         return 0 if st["available"] else 1
-    if a.fdtd_check:  # build smoke test: the transient solver's GPU (CuPy) and CPU (numba) kernels in the frozen app
+    if a.fdtd_check:  # build smoke test: the transient solver's GPU (CuPy / Metal) and CPU (numba) kernels in the frozen app
         return _fdtd_check(a.fdtd_check)
     from PySide6.QtCore import QSettings, QTimer
     from PySide6.QtGui import QIcon
@@ -163,14 +163,24 @@ def _fdtd_check(out_path: str) -> int:
                 ok = False
                 lines.append("FDTD GPU FAILED: the GPU component is installed and working, but the transient "
                              "solver cannot use it")
+            import platform
+            if sys.platform == "darwin" and platform.machine() == "arm64":    # every Apple Silicon Mac has Metal
+                ok = False
+                lines.append("FDTD GPU FAILED: this Mac's GPU (Metal) should run the transient solver")
+        Hs = {}
         for name in paths:
             t = time.time()
             res = fe.run(g, placements, [d.kind for d in drivers], np.array([200.0, 400.0]), obs, f_top=1000.0,
                          window=0.003, use_gpu=(name == "GPU"))
             good = bool(np.all(np.isfinite(res.H)) and np.abs(res.H).max() > 0)
             ok &= good
+            Hs[name] = res.H
             lines.append(f"FDTD {name} {'OK' if good else 'FAILED'}: {g.ncells / 1e6:.2f} M cubes, "
-                         f"{time.time() - t:.1f} s")
+                         f"{time.time() - t:.1f} s" + (f" ({fb.name()})" if name == "GPU" else ""))
+        if len(Hs) == 2:                       # the GPU kernels must give the CPU's answer
+            d = float(np.abs(Hs["GPU"] - Hs["CPU"]).max() / max(np.abs(Hs["CPU"]).max(), 1e-30))
+            ok &= d < 1e-3
+            lines.append(f"FDTD GPU vs CPU {'OK' if d < 1e-3 else 'FAILED'}: largest difference {d:.1e}")
     except Exception as e:  # noqa: BLE001
         ok = False
         lines.append(f"FDTD FAILED: {type(e).__name__}: {e}")

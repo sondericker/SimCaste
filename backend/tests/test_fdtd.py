@@ -47,15 +47,15 @@ def test_grid_cone_faces_give_exact_area():
 def test_gpu_steps_match_cpu():
     from speakersim.fdtd import backend as FB
     if not FB.available():
-        pytest.skip("no usable NVIDIA GPU")
-    from speakersim.fdtd.engine import _Stepper
+        pytest.skip("no usable GPU (NVIDIA or Apple Silicon)")
+    from speakersim.fdtd.engine import _Stepper, stepper
     from speakersim.fdtd.grid import build_grid
     from speakersim.project.pipeline import resolve_drivers
     doc = _sealed_doc()
     pls, _ = resolve_drivers(doc.project)
     g = build_grid(doc, pls, 0.008)
     dt = 0.98 / np.sqrt(3) * g.h / 343.0
-    a, b = _Stepper(g, dt, True), _Stepper(g, dt, False)
+    a, b = stepper(g, dt, True), _Stepper(g, dt, False)
     sides = [g.cones[0]["front"], g.cones[0]["back"]]
     a.set_sources(sides)
     b.set_sources(sides)
@@ -63,7 +63,7 @@ def test_gpu_steps_match_cpu():
         u = np.sin(n * 0.2)
         a.step(u)
         b.step(u)
-    pa = a.p.get()
+    pa = a.host_p()
     assert np.abs(pa).max() > 0
     assert np.allclose(pa, b.p, atol=1e-5 * np.abs(pa).max())
 
@@ -109,12 +109,12 @@ def test_compression_driver_throat_is_a_matched_source(gpu):
     """A matched source p_s into a reflection-free duct gives the plane wave p_s / 2 (rho c behind it, rho c in front),
     and the throat soaks up a wave coming back down the duct (no echo off the driver)."""
     from speakersim.fdtd import backend as FB
-    from speakersim.fdtd.engine import COURANT, _Stepper
+    from speakersim.fdtd.engine import COURANT, stepper
     if gpu and not FB.available():
-        pytest.skip("no usable NVIDIA GPU")
+        pytest.skip("no usable GPU (NVIDIA or Apple Silicon)")
     g, side, i0 = _tube()
     dt = COURANT * g.h / 343.0
-    st = _Stepper(g, dt, gpu, compiled=False)
+    st = stepper(g, dt, gpu, compiled=False)
     st.set_sources([])
     st.set_throats([side], 0)
     f = 150.0                                          # 15 cubes per wavelength x 15
@@ -126,11 +126,11 @@ def test_compression_driver_throat_is_a_matched_source(gpu):
         ramp = min(1.0, t / 0.01) ** 2
         st.step(ramp * np.sin(2 * np.pi * f * t))
         if t > 0.025:
-            p = st.p.get() if gpu else st.p
+            p = st.host_p()
             rec.append(float(p[probe]))
     assert max(np.abs(rec)) == pytest.approx(0.5, rel=0.03)
     # an echo test: a passive throat (not driven) under a pulse sent from inside the duct must return almost nothing
-    st2 = _Stepper(g, dt, gpu, compiled=False)
+    st2 = stepper(g, dt, gpu, compiled=False)
     st2.set_sources([])
     st2.set_throats([side], None)
     p0 = np.zeros(g.ncells, np.float32)
@@ -139,12 +139,12 @@ def test_compression_driver_throat_is_a_matched_source(gpu):
     p3 = p0.reshape(g.shape)
     p3[:, 5:7, 5:7] = blob[:, None, None]
     p3[g.solid] = 0
-    st2.p[...] = st2.xp.asarray(p0) if gpu else p0
+    st2.set_p(p0)
     peak, late = 0.0, 0.0
     mon = np.ravel_multi_index((i0 + 10, 5, 5), g.shape)
     for n in range(int(0.012 / dt)):
         st2.step(0.0)
-        v = abs(float((st2.p.get() if gpu else st2.p)[mon]))
+        v = abs(float(st2.host_p()[mon]))
         t = (n + 1) * dt
         if t < 0.002:
             peak = max(peak, v)

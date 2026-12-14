@@ -1,4 +1,5 @@
-"""Array backend for the FDTD solver: CuPy on an NVIDIA GPU when available, else NumPy."""
+"""GPU for the FDTD solver: CuPy on an NVIDIA GPU, else Metal on an Apple Silicon Mac (fdtd/metal.py), else none
+(the compiled CPU kernels, fdtd/cpu.py)."""
 from __future__ import annotations
 
 import glob
@@ -30,6 +31,10 @@ def cupy():
     global _CP, _REASON
     if _CP is not None or _REASON:
         return _CP
+    import sys
+    if sys.platform == "darwin":
+        _REASON = "no NVIDIA GPU on a Mac"
+        return None
     try:
         from ..fem.gpu import _activate_addon
         _activate_addon()
@@ -54,9 +59,51 @@ def cupy():
     return _CP
 
 
+def _metal():
+    import sys
+    if sys.platform != "darwin":
+        return None
+    from . import metal
+    return metal if metal.available() else None
+
+
+def kind() -> str:
+    """"cuda", "metal" or "" (no usable GPU)."""
+    if cupy() is not None:
+        return "cuda"
+    return "metal" if _metal() is not None else ""
+
+
+def name() -> str:
+    """The GPU's name for messages and reports ("" without one)."""
+    k = kind()
+    if k == "cuda":
+        return _CP.cuda.runtime.getDeviceProperties(0)["name"].decode()
+    if k == "metal":
+        return _metal().device().name
+    return ""
+
+
+def free_memory_gb() -> float:
+    """Memory the transient solver may still take on the GPU (GB); 0 without one. Apple Silicon shares the computer's
+    memory: Metal's recommended working set less what is already allocated on it."""
+    k = kind()
+    if k == "cuda":
+        return _CP.cuda.runtime.memGetInfo()[0] / 1e9
+    if k == "metal":
+        d = _metal().device().dev
+        return max(0.0, float(d.recommendedMaxWorkingSetSize()) - float(d.currentAllocatedSize())) / 1e9
+    return 0.0
+
+
 def reason() -> str:
+    """Why there is no usable GPU."""
+    import sys
+    if sys.platform == "darwin":
+        from . import metal
+        return metal.reason()
     return _REASON
 
 
 def available() -> bool:
-    return cupy() is not None
+    return kind() != ""

@@ -1340,3 +1340,26 @@ operation for the whole simulation, and how FEM works.
   volume (7 unknowns per cell volume) instead of a cubic law, no meshing of absurd jobs.
 - Key metrics cards reflow; narrow graph tiles move their tools into the ⋯ menu.
 - Windows installer built and published as a GitHub Release.
+
+## Session 2026-12-14 (Mac): the transient solver on the Apple GPU (Metal)
+- **`fdtd/metal.py`**: the FDTD update, the recording (CSR SpMV, running DFTs, the movie's low-pass and frames) and the
+  Kirchhoff far field as Metal kernels. The Metal Shading Language source is compiled at run time in safe-math mode,
+  and is called from Python through PyObjC (MIT, Mac-only lines in requirements.txt).
+  - Apple Silicon has unified memory. Every field is a shared `MTLBuffer` that NumPy reads in place, with no copies.
+  - Steps are queued 24 per command buffer, with 3 buffers in flight.
+  - Same maths as the CUDA kernels. The Metal velocity and PML arrays are 3 n long, one array each.
+- **`fdtd/backend.py`**: `kind()` returns "cuda", "metal" or "". `available()`, `name()`, `free_memory_gb()` and `reason()`
+  cover both. `engine.stepper()` picks the stepper, and `run()` has a `metal` branch next to the CUDA/CPU one.
+  Timings record `gpu_kind` and `gpu_name`, and the report says "Apple GPU (Metal)".
+- **Accuracy:** GPU vs CPU on a sealed box to 4 kHz: H agrees to 1e-6. The far-field sum is Kahan-compensated and
+  agrees with NumPy to 1e-5. All FDTD tests pass on Metal.
+- **Speed, M2 (8-core GPU), 2.1 M cubes, 30k steps:**
+  - Stepping: 1.3e9 cell updates/s vs 0.5e9 for numba on all CPU cores. That is close to the M2's memory bandwidth
+    (about 50 bytes per cube per step).
+  - Far field: 0.4 s vs 49 s in NumPy.
+  - Whole run: 52 s vs 203 s on the CPU, about 4x. Pro, Max and Ultra chips have 2-8x the bandwidth.
+  - `plan.RATE["gpu"]` starts at 1.2e9 on a Mac.
+- **Build:** the spec adds the Metal/objc hidden imports, and `tools/build_macos.sh` runs `--fdtd-check` on the frozen
+  app. That check runs GPU and CPU, requires them to agree, and fails on an Apple Silicon Mac without Metal.
+- Not done: the CPU path's far field is still NumPy, at 49 s for 11k patches x 401 points x 200 frequencies. A numba
+  version would help PCs without NVIDIA.

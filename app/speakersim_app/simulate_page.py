@@ -110,7 +110,7 @@ SOLVERS = {
     "fdtd": ("Transient", "slow, the whole cabinet to the top", "3D FEM + transient solver",
              "3D in the bass, then the transient solver for the whole cabinet up to Stop: box resonances, ports, "
              "slots, diffraction and damping, plus 3D pictures and the Sound in motion movie. Minutes on an NVIDIA "
-             "GPU, much longer on a CPU or a Mac."),
+             "GPU or an Apple Silicon Mac's GPU, much longer on a CPU alone."),
     "detail": ("Full detail", "medium", "3D FEM + 1D network + BEM + piston",
                "3D below the 3D limit; above it the box and lines as a 1D network, sound radiated from the real "
                "cabinet shape (BEM), then each cone as a piston."),
@@ -569,7 +569,7 @@ class SimulatePage(QScrollArea):
         fd = eng.get("fdtd") or {}
         if fd.get("on"):
             from .units import fmt_len
-            where = "on the GPU" if fd.get("gpu") else "on the CPU (no usable NVIDIA GPU: much slower)"
+            where = "on the GPU" if fd.get("gpu") else "on the CPU (no usable GPU: much slower)"
             rows.append(f"{hz(cut)} – {hz(s.f_max)}: the transient solver {where}, the whole cabinet on "
                         f"{fmt_len(fd['h'], 'mm')} cubes (box resonances, ports and diffraction included)")
             if fd.get("reason") and not fd.get("gpu"):

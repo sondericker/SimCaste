@@ -46,6 +46,11 @@ fi
 dist/SimCaste.app/Contents/MacOS/SimCaste --example --screenshot build/smoke.png
 test -f build/smoke.png
 
+# the transient solver in the frozen app: Metal GPU and numba CPU kernels, same answer
+rm -f build/fdtd_check.txt
+dist/SimCaste.app/Contents/MacOS/SimCaste --fdtd-check build/fdtd_check.txt || { cat build/fdtd_check.txt; echo "ERROR: transient solver check failed"; exit 1; }
+cat build/fdtd_check.txt
+
 # dmg contents: the app, an Applications shortcut to drag it onto, and first-launch help
 STAGE=build/dmg
 rm -rf "$STAGE" dist/SimCaste.dmg

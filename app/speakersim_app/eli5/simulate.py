@@ -66,7 +66,7 @@ add("sim:estimate", "Frequencies, mesh size, estimated time and memory for the r
 - **Complexity**: Light (under a minute), Moderate (under 5 min), Heavy (under 30 min) or Very heavy.
 
 ## Making it faster
-The time grows roughly with the **square** of the unknowns for each 3D frequency, and the unknowns grow with the **cube** of the top 3D frequency. So the strongest lever is the [[sweep:fem_fmax|3D limit]]. Next come the [[mesh:quality|3D mesh]] and [[sweep:density|points per octave]]. Above the 3D limit the cost depends on the [[panel:solvers|solver]]: Fast and Ports & lines add almost nothing, Full detail adds a few seconds per frequency near the top of its BEM range, and Transient adds minutes on an NVIDIA GPU (much longer on a CPU or a Mac), growing steeply with **Stop**. **Instant** needs no 3D at all: a few seconds.
+The time grows roughly with the **square** of the unknowns for each 3D frequency, and the unknowns grow with the **cube** of the top 3D frequency. So the strongest lever is the [[sweep:fem_fmax|3D limit]]. Next come the [[mesh:quality|3D mesh]] and [[sweep:density|points per octave]]. Above the 3D limit the cost depends on the [[panel:solvers|solver]]: Fast and Ports & lines add almost nothing, Full detail adds a few seconds per frequency near the top of its BEM range, and Transient adds minutes on a GPU (NVIDIA, or an Apple Silicon Mac's; much longer on a CPU alone), growing steeply with **Stop**. **Instant** needs no 3D at all: a few seconds.
 """)
 related("sim:estimate", "sweep:fem_fmax", "mesh:quality", "sweep:density", "guide:fem")
 

@@ -455,7 +455,8 @@ mesh, the bigger the gain.
 ## Good to know
 - If the card runs out of memory on a very large mesh, SimCaste finishes the run on the CPU automatically and
   says so in the console.
-- macOS and computers without an NVIDIA card simply use the CPU.
-- The switch is for the 3D solver. The [[eng:fdtd|transient solver]] always uses an NVIDIA card when one is
-  available (about 10x faster than all CPU cores together) and the CPU otherwise.
+- macOS and computers without an NVIDIA card simply use the CPU for the 3D solver.
+- The switch is for the 3D solver. The [[eng:fdtd|transient solver]] always uses the GPU when one is usable: an
+  NVIDIA card (about 10x faster than all CPU cores together) or an Apple Silicon Mac's own GPU (about 3-4x faster
+  than its CPU cores), and the CPU otherwise.
 """)

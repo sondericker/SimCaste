@@ -27,7 +27,7 @@ faster method above it, blended where they meet. You only pick the configuration
 
 ## The six configurations (slowest to fastest)
 - **All 3D**: 3D everywhere. The most exact, very slow at high frequencies. Good for subwoofers.
-- **Transient**: 3D in the bass, then the [[eng:fdtd|transient solver]] for the whole cabinet up to Stop: box resonances, ports, slots, diffraction and damping, plus 3D pictures and the [[graph:movie|Sound in motion]] movie. Minutes on an NVIDIA GPU, much longer on a CPU or a Mac.
+- **Transient**: 3D in the bass, then the [[eng:fdtd|transient solver]] for the whole cabinet up to Stop: box resonances, ports, slots, diffraction and damping, plus 3D pictures and the [[graph:movie|Sound in motion]] movie. Minutes on a GPU (NVIDIA, or an Apple Silicon Mac's), much longer on a CPU alone.
 - **Full detail**: 3D, then the [[eng:line|1D network]] inside the box and [[eng:bem|BEM radiation]] from the cabinet shape.
 - **Ports & lines**: 3D, then the 1D network for ports and lines plus the [[eng:piston|baffled piston]].
 - **Fast**: 3D, then the baffled piston. The everyday choice.
@@ -66,7 +66,7 @@ about eight times the cells. That is why the configurations use it in the bass a
 """)
 related("eng:fem", "panel:solvers", "eng:exterior", "mesh:quality")
 
-add("eng:fdtd", "Time-domain simulation of the whole cabinet on cubes, on an NVIDIA GPU or the CPU.", """
+add("eng:fdtd", "Time-domain simulation of the whole cabinet on cubes, on the GPU (NVIDIA or Apple Silicon) or the CPU.", """
 ## How it works
 The cabinet and the air around it become millions of small cubes (2 mm for 18 kHz). Each cone gives one short
 push; the solver steps the pressure and air velocity forward in time, about 300,000 times per second of sound, and
@@ -109,9 +109,10 @@ Its settings are automatic: 9.5 cubes per wavelength at Stop, a 15 ms window, da
 all on. To make it faster, lower Stop.
 
 ## Where it runs
-On an NVIDIA GPU it covers a bookshelf speaker to 18 kHz in about 4 minutes. Without one (every Mac, PCs without
-NVIDIA) it runs on all CPU cores with compiled kernels, about 10x slower than a GPU: practical up to a few kHz. This
-simulation shows the estimated time for this computer before you run.
+On an NVIDIA GPU it covers a bookshelf speaker to 18 kHz in about 4 minutes. On a Mac with Apple Silicon (M1 or
+newer) it runs on the Mac's own GPU (Metal), about 3-4x faster than its CPU cores; the bigger the chip (Pro, Max,
+Ultra), the faster. Without a usable GPU it runs on all CPU cores with compiled kernels, about 10x slower than an
+NVIDIA GPU: practical up to a few kHz. This simulation shows the estimated time for this computer before you run.
 
 ## Compression drivers and horns
 A [[param:kind|compression driver]] is simulated as it is in the 3D solver: a source at its throat with the air's

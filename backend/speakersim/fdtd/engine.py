@@ -194,6 +194,14 @@ class _Stepper:
         for a in (self.p, self.px, self.py, self.pz, *self.v):
             a.fill(0)
 
+    def host_p(self):
+        """The pressure field as a NumPy array."""
+        return self.p.get() if self.gpu else self.p
+
+    def set_p(self, p):
+        """Start from this pressure field (NumPy, one value per cube)."""
+        self.p[...] = self.xp.asarray(np.asarray(p, np.float32))
+
     def set_sources(self, sides, geom=None):
         """sides: list of ConeSide that move with the driven cone (its front and back). geom: the cone's
         geometry.cone.ConeGeometry when it flexes: each face's velocity is then the sum of the ring drives weighted
@@ -360,6 +368,14 @@ class _Stepper:
         self._throat_p()
 
 
+def stepper(g, dt, use_gpu, compiled=None):
+    """The time stepper on the GPU there is (NVIDIA: CUDA kernels; Apple Silicon: Metal, fdtd/metal.py) or the CPU."""
+    if use_gpu and B.kind() == "metal":
+        from .metal import Stepper
+        return Stepper(g, dt)
+    return _Stepper(g, dt, use_gpu, compiled)
+
+
 CONT_WINDOWS = (1.0, 1.5, 2.0)   # decay rates of the continuation windows, in units of 1 / T
 CONT_GAIN_MAX = 30.0             # the continued value may exceed the windowed one by at most this factor
 
@@ -496,7 +512,9 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     widx = [j for j in range(len(kinds)) if not is_cd[j]]
     cidx = [j for j in range(len(kinds)) if is_cd[j]]
     use_gpu = B.available() if use_gpu is None else (use_gpu and B.available())
-    xp = B.cupy() if use_gpu else np
+    metal = bool(use_gpu) and B.kind() == "metal"
+    cuda = bool(use_gpu) and not metal
+    xp = B.cupy() if cuda else np
     g = grid
     h = g.h
     dt = COURANT * h / C0
@@ -539,7 +557,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     R = sp.vstack(rows + ([probe_rows] if probe_rows is not None else [])).tocsr().astype(np.float32)
     nrow = R.shape[0]
     kh = g.kh
-    if use_gpu:
+    if cuda:
         import cupyx.scipy.sparse as csp
         Rg = csp.csr_matrix(R)
         Spg = csp.csr_matrix(kh["Sp"].astype(np.float32))
@@ -567,6 +585,10 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     nff = len(field_freqs)
     if not use_gpu:
         field_points = min(field_points, 60_000)       # the CPU accumulates the 3D fields on fewer points
+    elif metal and len(field_freqs):
+        # Apple GPUs share the memory bandwidth with everything else: keep the running 3D-field sums to ~2e11 bytes
+        field_points = int(min(field_points, max(60_000, 2e11 / (len(field_freqs) * len(CONT_WINDOWS if continuation
+                                                                                           else (1,)) * 16 * nrec))))
     vol = g.volume(field_points) if nff else None
     if nff:
         wf_ = 2 * np.pi * field_freqs
@@ -608,7 +630,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         frames = np.zeros((ns, movie_frames) + mov["shape"], np.float16)
         mov["drive_peak"] = float(np.abs(u_all).max())
         lp_k = float(1.0 - np.exp(-lp_a * dt)) if lp_a else 0.0
-    st = _Stepper(g, dt, use_gpu)
+    st = stepper(g, dt, use_gpu)
     throats = [g.cones[j]["front"] for j in cidx]
     ring_drive, ring_w = {}, {}
     for j, gm in enumerate(flexg):
@@ -629,7 +651,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
             sigs[-1] = lfilter(b_, a_, sigs[-1])
         ring_drive[j] = np.array(sigs).T.astype(np.float32)              # (nsteps, K)
         ring_w[j] = np.conj([gm.ring_weights(f) for f in freqs])        # (nf, K): force weights (conjugate)
-    if use_gpu:
+    if cuda:
         acc_k = xp.ElementwiseKernel("float32 x, complex64 e", "complex64 acc", "acc += x * e", "fdtd_acc")
     Za = np.zeros((nf, ns, ns), complex)     # every driver's row (cone force, or the force on a throat) per run
     H = np.zeros((nf, len(obs.points()), ns), complex)
@@ -637,6 +659,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     G = np.zeros((nf, nG, ns), complex)
     keep = []          # per driver, for refine: (window spectra, window far fields, pole C, pole valid)
     timings = {"steps": nsteps, "dt": dt, "cells": g.ncells, "h": h, "record_every": M, "gpu": bool(use_gpu),
+               "gpu_kind": B.kind() if use_gpu else "", "gpu_name": B.name() if use_gpu else "",
                "continuation": bool(continuation), "warp": bool(warp), "window": T, "media": len(g.media)}
     total = ns * nsteps
     t_run = time.time()
@@ -646,76 +669,158 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         st.set_sources([] if is_cd[j] else [s for s in (c["front"], c["back"]) if s is not None], flexg[j])
         drive = xp.asarray(ring_drive[j]) if j in ring_drive else None
         st.set_throats(throats, cidx.index(j) if is_cd[j] else None)
-        rec = xp.zeros((nrec, nrow), xp.float32)
-        # CPU: keep the surface histories and transform them in one matrix product at the end (much faster than
-        # running sums there); GPU: running sums
-        hist = (not use_gpu) and nq * nrec * 8 < 2.0e9
-        if hist:
-            Ph = np.zeros((nrec, nq), np.float32)
-            Vh = np.zeros((nrec, nq), np.float32)
-            Pacc = Vacc = None
-        else:
-            Pacc = [xp.zeros((nq, nf), xp.complex64) for _ in range(nw)]
-            Vacc = [xp.zeros((nq, nf), xp.complex64) for _ in range(nw)]
-        Epg, Evg = [xp.asarray(e) for e in Ep], [xp.asarray(e) for e in Ev]
-        if nff:
-            Facc = [xp.zeros((len(vol["idx"]), nff), xp.complex64) for _ in range(nw)]
-            Efg = [xp.asarray(e) for e in Ef]
-        r = 0
-        fr = 0
-        lp = [xp.zeros(len(mov["idx"]), xp.float32) for _ in range(4)] if (mov is not None and lp_k) else None
-        for n in range(nsteps):
-            st.step(drive[n] if drive is not None else u_all[n])
-            if lp is not None and fr < movie_frames:
-                x = st.p[midx]
-                for y in lp:
-                    y += xp.float32(lp_k) * (x - y)
-                    x = y
-            if mov is not None and fr < movie_frames and n == mov["steps"][fr]:
-                fv = lp[-1] if lp is not None else st.p[midx]
-                frames[j, fr] = (fv.get() if use_gpu else fv).reshape(mov["shape"]).astype(np.float16)
-                fr += 1
-            if n % M == 0:
+        if metal:
+            # the whole step loop on the Apple GPU (fdtd/metal.py): kernels record into shared arrays the CPU then
+            # transforms; the surface histories are kept (like the CPU path) when they fit, else running sums
+            if j == 0:
+                mR = st.csr(R)
+                mSp = st.csr(kh["Sp"].astype(np.float32))
+                mSv = st.csr(sp.hstack([s.astype(np.float32) for s in kh["Sv"]]).tocsr())   # columns over vx|vy|vz
                 if nff:
-                    pv_ = st.p[vidx]
-                    for q in range(nw):
-                        if use_gpu:
-                            acc_k(pv_[:, None], Efg[q][r][None, :], Facc[q])
-                        else:
-                            Facc[q] += pv_[:, None] * Ef[q][r][None, :]
-                rec[r] = Rg @ st.p
-                ps = Spg @ st.p
-                vs = Svg[0] @ st.v[0] + Svg[1] @ st.v[1] + Svg[2] @ st.v[2]
-                for q in range(0 if hist else nw):
-                    if use_gpu:
-                        acc_k(ps[:, None], Epg[q][r][None, :], Pacc[q])
-                        acc_k(vs[:, None], Evg[q][r][None, :], Vacc[q])
-                    else:
-                        Pacc[q] += ps[:, None] * Ep[q][r][None, :]
-                        Vacc[q] += vs[:, None] * Ev[q][r][None, :]
-                if hist:
-                    Ph[r] = ps
-                    Vh[r] = vs
-                r += 1
-            if progress and n % 200 == 0:
-                done = j * nsteps + n
-                el = time.time() - t_run
-                eta = el / max(done, 1) * (total - done)
-                progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({eta:.0f} s left)")
-            if cancel is not None and n % 500 == 0 and cancel():
-                raise RuntimeError("cancelled")
-        if use_gpu:
-            xp.cuda.Device().synchronize()
-            recH = rec.get()
-            Pacc_h, Vacc_h = [a.get() for a in Pacc], [a.get() for a in Vacc]
-        else:
-            recH = rec
+                    mvidx = st.buf(vol["idx"].shape, np.uint32, vol["idx"])
+                    mEf = st.buf((nw, nrec, nff), np.complex64, np.stack(Ef))
+                if mov is not None:
+                    mm = len(mov["idx"])
+                    mmidx = st.buf((mm,), np.uint32, mov["idx"])
+                    mlast = st.buf((mm,), np.uint32, np.arange(3 * mm, 4 * mm)) if lp_k else None
+            hist = nq * nrec * 8 < 2.0e9
+            mrec = st.buf((nrec, nrow), np.float32)
             if hist:
-                Pacc_h = [(Ep[q][:r].T @ Ph[:r].astype(np.complex64)).T for q in range(nw)]
-                Vacc_h = [(Ev[q][:r].T @ Vh[:r].astype(np.complex64)).T for q in range(nw)]
-                del Ph, Vh
+                mPh, mVh = st.buf((nrec, nq), np.float32), st.buf((nrec, nq), np.float32)
             else:
-                Pacc_h, Vacc_h = Pacc, Vacc
+                mtp, mtv = st.buf((nq,), np.float32), st.buf((nq,), np.float32)
+                mPacc, mVacc = st.buf((nw, nq, nf), np.complex64), st.buf((nw, nq, nf), np.complex64)
+                mEp, mEv = st.buf((nw, nrec, nf), np.complex64, np.stack(Ep)), \
+                    st.buf((nw, nrec, nf), np.complex64, np.stack(Ev))
+            if nff:
+                mF = len(vol["idx"])
+                mFacc = st.buf((nw, mF, nff), np.complex64)
+            if mov is not None:
+                mlp = st.buf((4 * mm,), np.float32) if lp_k else None
+                mframes = st.buf((max(movie_frames, 1), mm), np.float32)
+            r = 0
+            fr = 0
+            for n in range(nsteps):
+                st.step(drive[n] if drive is not None else u_all[n])
+                if mov is not None and fr < movie_frames:
+                    if mlp is not None:
+                        st.lowpass(mlp, mmidx, lp_k, mm)
+                    if n == mov["steps"][fr]:
+                        if mlp is not None:
+                            st.frame(mframes, mlp, mlast, mm, fr * mm)
+                        else:
+                            st.frame(mframes, st.P, mmidx, mm, fr * mm)
+                        fr += 1
+                if n % M == 0:
+                    if nff:
+                        st.accumulate(mFacc, st.P, mvidx, mEf, mF, nff, nw, nrec, r)
+                    st.spmv(mR, st.P, mrec, r * nrow)
+                    if hist:
+                        st.spmv(mSp, st.P, mPh, r * nq)
+                        st.spmv(mSv, st.V, mVh, r * nq)
+                    else:
+                        st.spmv(mSp, st.P, mtp, 0)
+                        st.spmv(mSv, st.V, mtv, 0)
+                        st.accumulate(mPacc, mtp, None, mEp, nq, nf, nw, nrec, r)
+                        st.accumulate(mVacc, mtv, None, mEv, nq, nf, nw, nrec, r)
+                    r += 1
+                st.end_step()
+                if progress and n % 200 == 0:
+                    done = j * nsteps + n
+                    el = time.time() - t_run
+                    eta = el / max(done, 1) * (total - done)
+                    progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({eta:.0f} s left)")
+                if cancel is not None and n % 500 == 0 and cancel():
+                    st.finish()
+                    raise RuntimeError("cancelled")
+            st.finish()
+            recH = mrec.a.copy()
+            if hist:
+                Pacc_h = [(Ep[q][:r].T @ mPh.a[:r].astype(np.complex64)).T for q in range(nw)]
+                Vacc_h = [(Ev[q][:r].T @ mVh.a[:r].astype(np.complex64)).T for q in range(nw)]
+                del mPh, mVh
+            else:
+                Pacc_h, Vacc_h = [mPacc.a[q].copy() for q in range(nw)], [mVacc.a[q].copy() for q in range(nw)]
+                del mPacc, mVacc, mEp, mEv, mtp, mtv
+            if nff:
+                Facc = [mFacc.a[q].copy() for q in range(nw)]
+                Efg = None
+                del mFacc
+            if mov is not None:
+                frames[j, :fr] = mframes.a[:fr].reshape((fr,) + mov["shape"]).astype(np.float16)
+            del mrec
+            rec = Pacc = Vacc = Epg = Evg = None
+        else:
+            rec = xp.zeros((nrec, nrow), xp.float32)
+            # CPU: keep the surface histories and transform them in one matrix product at the end (much faster than
+            # running sums there); GPU: running sums
+            hist = (not cuda) and nq * nrec * 8 < 2.0e9
+            if hist:
+                Ph = np.zeros((nrec, nq), np.float32)
+                Vh = np.zeros((nrec, nq), np.float32)
+                Pacc = Vacc = None
+            else:
+                Pacc = [xp.zeros((nq, nf), xp.complex64) for _ in range(nw)]
+                Vacc = [xp.zeros((nq, nf), xp.complex64) for _ in range(nw)]
+            Epg, Evg = [xp.asarray(e) for e in Ep], [xp.asarray(e) for e in Ev]
+            if nff:
+                Facc = [xp.zeros((len(vol["idx"]), nff), xp.complex64) for _ in range(nw)]
+                Efg = [xp.asarray(e) for e in Ef]
+            r = 0
+            fr = 0
+            lp = [xp.zeros(len(mov["idx"]), xp.float32) for _ in range(4)] if (mov is not None and lp_k) else None
+            for n in range(nsteps):
+                st.step(drive[n] if drive is not None else u_all[n])
+                if lp is not None and fr < movie_frames:
+                    x = st.p[midx]
+                    for y in lp:
+                        y += xp.float32(lp_k) * (x - y)
+                        x = y
+                if mov is not None and fr < movie_frames and n == mov["steps"][fr]:
+                    fv = lp[-1] if lp is not None else st.p[midx]
+                    frames[j, fr] = (fv.get() if cuda else fv).reshape(mov["shape"]).astype(np.float16)
+                    fr += 1
+                if n % M == 0:
+                    if nff:
+                        pv_ = st.p[vidx]
+                        for q in range(nw):
+                            if cuda:
+                                acc_k(pv_[:, None], Efg[q][r][None, :], Facc[q])
+                            else:
+                                Facc[q] += pv_[:, None] * Ef[q][r][None, :]
+                    rec[r] = Rg @ st.p
+                    ps = Spg @ st.p
+                    vs = Svg[0] @ st.v[0] + Svg[1] @ st.v[1] + Svg[2] @ st.v[2]
+                    for q in range(0 if hist else nw):
+                        if cuda:
+                            acc_k(ps[:, None], Epg[q][r][None, :], Pacc[q])
+                            acc_k(vs[:, None], Evg[q][r][None, :], Vacc[q])
+                        else:
+                            Pacc[q] += ps[:, None] * Ep[q][r][None, :]
+                            Vacc[q] += vs[:, None] * Ev[q][r][None, :]
+                    if hist:
+                        Ph[r] = ps
+                        Vh[r] = vs
+                    r += 1
+                if progress and n % 200 == 0:
+                    done = j * nsteps + n
+                    el = time.time() - t_run
+                    eta = el / max(done, 1) * (total - done)
+                    progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({eta:.0f} s left)")
+                if cancel is not None and n % 500 == 0 and cancel():
+                    raise RuntimeError("cancelled")
+            if cuda:
+                xp.cuda.Device().synchronize()
+                recH = rec.get()
+                Pacc_h, Vacc_h = [a.get() for a in Pacc], [a.get() for a in Vacc]
+            else:
+                recH = rec
+                if hist:
+                    Pacc_h = [(Ep[q][:r].T @ Ph[:r].astype(np.complex64)).T for q in range(nw)]
+                    Vacc_h = [(Ev[q][:r].T @ Vh[:r].astype(np.complex64)).T for q in range(nw)]
+                    del Ph, Vh
+                else:
+                    Pacc_h, Vacc_h = Pacc, Vacc
         specs = np.array([(Ep[q][:r].T @ recH[:r].astype(np.complex64)).astype(complex) / U[q][:, None]
                           for q in range(nw)])                                        # (nw, nf, nrow)
         if any(gm is not None for gm in flexg):       # per-ring force rows -> one row per cone
@@ -742,7 +847,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         if nG:
             G[:, :, j] = spec[:, ns:]
         if nff:
-            Fh = np.array([(Facc[q].get() if use_gpu else Facc[q]).astype(complex) / Uf[q][None, :]
+            Fh = np.array([(Facc[q].get() if cuda else Facc[q]).astype(complex) / Uf[q][None, :]
                            for q in range(nw)])                                       # (nw, m, nff)
             Fv = continue_to_axis(Fh, sig, s_wall_f[None, :])[0] if nw == 3 else Fh[0]
             fields[..., j] = np.moveaxis(Fv, 1, 0).reshape((nff,) + vol["shape"]).astype(np.complex64)
@@ -753,18 +858,19 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         groups = image_points(pts, obs.planes) if obs.planes else [pts]
         # the far field of each window, then continued as a whole (like the cone load): continuing every surface
         # patch on its own mixes continued and fallback patches and breaks the cancellations between cone and port
-        Hw = sum(_kirchhoff(kh, Pqs, Vqs, freqs, q, use_gpu) for q in groups)          # (nw, nf, nobs)
+        Hw = sum(_kirchhoff(kh, Pqs, Vqs, freqs, q, "metal" if metal else cuda) for q in groups)          # (nw, nf, nobs)
         H[:, :, j] = continue_with_pole(Hw, sig, Cj[:, None], okj[:, None], s_wall[:, None])[0] if nw == 3 else Hw[0]
         if refine and nw == 3:
             keep.append((specs.astype(np.complex64), Hw.astype(np.complex64), Cj, okj))
         timings["farfield_s"] = timings.get("farfield_s", 0.0) + time.time() - t_kh
-        if use_gpu:
+        if cuda:
             xp.get_default_memory_pool().free_all_blocks()    # don't sit on GPU memory the next run needs
     timings["total_s"] = time.time() - t_start
     timings["step_s"] = time.time() - t_run - timings.get("farfield_s", 0.0)
     timings["cell_updates_per_s"] = total * g.ncells / max(timings["step_s"], 1e-9)
     log.info("FDTD: %d driver run(s) x %d steps on %.1f M cells in %.1f s (%.2f G cell-updates/s, %s)", ns, nsteps,
-             g.ncells / 1e6, timings["step_s"], timings["cell_updates_per_s"] / 1e9, "GPU" if use_gpu else "CPU")
+             g.ncells / 1e6, timings["step_s"], timings["cell_updates_per_s"] / 1e9,
+             f"GPU, {timings['gpu_name']}" if use_gpu else "CPU")
     if keep and nf >= 3:
         aq = np.asarray(kh["aq"], float)
         xc = (np.asarray(kh["xq"], float) * aq[:, None]).sum(axis=0) / aq.sum()
@@ -911,6 +1017,14 @@ def _kirchhoff(kh, Pq, Vq, freqs, obs_pts, use_gpu):
     """Pressure at obs_pts (nobs, 3) from patch pressure Pq and outward normal velocity Vq (nw, nq, nf), one set
     per window: p(x) = sum over patches of (p dG/dn - G dp/dn) dA, dp/dn = -j w rho v_n, G = exp(-jkR) / (4 pi R).
     Returns (nw, nf, nobs); the geometry is evaluated once for all windows."""
+    if use_gpu == "metal":
+        from . import metal
+        aq = np.asarray(kh["aq"], float)
+        w = 2 * np.pi * np.asarray(freqs, float)
+        P = np.moveaxis(Pq * aq[None, :, None], 2, 0)                              # (nf, nw, nq)
+        D = np.moveaxis(Vq * aq[None, :, None], 2, 0) * (-1j * w * RHO0)[:, None, None]
+        out = metal.kirchhoff(kh["xq"], kh["nq"], P, D, w / C0, np.asarray(obs_pts, float))
+        return np.moveaxis(out, 0, 1)                       # (nw, nf, nobs)
     xp = B.cupy() if use_gpu else np
     xq = xp.asarray(kh["xq"])
     nq = xp.asarray(kh["nq"])

@@ -137,7 +137,7 @@ def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
                if tm.get(k)]
         media = tm.get("fdtd_media") or []
         rows.append(("Transient solver", f"{float(tm.get('fdtd_cells') or 0) / 1e6:.1f} M cubes of {h * 1000:.1f} mm · "
-                     f"{'NVIDIA GPU' if tm.get('fdtd_gpu') else 'CPU'} · {float(tm.get('fdtd_window') or 0) * 1000:.0f} ms "
+                     f"{_gpu_label(tm)} · {float(tm.get('fdtd_window') or 0) * 1000:.0f} ms "
                      f"window · {float(tm.get('fdtd_s') or 0):.0f} s"))
         if ref or media:
             rows.append(("", " · ".join(ref + [f"damping as porous cubes ({', '.join(media)})"] if media else ref)))
@@ -388,3 +388,10 @@ def write_report(doc, run_id: str, path: str, opts=None):
 def _wrap(text: str, width: int) -> list:
     import textwrap
     return textwrap.wrap(str(text), width) or [""]
+
+
+def _gpu_label(tm: dict) -> str:
+    """Where the transient solver ran (runs before Apple GPU support were NVIDIA or CPU)."""
+    if not tm.get("fdtd_gpu"):
+        return "CPU"
+    return "Apple GPU (Metal)" if tm.get("fdtd_gpu_kind") == "metal" else "NVIDIA GPU"

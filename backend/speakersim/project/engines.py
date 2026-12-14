@@ -235,7 +235,7 @@ def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
            "device_gap": gap, "gap_note": gap_note}
     out["gpu"] = FB.available() if on else False
     if not out["gpu"] and on:
-        out["reason"] = f"no usable NVIDIA GPU ({FB.reason() or 'not found'}): runs on the CPU, much slower"
+        out["reason"] = f"no usable GPU ({FB.reason() or 'not found'}): runs on the CPU, much slower"
     ext = extent or _extent(project)
     if ext is not None:
         from .estimate import plan as fplan
@@ -599,7 +599,7 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
     h = fd.get("h") or FP.cell_size(top)
     if gpu:
         from ..fdtd import backend as FB
-        free = FB.cupy().cuda.runtime.memGetInfo()[0] / 1e9
+        free = FB.free_memory_gb()
         ext = _extent(project)
         if ext is not None:
             h = max(h, FP.fit_memory(ext, top, len(f_an), 0.6 * free))
@@ -646,6 +646,7 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
     cont = res.timings.get("continued") or []
     info = {"fdtd": True, "fdtd_h": h, "fdtd_cells": int(g.ncells), "fdtd_steps": int(res.timings["steps"]),
             "fdtd_s": _time.time() - t0, "fdtd_gpu": bool(res.timings["gpu"]),
+            "fdtd_gpu_kind": res.timings.get("gpu_kind", ""), "fdtd_gpu_name": res.timings.get("gpu_name", ""),
             "fdtd_rate": float(res.timings["cell_updates_per_s"]), "fdtd_window": float(res.timings["window"]),
             "fdtd_continuation": bool(res.timings["continuation"]), "fdtd_warp": bool(res.timings["warp"]),
             "fdtd_media": [m["name"] for m in g.media], "fdtd_continued": float(np.mean(cont)) if cont else 0.0,

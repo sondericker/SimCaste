@@ -30,6 +30,7 @@ h5netcdf 1.9.0: BSD-3-Clause  (https://h5netcdf.org)
 
 Optional NVIDIA GPU acceleration component (installed into the gpu folder only when selected):
 cupy-cuda12x 13.6.0: MIT  (https://cupy.dev)
+pyobjc-core, pyobjc-framework-Cocoa, pyobjc-framework-Metal 13.1 (macOS only): MIT  (https://github.com/ronaldoussoren/pyobjc)
 fastrlock 0.8.4: MIT  (https://github.com/scoder/fastrlock)
 NVIDIA CUDA runtime, cuBLAS, cuDSS, nvJitLink, NVRTC, cuSPARSE: NVIDIA redistributable libraries (CUDA EULA, Attachment A)  (https://docs.nvidia.com/cuda/eula)
 

@@ -97,3 +97,7 @@ vtk==9.7.2
 watchfiles==1.3.0
 websockets==17.4
 -e c:\users\sonde\speakersim
+# transient (FDTD) solver on the Apple GPU (Metal), Macs only: PyObjC (MIT)
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-Metal==13.1; sys_platform == "darwin"

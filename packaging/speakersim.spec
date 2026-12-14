@@ -32,6 +32,8 @@ hidden += ["scipy.sparse.linalg", "scipy.spatial", "scipy.signal", "PySide6.QtSv
 # standard-library modules CuPy (in the optional GPU component, not analysed here) needs at run time
 hidden += ["unittest.mock", "asyncio", "bdb", "decimal", "email.parser", "email.feedparser", "html.entities", "shlex",
            "ssl", "uuid", "importlib.resources.readers"]
+if sys.platform == "darwin":       # the transient solver on the Apple GPU (Metal) through PyObjC
+    hidden += collect_submodules("Metal") + collect_submodules("objc") + ["Foundation", "CoreFoundation"]
 
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],

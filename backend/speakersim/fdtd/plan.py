@@ -1,6 +1,8 @@
 """Sizing of an FDTD run: cube size, grid, time steps, memory and run time (no geometry needed)."""
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 
 from ..constants import C0
@@ -10,9 +12,12 @@ H_MIN, H_MAX = 0.0015, 0.006
 PML = 16
 WINDOW = 0.015            # s: time constant of the exponential window (resonance bandwidth 21 Hz)
 # cell updates per second, whole runs (stepping + recording): RTX 4070 Ti 7e9; compiled CPU kernels 1.1e9 on a
-# 24-thread desktop (an Apple M-series about 0.4-0.8e9); NumPy ~2e7. The app replaces these with the speeds it
+# 24-thread desktop (an Apple M-series about 0.4-0.8e9); Apple GPU (Metal) roughly 3x the CPU on an M2, more on the
+# Pro / Max chips (memory bandwidth); NumPy ~2e7. The app replaces these with the speeds it
 # measures on the user's computer (learn_rate).
 RATE = {"gpu": 5.0e9, "cpu": 0.5e9, "numpy": 0.02e9}
+if sys.platform == "darwin":
+    RATE["gpu"] = 1.2e9   # Apple GPU (Metal): an M2's whole run measured 1.2e9 (the app learns this Mac's own speed)
 
 
 def learn_rate(kind: str, rate: float) -> None:
