@@ -157,6 +157,7 @@ class MainWindow(QMainWindow):
                                                          ("a_spin", "act:export_cea2034"), ("a_wav", "act:export_wav"),
                                                          ("a_sofa", "act:export_sofa"), ("a_clf", "act:export_clf"),
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
+                                                         ("a_import_mesh", "act:import_mesh"),
                                                          ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"), ("a_tol", "act:tolerance"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
                      if hasattr(self, n)):
@@ -237,6 +238,8 @@ class MainWindow(QMainWindow):
                        tip="5° balloon in 1/3 octaves, CLF2 text")
         self.a_import = A("&Import enclosure (STEP / IGES / STL)…", self.import_cad, "Ctrl+I", "import",
                           tip="Import a STEP, IGES or STL enclosure")
+        self.a_import_mesh = A("Import volume &mesh (gmsh / VTK / NASTRAN / UNV)…", self.import_mesh,
+                               tip="Tetrahedral air mesh from another mesher")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
                               tip="Add a driver")
         self.a_undo = A("&Undo", self.undo, "Ctrl+Z")
@@ -255,7 +258,7 @@ class MainWindow(QMainWindow):
     def _build_menus(self):
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open, self.a_import):
+        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open, self.a_import, self.a_import_mesh):
             m.addAction(a)
         self.m_recent = m.addMenu("Open &recent")
         self._refresh_recent()
@@ -711,6 +714,39 @@ class MainWindow(QMainWindow):
                       reset_camera=True)
         self.set_mode("design")
         self.d_setup.raise_()
+
+    def import_mesh(self):
+        """File ▸ Import volume mesh: a tetrahedral air mesh from another mesher, its groups mapped to roles."""
+        start = self.settings.value("lastDir", str(Path.home()))
+        from speakersim.geometry import mesh_import as mi
+        path, _ = QFileDialog.getOpenFileName(self, "Import volume mesh", start, mi.FILTER)
+        if not path:
+            return
+        from .panels.mesh_import_dialog import MeshImportDialog
+        try:
+            dlg = MeshImportDialog(path, self.inspector._lib, self)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Import volume mesh", str(e))
+            return
+        if not dlg.exec():
+            return
+        roles, driver_of, porous = dlg.mapping()
+        if self.doc is None or self._is_empty():
+            self._set_document(ProjectDocument(Project(name=Path(path).stem,
+                                                       units=self.settings.value("units", "in"))))
+        try:
+            warn = mi.setup_project(self.doc, path, dlg.units.currentText(), roles, driver_of,
+                                    lib=self.inspector._lib, porous_of=porous)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Import volume mesh", str(e))
+            return
+        self.settings.setValue("lastDir", str(Path(path).parent))
+        p = self.doc.project
+        p.sweep.ref = p.sweep.forward = p.sweep.up = None
+        for w in warn:
+            self.log_panel.append("WARN", w)
+        self._changed(f"enclosure: imported mesh {p.enclosure.asset}", reset_camera=True)
+        self.set_mode("design")
 
     def reorient(self):
         enc = self.doc.project.enclosure

@@ -6,7 +6,8 @@ Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at
 (branch loading-devices).
 
 Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13) and Phase 1 (approved 2026-12-13, done
-2026-12-14: C3, D1, D2, D4a, C6, C11, D8, B4; see docs/PLAN.md). Each phase ends at a decision point
+2026-12-14: C3, D1, D2, D4a, C6, C11, D8, B4; see docs/PLAN.md) and Phase 5 (done 2026-12-14: C10, D4b,
+D3, D5; see the DONE notes in section 8 and docs/PLAN.md). Each phase ends at a decision point
 where you approve, reorder or drop the next phase.
 
 
@@ -697,6 +698,28 @@ D7  Scripting API and batch runs                                                
 8. PHASE 5 - PROFESSIONAL DATA EXCHANGE AND DSP  (~5-7 weeks; can run alongside Phase 2 or 4)
 =====================================================================================================
 
+  DONE 2026-12-14 (branch phase5-exchange-dsp):
+  - C10: crossover/dsp.py + Crossover workspace "Add DSP block" / "Export for a DSP". Blocks are exact analog
+    prototypes; export = pre-warped bilinear refined by a weighted minimax fit (stable, minimum phase, a
+    correction biquad where needed). Gate: re-imported biquads within 0.05 dB of the prototype below 0.4 fs at
+    48 and 96 kHz (worst seen 0.036 dB), generic text and miniDSP layouts; saved in the .ssim (channel "dsp").
+  - D4b: post/directivity.py write_sofa (h5netcdf + h5py, BSD-3), FreeFieldDirectivityTF 1.1 / SOFA 2.1; own
+    checker from the convention table; sofar (MIT, dev only) verify passes; numpy round trip exact. File >
+    Export for other tools > SOFA, CLI export --sofa (whole speaker + each driver alone).
+  - D3 / DECISION D8: CLF2 v2 TEXT only, labelled as simulated (binary CF1/CF2 are made only by the CLF
+    group's registered reader, which embeds the measuring author's key). Standard input 2.83 V (the CLF
+    viewer's gain uses 20 log(Vmax / 2.83)), so "sensitivity (1 W / 1 m)" above became 2.83 V / 1 m. Gate:
+    synthetic monopole / dipole round trip through SimCaste's own reader: DI 0.0 / 4.77 dB within 0.1 dB,
+    -6 dB beamwidth 360 / 120 degrees within 2 degrees; field order identical to the CLF group's v2 sample.
+    Not done: opening the file in the trial CLF reader (running the downloaded unsigned CLF.exe was not
+    permitted in the session) and the EASE / ODEON spot check (yours). Max SPL: TOTMAXINPUT from the driver's
+    AES rating for single-driver speakers, otherwise <nodata>.
+  - D5: geometry/mesh_import.py + File > Import volume mesh (mapping dialog). gmsh / VTK / VTU / NASTRAN via
+    meshio, UNV by an own reader. Symmetry planes are mirrored on import (drivers off the plane get a twin).
+    Enclosure kind "mesh" runs All 3D with the exact outside air. Gate: sealed box meshed outside SimCaste
+    (tools/make_mesh_import_sample.py: netgen's own OCC + mesher, own gmsh 2.2 writer) vs the built-in route:
+    fc 107.270 vs 107.269 Hz (+0.001 %); mirrored half +0.04 %.
+
 -----------------------------------------------------------------------------------------------------
 D3  CLF (CF2) balloon export                                                      Effort M
 -----------------------------------------------------------------------------------------------------
@@ -936,7 +959,8 @@ C8  Motor FEM: Bl(x) and Le(x) from the motor geometry                          
       own H-matrix + GPU (more control, more work).
   D7  After Phase 3: approve Phase 4 (optimiser).
   D8  CLF: confirm we may implement the CLF format from its published specification (licence
-      terms of the CLF group).
+      terms of the CLF group). DECIDED 2026-12-14: write the openly published text format only, marked as
+      simulated; no binary CF1 / CF2 (see Phase 5 DONE notes).
   D9  Phase 6 order. Recommended: C2 shell FEM -> B1 leaks -> C9 sectors -> B3 Westervelt ->
       C7 panels -> C8 motor FEM. Move C8 up if Subcaste Sound will design its own drivers.
   D10 Shell FEM gate: a driver whose cone profile, thickness and material we can measure or

@@ -138,3 +138,38 @@ GLOSSARY.update({
     "1/3 octave": ("A frequency band one third of an octave wide (e.g. 800 to 1000 Hz); the usual bands of room "
                    "acoustics.", "act:export_clf"),
 })
+
+# ---------------------------------------------------------------- volume mesh import (D5)
+if "act:import_mesh" not in T:
+    _t("act:import_mesh", "Import volume mesh", "A tetrahedral air mesh made in another mesher (gmsh, VTK, NASTRAN, "
+                                                "UNV), its groups mapped to air, walls, drivers and outside air.", "", "")
+add("act:import_mesh", "Bring a tetrahedral air mesh from another mesher and say what each of its groups is.", """
+## When to use it
+SimCaste meshes its own designs and imported CAD automatically. Use this when you already have a volume mesh from another program (gmsh, Salome, ANSYS, a research code) and want SimCaste to solve exactly that mesh, element for element. Read formats: gmsh .msh, VTK .vtk / .vtu, NASTRAN bulk data (.bdf, .nas) and I-DEAS universal files (.unv).
+
+## What the mesh must hold
+- **Tetrahedra of the air**, inside the cabinet and outside it.
+- **The air outside up to a sphere.** Mark the sphere's surface as the **exterior boundary**: SimCaste turns it into open space with its exact outside-air boundary.
+- **Each driver as a solid plug**, about as thick as a cone, sitting in its hole. Its front face (and back face, for a cone open at the back) is a surface group touching the air. A zero-thickness sheet inside the air cannot be driven.
+- **Groups** (gmsh physical groups, VTK region numbers, NASTRAN property ids, UNV groups): one per role. Triangles of the boundary in no group are taken as rigid walls.
+
+## The roles
+- **Air**, **Porous zone** (pick foam or fibre fill) for volumes.
+- **Wall** (rigid, with boundary-layer losses), **Lined wall** (uses the lining chosen under Damping), **Driver front / back face** (pick the driver and give it a label; faces with the same label are one driver), **Port mouth** (a disc there measures the port's air speed and output), **Exterior boundary**, **Symmetry plane**, or **Ignore**.
+
+## Symmetry
+Give only half of a symmetric speaker and mark the cut as the symmetry plane: SimCaste mirrors the mesh on import, so the run still sees the whole speaker. A driver on the plane is completed; a driver off it gets a mirrored twin.
+
+## Good to know
+The mesh is used as it is: its element size sets the highest frequency it resolves (about 5 quadratic elements per wavelength). Linear tetrahedra are raised to quadratic ones; quadratic tetrahedra keep their curved edges. The run uses the 3D solver over the whole sweep, because the other engines need the cabinet's construction. Checked: a sealed box meshed outside SimCaste gives the same box resonance as SimCaste's own route within 0.01 % (whole) and 0.05 % (mirrored half).
+""")
+related("act:import_mesh", "act:import", "eng:exterior")
+
+GLOSSARY.update({
+    "Tetrahedral mesh": ("The air split into small four-cornered cells (tetrahedra); the 3D solver computes the "
+                         "pressure on them.", "act:import_mesh"),
+    "Symmetry plane": ("A mirror plane through a symmetric speaker: model one half, SimCaste mirrors it to the "
+                       "whole.", "act:import_mesh"),
+    "Physical group": ("A named set of elements in a mesh file (gmsh's term), such as the walls or a driver's "
+                       "face.", "act:import_mesh"),
+})

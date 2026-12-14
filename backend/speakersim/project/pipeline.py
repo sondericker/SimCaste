@@ -99,6 +99,8 @@ def cone_choice(project: Project, drv, pl, device: bool = False):
     """(geometry or None, reason): whether this placed driver is simulated with its real cone shape
     (geometry.cone.ConeGeometry) or as a flat disc (None), and why, in plain words. Cone drivers in the wall only
     (tweeters and compression drivers keep their own models; an STL driver behind a panel keeps the flat disc)."""
+    if getattr(project.enclosure, "kind", "") == "mesh":
+        return None, "imported mesh: the mesh's own driver faces"
     if drv.kind != "woofer":
         return None, "not a cone driver"
     if getattr(pl, "behind", False):
