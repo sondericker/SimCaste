@@ -155,7 +155,9 @@ class MainWindow(QMainWindow):
                      (getattr(self, n), k) for n, k in (("a_example", "act:examples"), ("a_report", "act:report"), ("a_plans", "act:plans"),
                                                          ("a_vcad", "act:export_vituixcad"),
                                                          ("a_spin", "act:export_cea2034"), ("a_wav", "act:export_wav"),
+                                                         ("a_sofa", "act:export_sofa"), ("a_clf", "act:export_clf"),
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
+                                                         ("a_import_mesh", "act:import_mesh"),
                                                          ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"), ("a_tol", "act:tolerance"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
                      if hasattr(self, n)):
@@ -230,8 +232,14 @@ class MainWindow(QMainWindow):
                         tip="Polar FRD + ZMA files per driver")
         self.a_spin = A("CEA-2034 &spinorama (CSV)…", self.export_cea2034, tip="Spinorama curves as CSV")
         self.a_wav = A("Impulse responses (&WAV)…", self.export_wav, tip="Impulse responses as float WAV")
+        self.a_sofa = A("Directivity as &SOFA (AES69)…", lambda: self.export_directivity("sofa"),
+                        tip="Complex directivity for room-acoustics tools")
+        self.a_clf = A("&CLF balloon (text)…", lambda: self.export_directivity("clf"),
+                       tip="5° balloon in 1/3 octaves, CLF2 text")
         self.a_import = A("&Import enclosure (STEP / IGES / STL)…", self.import_cad, "Ctrl+I", "import",
                           tip="Import a STEP, IGES or STL enclosure")
+        self.a_import_mesh = A("Import volume &mesh (gmsh / VTK / NASTRAN / UNV)…", self.import_mesh,
+                               tip="Tetrahedral air mesh from another mesher")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
                               tip="Add a driver")
         self.a_undo = A("&Undo", self.undo, "Ctrl+Z")
@@ -250,7 +258,7 @@ class MainWindow(QMainWindow):
     def _build_menus(self):
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open, self.a_import):
+        for a in (self.a_wizard, self.a_new, self.a_example, self.a_open, self.a_import, self.a_import_mesh):
             m.addAction(a)
         self.m_recent = m.addMenu("Open &recent")
         self._refresh_recent()
@@ -260,7 +268,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_report)
         m.addAction(self.a_plans)
         mx = m.addMenu("Export for other &tools")
-        mx.addActions([self.a_vcad, self.a_spin, self.a_wav])
+        mx.addActions([self.a_vcad, self.a_spin, self.a_wav, self.a_sofa, self.a_clf])
         m.addSeparator()
         m.addAction(self.a_quit)
         m = mb.addMenu("&Edit")
@@ -706,6 +714,39 @@ class MainWindow(QMainWindow):
                       reset_camera=True)
         self.set_mode("design")
         self.d_setup.raise_()
+
+    def import_mesh(self):
+        """File ▸ Import volume mesh: a tetrahedral air mesh from another mesher, its groups mapped to roles."""
+        start = self.settings.value("lastDir", str(Path.home()))
+        from speakersim.geometry import mesh_import as mi
+        path, _ = QFileDialog.getOpenFileName(self, "Import volume mesh", start, mi.FILTER)
+        if not path:
+            return
+        from .panels.mesh_import_dialog import MeshImportDialog
+        try:
+            dlg = MeshImportDialog(path, self.inspector._lib, self)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Import volume mesh", str(e))
+            return
+        if not dlg.exec():
+            return
+        roles, driver_of, porous = dlg.mapping()
+        if self.doc is None or self._is_empty():
+            self._set_document(ProjectDocument(Project(name=Path(path).stem,
+                                                       units=self.settings.value("units", "in"))))
+        try:
+            warn = mi.setup_project(self.doc, path, dlg.units.currentText(), roles, driver_of,
+                                    lib=self.inspector._lib, porous_of=porous)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Import volume mesh", str(e))
+            return
+        self.settings.setValue("lastDir", str(Path(path).parent))
+        p = self.doc.project
+        p.sweep.ref = p.sweep.forward = p.sweep.up = None
+        for w in warn:
+            self.log_panel.append("WARN", w)
+        self._changed(f"enclosure: imported mesh {p.enclosure.asset}", reset_camera=True)
+        self.set_mode("design")
 
     def reorient(self):
         enc = self.doc.project.enclosure
@@ -1515,6 +1556,18 @@ class MainWindow(QMainWindow):
         files = write_wav_impulses(res, out, fs=fs, remove_delay="removed" in pick, angles=(0, 30, -30, 60, -60),
                                    planes=("hor", "ver"))
         self._export_done(f"{len(files) - 1} impulse responses", out)
+
+    def export_directivity(self, kind: str):
+        """SOFA (AES69) or CLF2 text directivity of the shown run, after a check of what the run holds."""
+        got = self._export_run()
+        if not got:
+            return
+        _p, rid = got
+        from .analysis.directivity_export import DirectivityExportDialog
+        dlg = DirectivityExportDialog(self.doc, rid, kind, self.inspector._lib, self,
+                                      start_dir=str(self.settings.value("lastDir", str(Path.home()))))
+        if dlg.exec() and dlg.path:
+            self._export_done("SOFA directivity" if kind == "sofa" else "CLF balloon", dlg.path)
 
     def export_plans(self):
         """Build plans: dimensioned assembled + exploded drawings and one drawing per panel, as a PDF."""

@@ -58,6 +58,14 @@ def _fc(spec):
         return None
 
 
+def _active_edges(ch):
+    """(hp fc, lp fc) of an active channel: its filters, else the filter blocks of its DSP chain."""
+    from ..crossover.dsp import edges
+    hp, lp = _fc(ch.get("hp")), _fc(ch.get("lp"))
+    dhp, dlp = edges(ch.get("dsp"))
+    return hp or dhp, lp or dlp
+
+
 def _passive_edges(ch, xo):
     """(hp fc, lp fc) of a passive channel: its design targets, else the network's shape at the crossover's fc."""
     hp, lp = _fc(ch.get("hp")), _fc(ch.get("lp"))
@@ -87,7 +95,7 @@ def filter_edges(project) -> tuple:
         for ch in xo["channels"]:
             if not ch.get("drivers"):
                 continue
-            pairs.append(_passive_edges(ch, xo) if passive else (_fc(ch.get("hp")), _fc(ch.get("lp"))))
+            pairs.append(_passive_edges(ch, xo) if passive else _active_edges(ch))
     else:
         for i in project.drivers:
             if getattr(i.drive, "enabled", True):
@@ -108,7 +116,7 @@ def driver_highpass(project, inst):
     if xo.get("enabled") and xo.get("channels"):
         for ch in xo["channels"]:
             if inst.id in (ch.get("drivers") or []):
-                hp = _passive_edges(ch, xo)[0] if xo.get("type") == "passive" else _fc(ch.get("hp"))
+                hp = _passive_edges(ch, xo)[0] if xo.get("type") == "passive" else _active_edges(ch)[0]
                 if hp:
                     return hp
     hp = _fc(getattr(inst.drive, "hp", None))

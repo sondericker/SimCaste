@@ -179,6 +179,21 @@ class Inspector(QScrollArea):
                 self._ro(form, "Line length", fmt_len(info["line_length"], u))
                 self._ro(form, "Quarter-wave", f"{info['f_quarter']:.0f} Hz")
             lay.addStretch(1)
+        elif enc.kind == "mesh":
+            lay, form = self._page("Enclosure", "Imported volume mesh")
+            self._ro(form, "File", enc.asset)
+            self._ro(form, "Units", enc.units)
+            prm = enc.params or {}
+            self._ro(form, "Format", str(prm.get("format", "")))
+            roles = prm.get("roles", {})
+            from speakersim.geometry.mesh_import import ROLES
+            for g, r in roles.items():
+                self._ro(form, g, ROLES.get(r, (0, r))[1])
+            note = QLabel("The mesh is solved as it is, in 3D over the whole sweep. To change the mapping, import "
+                          "the file again (File ▸ Import volume mesh).")
+            note.setObjectName("dim"); note.setWordWrap(True)
+            form.addRow(note)
+            lay.addStretch(1)
         elif enc.kind in ("step", "stl"):
             lay, form = self._page("Enclosure", f"Imported {enc.kind.upper()} model")
             self._ro(form, "File", enc.asset)

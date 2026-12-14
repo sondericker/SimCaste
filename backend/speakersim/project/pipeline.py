@@ -54,7 +54,8 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
             from ..geometry import device as devmod
             dev = devmod.from_record(inst.device)
         cov = getattr(inst, "cover", None)
-        placements[-1].cone = real_cone(project, drv, placements[-1], force=dev is not None or bool(cov))
+        placements[-1].cone = (None if project.enclosure.kind == "mesh"      # an imported mesh: its own faces
+                               else real_cone(project, drv, placements[-1], force=dev is not None or bool(cov)))
         placements[-1].device = dev if placements[-1].cone is not None else None
         if dev is not None and placements[-1].cone is None:
             log.warning("%s: the loading device needs a cone driver in the wall; it is left out", inst.label)
@@ -98,6 +99,8 @@ def cone_choice(project: Project, drv, pl, device: bool = False):
     """(geometry or None, reason): whether this placed driver is simulated with its real cone shape
     (geometry.cone.ConeGeometry) or as a flat disc (None), and why, in plain words. Cone drivers in the wall only
     (tweeters and compression drivers keep their own models; an STL driver behind a panel keeps the flat disc)."""
+    if getattr(project.enclosure, "kind", "") == "mesh":
+        return None, "imported mesh: the mesh's own driver faces"
     if drv.kind != "woofer":
         return None, "not a cone driver"
     if getattr(pl, "behind", False):
@@ -159,6 +162,12 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
 
     p = doc.project
     enc = p.enclosure
+    if enc.kind == "mesh":                  # an imported volume mesh: its cabinet surfaces, for the 3D view
+        import trimesh
+
+        from ..geometry import mesh_import
+        v, f = mesh_import.wall_surface(doc)
+        return "stl", trimesh.Trimesh(v, f, process=False)
     if enc.kind == "stl":
         from ..geometry.orient import orient_trimesh
         m = sb.load_stl(str(doc.asset_path(enc.asset)), enc.units)
@@ -210,6 +219,12 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     settings.domain_margin, settings.pml_thickness = margins(exterior(p), settings.h_max)
     if float(getattr(p.sweep, "air_clearance", 0.0) or 0.0) > 0:      # the user's own air-ball size
         settings.domain_margin = float(p.sweep.air_clearance)
+    if enc.kind == "mesh":                  # an imported volume mesh goes straight to the solver
+        from ..geometry import mesh_import
+        progress("mesh", 0.0, f"reading the imported mesh {enc.asset}")
+        mesh = mesh_import.project_mesh(doc, placements)
+        progress("mesh", 1.0, f"mesh: {len(mesh.points)} nodes, {len(mesh.tets)} tets (imported)")
+        return mesh
     progress("geometry", 0.0, f"building {enc.kind} geometry")
     kind, geo = enclosure_geometry(doc, placements)
     if kind == "none":
@@ -610,7 +625,7 @@ def crossover_setup(project: Project, insts):
                                 gain_db=0.0 if passive else float(ch.get("gain_db", 0.0)),
                                 delay_s=float(ch.get("delay_s", 0.0)),
                                 hp=None if passive else ch.get("hp"), lp=None if passive else ch.get("lp"),
-                                enabled=live.drive.enabled))
+                                enabled=live.drive.enabled, dsp=None if passive else (ch.get("dsp") or None)))
     for c, ch in enumerate(xo["channels"]):
         mem = [j for j, inst in enumerate(insts) if member_of.get(inst.id) == c or
                member_of.get((current.get(inst.id) or by_label.get(inst.label) or inst).id) == c]

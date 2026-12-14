@@ -34,9 +34,10 @@
 | Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **six solver configurations** in one drop-down, slowest to fastest (All 3D / Transient / Full detail / Ports & lines / Fast / Instant) on a simple Simulation setup card (Start, 3D limit, Stop, points per octave, 3D mesh, Full range, Suggested); 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); **transient solver** (FDTD, whole cabinet to 18 kHz on 2 mm cubes; GPU or compiled CPU kernels; porous damping; resonance continuation, dispersion warp, smart seam; 3D fields and time movie); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
 | Analysis | 43 graph types (role-filtered; new: acoustic load on the cone) incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
 | Loading devices (milestone in progress) | Phase plugs, horns and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
+| Exchange & DSP (Phase 5, 2026-12-14) | Active DSP blocks per crossover way (EQ, shelves, Linkwitz transform, all-pass, BW / LR / Bessel any order, FIR) with biquad export (generic / miniDSP, 48 / 96 kHz, within 0.05 dB); SOFA (AES69 FreeFieldDirectivityTF) and CLF2 text balloon export; volume mesh import (gmsh, VTK, NASTRAN, UNV) with a group-to-role mapping dialog |
 | Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
 | Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
-| Tests | 345 tests (quick `-m "not slow"`: 324, ~8 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
+| Tests | 421 tests (quick `-m "not slow"`: 397, ~7 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
 
 **Solver accuracy (2026-12-02, against full-3D or exact references)**
 
@@ -824,8 +825,38 @@ cone-plug contact (checked, not simulated).
   exports it only from its Loudspeaker Wizard, QL capped at 20). Automation notes: Hornresp ignores programmatic
   list selection and reports item rectangles unscaled on a high-DPI screen (keyboard selection is used); records
   need CRLF line ends.
+<<<<<<< HEAD
 - 2026-12-14: **D2 answered:** Phase 2 (large signal) approved, to completion; Phase 5 (exchange / DSP) runs in
   parallel on its own branch (`phase5-exchange-dsp`, merged into loading-devices when done).
+=======
+- 2026-12-14: **Phase 5 C10 active DSP** (`crossover/dsp.py`, `app/.../crossover/dsp_ui.py`). Each active way can
+  carry a chain of DSP blocks, evaluated as exact analog transfer functions everywhere the crossover is used
+  (graphs, Analysis, 3D field, `DriveSpec.dsp`). Biquad export: the textbook bilinear transform is 2.8 dB off for a
+  10 kHz 2nd-order high-pass at 48 kHz, so each section is pre-warped at its own frequency and then refined by a
+  weighted minimax fit of its magnitude up to 0.4 fs (zeros / poles reflected inside the unit circle, poles at
+  most 0.9995), with a second correction section where one cannot follow. Gate 0.05 dB (worst 0.036 dB), phase
+  within 6 degrees in the audio band. miniDSP layout negates a1 / a2.
+- 2026-12-14: **Phase 5 D4b SOFA** (`post/directivity.py`). FreeFieldDirectivityTF 1.1 (SOFA 2.1, AES69-2022)
+  written with **h5netcdf 1.9.0 + h5py 3.16.0 (both BSD-3)** rather than netCDF4, whose wheel carries ~60 DLLs
+  (AWS SDK, curl, ICU...). Directions in the speaker frame (x forward, y left, z up; the run's frame already has
+  +X = the listener's right = the speaker's left); complex Pa at 1 m, nothing interpolated; measurement 1 = the
+  whole speaker, then optionally each driver alone. The reference API sofar (MIT) is a dev/test dependency only
+  (its numpy<2.5 pin: install with --no-deps).
+- 2026-12-14: **DECISION D8 (CLF licence) and Phase 5 D3 CLF.** The CLF group publishes the text format openly
+  and other software (CLIO, Monkey Forest, Klippel) writes it; binary CF1 / CF2 files "must be created via
+  CLF.exe or an otherwise validated reader/viewer", the binary spec goes to reader authors on request, each
+  binary embeds the registered author's key, and authorship is for whoever measured the data. So SimCaste writes
+  **CLF2 v2 text only**, marked "Simulated with SimCaste (not measured)", and the help explains viewing it with the
+  free CLF reader. Standard input 2.83 V (the viewer's gain is 20 log(Vmax / 2.83)). Balloon: band power average,
+  complex-averaged phase relative to on axis with the 1 m flight time removed, thin-plate RBF over the run's
+  sphere onto the 5 degree grid (arc 0 = top, 90 = the speaker's left, seen from behind). The export dialog
+  explains missing sphere points (1000+ recommended), the frequency range and room placements.
+- 2026-12-14: **Phase 5 D5 mesh import** (`geometry/mesh_import.py`, `panels/mesh_import_dialog.py`).
+  Enclosure kind "mesh" (asset + role mapping in `enclosure.params`); forced to All 3D (the other engines need
+  the cabinet's construction) and to the exact DtN outside air (no PML shell in a foreign mesh). meshio has no UNV
+  reader, so datasets 2411 / 2412 / 2467 are read by own code. Drivers must be solid plugs (faces on the air's
+  boundary); a symmetry plane is mirrored on import. Gate: 0.001 % (whole) / 0.04 % (half) vs the built-in route.
+>>>>>>> origin/phase5-exchange-dsp
 
 ---
 

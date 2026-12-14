@@ -24,6 +24,7 @@ class Drive:
     lp: tuple | None = None
     enabled: bool = True
     tf: object = None  # optional complex transfer per frequency (a passive crossover network), multiplied in
+    dsp: object = None  # optional active DSP blocks (crossover/dsp.py), evaluated as their analog prototypes
 
     def complex_voltage(self, f):
         v = self.voltage * self.polarity * 10 ** (self.gain_db / 20) * np.exp(-2j * np.pi * f * self.delay_s)
@@ -34,6 +35,9 @@ class Drive:
             v = v * _filter(self.lp, f, high=False)
         if self.tf is not None:
             v = v * np.asarray(self.tf, complex)
+        if self.dsp:
+            from ..crossover.dsp import chain_tf
+            v = v * chain_tf(self.dsp, f)
         return v if self.enabled else 0 * v
 
 

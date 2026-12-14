@@ -21,9 +21,10 @@ def is_passive(xo: dict) -> bool:
 
 
 def filter_tf(ch: dict, f: np.ndarray) -> np.ndarray:
-    """Active channel: the ideal high-pass x low-pass transfer."""
+    """Active channel: the ideal high-pass x low-pass transfer, then the channel's DSP blocks (crossover/dsp.py)."""
     from ..post.response import _filter
-    h = np.ones_like(f, dtype=complex)
+    from .dsp import chain_tf
+    h = chain_tf(ch.get("dsp"), f)
     if ch.get("hp"):
         h = h * _filter(tuple(ch["hp"]), f, high=True)
     if ch.get("lp"):
