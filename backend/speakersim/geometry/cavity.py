@@ -56,50 +56,90 @@ def point_at(path, s: float) -> np.ndarray:
     return np.array([np.interp(s, acc, path[:, k]) for k in range(3)])
 
 
-def end_correction(a: float, neck_length: float, wall: float) -> float:
+def _ingard(a: float, R: float | None) -> float:
+    """Ingard (1953): a flanged orifice of radius a facing a tube (or chamber face) of equivalent radius R has its
+    end correction cut to 1 - 1.25 a / R of the free value (a / R up to ~0.4)."""
+    return 1.0 if not R else max(0.5, 1.0 - 1.25 * a / R)
+
+
+def pod_radius(volume: float, depth: float = DEPTH) -> float:
+    """Equivalent radius of the pod's square face (side sqrt(V / depth)) that the neck opens into."""
+    return float(np.sqrt(volume / depth / np.pi))
+
+
+def line_radius(p: dict) -> float | None:
+    """Equivalent radius of the line's channel cross-section (inner width x channel height) at the neck."""
+    from . import wizard
+    try:
+        ch = wizard.describe({**p, "cavities": []}).get("channel_height")     # describe() lays the cavities out
+    except Exception:  # noqa: BLE001 - no channel figure: the free-field correction
+        ch = None
+    return float(np.sqrt(p["inner"][0] * ch / np.pi)) if ch else None
+
+
+def end_correction(a: float, neck_length: float, wall: float, r_line: float | None = None,
+                   r_pod: float | None = None) -> float:
     """Both end corrections of the neck: flanged at the line (0.85 a); in the pod 0.61 a for a tube standing in,
-    0.85 a when the neck is just the hole through the wall."""
-    inner = 0.61 if neck_length > wall + 0.002 else 0.85
-    return (0.85 + inner) * a
+    0.85 a when the neck is just the hole through the wall. A flanged end facing a channel or pod not much larger
+    than the neck gets Ingard's reduction (_ingard): a 2 L pod on tl_10 (neck 20 mm radius through the wall)
+    notched at 199 Hz in the 3D model; 187 Hz predicted with the free values, 201.6 Hz with the reduced ones."""
+    if neck_length > wall + 0.002:
+        inner = 0.61
+    else:
+        inner = 0.85 * _ingard(a, r_pod)
+    return (0.85 * _ingard(a, r_line) + inner) * a
 
 
-def frequency(volume: float, neck_radius: float, neck_length: float, wall: float = 0.019) -> float:
-    """Lumped Helmholtz resonance (Hz)."""
+def frequency(volume: float, neck_radius: float, neck_length: float, wall: float = 0.019,
+              r_line: float | None = None, r_pod: float | None = None) -> float:
+    """Lumped Helmholtz resonance (Hz). r_pod defaults to the pod of this volume (pod_radius)."""
     A = np.pi * neck_radius ** 2
-    Le = neck_length + end_correction(neck_radius, neck_length, wall)
+    rp = r_pod if r_pod is not None else pod_radius(volume)
+    Le = neck_length + end_correction(neck_radius, neck_length, wall, r_line, rp)
     return float(C0 / (2 * np.pi) * np.sqrt(A / (volume * Le)))
 
 
-def neck_for(f: float, volume: float, neck_radius: float, wall: float = 0.019) -> float:
+def neck_for(f: float, volume: float, neck_radius: float, wall: float = 0.019, r_line: float | None = None) -> float:
     """Neck length that tunes the given volume and neck radius to f (at least the wall thickness)."""
     A = np.pi * neck_radius ** 2
     Le = A * C0 ** 2 / ((2 * np.pi * f) ** 2 * volume)
-    L = Le - (0.85 + 0.61) * neck_radius
+    L = Le - end_correction(neck_radius, 1.0, 0.0, r_line)
     if L <= wall + 0.002:
-        L = Le - 1.7 * neck_radius
+        L = Le - end_correction(neck_radius, wall, wall, r_line, pod_radius(volume))
     return float(max(L, wall))
 
 
-def tune(f: float, neck_radius: float, volume: float | None = None, wall: float = 0.019) -> dict:
+def tune(f: float, neck_radius: float, volume: float | None = None, wall: float = 0.019,
+         r_line: float | None = None) -> dict:
     """A cavity tuned to f: the neck length for the given volume, or (no volume, or a neck that would be shorter
     than the wall) the volume for a neck that is just the hole through the wall. {volume, neck_radius,
     neck_length, f}."""
     if volume:
         A = np.pi * neck_radius ** 2
         Le = A * C0 ** 2 / ((2 * np.pi * f) ** 2 * volume)
-        L = Le - (0.85 + 0.61) * neck_radius
+        L = Le - end_correction(neck_radius, 1.0, 0.0, r_line)
         if L > wall + 0.002:
             return {"volume": float(volume), "neck_radius": neck_radius, "neck_length": float(L),
-                    "f": frequency(volume, neck_radius, L, wall)}
-    V = volume_for(f, neck_radius, wall, wall)
-    return {"volume": V, "neck_radius": neck_radius, "neck_length": float(wall), "f": frequency(V, neck_radius, wall,
-                                                                                              wall)}
+                    "f": frequency(volume, neck_radius, L, wall, r_line)}
+    V = volume_for(f, neck_radius, wall, wall, r_line)
+    return {"volume": V, "neck_radius": neck_radius, "neck_length": float(wall),
+            "f": frequency(V, neck_radius, wall, wall, r_line)}
 
 
-def volume_for(f: float, neck_radius: float, neck_length: float, wall: float = 0.019) -> float:
+def volume_for(f: float, neck_radius: float, neck_length: float, wall: float = 0.019,
+               r_line: float | None = None) -> float:
+    """Volume that tunes the neck to f (the pod's own end correction depends on its size: a few fixed-point
+    steps)."""
     A = np.pi * neck_radius ** 2
-    Le = neck_length + end_correction(neck_radius, neck_length, wall)
-    return float(A * C0 ** 2 / ((2 * np.pi * f) ** 2 * Le))
+    V = None
+    for _ in range(30):
+        rp = None if V is None else pod_radius(V)
+        Le = neck_length + end_correction(neck_radius, neck_length, wall, r_line, rp)
+        Vn = float(A * C0 ** 2 / ((2 * np.pi * f) ** 2 * Le))
+        if V is not None and abs(Vn - V) < 1e-9 * V:
+            return Vn
+        V = Vn
+    return V
 
 
 def suggest(p: dict, harmonic: int = 3, line: str | None = None) -> dict:
@@ -139,7 +179,7 @@ def auto(p: dict, harmonics, neck_radius: float | None = None) -> list:
             info = wizard.describe(p)
             ch = info.get("channel_height") or 0.08
             r = float(np.clip(0.25 * ch, 0.012, 0.035))
-        tu = tune(sg["f"], r, None, t)
+        tu = tune(sg["f"], r, None, t, line_radius(p))
         out.append({"line": sg["line"], "s": sg["s"], "volume": tu["volume"], "neck_radius": r,
                     "neck_length": tu["neck_length"], "side": "left" if k % 2 == 0 else "right",
                     "label": f"Cavity ({m}rd harmonic)" if m == 3 else f"Cavity ({m}th harmonic)", "harmonic": int(m)})
@@ -203,7 +243,7 @@ def layout(p: dict, cav: dict) -> dict:
                                                                    cz + fz / 2 + t))
     return {"line": name, "point": P, "neck": neck, "axis": axis, "radius": r, "neck_length": Ln, "volume": V,
             "inner": inner, "outer": outer, "size": (depth, fy, fz), "side": side,
-            "f": frequency(V, r, Ln, t), "label": cav.get("label") or f"Cavity {cav.get('index', '')}".strip()}
+            "f": frequency(V, r, Ln, t, line_radius(p), fy / np.sqrt(np.pi)), "label": cav.get("label") or f"Cavity {cav.get('index', '')}".strip()}
 
 
 def check(p: dict) -> list:
@@ -255,5 +295,6 @@ def network_branches(p: dict) -> list:
     for i, c in enumerate(p.get("cavities") or []):
         L = layout(p, {**c, "index": i + 1})
         out.append({"point": L["point"], "radius": L["radius"], "volume": L["volume"], "label": L["label"],
-                    "length": L["neck_length"] + end_correction(L["radius"], L["neck_length"], t)})
+                    "length": L["neck_length"] + end_correction(L["radius"], L["neck_length"], t, line_radius(p),
+                                                                 L["size"][1] / np.sqrt(np.pi))})
     return out

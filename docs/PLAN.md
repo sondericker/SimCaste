@@ -35,9 +35,10 @@
 | Analysis | 43 graph types (role-filtered; new: acoustic load on the cone) incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
 | Loading devices (milestone in progress) | Phase plugs, horns and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
 | Exchange & DSP (Phase 5, 2026-12-14) | Active DSP blocks per crossover way (EQ, shelves, Linkwitz transform, all-pass, BW / LR / Bessel any order, FIR) with biquad export (generic / miniDSP, 48 / 96 kHz, within 0.05 dB); SOFA (AES69 FreeFieldDirectivityTF) and CLF2 text balloon export; volume mesh import (gmsh, VTK, NASTRAN, UNV) with a group-to-role mapping dialog |
+| Large signal (Phase 2, 2026-12-14) | Analysis ▸ Large-signal behaviour: stepped sine (THD, H2-H5, DC offset, peak excursion), compression vs level, max SPL at a THD limit, two-tone IMD, multitone, pink-noise heating, WAV auralisation, all from a stored run (no new solve); Bl(x), Kms(x), Le(x) and heating per driver (import CSV / polynomials, or ESTIMATED shapes); port compression (port K presets); band-stop cavities on TL / para-flex lines (wizard, 3D, 1D, build plans); CLI `largesignal` |
 | Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
 | Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
-| Tests | 421 tests (quick `-m "not slow"`: 397, ~7 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
+| Tests | 448 tests (quick `-m "not slow"`: 423, ~10 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
 
 **Solver accuracy (2026-12-02, against full-3D or exact references)**
 
@@ -88,10 +89,11 @@ decisions D3 / D10: published data and physics gates only).
   8.1 s, CD 2D 3.4 s; peak memory 0.1-5.2 GB.
 - [x] Improvement plan Phase 1 (2026-12-13/14): passive radiators, VituixCAD / CEA-2034 / WAV export, R-OSSE,
   tolerance study, IGES import, Hornresp cross-check.
-- [ ] Improvement plan Phase 2 (approved 2026-12-14, D2): large-signal driver model (C1-a load fit, C1-b nonlinear
-  driver + thermal), port compression (B2), band-stop cavities (C4), large-signal import (D6a).
-- [ ] Improvement plan Phase 5 (approved 2026-12-14, run in parallel on branch `phase5-exchange-dsp`): CLF, SOFA,
-  mesh import, active DSP.
+- [x] Improvement plan Phase 2 (approved 2026-12-14, D2, done 2026-12-14): large-signal driver model (C1-a load
+  fit, C1-b nonlinear driver + thermal), port compression (B2), band-stop cavities (C4), large-signal import (D6a).
+  Next: DECISION D5 (approve Phase 3, speed).
+- [x] Improvement plan Phase 5 (approved 2026-12-14, done 2026-12-14 on branch `phase5-exchange-dsp`, merged):
+  CLF, SOFA, mesh import, active DSP.
 
 **Ideas for later** (none requested)
 - Real driver datasheets in the built-in library (only a few verified entries today).
@@ -854,6 +856,53 @@ cone-plug contact (checked, not simulated).
   the cabinet's construction) and to the exact DtN outside air (no PML shell in a foreign mesh). meshio has no UNV
   reader, so datasets 2411 / 2412 / 2467 are read by own code. Drivers must be solid plugs (faces on the air's
   boundary); a symmetry plane is mirrored on import. Gate: 0.001 % (whole) / 0.04 % (half) vs the built-in route.
+
+- 2026-12-14: **Phase 2 C1** (commit 1ed403e): the run's cone load is fitted as a passive pole-residue model
+  (`lumped/loadfit.py`) and stepped in time with the nonlinear drivers (`post/ls_kernel.py`, numba). Gates in
+  `test_large_signal.py` (fit < 0.05 dB, Duffing H3 < 0.5 dB, odd-only harmonics, DC offset 10 %, thermal 2 %,
+  energy 1 %).
+- 2026-12-14: **Phase 2 B2 port compression** (`post/ls_ports.py`). A massless "port plug" across each wizard port
+  is added to the run's load without a new solve: blocked matrix [[Za + G'ZppG, -G'Zpp], [-ZppG, Zpp]] with G the
+  run's port speed per cone speed, so the linear response is unchanged (3.6e-14 dB). Zpp (the port's own load) comes
+  from the 1D duct network, but scaled by a complex constant so its zero falls exactly on the FEM's port resonance
+  (a mismatched 1D zero made the augmented matrix non-passive: 7000 % fit error); above 3x the port peak it blends
+  into the 1D value. **The time model takes it in hybrid form** (`ls_ports.hybrid_fit`): inputs the cone speeds and
+  the force on the plug, outputs the cone forces and the plug's speed, H = [[Za, -G'], [G, 1/Zpp]]. Fitting the
+  impedance form failed: its cone entry Za + G'ZppG is a small difference of large box stiffnesses (below fb) or
+  port masses (above), so relative fit errors gave 4.3 dB (a constant port-relative coordinate change only moved
+  the error from 17 Hz to 250 Hz). In hybrid form the pieces are fitted apart (Za passive as without plugs, Yp
+  passive without asymptote points since the plug row has no mass term, G free) and summed. Fit 38 s instead of
+  319 s. Small signal (1 mV) vs evaluate(): ported_12 within 0.021 dB (16-240 Hz), bandpass_12 within 0.08 dB at
+  the run's samples (between two samples of its sharp chamber resonance the fitted model and the interpolated
+  reference differ by up to 5 dB: the run's sampling, not the fit).
+  Kernel: the plug row's equation is f + Kq|v|v = 0. Found on the way (pre-existing, C1): a corrected free fit is
+  passive only as a sum, and switching its fast poles to backward Euler broke that (bandpass_12 diverged at 1 mV);
+  backward Euler is now used only for passive-terms models.
+  Jet loss F = K rho A |v| v / 2 at the plug, K presets 1.5 sharp / 0.8 small flare / 0.3 full flare. Gate: describing
+  function vs the quasi-steady analytic result within 0.5 dB (K 0.8 and 1.5); compression grows with level.
+  Wizard ported / bandpass designs only; imported models keep the linear port (warning shown).
+- 2026-12-14: **Phase 2 C4 band-stop cavities** (`geometry/cavity.py`). A pod on the outside of a side wall with a
+  neck through the wall at the mode's pressure maximum s = 2L/m; tuned with end corrections 0.85a + 0.61a (tube) or
+  1.7a (plain hole), each flanged end reduced by Ingard's 1 - 1.25 a/R for the channel or pod it faces (with the
+  free values the 3D notch was 7.5 % above the prediction); when the neck would be shorter than the wall the volume
+  is solved instead. Wizard choice None / 3rd / 5th / 3rd + 5th, OCC solid, 1D side branch, cut list (five pod
+  boards + neck tube), build plans. Gates: 1D notch within 2 % of the lumped resonance (0.8 % / 1.3 % for the 3rd /
+  5th), depth < -15 dB (-33 / -28 dB); 3D FEM vs 1D on tl_10 with a 2 L pod (both All 3D, 165-215 Hz): notch 199
+  vs 199.9 Hz (0.5 %, gate 3 %). **Depth gate not met:** 1D -36 dB vs 3D -18 dB (the 1D side branch has no neck
+  losses), so the 1D model overstates the notch depth; the slow test checks only that the 3D notch is > 10 dB.
+- 2026-12-14: **Phase 2 exit report (for DECISION D5)**: shipped subwoofer examples, drivers with ESTIMATED curves,
+  max SPL at 10 % THD (5 harmonics, amplifier cap 100 V) vs the linear first-limit max SPL, dB at 20 / 31.5 / 50 / 80 Hz:
+  sealed_10 74.6 / 83.4 / 93.6 / 104.8 vs 80.8 / 88.7 / 96.8 / 105.1 (excursion); ported_12 68.2 / 99.0 / 108.1 / 114.1
+  vs 77.8 / 95.8 / 108.0 / 112.7; slot_15 70.7 / 102.7 / 116.4 / 121.4 vs 81.8 / 98.9 / 111.4 / 120.4; bandpass_12
+  76.2 / 91.3 / 102.8 / 106.8 vs 87.6 / 94.5 / 98.6 / 103.0. Below tuning the cone's distortion limits 5-11 dB under
+  the Xmax line (Xmax is not a 10 % THD point); above tuning 10 % THD allows more than the 17 m/s port-speed line
+  (that line is a noise guide, not a distortion limit). Port compression at 20 V, 40 Hz: ported_12 3.1 dB (10.7 m/s),
+  bandpass_12 4.5 dB (14.6 m/s). tl_10: below the line's tuning the fundamental cancels at the mouth, so THD in
+  pressure is huge (25 Hz, 20 V: 1500 %) while the cone is far past its data. paraflex_sub: no large-signal result
+  (its thesis driver has no Xmax to estimate from; imported CAD has no port plugs). Fits 1-57 s per example.
+- 2026-12-14: **Phase 2 UI**: Analysis ▸ Large-signal behaviour (dialog, worker thread, stored results per run),
+  driver library "Large-signal data…" (curves, polynomials, ESTIMATE, thermal), wizard "Band-stop cavity", inspector
+  rows, help pages act:large_signal, ls:data, ls:port, ls:distortion, wiz:cavity; CLI `largesignal`.
 
 ---
 

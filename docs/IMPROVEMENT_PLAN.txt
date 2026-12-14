@@ -6,7 +6,8 @@ Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at
 (branch loading-devices).
 
 Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13) and Phase 1 (approved 2026-12-13, done
-2026-12-14: C3, D1, D2, D4a, C6, C11, D8, B4; see docs/PLAN.md) and Phase 5 (done 2026-12-14: C10, D4b,
+2026-12-14: C3, D1, D2, D4a, C6, C11, D8, B4; see docs/PLAN.md), Phase 2 (done 2026-12-14: C1, B2, C4,
+D6a; DONE notes in section 5) and Phase 5 (done 2026-12-14: C10, D4b,
 D3, D5; see the DONE notes in section 8 and docs/PLAN.md). Each phase ends at a decision point
 where you approve, reorder or drop the next phase.
 
@@ -316,6 +317,22 @@ Phase 1 exit / DECISION D2
 =====================================================================================================
 5. PHASE 2 - SUBWOOFER REALISM: LARGE-SIGNAL BEHAVIOUR  (~8-10 weeks)
 =====================================================================================================
+
+  DONE 2026-12-14 (branch loading-devices):
+  - C1: lumped/loadfit.py (passive pole-residue fit of the run's load), post/ls_kernel.py (numba time stepping),
+    post/large_signal.py (sine, levels, max SPL at THD, two-tone, multitone, pink-noise heating, WAV). All gates
+    above met in test_large_signal.py. The published-case gate (DECISION D3) is still open: no LSI sample files.
+  - B2: post/ls_ports.py, port plugs on wizard ports (route 2 machinery, Zpp from the 1D network matched to the
+    run's port resonance; the time model uses the hybrid form, see docs/PLAN.md). Linear limit unchanged
+    (3.6e-14 dB); quasi-steady gate within 0.5 dB. Small signal (1 mV) vs evaluate(): ported_12 within 0.021 dB
+    (16-240 Hz), bandpass_12 within 0.08 dB at the run's samples. Harman-trend comparison: qualitative only
+    (compression grows with air speed, 3-5 dB at 10-15 m/s on the shipped examples).
+  - C4: geometry/cavity.py, wizard / 3D / 1D / cut list / plans; end corrections with Ingard's reduction. 1D notch
+    within 0.8 % / 1.3 % of the lumped resonance (3rd / 5th). 3D FEM vs 1D on tl_10 with a 2 L pod: notch 199 vs
+    199.9 Hz (0.5 %, gate 3 % met). Depth gate (1 dB) NOT met: 1D -36 dB vs 3D -18 dB (the 1D side branch has no
+    neck losses), so the 1D model overstates the notch depth.
+  - D6a: drivers/large_signal.py, CSV + polynomial import (labelled measured / datasheet, file in the source),
+    ESTIMATED shapes; Klippel LSI text import waits for sample files (DECISION D3).
 
 Why
   The largest gap for the main use case (subwoofers, QW/TL lines, para-flex at high level). Today
