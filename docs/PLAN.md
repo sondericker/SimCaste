@@ -86,7 +86,11 @@ decisions D3 / D10: published data and physics gates only).
   ported 82.8 s, para-flex 25.5 s, 2-way BEM 252 s, 2-way transient 411 s (FDTD 170 s of it, 11 M cells), horn 2D
   8.1 s, CD 2D 3.4 s; peak memory 0.1-5.2 GB.
 - [x] Improvement plan Phase 1 (2026-12-13/14): passive radiators, VituixCAD / CEA-2034 / WAV export, R-OSSE,
-  tolerance study, IGES import, Hornresp cross-check. Next: decision D2 (approve Phase 2, large signal).
+  tolerance study, IGES import, Hornresp cross-check.
+- [ ] Improvement plan Phase 2 (approved 2026-12-14, D2): large-signal driver model (C1-a load fit, C1-b nonlinear
+  driver + thermal), port compression (B2), band-stop cavities (C4), large-signal import (D6a).
+- [ ] Improvement plan Phase 5 (approved 2026-12-14, run in parallel on branch `phase5-exchange-dsp`): CLF, SOFA,
+  mesh import, active DSP.
 
 **Ideas for later** (none requested)
 - Real driver datasheets in the built-in library (only a few verified entries today).
@@ -820,6 +824,8 @@ cone-plug contact (checked, not simulated).
   exports it only from its Loudspeaker Wizard, QL capped at 20). Automation notes: Hornresp ignores programmatic
   list selection and reports item rectangles unscaled on a high-DPI screen (keyboard selection is used); records
   need CRLF line ends.
+- 2026-12-14: **D2 answered:** Phase 2 (large signal) approved, to completion; Phase 5 (exchange / DSP) runs in
+  parallel on its own branch (`phase5-exchange-dsp`, merged into loading-devices when done).
 
 ---
 

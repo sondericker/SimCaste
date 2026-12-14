@@ -79,6 +79,9 @@ class Driver:
     # --- Cone shape (optional): JSON record of geometry.cone.ConeShape in mm, with its own "source"
     # (measured / datasheet / estimated). Used by the real-cone geometry (MeshSettings.cone_model).
     cone: Optional[dict] = None
+    # --- Large signal (optional): Bl(x), Kms(x), Le(x), L2(x), R2(x) curves and thermal constants, each labelled
+    # measured / datasheet / estimated with its source (drivers/large_signal.py)
+    large_signal: Optional[dict] = None
     # --- Provenance ---
     source: str = ""
     verified: bool = False
