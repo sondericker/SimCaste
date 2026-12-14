@@ -155,6 +155,7 @@ class MainWindow(QMainWindow):
                      (getattr(self, n), k) for n, k in (("a_example", "act:examples"), ("a_report", "act:report"), ("a_plans", "act:plans"),
                                                          ("a_vcad", "act:export_vituixcad"),
                                                          ("a_spin", "act:export_cea2034"), ("a_wav", "act:export_wav"),
+                                                         ("a_sofa", "act:export_sofa"), ("a_clf", "act:export_clf"),
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
                                                          ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"), ("a_tol", "act:tolerance"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
@@ -230,6 +231,10 @@ class MainWindow(QMainWindow):
                         tip="Polar FRD + ZMA files per driver")
         self.a_spin = A("CEA-2034 &spinorama (CSV)…", self.export_cea2034, tip="Spinorama curves as CSV")
         self.a_wav = A("Impulse responses (&WAV)…", self.export_wav, tip="Impulse responses as float WAV")
+        self.a_sofa = A("Directivity as &SOFA (AES69)…", lambda: self.export_directivity("sofa"),
+                        tip="Complex directivity for room-acoustics tools")
+        self.a_clf = A("&CLF balloon (text)…", lambda: self.export_directivity("clf"),
+                       tip="5° balloon in 1/3 octaves, CLF2 text")
         self.a_import = A("&Import enclosure (STEP / IGES / STL)…", self.import_cad, "Ctrl+I", "import",
                           tip="Import a STEP, IGES or STL enclosure")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
@@ -260,7 +265,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_report)
         m.addAction(self.a_plans)
         mx = m.addMenu("Export for other &tools")
-        mx.addActions([self.a_vcad, self.a_spin, self.a_wav])
+        mx.addActions([self.a_vcad, self.a_spin, self.a_wav, self.a_sofa, self.a_clf])
         m.addSeparator()
         m.addAction(self.a_quit)
         m = mb.addMenu("&Edit")
@@ -1515,6 +1520,18 @@ class MainWindow(QMainWindow):
         files = write_wav_impulses(res, out, fs=fs, remove_delay="removed" in pick, angles=(0, 30, -30, 60, -60),
                                    planes=("hor", "ver"))
         self._export_done(f"{len(files) - 1} impulse responses", out)
+
+    def export_directivity(self, kind: str):
+        """SOFA (AES69) or CLF2 text directivity of the shown run, after a check of what the run holds."""
+        got = self._export_run()
+        if not got:
+            return
+        _p, rid = got
+        from .analysis.directivity_export import DirectivityExportDialog
+        dlg = DirectivityExportDialog(self.doc, rid, kind, self.inspector._lib, self,
+                                      start_dir=str(self.settings.value("lastDir", str(Path.home()))))
+        if dlg.exec() and dlg.path:
+            self._export_done("SOFA directivity" if kind == "sofa" else "CLF balloon", dlg.path)
 
     def export_plans(self):
         """Build plans: dimensioned assembled + exploded drawings and one drawing per panel, as a PDF."""

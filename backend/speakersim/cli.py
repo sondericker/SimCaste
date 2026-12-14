@@ -88,6 +88,19 @@ def _cmd_export(a):
             print("CEA-2034:", why)
         else:
             exchange.write_cea2034_csv(res, out / "CEA-2034.csv")
+    if a.sofa or a.clf:
+        from .post import directivity
+        if a.sofa:
+            directivity.write_sofa_run(doc, run.id, out / f"{exchange._safe(doc.project.name)}.sofa",
+                                       per_driver=True)
+        if a.clf:
+            why = [m for m in directivity.clf_check(res) if "full-sphere" in m or "room" in m]
+            if why:
+                print("CLF:", " ".join(why))
+            else:
+                r = directivity.write_clf_run(doc, run.id, out / f"{exchange._safe(doc.project.name)} CLF2.txt")
+                for m in r["notes"]:
+                    print("CLF note:", m)
     if a.wav:
         exchange.write_wav_impulses(res, out / "impulses", fs=int(a.wav), angles=(0, 30, -30, 60, -60),
                                     planes=("hor", "ver"))
@@ -156,6 +169,8 @@ def main(argv=None):
     s.add_argument("--step", default="10", help="VituixCAD angle step in degrees (5 or 10)")
     s.add_argument("--cea2034", action="store_true", help="CEA-2034 spinorama curves as CSV")
     s.add_argument("--wav", metavar="RATE", nargs="?", const="48000", help="impulse responses as WAV (48000 or 96000)")
+    s.add_argument("--sofa", action="store_true", help="directivity as AES69 SOFA (FreeFieldDirectivityTF)")
+    s.add_argument("--clf", action="store_true", help="CLF2 v2 text balloon (needs full-sphere points)")
     s.set_defaults(fn=_cmd_export)
     s = sub.add_parser("report"); s.add_argument("project"); s.add_argument("out"); s.set_defaults(fn=_cmd_report)
     s = sub.add_parser("plans", help="build plans PDF: dimensioned drawings and a cut list (wizard designs) + horn templates")

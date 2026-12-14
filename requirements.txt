@@ -18,6 +18,8 @@ fast_simplification==0.2.0
 fastapi==0.165.0
 fonttools==4.69.1
 h11==0.16.0
+h5netcdf==1.9.0
+h5py==3.16.0
 httptools==0.9.0
 idna==3.20
 ImageIO==2.38.2

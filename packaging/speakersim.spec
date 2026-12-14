@@ -25,7 +25,8 @@ else:  # macOS / Linux: netgen-occt ships libTK* shared libraries
         binaries += [(f, ".") for f in glob.glob(os.path.join(sys.prefix, pat))]
 
 hidden = []
-for pkg in ("speakersim", "speakersim_app", "skfem", "netgen", "pyvistaqt", "vtkmodules", "fast_simplification"):
+for pkg in ("speakersim", "speakersim_app", "skfem", "netgen", "pyvistaqt", "vtkmodules", "fast_simplification",
+            "h5netcdf"):     # h5netcdf + h5py (hook in pyinstaller-hooks-contrib): SOFA export
     hidden += collect_submodules(pkg)
 hidden += ["scipy.sparse.linalg", "scipy.spatial", "scipy.signal", "PySide6.QtSvg", "_cffi_backend"]
 # standard-library modules CuPy (in the optional GPU component, not analysed here) needs at run time

@@ -80,3 +80,61 @@ GLOSSARY.update({
     "Sample rate": ("How many times per second a digital system measures the signal, e.g. 48 kHz. It can only "
                     "handle frequencies below half of it.", "xo:dsp_export"),
 })
+
+# ---------------------------------------------------------------- directivity exports (D4b SOFA, D3 CLF)
+for key, title, plain in (
+    ("act:export_sofa", "Export SOFA directivity", "The run's complex directivity at 1 m as an AES69 SOFA file "
+                                                   "(FreeFieldDirectivityTF) for room-acoustics and research tools."),
+    ("act:export_clf", "Export CLF balloon", "A 5-degree balloon in 1/3-octave bands with sensitivity and impedance, "
+                                             "as a CLF2 text file for room-acoustics programs."),
+):
+    if key not in T:
+        _t(key, title, plain, "", "")
+
+add("act:export_sofa", "The run's directivity as an AES69 SOFA file: complex pressure at 1 m, every direction and "
+                       "frequency.", """
+## What it writes
+One **.sofa** file in the AES69 standard's FreeFieldDirectivityTF convention (SOFA 2.1, convention version 1.1), the format room-acoustics programs and research tools use for loudspeaker directivity. It holds the complex sound pressure (level and phase, in pascals at 1 m) in every direction the run computed: on axis, the horizontal and vertical orbits and the full sphere of directions, at every simulated frequency. Nothing is interpolated or smoothed.
+
+## Options
+- **Also each driver alone**: adds one measurement per driver, played at 2.83 V with no filters (the others silent but present), after the whole speaker with its current drive and crossover. A tool that applies its own crossover needs these.
+
+## Directions and phase
+The directions are in the speaker's own frame, the one SOFA and CLF share: x straight ahead (on axis), y to the speaker's left, z up. Azimuth counts counter-clockwise from the front towards the left, elevation upwards. Every direction's phase is measured from the same point (the run's acoustic reference), so files of several drivers line up in time.
+
+## How it was checked
+A checker written from the convention's table confirms every required attribute and variable, with the right dimensions and fixed values. The reference Python SOFA library (sofar) reads and verifies the file, and reading it back gives the simulated numbers exactly.
+""")
+add("act:export_clf", "A CLF2 v2 text balloon: 5 degrees, 1/3 octaves, sensitivity, impedance and phase, marked "
+                      "as simulated.", """
+## What it writes
+A **CLF2 version 2 text file** (Common Loudspeaker Format): the directivity balloon on a 5-degree grid (72 arcs of 37 points) in 1/3-octave bands from 50 Hz up to the run's top band, relative to on axis, with phase balloons if you keep them. Also the on-axis sensitivity for 2.83 V at 1 m, its phase, the impedance in each band and the on-axis spectrum from 25 Hz to 20 kHz. Room-acoustics and sound-system programs import CLF.
+
+## What the run needs
+- **The full sphere.** The balloon covers every direction, so the run needs full-sphere points (Simulation page ▸ More options ▸ Full-sphere points). 1000 or more gives about 6 degrees between points; with the default 256 (about 13 degrees) the balloon is smoothed. The export dialog says what your run holds.
+- **The frequency range.** CLF bands start at 50 Hz. Bands the run does not cover are left out, so run up to 20 kHz for a complete file.
+- **Free space.** A run with a floor or walls is not a speaker's own directivity.
+
+## How the numbers are made
+Each band's level is the power average over the band; the phase is the complex average of the response relative to on axis (the 1 m travel time removed). The values between the run's directions come from a smooth interpolation over the sphere. Sensitivity is scaled to 2.83 V. With a passive crossover the impedance is what the amplifier sees; with an active one it is the first way's.
+
+## Why text and not a CF2 binary
+The CLF text format is published openly and any program may write it. The binary CF1 / CF2 files are made only by the CLF group's registered reader, which stamps the measuring author's licence key into them: they are meant for measured data. So SimCaste writes the text file and labels it as simulated. To look at it, open it in the free CLF reader/viewer (File ▸ Open Text Format): it shows the balloon, polars, beamwidth and DI.
+
+## How it was checked
+An ideal monopole and dipole written and read back give the textbook DI (0 and 4.77 dB) and beamwidths (all round, and 120 degrees) within 0.1 dB and 2 degrees. The file has the field order of the CLF group's own version-2 samples.
+""")
+related("act:export_sofa", "act:export_clf", "graph:balloon", "graph:di")
+related("act:export_clf", "act:export_sofa", "graph:balloon", "graph:beam")
+
+GLOSSARY.update({
+    "SOFA": ("Spatially Oriented Format for Acoustics: the AES69 standard file for directional acoustic data, here a "
+             "speaker's directivity at 1 m.", "act:export_sofa"),
+    "AES69": ("The Audio Engineering Society standard that defines SOFA files.", "act:export_sofa"),
+    "CLF": ("Common Loudspeaker Format: a speaker's directivity balloon, sensitivity and impedance for room-acoustics "
+            "programs. SimCaste writes its text version.", "act:export_clf"),
+    "Directivity balloon": ("A speaker's level in every direction at one frequency, drawn as a 3D shape.",
+                            "act:export_clf"),
+    "1/3 octave": ("A frequency band one third of an octave wide (e.g. 800 to 1000 Hz); the usual bands of room "
+                   "acoustics.", "act:export_clf"),
+})
