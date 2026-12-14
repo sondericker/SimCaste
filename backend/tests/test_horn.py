@@ -13,7 +13,7 @@ from speakersim.geometry import horn as hm
 def test_profiles_record_and_shape():
     h = hm.Horn(profile="os", throat_radius=0.0127, mouth_radius=0.08, length=0.06, rim=0.01, roundover=0.005)
     assert hm.Horn.from_record(h.to_record()) == h
-    for prof in hm.PROFILES:
+    for prof in ("os", "exponential", "tractrix", "conical"):    # closed-form r(z); R-OSSE / free-form: test_horn_profiles
         g = replace(h, profile=prof)
         z = np.linspace(0, g.depth, 50)
         r = g.radius_at(z)

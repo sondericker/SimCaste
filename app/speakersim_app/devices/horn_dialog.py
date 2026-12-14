@@ -25,7 +25,11 @@ from ..units import LENGTH
 from .plug_dialog import driver_cone
 
 PROFILE_TEXT = {"os": "Waveguide (oblate spheroid)", "exponential": "Exponential", "tractrix": "Tractrix",
-                "conical": "Conical"}
+                "conical": "Conical", "rosse": "R-OSSE (rolled-back mouth)", "freeform": "Your own profile (CSV)"}
+ROSSE_ROWS = (("a", "Coverage half-angle", "°", 5.0, 85.0, 1), ("a0", "Throat angle", "°", 0.0, 60.0, 1),
+              ("k", "Throat expansion k", "", 0.1, 10.0, 2), ("r", "Apex radius r", "", 0.01, 3.0, 2),
+              ("m", "Apex shift m", "", 0.0, 1.0, 2), ("b", "Bending b", "", 0.0, 2.0, 2),
+              ("q", "Throat shape q", "", 0.5, 20.0, 2))
 PREVIEW_F = np.geomspace(300.0, 20000.0, 49)          # about 1/8 octave
 CONE_TOP = 10000.0                                     # cone drivers: their break-up rules above here anyway
 PREVIEW_ANGLES = (0.0, 30.0, 60.0)
@@ -187,6 +191,29 @@ class HornDialog(QDialog, PreviewProgress):
         form.addRow(self.length_label, self.length)
         form.addRow("Flange around the mouth", self.rim)
         form.addRow("Mouth roundover", self.round)
+        # R-OSSE: the paper's shape parameters (R = half the mouth diameter, r0 = half the throat diameter)
+        self.rosse_box = QWidget(); rg = QFormLayout(self.rosse_box); rg.setContentsMargins(0, 0, 0, 0)
+        self.rosse_spins = {}
+        for key, text, suffix, lo, hi, d in ROSSE_ROWS:
+            sp = QDoubleSpinBox(); sp.setRange(lo, hi); sp.setDecimals(d); sp.setSuffix(suffix)
+            sp.setSingleStep(1.0 if suffix else 0.05); sp.setKeyboardTracking(False)
+            sp.setValue(hornmod.ROSSE_DEFAULTS[key])
+            rg.addRow(text, sp)
+            self.rosse_spins[key] = sp
+        form.addRow(self.rosse_box)
+        # free-form: a profile from CAD
+        self.ff_box = QWidget(); fr = QHBoxLayout(self.ff_box); fr.setContentsMargins(0, 0, 0, 0)
+        self.ff_load = QPushButton("Load profile CSV…")
+        self.ff_load.setToolTip("Rows of axial distance, radius (throat first)")
+        self.ff_load.clicked.connect(self._load_csv)
+        self.ff_units = QComboBox(); self.ff_units.addItem("mm", 1e-3); self.ff_units.addItem("in", 0.0254)
+        self.ff_units.setToolTip("Units of the numbers in the file")
+        self.ff_save = QPushButton("Save as CSV…")
+        self.ff_save.setToolTip("Write this profile as a CSV (mm)")
+        self.ff_save.clicked.connect(self._save_csv)
+        fr.addWidget(self.ff_load, 1); fr.addWidget(self.ff_units); fr.addWidget(self.ff_save)
+        form.addRow(self.ff_box)
+        self._points = list(start.points) if getattr(start, "points", None) else None
         self.form = form
         lv.addLayout(form)
         row = QHBoxLayout()
@@ -264,12 +291,14 @@ class HornDialog(QDialog, PreviewProgress):
         self.shape.currentIndexChanged.connect(self._shape_changed)
         self.turn.currentIndexChanged.connect(self._edited)
         for w in (self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w, self.mouth_h,
-                  self.square, self.cells_w, self.cells_h, self.vane, self.vane_start, self.f_low):
+                  self.square, self.cells_w, self.cells_h, self.vane, self.vane_start, self.f_low,
+                  *self.rosse_spins.values()):
             w.valueChanged.connect(self._edited)
         from ..explain import tag
         for w in (intro, self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round,
                   self.mouth_w, self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane,
-                  self.vane_start, self.run_btn, self.graph, self.mid_kind, self.f_low):
+                  self.vane_start, self.run_btn, self.graph, self.mid_kind, self.f_low, *self.rosse_spins.values(),
+                  self.ff_load, self.ff_units, self.ff_save):
             tag(w, "device:horn")
         self.resize(1080, 720)
         theme.keep_on_screen(self)
@@ -277,7 +306,8 @@ class HornDialog(QDialog, PreviewProgress):
     # ---------------------------------------------------------------- values
     def _widgets(self):
         return (self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w,
-                self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane, self.vane_start)
+                self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane, self.vane_start,
+                *self.rosse_spins.values())
 
     def _rect(self) -> bool:
         return self.shape.currentData() == "rect"
@@ -290,6 +320,12 @@ class HornDialog(QDialog, PreviewProgress):
         cells = rect and (self.cells_w.value() > 1 or self.cells_h.value() > 1)
         self.form.setRowVisible(self.vane, cells)
         self.form.setRowVisible(self.vane_start, cells)
+        prof = None if rect else self.profile.currentData()
+        self.form.setRowVisible(self.rosse_box, prof == "rosse")
+        self.form.setRowVisible(self.ff_box, prof == "freeform")
+        self.form.setRowVisible(self.round, not rect and prof not in ("rosse", "freeform"))
+        for w in (self.throat, self.mouth):
+            w.setEnabled(prof != "freeform")
         self.by.setVisible(rect); self.coverage_v.setVisible(rect)
 
     def _load(self, h):
@@ -311,6 +347,11 @@ class HornDialog(QDialog, PreviewProgress):
             self.profile.setCurrentIndex(max(0, self.profile.findData(h.profile)))
             self.mouth.setValue(2 * h.mouth_radius / self._scale)
             self.round.setValue(h.roundover / self._scale)
+            for k, v in (h.rosse or {}).items():
+                if k in self.rosse_spins:
+                    self.rosse_spins[k].setValue(float(v))
+            if h.points:
+                self._points = list(h.points)
         for w in self._widgets():
             w.blockSignals(False)
         self._show_rows()
@@ -325,9 +366,41 @@ class HornDialog(QDialog, PreviewProgress):
                                     squareness=float(self.square.value()), rotation=float(self.turn.currentData()),
                                     cells_w=self.cells_w.value(), cells_h=self.cells_h.value(),
                                     vane=self.vane.value() * s, vane_start=self.vane_start.value() * s)
-        return hornmod.Horn(profile=self.profile.currentData(), throat_radius=0.5 * self.throat.value() * s,
+        prof = self.profile.currentData()
+        if prof == "freeform":
+            if not self._points:
+                raise ValueError("load a profile CSV first")
+            return hornmod.Horn(profile="freeform", points=self._points, rim=rim)
+        if prof == "rosse":
+            return hornmod.Horn(profile="rosse", throat_radius=0.5 * self.throat.value() * s,
+                                mouth_radius=0.5 * self.mouth.value() * s, rim=rim,
+                                rosse={k: float(w.value()) for k, w in self.rosse_spins.items()})
+        return hornmod.Horn(profile=prof, throat_radius=0.5 * self.throat.value() * s,
                             mouth_radius=0.5 * self.mouth.value() * s, length=self.length.value() * s, rim=rim,
                             roundover=min(self.round.value() * s, rim))
+
+    def _load_csv(self):
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        path, _ = QFileDialog.getOpenFileName(self, "Load a horn profile", "", "Profiles (*.csv *.txt);;All files (*)")
+        if not path:
+            return
+        try:
+            pts = hornmod.read_profile_csv(path, float(self.ff_units.currentData()))
+            h = hornmod.Horn(profile="freeform", points=pts, rim=self.rim.value() * self._scale)
+            h.check_values()
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Horn profile", str(e))
+            return
+        self._points = list(h.points)
+        self._load(h)
+
+    def _save_csv(self):
+        from PySide6.QtWidgets import QFileDialog
+        if self.horn is None or hornmod.is_rect(self.horn):
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save the horn profile", "horn profile.csv", "CSV (*.csv)")
+        if path:
+            hornmod.write_profile_csv(self.horn, path)
 
     def _auto(self):
         if self._rect():
@@ -353,9 +426,11 @@ class HornDialog(QDialog, PreviewProgress):
     def _edited(self, *_):
         t = theme.current()
         self._show_rows()
-        tractrix = self.profile.currentData() == "tractrix" and not self._rect()
+        tractrix = self.profile.currentData() in ("tractrix", "rosse", "freeform") and not self._rect()
         self.length.setEnabled(not tractrix)
-        self.length_label.setText("Length (set by the mouth)" if tractrix else "Length")
+        self.length_label.setText({"tractrix": "Length (set by the mouth)", "rosse": "Length (set by the shape)",
+                                   "freeform": "Length (from the profile)"}.get(self.profile.currentData(), "Length")
+                                  if tractrix else "Length")
         try:
             h = self._read()
             h.check_values()
@@ -365,8 +440,8 @@ class HornDialog(QDialog, PreviewProgress):
             return
         self.horn = h
         if tractrix:
-            self.length.blockSignals(True); self.length.setValue(h.depth / self._scale)
-            self.length.blockSignals(False)
+            for w, v in ((self.length, h.depth), (self.throat, 2 * h.throat_radius), (self.mouth, 2 * h.mouth_radius)):
+                w.blockSignals(True); w.setValue(v / self._scale); w.blockSignals(False)
         probs = h.fit(self.a)
         if self.geom is not None:          # a cone driver: is the horn big enough for the band?
             probs += hornmod.band_fit(h, float(self.f_low.value()))

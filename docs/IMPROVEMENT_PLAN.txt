@@ -6,7 +6,7 @@ Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at
 (branch loading-devices).
 
 Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13) and Phase 1 (approved 2026-12-13, in progress:
-C3, D1, D2, D4a done; see docs/PLAN.md). Each phase ends at a decision point
+C3, D1, D2, D4a, C6 done; see docs/PLAN.md). Each phase ends at a decision point
 where you approve, reorder or drop the next phase.
 
 

@@ -38,6 +38,13 @@ import os
 
 import numpy as np
 import scipy.sparse as sp
+# imported here, not inside the solve path: the sweeps solve in worker threads, and with Qt loaded every import
+# statement goes through PySide6's import hook (shibokensupport); keep the threaded path free of imports
+from scipy.linalg import lu_factor, lu_solve
+from scipy.special import eval_legendre, spherical_jn, spherical_yn
+from skfem import Basis, BilinearForm, LinearForm
+
+from .solver import boundary_layer_terms
 import scipy.sparse.linalg as spla
 
 from ..constants import C0, RHO0
@@ -329,8 +336,6 @@ class AxiModel:
         return np.array([look[int(a) * nv + int(b)] for a, b in e], dtype=np.int64)
 
     def _legendre_moments(self, orders):
-        from scipy.special import eval_legendre
-        from skfem import LinearForm
         cols = []
         for n in orders:
             @LinearForm
@@ -344,7 +349,6 @@ class AxiModel:
 
     def _gamma(self, k):
         """d/dr log h_n(kr) at R (outgoing, e^{+jwt}: h_n = j_n - i y_n)."""
-        from scipy.special import spherical_jn, spherical_yn
         x = k * self.mesh.R
         n = self.orders
         h = spherical_jn(n, x) - 1j * spherical_yn(n, x)
@@ -367,7 +371,6 @@ class AxiModel:
             rho, kappa = narrow_slit(f, d)
             A = A + Kn / complex(rho) - (w * w / complex(kappa)) * Mn
         if self.S_wall is not None:
-            from .solver import boundary_layer_terms
             A = A + boundary_layer_terms(self.S_wall, self.M_wall, w)
         if self.M_abs is not None:                      # dp/dn = -j k p / z on the tube's end
             A = A + (1j * w / C0 / (RHO0 * self.absorber_z)) * self.M_abs
@@ -385,7 +388,6 @@ class AxiModel:
         k = w / C0
         g, _h = self._gamma(k)
         if not hasattr(self, "M_arc"):
-            from skfem import BilinearForm
 
             @BilinearForm
             def mass(u, v, w_):
@@ -401,7 +403,6 @@ class AxiModel:
         U = self.B.toarray()
         Z = lu.solve(U.astype(complex))                       # A0^-1 B
         # (A0 + U C U^T)^-1 = A0^-1 - Z C (I + U^T Z C)^-1 U^T A0^-1   (C may have zeros: order 0 is exact already)
-        from scipy.linalg import lu_factor, lu_solve
         S_lu = lu_factor(np.eye(len(c)) + (U.T @ Z) * c[None, :])
 
         def solve(b):
@@ -439,7 +440,6 @@ class AxiModel:
     def far_field(self, P, f, r, theta):
         """Pressure at distance r (>= R) and polar angles theta (rad, 0 = on axis, +z) per unit velocity:
         (len(theta), nsrc)."""
-        from scipy.special import eval_legendre, spherical_jn, spherical_yn
         k = 2 * np.pi * f / C0
         _g, hR = self._gamma(k)
         n = self.orders
@@ -450,7 +450,6 @@ class AxiModel:
 
     def field_at(self, P, pts):
         """Pressure at points (n, 2) in r-z inside the mesh: (n, nsrc)."""
-        from skfem import Basis
         b = Basis(self.m_straight, self.elem)
         return (b.probes(np.asarray(pts, float).T) @ P)
 

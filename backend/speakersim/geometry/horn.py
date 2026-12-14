@@ -11,6 +11,10 @@ Profiles r(z), throat radius a0, mouth radius am, length L:
                   s = sqrt(am^2 - r^2), measured back from the mouth: the length follows from a0 and am
 - "os":           oblate spheroidal waveguide (Geddes), r = sqrt(a0^2 + (z tan t)^2), tan t = sqrt(am^2 - a0^2) / L:
                   starts parallel to the axis (no throat diffraction), then a constant coverage angle t
+- "rosse":        R-OSSE (M. Batik, "R-OSSE Acoustic Waveguide", rev. 6, Dec. 2022): a parametric profile [x(t), y(t)],
+                  t in [0, 1], whose mouth rolls back towards the baffle. R = mouth_radius, r0 = throat_radius, the
+                  other parameters (a, a0 in degrees, k, r, m, b, q) in `rosse`; the length follows from them.
+- "freeform":     the user's own profile: (z, r) points from throat to mouth (a CSV from CAD), in `points`.
 
 The body is a block: the profile inside, a cylinder of radius am + rim outside, a flat front ring of width `rim`
 (rounded by `roundover` if > 0, a quarter circle at the mouth). Records are in mm (keys ending _mm).
@@ -18,13 +22,56 @@ The body is a block: the profile inside, a cylinder of radius am + rim outside, 
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 import numpy as np
 
 C_AIR = 343.0
-PROFILES = ("os", "exponential", "tractrix", "conical")
+PROFILES = ("os", "exponential", "tractrix", "conical", "rosse", "freeform")
 _MM = ("throat_radius", "mouth_radius", "length", "rim", "roundover")
+# the paper's worked example (an approximation of the "ST260" waveguide): R = 130 mm, r0 = 12.7 mm
+ROSSE_DEFAULTS = {"a": 39.0, "a0": 7.5, "k": 1.8, "r": 0.3, "b": 0.3, "m": 0.8, "q": 3.7}
+
+
+def rosse_curve(R: float, r0: float, a: float, a0: float, k: float, r: float, m: float, b: float, q: float,
+                t=None):
+    """R-OSSE profile (x along the axis from the throat, y from the axis) at parameter t in [0, 1], exactly as in
+    Batik, "R-OSSE Acoustic Waveguide", rev. 6 (Dec. 2022), p. 4. Angles in degrees, lengths in any one unit.
+    Returns (x, y, L)."""
+    t = np.linspace(0.0, 1.0, 201) if t is None else np.asarray(t, float)
+    k1 = (k * r0) ** 2
+    k2 = 2 * k * r0 * math.tan(math.radians(a0))
+    k3 = math.tan(math.radians(a)) ** 2
+    L = (math.sqrt(k2 ** 2 - 4 * k3 * (k1 - (R + r0 * (k - 1)) ** 2)) - k2) / (2 * k3)
+    x1 = lambda tt: L * (np.sqrt(r * r + m * m) - np.sqrt(r * r + (tt - m) ** 2))  # noqa: E731
+    x2 = b * x1(1.0) * t ** 2
+    y1 = np.sqrt(k1 + k2 * L * t + k3 * L * L * t * t) - r0 * (k - 1)
+    y2 = R + L * (1 - np.sqrt(1 + k3 * (t - 1) ** 2))
+    return x1(t) - x2, (1 - t ** q) * y1 + t ** q * y2, L
+
+
+def read_profile_csv(path, scale: float = 1e-3):
+    """(z, r) points (m) from a CSV / text file of 'axial distance, radius' rows from throat to mouth (mm unless
+    `scale` says otherwise; ';', ',', tab or space separated; header and comment lines skipped)."""
+    pts = []
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = [x for x in line.replace(";", " ").replace(",", " ").replace("\t", " ").split() if x]
+        try:
+            z, r = float(parts[0]), float(parts[1])
+        except (IndexError, ValueError):
+            continue
+        pts.append((z * scale, r * scale))
+    if len(pts) < 3:
+        raise ValueError("a profile needs at least three (axial distance, radius) rows")
+    return pts
+
+
+def write_profile_csv(horn, path, n: int = 201, scale: float = 1e3):
+    """The inner profile as 'z_mm, r_mm' rows throat -> mouth (reads back with read_profile_csv)."""
+    rows = ["z_mm,r_mm"] + [f"{z * scale:.6f},{r * scale:.6f}" for r, z in horn.inner(n)]
+    Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return Path(path)
 
 
 @dataclass
@@ -36,11 +83,28 @@ class Horn:
     length: float = 0.06               # ignored for "tractrix" (it follows from the radii)
     rim: float = 0.012                 # width of the front ring outside the mouth
     roundover: float = 0.0             # mouth roundover radius (<= rim)
+    rosse: dict | None = None          # R-OSSE parameters other than R and r0 (angles in degrees)
+    points: list | None = None         # free-form profile [(z, r)] in m, throat -> mouth
+
+    def __post_init__(self):
+        if self.profile == "rosse":
+            self.rosse = {**ROSSE_DEFAULTS, **(self.rosse or {})}
+        if self.profile == "freeform" and self.points:
+            pts = [(float(z), float(r)) for z, r in self.points]
+            z0 = pts[0][0]
+            self.points = [(z - z0, r) for z, r in pts]           # the throat at z = 0
+            self.throat_radius, self.mouth_radius = self.points[0][1], max(r for _, r in self.points)
+            self.length = max(z for z, _ in self.points)
 
     def to_record(self) -> dict:
         d = asdict(self)
         for k in _MM:
             d[f"{k}_mm"] = round(d.pop(k) * 1000.0, 4)
+        pts = d.pop("points")
+        if pts:
+            d["points_mm"] = [[round(z * 1000.0, 4), round(r * 1000.0, 4)] for z, r in pts]
+        if not d.get("rosse"):
+            d.pop("rosse", None)
         return d
 
     @staticmethod
@@ -49,6 +113,10 @@ class Horn:
         kw = {k: float(d[f"{k}_mm"]) / 1000.0 for k in _MM if f"{k}_mm" in d}
         if "profile" in d:
             kw["profile"] = str(d["profile"])
+        if d.get("rosse"):
+            kw["rosse"] = {k: float(v) for k, v in d["rosse"].items()}
+        if d.get("points_mm"):
+            kw["points"] = [(float(z) / 1000.0, float(r) / 1000.0) for z, r in d["points_mm"]]
         h = Horn(**kw)
         h.check_values()
         return h
@@ -56,25 +124,70 @@ class Horn:
     def check_values(self):
         if self.profile not in PROFILES:
             raise ValueError(f"unknown horn profile {self.profile!r}")
+        if self.profile == "freeform":
+            if not self.points or len(self.points) < 3:
+                raise ValueError("a free-form profile needs at least three points")
+            if any(r <= 0 for _, r in self.points) or self.length <= 0:
+                raise ValueError("a free-form profile needs positive radii and some length")
         if not (0 < self.throat_radius < self.mouth_radius):
             raise ValueError("the horn's mouth must be wider than its throat")
-        if self.profile != "tractrix" and not self.length > 0:
+        if self.profile == "rosse":
+            p = self.rosse
+            if not (0 < p["a"] < 89 and 0 <= p["a0"] < 89 and p["k"] > 0 and p["r"] > 0 and 0 <= p["m"] <= 1
+                    and p["q"] > 0):
+                raise ValueError("R-OSSE parameters out of range (0 < a < 89 deg, k, r, q > 0, 0 <= m <= 1)")
+        elif self.profile != "tractrix" and not self.length > 0:
             raise ValueError("the horn needs a positive length")
         if self.rim < 0 or not (0 <= self.roundover <= max(self.rim, 0.0) + 1e-12):
             raise ValueError("the roundover can't be larger than the rim")
 
     # ---------------------------------------------------------------- shape
+    def _rosse(self, t=None):
+        p = self.rosse
+        return rosse_curve(self.mouth_radius, self.throat_radius, p["a"], p["a0"], p["k"], p["r"], p["m"], p["b"],
+                           p["q"], t)
+
+    def _curve(self, n: int = 201):
+        """(r, z) of the inner wall throat -> mouth for the parametric profiles (may fold back towards the baffle)."""
+        if self.profile == "rosse":
+            x, y, _ = self._rosse(np.linspace(0.0, 1.0, n))
+            return y, x
+        z, r = np.array(self.points, float).T
+        return r, z
+
+    def _monotonic(self):
+        """(z, r) of the curve up to its furthest point from the baffle (where a roll-back starts), z increasing."""
+        r, z = self._curve(801)
+        i = int(np.argmax(z))
+        z, r = z[:i + 1], r[:i + 1]
+        keep = np.r_[True, np.diff(z) > 0]
+        return z[keep], r[keep]
+
+    @property
+    def folds_back(self) -> bool:
+        """True when the mouth curls back towards the baffle (R-OSSE)."""
+        if self.profile not in ("rosse", "freeform"):
+            return False
+        r, z = self._curve(801)
+        return bool(z[-1] < z.max() - 1e-6)
+
     @property
     def depth(self) -> float:
-        """Throat to mouth (m)."""
+        """Throat to mouth (m): the furthest the wall reaches from the baffle."""
         if self.profile == "tractrix":
             a, am = self.throat_radius, self.mouth_radius
             s = math.sqrt(am * am - a * a)
             return am * math.log((am + s) / a) - s
+        if self.profile in ("rosse", "freeform"):
+            return float(self._curve(801)[1].max())
         return self.length
 
     def radius_at(self, z):
+        """Wall radius at axial distance z. For a profile that rolls back, the part before the roll-back."""
         z = np.clip(np.asarray(z, float), 0.0, self.depth)
+        if self.profile in ("rosse", "freeform"):
+            zz, rr = self._monotonic()
+            return np.interp(z, zz, rr)
         a0, am, L = self.throat_radius, self.mouth_radius, self.depth
         if self.profile == "conical":
             return a0 + (am - a0) * z / L
@@ -100,6 +213,8 @@ class Horn:
 
     def coverage(self) -> float:
         """Nominal included angle (degrees) at the mouth: twice the wall angle there."""
+        if self.profile == "rosse":
+            return 2.0 * float(self.rosse["a"])
         z = np.array([self.depth * 0.98, self.depth])
         r = self.radius_at(z)
         return float(2 * math.degrees(math.atan2(r[1] - r[0], z[1] - z[0])))
@@ -110,7 +225,13 @@ class Horn:
         return C_AIR / (2 * math.pi * self.mouth_radius)
 
     def inner(self, n: int = 41):
-        """The inner profile [(r, z)] throat -> mouth."""
+        """The inner profile [(r, z)] throat -> mouth (for R-OSSE including its roll-back)."""
+        if self.profile in ("rosse", "freeform"):
+            if self.profile == "rosse":
+                r, z = self._curve(max(n, 121))
+            else:
+                r, z = self._curve()
+            return [(float(a), float(b)) for a, b in zip(r, z)]
         z = np.linspace(0.0, self.depth, n)
         if self.profile in ("exponential", "tractrix"):        # more points where the flare turns
             z = self.depth * (1 - (1 - np.linspace(0, 1, n)) ** 1.5)
@@ -124,6 +245,13 @@ class Horn:
         ro = min(self.roundover, self.rim)
         prof = self.inner(n)
         pts = list(prof)
+        if self.profile in ("rosse", "freeform") and (self.folds_back or self.profile == "rosse"):
+            # the wall ends where it ends (rolled back for R-OSSE): out to the body's outer radius there, then down
+            r_end, z_end = pts[-1]
+            R_out = max(am, r_end) + max(self.rim, 1e-3)
+            pts += [(R_out, z_end), (R_out, 0.0)]
+            a = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+            return pts if a > 0 else pts[::-1]
         if ro > 0:
             # roundover: leave the profile `ro` before the mouth corner and curve onto the front face through it
             # (quadratic Bezier with the corner as control point: tangent to the wall, then to the face)

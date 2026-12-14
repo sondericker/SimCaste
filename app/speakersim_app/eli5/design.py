@@ -669,6 +669,20 @@ walls; set how thick they are and how deep they start (the cells are fed togethe
 shows them in pink. The quick preview leaves the vanes out; the 3D run, the build plans and the STL include them.
 Vanes thinner than the transient solver's cubes are drawn one cube thick there (so no sound slips between cells).
 
+**R-OSSE waveguides.** The profile *R-OSSE (rolled-back mouth)* is Marcel Batík's free-standing waveguide
+formula (R-OSSE paper, rev. 6, 2022, as used by the Ath design tool). Its mouth does not stop at a flat edge: the
+wall keeps curving and **rolls back** towards the baffle, so there is almost no mouth diffraction. Throat and mouth
+diameter are r0 and R; the shape parameters are those of the paper and of Ath's `R-OSSE = { ... }` block:
+coverage half-angle a, throat angle a0, throat expansion k, apex radius r, apex shift m, bending b and throat shape
+q. The length follows from them. The defaults are the paper's worked example (an "ST260"-like waveguide: 260 mm
+wide, about 78 mm deep on a 1" throat), and SimCaste reproduces exactly those numbers. Every solver, the STL and the
+build plans' section use the rolled-back shape; the disc-stack cut list stops where the roll-back starts.
+
+**Your own profile.** *Your own profile (CSV)* reads a profile from CAD or another tool: rows of *axial distance,
+radius* from the throat to the mouth (mm or inches; commas, semicolons or spaces; a header line is fine). The
+profile may fold back like an R-OSSE. **Save as CSV…** writes any round profile the same way, so you can take an
+R-OSSE to CAD or back.
+
 ## Watch out for
 - A sharp mouth edge diffracts: a roundover or a flange smooths the response.
 - A throat narrower than the driver covers part of it; a much wider one leaves a step that reflects sound.

@@ -747,6 +747,21 @@ cone-plug contact (checked, not simulated).
   drivers summed through the crossover = system within 0.05 dB; CTA-2034-A position lists on a synthetic balloon
   (exact); CSV round trip; WAV spectrum = simulated response within 0.05 dB (the low-end pre-ring is kept for
   that: cutting it cost 0.3 dB at 20 Hz). Still to do by the user once: open the folder in VituixCAD.
+- 2026-12-13: **Phase 1, C6 R-OSSE and free-form waveguides** (`geometry/horn.py`: profiles "rosse" and
+  "freeform"; `rosse_curve` transcribes Batik, "R-OSSE Acoustic Waveguide" rev. 6, Dec. 2022, p. 4;
+  `read_profile_csv` / `write_profile_csv`). The R-OSSE mouth rolls back towards the baffle; every polygon route
+  (2D solver, OCC, manifold/STL, FDTD point test, plans section) takes it as drawn, `radius_at` (Webster model,
+  disc-stack cut list) uses the part before the roll-back. Horn dialog: the paper's parameters (defaults = its
+  worked example), "Your own profile (CSV)" with mm/in, Save as CSV. Gates (`test_horn_profiles.py`): the paper's
+  example is 260 mm wide and 77.7 mm long ("slightly less than 80 mm"; no coordinate table is published),
+  y(0) = r0 and y(1) = R exactly; OCC and manifold volumes = Pappus within 0.1 %; CSV round trip 1e-8 m; 2D
+  solve: open below ~420 Hz, -6 dB beamwidth 80-110 degrees from 1 to 12 kHz (nominal 78; qualitative, the paper's
+  BEM is free-standing). **Open issue found:** an intermittent native abort in the threaded 2D sweep
+  (`axisym.sweep`), reproducible 2 of 5 runs with `test_eli5 + test_device + test_horn` together, also on the
+  previous commit (so older than this work; probably the abort Phase 0 could not reproduce). One worker or one
+  lock around the whole solve step avoids it; BLAS pinned to one thread, a lock around splu, the dense LAPACK
+  step or the triangular solves alone, and removing PySide6's import hook do not. The thread that aborts is the
+  main thread while it waits on the pool. Being investigated next.
 
 ---
 
