@@ -117,6 +117,7 @@ def test_fit_paraflex_resonances(tmp_path):
 def test_small_signal_equals_evaluate(name, tol, tmp_path):
     """1 mV: the stepped sine equals the linear evaluate() of the run (the fitted load's error only; the time
     stepping itself is within 0.01 dB of the fitted load's linear response)."""
+    from speakersim.post import ls_ports
     from speakersim.post.response import spl
     from speakersim.project.pipeline import evaluate_inputs, run_inputs
     doc, rid = _example(name, tmp_path)
@@ -126,7 +127,7 @@ def test_small_signal_equals_evaluate(name, tol, tmp_path):
         res = evaluate_inputs(sweep, drv, dr, ch)
         amp = res["drive_voltage"]
         Zs = S.Za
-        S.Za = S.load(S.f)
+        S.Za = ls_ports.impedance_of(S.load, S.f)
         _, pfit = S.linear(S.f, 1e-3)
         S.Za = Zs
         for q in range(0, len(S.f), 3):
@@ -135,7 +136,8 @@ def test_small_signal_equals_evaluate(name, tol, tmp_path):
             assert abs(p["spl"] - spl(res["on_axis"][q] * 1e-3 / amp)) < tol, S.f[q]
             assert abs(p["spl"] - spl(pfit[q])) < 0.01, S.f[q]
         # the cache: a second build reads the fitted load back
-        assert (Path(doc.results_dir(rid)) / "loadfit.json").exists()
+        cached = "loadfit_plugs.json" if S.load.hybrid else "loadfit.json"
+        assert (Path(doc.results_dir(rid)) / cached).exists()
         S2 = ls.from_run(doc, rid)
         assert S2.load.order == S.load.order
     finally:
@@ -348,3 +350,86 @@ def test_beyond_range_extrapolates_and_flags(woofer):
     S = _system(woofer, curves=rec["curves"])
     p = ls.sine_point(S, 25.0, 40.0, 3)
     assert p["beyond"] == ["W"]
+
+
+# ---------------------------------------------------------------------------------------------------- B2
+def _vented_blocked(f, a, Vb, rp, Lp):
+    """A vented box as cone + port plug, every term exact and lumped: (Za_free, G, Zpp, Zcc, Zcp, Hc, Hp, Sp)."""
+    w = 2 * np.pi * f
+    Sd, Sp = np.pi * a * a, np.pi * rp * rp
+    Cb = Vb / (RHO * C ** 2)
+    Mp = RHO * (Lp + 1.46 * rp) * Sp                                   # the port's air mass (kg)
+    Zrp = RHO * C * Sp * (w * rp / C) ** 2 / 2                         # the mouth's radiation resistance
+    Zcc = _piston(f, a) + 1j * w * 8 / 3 * RHO * a ** 3 + Sd * Sd / (1j * w * Cb)
+    Zcp = Sd * Sp / (1j * w * Cb)
+    Zpp = 1j * w * Mp + Zrp + Sp * Sp / (1j * w * Cb)
+    G = -Zcp / Zpp
+    Za = Zcc - Zcp * Zcp / Zpp
+    Hc = 1j * w * RHO * Sd / (2 * np.pi) * np.exp(-1j * w / C)
+    Hp = 1j * w * RHO * Sp / (2 * np.pi) * np.exp(-1j * w / C)
+    return Za, G, Zpp, Zcc, Zcp, Hc, Hp, Sp
+
+
+def _plug_system(d, K, f=None):
+    from speakersim.post import ls_ports
+    f = np.geomspace(8, 800, 200) if f is None else f
+    Za, G, Zpp, Zcc, Zcp, Hc, Hp, Sp = _vented_blocked(f, d.piston_radius, 0.08, 0.05, 0.25)
+    Hon = Hc + Hp * G
+    pl = {"name": "Port", "area": Sp, "Zpp": Zpp, "G": G[:, None], "Hp": Hp, "probe": 0}
+    Zaug, Haug, Taug, Gaug = ls_ports.augment(Za[:, None, None], Hon[:, None], np.ones((len(f), 1)),
+                                              G[:, None, None], ["Port"], [pl])
+    from dataclasses import replace
+    dd = replace(d, large_signal={"curves": {}, "scale_to_ts": True})
+    S = ls.LSSystem(f, Zaug, Haug, [dd, ls_ports.plug_driver(pl)], ["woofer", "plug"], ["W", "Port"], Taug,
+                    Gu=Gaug, probe_names=["Port"], plug_area=[0.0, Sp], port_k={"Port": K},
+                    nonlin={"Bl": False, "Kms": False, "Le": False, "thermal": False})
+    return S, (f, Za, G, Zpp, Zcc, Zcp, Hc, Hp, Sp)
+
+
+def test_port_plug_augmentation_is_exact():
+    """The augmented cone-plug load reproduces the blocked lumped matrix, and a lossless plug the free system."""
+    from speakersim.post import ls_ports
+    f = np.geomspace(8, 800, 50)
+    Za, G, Zpp, Zcc, Zcp, Hc, Hp, Sp = _vented_blocked(f, 0.13, 0.08, 0.05, 0.25)
+    pl = {"name": "Port", "area": Sp, "Zpp": Zpp, "G": G[:, None], "Hp": Hp, "probe": 0}
+    Zaug, Haug, _, Gaug = ls_ports.augment(Za[:, None, None], (Hc + Hp * G)[:, None], np.ones((50, 1)),
+                                           G[:, None, None], ["Port"], [pl])
+    assert np.allclose(Zaug[:, 0, 0], Zcc) and np.allclose(Zaug[:, 0, 1], Zcp) and np.allclose(Zaug[:, 1, 0], Zcp)
+    assert np.allclose(Haug[:, 0], Hc) and np.allclose(Gaug[:, 0], [0, 1])
+
+
+def _describing_function(S, lumped, d, f0, vrms, K):
+    """Quasi-steady port compression: the lumped cone + port circuit with the jet loss replaced by its fundamental
+    (|v| v -> 8 / (3 pi) |V| V, V peak), iterated to a fixed point. On-axis SPL and port speed (rms)."""
+    f, Za, G, Zpp, Zcc, Zcp, Hc, Hp, Sp = lumped
+    i = lambda Y: np.interp(f0, f, Y.real) + 1j * np.interp(f0, f, Y.imag)
+    w = 2 * np.pi * f0
+    ze = d.Ze(np.array([w]))[0]
+    Zm = d.Rms + 1j * w * d.Mmd + 1 / (1j * w * d.Cms) + d.Bl ** 2 / ze
+    E = d.Bl * vrms * SQ2 / ze
+    Kq = RHO * K * Sp / 2
+    V = 0.0
+    for _ in range(200):
+        A = np.array([[Zm + i(Zcc), i(Zcp)], [i(Zcp), i(Zpp) + Kq * 8 / (3 * np.pi) * abs(V)]])
+        U, Vn = np.linalg.solve(A, [E, 0])
+        V = 0.5 * V + 0.5 * Vn
+    p = i(Hc) * U + i(Hp) * V
+    return 20 * np.log10(abs(p) / SQ2 / 2e-5), abs(V) / SQ2
+
+
+@pytest.mark.parametrize("K", [0.8, 1.5])
+def test_port_compression_vs_quasi_steady(woofer, K):
+    """Port compression at the tuning, from 1 mV to the level where the port's air speed passes ~20 m/s: the time
+    model vs the quasi-steady (describing function) solution of the same lumped circuit within 0.5 dB, the linear
+    limit unchanged and the compression growing with level."""
+    S, lumped = _plug_system(woofer, K)
+    U, _ = S.linear(S.f)
+    fb = float(S.f[np.argmax(np.abs(U[:, 1]))])
+    comp = []
+    for v in (1e-3, 5.0, 15.0, 30.0):
+        q = ls.sine_point(S, fb, v, 3)
+        spl_df, vp_df = _describing_function(S, lumped, woofer, fb, v, K)
+        assert abs(q["spl"] - spl_df) < 0.5, (v, q["spl"], spl_df)
+        comp.append(q["spl"] - 20 * np.log10(v))
+    comp = [comp[0] - c for c in comp]                 # compression vs the 1 mV level (dB)
+    assert comp[1] < comp[2] < comp[3] and comp[3] > 1.0, comp

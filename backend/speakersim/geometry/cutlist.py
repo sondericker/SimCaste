@@ -245,11 +245,49 @@ def build_cutlist(params: dict, drivers: list) -> CutList:
                                + (" (position seen from the front of the box)" if rear else "")))
         tubes.append(PortTube(2 * r, od, L, host.name))
 
+    # band-stop cavities (geometry/cavity.py): a closed pod of five boards on a side, a neck through the side wall
+    from . import cavity
+    for i, c in enumerate(p.get("cavities") or [] if kind in cavity.KINDS else []):
+        try:
+            L = cavity.layout(p, {**c, "index": i + 1})
+        except (ValueError, KeyError) as e:
+            warnings.append(f"Cavity {i + 1}: {e}")
+            continue
+        olo, ohi = np.array(L["outer"][0]), np.array(L["outer"][1])
+        ilo, ihi = np.array(L["inner"][0]), np.array(L["inner"][1])
+        lab = L["label"]
+        if L["side"] == "left":
+            far = (olo, np.array([ilo[0], ohi[1], ohi[2]]))
+        else:
+            far = (np.array([ihi[0], olo[1], olo[2]]), ohi)
+        pod = [Board(f"{lab}: outer panel", *_box(*far), 0, role="cavity"),
+               Board(f"{lab}: top / bottom", *_box((ilo[0], olo[1], olo[2]), (ihi[0], ilo[1], ohi[2])), 1,
+                     role="cavity"),
+               Board(f"{lab}: top / bottom", *_box((ilo[0], ihi[1], olo[2]), (ihi[0], ohi[1], ohi[2])), 1,
+                     role="cavity"),
+               Board(f"{lab}: front / back", *_box((ilo[0], ilo[1], olo[2]), (ihi[0], ihi[1], ilo[2])), 2,
+                     role="cavity"),
+               Board(f"{lab}: front / back", *_box((ilo[0], ilo[1], ihi[2]), (ihi[0], ihi[1], ohi[2])), 2,
+                     role="cavity")]
+        for b in pod:
+            b.notes.append(f"{lab}: glued on the outside of the {L['side']} side, airtight; "
+                           f"{L['volume'] * 1e3:.2f} L inside, tuned to {L['f']:.0f} Hz.")
+        boards += pod
+        side = next(b for b in boards if b.role == "side" and (b.lo[0] < 1e-9) == (L["side"] == "left"))
+        tube = L["neck_length"] > t + 0.002
+        dia = 2 * (L["radius"] + (wizard.PORT_TUBE_WALL if tube else 0.0))
+        u, v = side.to_uv(np.array([0.0, L["neck"][1], L["neck"][2]]))
+        side.holes.append(Hole(u, v, dia, "cavity neck", f"{lab}: " + (
+            f"tube {2 * L['radius'] * 1e3:.0f} mm inside, {L['neck_length'] * 1e3:.0f} mm long (into the pod)"
+            if tube else f"plain hole, {2 * L['radius'] * 1e3:.0f} mm")))
+        if tube:
+            tubes.append(PortTube(2 * L["radius"], dia, L["neck_length"], side.name))
+
     for b in boards:
         if b.role == "internal":
             b.name = _name_internal(b, kind)
     # group identical boards; order: outer walls first (front, back, sides, top/bottom), then internal
-    order = {"front": 0, "back": 1, "side": 2, "topbottom": 3, "internal": 4}
+    order = {"front": 0, "back": 1, "side": 2, "topbottom": 3, "internal": 4, "cavity": 5}
     groups: list = []
     for b in sorted(boards, key=lambda b: (order[b.role], -b.size[0] * b.size[1])):
         for g in groups:
@@ -276,5 +314,5 @@ def wall_volume_check(params: dict, cl: CutList) -> float:
     w, h, d = params["inner"]
     walls = W * H * D - w * h * d
     inner = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role == "internal")
-    shells = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role != "internal")
+    shells = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role not in ("internal", "cavity"))
     return shells + inner - (walls - cl.removed + inner)

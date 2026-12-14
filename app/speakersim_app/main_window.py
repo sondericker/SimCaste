@@ -159,6 +159,7 @@ class MainWindow(QMainWindow):
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
                                                          ("a_import_mesh", "act:import_mesh"),
                                                          ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"), ("a_tol", "act:tolerance"),
+                                                         ("a_ls", "act:large_signal"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
                      if hasattr(self, n)):
             a.setToolTip(tooltip_for(k, a.text()))
@@ -252,6 +253,8 @@ class MainWindow(QMainWindow):
         self.a_sweep = A("Parameter sweep…", self.parameter_sweep, "Ctrl+Shift+P")
         self.a_tol = A("Driver &tolerance study…", self.tolerance_study,
                        tip="How sample-to-sample driver spread moves the results")
+        self.a_ls = A("&Large-signal behaviour…", self.large_signal,
+                      tip="Distortion, compression and heating at high level")
         self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
                            tip="Driver library")
 
@@ -301,6 +304,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_anpage)
         m.addSeparator()
         m.addAction(self.a_tol)
+        m.addAction(self.a_ls)
         m = mb.addMenu("&View")
         m.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
         m.addSeparator()
@@ -1485,6 +1489,20 @@ class MainWindow(QMainWindow):
         _p, rid = got
         from .analysis.tolerance_dialog import ToleranceDialog
         ToleranceDialog(self.doc, rid, self.inspector._lib, self).exec()
+
+    def large_signal(self, kind=None):
+        """Analysis ▸ Large-signal behaviour on the shown run (post/large_signal.py; no new solve)."""
+        got = self._export_run()
+        if not got:
+            return
+        _p, rid = got
+        from .analysis.large_signal_dialog import LargeSignalDialog
+        dlg = LargeSignalDialog(self.doc, rid, self.inspector._lib, self)
+        if kind:
+            i = dlg.kind.findData(kind)
+            if i >= 0:
+                dlg.kind.setCurrentIndex(i)
+        dlg.exec()
 
     def export_vituixcad(self):
         """Polar FRD sets and ZMA per driver (each driver alone, 2.83 V, 1 m) for VituixCAD, with a README."""

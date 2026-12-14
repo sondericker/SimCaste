@@ -168,6 +168,17 @@ class DriverLibraryDialog(QDialog):
         tag(self.b_vc, "param:vc_fit"); tag(self.vc_note, "param:vc_fit")
         grid.addWidget(self.vc_box, 5, 0, 1, 2)
         self._vcfit = None
+        # cone drivers and passive radiators: large-signal curves (Bl(x), Kms(x), Le(x)) and heating
+        lrow = QHBoxLayout()
+        self.b_ls = QPushButton("Large-signal data…"); self.b_ls.setAutoDefault(False)
+        self.b_ls.setToolTip("Bl(x), Kms(x), Le(x) and heating")
+        self.b_ls.clicked.connect(self._edit_ls)
+        self.ls_note = QLabel(""); self.ls_note.setObjectName("dim"); self.ls_note.setWordWrap(True)
+        lrow.addWidget(self.b_ls); lrow.addWidget(self.ls_note, 1)
+        self.ls_box = QWidget(); self.ls_box.setLayout(lrow)
+        tag(self.b_ls, "ls:data"); tag(self.ls_note, "ls:data")
+        grid.addWidget(self.ls_box, 6, 0, 1, 2)
+        self._ls = None
         cbox = QGroupBox("Cone shape (for real cones and phase plugs)"); cf = QFormLayout(cbox)
         self.cone_fields = {}
         for key, label, unit, _k in CONE_FIELDS:
@@ -343,6 +354,8 @@ class DriverLibraryDialog(QDialog):
         self._pwt_shown()
         self._vcfit = rec.get("vc_fit")
         self._vc_shown()
+        self._ls = rec.get("large_signal")
+        self._ls_shown()
         self.title.setText(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip() or "New driver")
         t = theme.current()
         self.badge.setText(("Built-in (read-only): duplicate it to make changes." if read_only else "Your driver: editable.")
@@ -400,6 +413,8 @@ class DriverLibraryDialog(QDialog):
             from speakersim.drivers import vc_fit as vf
             if not vf.still_fitted(rec):           # the coil values were edited by hand: no longer the fit
                 rec.pop("vc_fit")
+        if self._ls:
+            rec["large_signal"] = self._ls
         if self.source.text().strip():
             rec["source"] = self.source.text().strip()
         if self.notes.text().strip():
@@ -427,6 +442,7 @@ class DriverLibraryDialog(QDialog):
         self.b_use.setEnabled(True)
         self.pwt_box.setVisible(d.kind == "compression")
         self.vc_box.setVisible(d.kind not in ("compression", "passive"))
+        self.ls_box.setVisible(d.kind != "compression")
         self._vc_shown(rec.get("vc_fit"))
         if d.kind == "compression":
             from speakersim.drivers import compression as cdm
@@ -528,6 +544,41 @@ class DriverLibraryDialog(QDialog):
             self.fields[k].setText("" if v is None else f"{v:g}")
         self._vcfit = new.get("vc_fit")
         self._vc_shown()
+        self._changed()
+
+    def _ls_shown(self):
+        from speakersim.drivers import large_signal as dls
+        from types import SimpleNamespace
+        self.ls_note.setText("Large signal: " + dls.describe(SimpleNamespace(large_signal=self._ls)))
+
+    def _edit_ls(self):
+        from .large_signal_data_dialog import LargeSignalDataDialog
+        try:
+            rec = self._record_from_form()
+            drv = record_to_driver(rec).complete()
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Large-signal data", f"Complete the driver's data first: {e}")
+            return
+        dlg = LargeSignalDataDialog(drv, self._ls, read_only=self.read_only, parent=self)
+        if not dlg.exec():
+            return
+        if self.read_only:
+            # a built-in driver: stored as your own version of it (same id, marked "mine"), like a coil fit
+            base = {k: v for k, v in (self.current or {}).items() if k != "builtin"}
+            if dlg.record:
+                base["large_signal"] = dlg.record
+            else:
+                base.pop("large_signal", None)
+            try:
+                self.lib.add(base)
+            except Exception as e:  # noqa: BLE001
+                QMessageBox.warning(self, "Large-signal data", str(e))
+                return
+            self._fill(select_id=base["id"])
+            self._select()
+            return
+        self._ls = dlg.record
+        self._ls_shown()
         self._changed()
 
     def _load_pwt(self):

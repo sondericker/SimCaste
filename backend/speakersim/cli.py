@@ -6,6 +6,10 @@
     export <project.ssim> <out_dir>    write on-axis SPL / impedance / excursion CSVs for the latest run
                                        [--vituixcad [--step 5]] [--cea2034] [--wav [96000]]
     report <project.ssim> <out.pdf>    PDF design report of the latest run
+    largesignal <project.ssim> [--analysis sine|levels|maxspl|twotone|multitone|noise|wav] [--level V]
+                                       large-signal analysis of the latest run (stored with it; prints a
+                                       summary). --levels 1,2.83,8 --band 20 200 --estimate --port-k 0.8
+                                       --off Bl,thermal --wav-file clip.wav
     sweep <project.ssim> [PARAM FROM TO STEPS]
                                        parameter sweep (SI units: m, Hz); without PARAM it lists the
                                        sweepable parameters, e.g.
@@ -157,6 +161,47 @@ def _cmd_sweep(a):
     print(f"\nsaved {len(job.results)} runs to {doc.path}: " + ", ".join(r.name for r in job.results))
 
 
+def _cmd_largesignal(a):
+    from .post import large_signal as ls
+    from .project import ProjectDocument
+    doc = ProjectDocument.open(a.project)
+    if not doc.project.runs:
+        sys.exit("the project has no runs: simulate it first")
+    rid = doc.project.runs[-1].id
+    off = {k.strip() for k in (a.off or "").split(",") if k.strip()}
+    spec = ls.LSSpec(analysis=a.analysis, level=a.level, nonlin={k: k not in off for k in ls.NONLIN},
+                     estimate_missing=a.estimate, wav_path=a.wav_file or "", heating=a.heating)
+    if a.levels:
+        spec.levels = [float(x) for x in a.levels.split(",")]
+    if a.band:
+        spec.f_lo, spec.f_hi = a.band
+    if a.port_k is not None:
+        spec.port_k = {"Port": a.port_k}
+
+    def prog(x):
+        print(f"\r{100 * x:5.1f} %", end="", flush=True)
+    res, path = ls.run(doc, rid, spec, progress=prog)
+    print(f"\nstored {path}")
+    for w in dict.fromkeys(res.get("warnings") or []):
+        print(f"  note: {w}")
+    if a.analysis == "sine" and res.get("sine"):
+        s = res["sine"]
+        print(f"{'f (Hz)':>8} {'SPL':>7} {'linear':>7} {'THD %':>7} {'x peak mm':>10} {'x dc mm':>8}")
+        for q in range(len(s["f"])):
+            print(f"{s['f'][q]:8.1f} {s['spl'][q]:7.1f} {s['spl_lin'][q]:7.1f} {s['thd'][q]:7.2f} "
+                  f"{np.max(s['x_peak'][q]):10.2f} {s['x_dc'][q][0]:8.2f}")
+    elif a.analysis == "levels":
+        vl = res["vs_level"]
+        for n, fq in enumerate(vl["f"]):
+            comp = np.array(vl["spl_lin"][n]) - np.array(vl["spl"][n])
+            print(f"{fq:.0f} Hz compression (dB) at " + ", ".join(f"{L:g} V: {c:.2f}" for L, c in
+                                                                 zip(vl["level"], comp)))
+    elif a.analysis == "maxspl":
+        m = res["maxspl"]
+        for f_, s_, v_ in zip(m["f"], m["spl"], m["v"]):
+            print(f"{f_:8.1f} Hz  {s_:6.1f} dB at {v_:6.1f} V")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="simcaste", description="SimCaste (Subcaste Sound) command line")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -176,6 +221,19 @@ def main(argv=None):
     s = sub.add_parser("plans", help="build plans PDF: dimensioned drawings and a cut list (wizard designs) + horn templates")
     s.add_argument("project"); s.add_argument("out"); s.add_argument("--units", choices=["in", "mm", "cm"], default="mm")
     s.set_defaults(fn=_cmd_plans)
+    s = sub.add_parser("largesignal", help="large-signal analysis of the latest run (distortion, compression)")
+    s.add_argument("project")
+    s.add_argument("--analysis", default="sine", choices=["sine", "levels", "maxspl", "twotone", "multitone",
+                                                          "noise", "wav"])
+    s.add_argument("--level", type=float, default=2.83, help="amplifier voltage (V rms)")
+    s.add_argument("--levels", help="comma-separated voltages for --analysis levels")
+    s.add_argument("--band", type=float, nargs=2, metavar=("LO", "HI"))
+    s.add_argument("--estimate", action="store_true", help="ESTIMATED curves for drivers without data")
+    s.add_argument("--port-k", type=float, help="port end loss coefficient K (1.5 sharp ... 0.3 flared)")
+    s.add_argument("--off", help="nonlinearities to switch off: Bl,Kms,Le,thermal,port")
+    s.add_argument("--heating", action="store_true", help="let the coil heat up (sine analyses)")
+    s.add_argument("--wav-file", help="music clip for --analysis wav")
+    s.set_defaults(fn=_cmd_largesignal)
     s = sub.add_parser("sweep"); s.add_argument("project"); s.add_argument("param", nargs="?")
     s.add_argument("lo", nargs="?", type=float); s.add_argument("hi", nargs="?", type=float)
     s.add_argument("steps", nargs="?", type=int, default=3); s.add_argument("--workers", type=int)

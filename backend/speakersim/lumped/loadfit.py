@@ -63,6 +63,8 @@ class LoadModel:
     passive: bool = True
     min_eig: float = 0.0               # least eigenvalue of Re Za over the check grid (N s/m)
     notes: list = field(default_factory=list)
+    hybrid: int = 0                    # the last `hybrid` rows are port plugs in hybrid form (post/ls_ports.py):
+                                       # input the force on the plug, output its speed
 
     @property
     def n(self) -> int:
@@ -92,7 +94,7 @@ class LoadModel:
         return {"poles": c(self.poles), "residues": c(self.residues), "D": np.asarray(self.D).tolist(),
                 "E": np.asarray(self.E).tolist(), "K": np.asarray(self.K).tolist(), "fmin": self.fmin,
                 "fmax": self.fmax, "rms_err": self.rms_err, "max_err": self.max_err, "passive": self.passive,
-                "min_eig": self.min_eig, "notes": list(self.notes)}
+                "min_eig": self.min_eig, "notes": list(self.notes), "hybrid": int(self.hybrid)}
 
     @classmethod
     def from_dict(cls, d: dict) -> "LoadModel":
@@ -102,7 +104,7 @@ class LoadModel:
         return cls(c(d["poles"]) if len(d["poles"]) else np.zeros(0, complex), res, np.asarray(d["D"], float),
                    np.asarray(d["E"], float), np.asarray(d["K"], float), d.get("fmin", 0.0), d.get("fmax", 0.0),
                    d.get("rms_err", 0.0), d.get("max_err", 0.0), d.get("passive", True), d.get("min_eig", 0.0),
-                   list(d.get("notes", [])))
+                   list(d.get("notes", [])), int(d.get("hybrid", 0)))
 
 
 # ---------------------------------------------------------------------------------------------------- helpers
@@ -468,11 +470,13 @@ def _pr_unpack(X, poles, kinds, n, iu):
 
 # ------------------------------------------------------------------------------------------------------- fit
 def fit(f, Z, target: float = TARGET, max_poles: int = MAX_POLES, iterations: int = 12,
-        asymptotes: bool = True, passive: bool = True, zself=None) -> LoadModel:
+        asymptotes: bool = True, passive: bool = True, zself=None, terms=None) -> LoadModel:
     """Fit the sampled load Z (nf, n, n) at f (Hz, ascending). The poles come from vector fitting, its order rising
     until the free fit's worst relative error over the band is below target / 2 (or max_poles / 2); then the
     passive fit (passive=True) chooses its terms from those poles, near variants of them and a fixed grid of damped
     poles.
+
+    terms: (D, E, K) to carry, instead of the choice made from the data's ends.
 
     zself(f) -> (nf, n), optional: each cone's own impedance (its mechanics and the coil's damping, Zm + Bl^2 / Ze).
     Errors are then weighed against the cone's whole impedance (Za_ii + Zself_i), which is what moves its motion,
@@ -491,7 +495,7 @@ def fit(f, Z, target: float = TARGET, max_poles: int = MAX_POLES, iterations: in
     Zs_band = None if zself is None else np.asarray(zself(f), complex).reshape(nf, n)
     Zw = Z if Zs_band is None else Z + np.einsum("fi,ij->fij", Zs_band, np.eye(n))
     sc_band = _scale(Zw)
-    use = _terms_used(f, Z) if nf >= 6 else (True, True, True)
+    use = tuple(terms) if terms is not None else (_terms_used(f, Z) if nf >= 6 else (True, True, True))
     if asymptotes and nf >= 6:
         lf, Zl, hf, Zh = _asymptote_points(f, Z, use)
         # far above the band only (4x and up), lightly weighted: closer samples fight the modes a 3D load has near

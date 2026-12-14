@@ -41,6 +41,7 @@ import numpy as np
 
 from ..constants import C0, P_REF, RHO0
 from ..drivers import large_signal as dls
+from . import ls_ports
 from ..lumped import loadfit
 from . import ls_kernel
 
@@ -74,6 +75,7 @@ class LSSpec:
     wav_seconds: float = 15.0
     nonlin: dict = field(default_factory=lambda: {k: True for k in NONLIN})
     port_k: dict = field(default_factory=dict)          # port plug label -> loss coefficient K (B2)
+    estimate_missing: bool = False            # drivers without large-signal data get ESTIMATED curves (dls.estimate)
     workers: int = 0
 
     def to_dict(self) -> dict:
@@ -127,8 +129,11 @@ class LSSystem:
         self.plug_area = np.array(plug_area if plug_area is not None else [0.0] * self.nc, float)
         self.port_k = dict(port_k or {})
         self.tau = float(tau)
-        self.load = load if load is not None else loadfit.fit_best(
-            self.f, self.Za, zself=lambda fq: _self_impedance(fq, self.drivers, self.kinds, list(self.dM)))
+        zs = lambda fq: _self_impedance(fq, self.drivers, self.kinds, list(self.dM))  # noqa: E731
+        P = sum(1 for k in self.kinds if k == "plug")
+        if load is None:
+            load = ls_ports.hybrid_fit(self.f, self.Za, P, zs) if P else loadfit.fit_best(self.f, self.Za, zself=zs)
+        self.load = load
         self.warnings = []
         self._arrays()
 
@@ -137,6 +142,8 @@ class LSSystem:
         nc = self.nc
         self.act = np.zeros(nc, np.int64)
         self.alg = np.zeros(nc, np.int64)
+        P = int(getattr(self.load, "hybrid", 0) or 0)
+        self.hyb = np.array([1 if k >= nc - P else 0 for k in range(nc)], np.int64)
         self.br = np.zeros(nc, np.int64)
         self.coef = np.zeros((nc, ls_kernel.NCURVE, MAXC))
         self.nco = np.ones((nc, ls_kernel.NCURVE), np.int64)
@@ -157,7 +164,7 @@ class LSSystem:
             if kind == "plug":
                 # a massless, springless virtual membrane across a port: moved by the air alone; its jet loss
                 # rho K |u| u / 2 over the port area (Kq = rho K A / 2)
-                K = float(self.port_k.get(self.labels[k], 1.0)) if nl.get("port", True) else 0.0
+                K = float(self.port_k.get(self.labels[k], ls_ports.K_DEFAULT)) if nl.get("port", True) else 0.0
                 self.Kq[k] = RHO0 * K * self.plug_area[k] / 2.0
                 self.xrange.append(None)
                 continue
@@ -198,7 +205,8 @@ class LSSystem:
                 self.cool[k] = thd["cooling"]
         # mass matrix: diaphragms + the load's mass term
         self.M = np.diag(self.Mmd) + np.asarray(self.load.E, float)
-        if np.linalg.eigvalsh(0.5 * (self.M + self.M.T))[0] <= 0:
+        mm = self.hyb == 0                     # a hybrid plug's row has no momentum equation
+        if np.linalg.eigvalsh(0.5 * (self.M + self.M.T)[np.ix_(mm, mm)])[0] <= 0:
             raise ValueError("the moving mass matrix is not positive (a port plug needs the port's air mass in "
                              "the fitted load)")
 
@@ -236,8 +244,12 @@ class LSSystem:
         Ap = np.empty(len(p), complex)
         B0 = np.empty(len(p), complex)
         B1 = np.empty(len(p), complex)
+        # backward Euler for poles far above the step rate (no ringing at fs / 2) only when every term is passive on
+        # its own; a corrected free fit is passive only as a sum, with large opposing terms, and mapping its terms by
+        # different rules breaks that (the trapezoidal rule maps the whole sum alike and keeps it passive)
+        own = any("passive terms" in n for n in lm.notes)
         for q, pq in enumerate(p):
-            if abs(pq) * h > 2.0:              # far above the step rate: backward Euler (no ringing at fs / 2)
+            if own and abs(pq) * h > 2.0:
                 Ap[q] = 1.0 / (1.0 - h * pq)
                 B0[q] = 0.0
                 B1[q] = h / (1.0 - h * pq)
@@ -285,12 +297,17 @@ class LSSystem:
         n = V.shape[0]
         out = [np.zeros((n, self.nc)) for _ in range(6)]
         fn = ls_kernel.compiled()
-        fails = fn(self.nc, self.act, self.alg, self.br, self.coef, self.nco, self.lo, self.hi, self.floor,
+        fails = fn(self.nc, self.act, self.alg, self.br, self.hyb, self.coef, self.nco, self.lo, self.hi, self.floor,
                    self.Re0, self.Rms, self.Kq, self.M, np.asarray(self.load.K, float),
                    np.asarray(self.load.D, float), Ap, B0, B1, R, cp, Zeff,
                    self.th if heating else np.zeros_like(self.th), self.Rtv,
                    self.Ctv / accel, self.Rtm, self.Ctm / accel, self.alpha, self.cool, float(h),
                    np.ascontiguousarray(V, float), state, xi, *out)
+        hy = self.hyb == 1
+        if hy.any():   # hybrid plugs: the kernel's velocity slot holds the force on the plug, its load output the speed
+            u, fl = out[1], out[3]
+            u[:, hy], fl[:, hy] = fl[:, hy].copy(), u[:, hy].copy()
+            out[0][:, hy] = 0.0
         return (*out, int(fails))
 
     # ------------------------------------------------------------------ pressure of a time signal
@@ -310,19 +327,72 @@ class LSSystem:
 
 
 # --------------------------------------------------------------------------------------------- run -> system
-def from_run(doc, run_id: str, lib=None, nonlin=None, port_k=None, use_cache: bool = True) -> LSSystem:
-    """The large-signal system of a stored run (the load fit cached in the run's folder)."""
+def from_run(doc, run_id: str, lib=None, nonlin=None, port_k=None, use_cache: bool = True,
+             estimate_missing: bool = False) -> LSSystem:
+    """The large-signal system of a stored run (the load fit cached in the run's folder). estimate_missing: drivers
+    with no large-signal record (and an Xmax) get the generic ESTIMATED curves of drivers/large_signal.estimate."""
     from ..project.pipeline import evaluate_inputs, run_inputs
     sweep, drv, dr, channels, insts = run_inputs(doc, run_id, lib)
     res = evaluate_inputs(sweep, drv, dr, channels)
+    if estimate_missing:
+        drv = [with_estimate(d) for d in drv]
     folder = Path(doc.results_dir(run_id))
-    sysm = system_from(sweep, drv, res, nonlin=nonlin, port_k=port_k,
-                       cache=folder / "loadfit.json" if use_cache else None)
+    rec = next(r for r in doc.project.runs if r.id == run_id)
+    from ..project.model import Project
+    snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
+    plugs, why = [], ls_ports.available(snap)
+    if (nonlin or {}).get("port", True) and why is None:
+        Gu, names = _port_speeds(sweep, [j for j, k in enumerate(sweep.source_kinds) if k != "compression"])
+        try:
+            plugs = ls_ports.plugs_of(snap, sweep, Gu, names, lib)
+        except Exception as e:  # noqa: BLE001
+            why = f"port compression not available: {e}"
+    sysm = system_from(sweep, drv, res, nonlin=nonlin, port_k=port_k, plugs=plugs,
+                       cache=(folder / ("loadfit_plugs.json" if plugs else "loadfit.json")) if use_cache else None)
+    if (nonlin or {}).get("port", True) and not plugs and why and why != "this design has no port":
+        sysm.warnings.append(why)
     return sysm
 
 
-def system_from(sweep, drivers, res, nonlin=None, port_k=None, cache=None) -> LSSystem:
-    """LSSystem from a SweepResult, its drivers (source order) and the linear evaluation at the run's drive."""
+def with_estimate(d):
+    """The driver with ESTIMATED large-signal curves when it has none (and the data for an estimate)."""
+    from dataclasses import replace
+    has = (getattr(d, "large_signal", None) or {}).get("curves")
+    if has or d.kind in ("compression", "passive") or not (d.Bl and d.Xmax and d.Cms):
+        return d
+    try:
+        return replace(d, large_signal=dls.estimate(d))
+    except ValueError:
+        return d
+
+
+def missing_data(doc, run_id: str, lib=None) -> list:
+    """Labels of the run's drivers (with a motor) that have no large-signal curves."""
+    from ..project.pipeline import run_inputs
+    sweep, drv, *_ = run_inputs(doc, run_id, lib)
+    return [lab for lab, d, k in zip(sweep.source_labels, drv, sweep.source_kinds)
+            if k != "compression" and d.kind != "passive" and d.Bl and
+            not (getattr(d, "large_signal", None) or {}).get("curves")]
+
+
+def _port_speeds(sweep, widx):
+    """(Gu (nf, nprobe, nc), names): the air speed through each disc probe per unit cone velocity (outward)."""
+    f = np.asarray(sweep.freqs, float)
+    if sweep.G is None or not sweep.probes:
+        return None, []
+    rows, names = [], []
+    w = 2 * np.pi * f
+    for pm in sweep.probes:
+        if pm.get("valid") and pm["kind"] == "disc":
+            a, _b = pm["rows"]
+            rows.append(-sweep.G[:, a + 1, widx] / (1j * w[:, None] * RHO0 * pm["area"]))
+            names.append(pm["name"])
+    return (np.stack(rows, 1) if rows else None), names
+
+
+def system_from(sweep, drivers, res, nonlin=None, port_k=None, cache=None, plugs=None) -> LSSystem:
+    """LSSystem from a SweepResult, its drivers (source order) and the linear evaluation at the run's drive.
+    plugs: port plugs (post/ls_ports.plugs_of) appended after the cones, for port compression."""
     f = np.asarray(sweep.freqs, float)
     kinds = list(sweep.source_kinds)
     widx = [j for j, k in enumerate(kinds) if k != "compression"]
@@ -339,24 +409,23 @@ def system_from(sweep, drivers, res, nonlin=None, port_k=None, cache=None) -> LS
     p_cd = np.zeros(len(f), complex)
     for j in cidx:
         p_cd = p_cd + np.asarray(res["contrib_on_axis"][sweep.source_labels[j]]) / amp
-    Gu, names = None, []
-    if sweep.G is not None and sweep.probes:
-        rows = []
-        w = 2 * np.pi * f
-        for pm in sweep.probes:
-            if pm.get("valid") and pm["kind"] == "disc":
-                a, _b = pm["rows"]
-                rows.append(-sweep.G[:, a + 1, widx] / (1j * w[:, None] * RHO0 * pm["area"]))
-                names.append(pm["name"])
-        if rows:
-            Gu = np.stack(rows, 1)
+    Gu, names = _port_speeds(sweep, widx)
     dM = getattr(sweep, "mass_correction", None)
     mass_corr = [float((dM[j] if dM else 0.0) or 0.0) for j in widx]
+    cones = [drivers[j] for j in widx]
+    ckinds = [kinds[j] if drivers[j].kind != "passive" else "passive" for j in widx]
+    Za = np.asarray(sweep.Za)
+    plugs = list(plugs or [])
+    if plugs:
+        Za, Hon, T, Gu = ls_ports.augment(Za, Hon, T, Gu, names, plugs)
+        cones += [ls_ports.plug_driver(pl) for pl in plugs]
+        ckinds += ["plug"] * len(plugs)
+        labels = labels + [pl["name"] for pl in plugs]
+        mass_corr = mass_corr + [0.0] * len(plugs)
     from .response import bulk_delay
     tau = bulk_delay(f, res["on_axis"])
     load = None
-    Za = np.asarray(sweep.Za)
-    Zself = _self_impedance(f, [drivers[j] for j in widx], [kinds[j] for j in widx], mass_corr)
+    Zself = _self_impedance(f, cones, ckinds, mass_corr)
     key = _za_key(f, Za, Zself)
     if cache is not None and Path(cache).exists():
         try:
@@ -366,17 +435,18 @@ def system_from(sweep, drivers, res, nonlin=None, port_k=None, cache=None) -> LS
         except (OSError, ValueError, KeyError):
             load = None
     if load is None:
-        cones = [drivers[j] for j in widx]
-        ckinds = [kinds[j] for j in widx]
-        load = loadfit.fit_best(f, Za, zself=lambda fq: _self_impedance(fq, cones, ckinds, mass_corr))
+        zs = lambda fq: _self_impedance(fq, cones, ckinds, mass_corr)  # noqa: E731
+        if plugs:
+            load = ls_ports.hybrid_fit(f, Za, len(plugs), zs)
+        else:
+            load = loadfit.fit_best(f, Za, zself=zs)
         if cache is not None:
             try:
                 Path(cache).write_text(json.dumps({"key": key, "model": load.to_dict()}))
             except OSError:
                 pass
-    plug_area = [float(getattr(drivers[j], "Sd", 0.0) or 0.0) if kinds[j] == "plug" else 0.0 for j in widx]
-    return LSSystem(f, Za, Hon, [drivers[j] for j in widx], [kinds[j] if drivers[j].kind != "passive" else "passive"
-                                                             for j in widx], labels, T, mass_corr, Gu, names,
+    plug_area = [float(d.Sd) if k == "plug" else 0.0 for d, k in zip(cones, ckinds)]
+    return LSSystem(f, Za, Hon, cones, ckinds, labels, T, mass_corr, Gu, names,
                     p_cd, nonlin, load, plug_area, port_k, tau)
 
 
@@ -385,7 +455,10 @@ def _self_impedance(f, drivers, kinds, mass_corr):
     w = 2 * np.pi * np.asarray(f, float)
     out = np.zeros((len(w), len(drivers)), complex)
     for k, (d, kind) in enumerate(zip(drivers, kinds)):
-        if kind == "plug" or not d.Cms:
+        if kind == "plug":     # the port's air mass: the scale its fit error is judged against (no real part)
+            out[:, k] = 1j * w * float(getattr(d, "Mport", 0.0) or 0.0)
+            continue
+        if not d.Cms:
             continue
         out[:, k] = (d.Rms or 0.0) + 1j * w * (d.Mmd - mass_corr[k]) + 1.0 / (1j * w * d.Cms)
         if d.kind != "passive" and d.Bl:
@@ -1024,7 +1097,7 @@ def _jsonable(o):
 
 def run(doc, run_id: str, spec: LSSpec, lib=None, name: str | None = None, progress=None, cancel=None) -> tuple:
     """Build the system of a stored run, analyse, store the result in the run's folder. (result, path)"""
-    sysm = from_run(doc, run_id, lib, spec.nonlin, spec.port_k)
+    sysm = from_run(doc, run_id, lib, spec.nonlin, spec.port_k, estimate_missing=spec.estimate_missing)
     res = analyse(sysm, spec, progress, cancel)
     name = name or f"{spec.analysis}_{time.strftime('%Y%m%d-%H%M%S')}"
     path = save(doc.results_dir(run_id), name, res)

@@ -17,6 +17,7 @@ Common keys:  {"type", "inner": [w, h, d], "wall": 0.019}
              the top channel behind the driver and ends in a mouth cut in the
              front (or back) wall of the bottom channel.
   bandpass4  "bandpass": {"rear_fraction": 0.4, "panel": t, "port": {as ported, round}}
+  tl, paraflex may add "cavities": [...]: Helmholtz band-stop cavities on the line (geometry/cavity.py)
   paraflex   "paraflex": {"front_depth", "panel", "folds" (odd), "junction_height",
                           "htr_length" (driver panel to junction)}
              para-flex after Hovorka (TU Graz 2023): two quarter-wave resonators sharing one
@@ -39,6 +40,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import cavity
 from . import occ_builder as ob
 
 PORT_TUBE_WALL = 0.004  # matches occ_builder.add_port
@@ -341,7 +343,17 @@ def describe(p: dict) -> dict:
                    line_area=w * lay["hc"], f_quarter=C0 / (4 * Lline), mouth="front" if lay["mouth_front"] else "back")
     elif kind == "paraflex":
         out.update(_pf_describe(p))
-    elif kind == "bandpass4":
+    if kind in cavity.KINDS and p.get("cavities"):
+        cv = []
+        for i, c in enumerate(p["cavities"]):
+            try:
+                L = cavity.layout(p, {**c, "index": i + 1})
+                cv.append({"label": L["label"], "f": L["f"], "volume": L["volume"], "s": float(c["s"]),
+                           "line": L["line"], "size": L["size"]})
+            except (ValueError, KeyError):
+                pass
+        out.update(cavities=cv, cavity_problems=cavity.check(p))
+    if kind == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)
         dr = d * bp.get("rear_fraction", 0.4)
@@ -388,14 +400,14 @@ def build_solid(p: dict):
             solid = solid - _box((t + m, lo + m, d + t - 0.001), (t + w - m, hi - m, d + 2 * t + 0.001))
         else:
             solid = solid - _box((t + m, lo + m, -0.001), (t + w - m, hi - m, t + 0.001))
-        return solid
+        return cavity.add_to_solid(solid, p)
     if kind == "paraflex":
         G = _pf_geom(p)
         if not G["ok"]:
             raise ValueError("para-flex does not fit: enlarge the box or shorten the lines")
         for lo, hi in G["boxes"]:
             solid = solid + _box(lo, hi)
-        return solid - _box(*G["mouth"])
+        return cavity.add_to_solid(solid - _box(*G["mouth"]), p)
     if kind == "bandpass4":
         bp = p["bandpass"]
         tp = bp.get("panel", t)

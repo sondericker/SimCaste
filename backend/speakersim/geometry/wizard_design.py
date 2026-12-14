@@ -62,6 +62,8 @@ class Choice:
     pr_id: str | None = None
     n_pr: int = 1
     pr_face: str = "front"             # "front" (in the baffle layout) | "back" (centred on the back panel)
+    cavities: list = field(default_factory=list)   # TL / para-flex: odd pipe harmonics to notch with band-stop
+                                                   # cavities (geometry/cavity.py), e.g. [3] or [3, 5]
 
 
 def seal_radius(drv: Driver) -> float:
@@ -783,6 +785,9 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
             k = (c.volume / net) ** (1 / 3) if net > 0 else 1.26
             p["inner"] = [p["inner"][0] * k, p["inner"][1] * k, p["inner"][2] * k]
             p["inner"][0] = max(p["inner"][0], 2 * sr + 0.03)
+    if c.kind in ("tl", "paraflex") and c.cavities:
+        from . import cavity
+        p["cavities"] = cavity.auto(p, c.cavities)
     if supports_multi(c.kind):
         return _finish_multi(c, drv, tw, p)
     m = wizard.mounts(p)[0]

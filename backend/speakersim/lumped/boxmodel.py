@@ -110,6 +110,17 @@ class BoxNetwork:
                 self.openings.append({**op, "node": b})
             else:
                 self.openings.append({**op, "node": self._nearest(np.asarray(op["center"], float))})
+        # band-stop cavities (geometry/cavity.py): a neck piece from the line to a lumped volume
+        from ..geometry import cavity
+        self.cavities = []       # (node, volume)
+        if self.kind in cavity.KINDS:
+            for br in cavity.network_branches(p):
+                a = self._nearest(np.asarray(br["point"], float))
+                c = self._node(np.asarray(br["point"], float) + [0, 0, 1e-3], merge=False)
+                S = np.pi * br["radius"] ** 2
+                self.pieces.append(dict(a=a, b=c, l=br["length"], S=S, P=2 * np.pi * br["radius"], filled=False,
+                                        lined=False, port=True))
+                self.cavities.append((c, br["volume"]))
         # drivers: where each cone's back (and front, for drivers inside the box) meets the network
         self.inj = []            # per source: list of (node, sign) ; sign +1 = front side, -1 = back side
         self.exposed = []        # per source: True if its front radiates to the outside
@@ -234,6 +245,7 @@ class BoxNetwork:
             z = self._rad(op, f)
             zr.append(z)
             Y[op["node"], op["node"]] += 1.0 / z
+        self._add_cavities(Y, f)
         ns = len(self.placements)
         Qi = np.zeros((nn, ns), complex)
         for j, (inj, pl) in enumerate(zip(self.inj, self.placements)):
@@ -256,6 +268,72 @@ class BoxNetwork:
                 Za[i, i] += 1j * w * RHO0 * Sd * delta
         Q = np.array([P[op["node"]] / z for op, z in zip(self.openings, zr)]) if self.openings else np.zeros((0, ns))
         return {"P": P, "Za": Za, "Q": Q}
+
+    def plug_impedance(self, name: str, x, freqs):
+        """A massless, springless membrane ("port plug") across port `name` at point x, moving outward: (Zpp (nf,),
+        Zpc (nf, ns)). Zpp: the force A (p_out - p_in) on it per unit plug velocity with every cone held still;
+        Zpc: the same force per unit velocity of each cone with the plug held still (the coupling through the box).
+
+        The port's duct piece through x is cut at x into an inner and an outer part; the plug draws A u from the
+        inner end and pushes A u into the outer one. Used by the large-signal model (post/ls_ports.py) for the port's
+        nonlinear resistance."""
+        op = next((o for o in self.openings if o["name"] == name and o.get("length") is not None), None)
+        if op is None:
+            raise ValueError(f"no port named '{name}' in the 1D model")
+        x = np.asarray(x, float)
+        best = (None, 0.0, np.inf)
+        for i, pc in enumerate(self.pieces):
+            if not pc.get("port"):
+                continue
+            a, b = self.X[pc["a"]], self.X[pc["b"]]
+            d = b - a
+            u = float(np.clip((x - a) @ d / float(d @ d), 0.02, 0.98))
+            dist = float(np.linalg.norm(x - (a + u * d)))
+            if dist < best[2]:
+                best = (i, u, dist)
+        i, u, _ = best
+        A = float(op["area"])
+        cut = self.pieces[i]
+        m_in, m_out = self.nn, self.nn + 1
+        pieces = [pc for k, pc in enumerate(self.pieces) if k != i]
+        pieces += [dict(cut, b=m_in, l=cut["l"] * u), dict(cut, a=m_out, l=cut["l"] * (1 - u))]
+        ns = len(self.placements)
+        Zpp = np.zeros(len(freqs), complex)
+        Zpc = np.zeros((len(freqs), ns), complex)
+        for q, f in enumerate(np.asarray(freqs, float)):
+            Y = self._assemble(f, pieces, self.nn + 2)
+            Qi = np.zeros((self.nn + 2, ns + 1), complex)
+            Qi[m_in, 0], Qi[m_out, 0] = -A, A
+            for j, (inj, pl) in enumerate(zip(self.inj, self.placements)):
+                for node, sign in inj:
+                    Qi[node, j + 1] += sign * np.pi * pl.radius ** 2
+            P = np.linalg.solve(Y, Qi)
+            F = A * (P[m_out] - P[m_in])
+            Zpp[q], Zpc[q] = F[0], F[1:]
+        return Zpp, Zpc
+
+    def _assemble(self, f, pieces, nn):
+        """Nodal admittance matrix of the given pieces plus the openings' radiation loads."""
+        Y = np.zeros((nn, nn), complex)
+        for pc in pieces:
+            g, Zc = self._line(pc, f)
+            e = np.exp(-g * pc["l"])
+            e2 = e * e
+            coth = (1 + e2) / (1 - e2)
+            csch = 2 * e / (1 - e2)
+            a, b = pc["a"], pc["b"]
+            Y[a, a] += coth / Zc; Y[b, b] += coth / Zc
+            Y[a, b] -= csch / Zc; Y[b, a] -= csch / Zc
+        for op in self.openings:
+            Y[op["node"], op["node"]] += 1.0 / self._rad(op, f)
+        self._add_cavities(Y, f)
+        Y[np.diag_indices(nn)] += 1e-14 * np.abs(Y).max()
+        return Y
+
+    def _add_cavities(self, Y, f):
+        """Each cavity's air as a lumped compliance j w V / (rho c^2) at the end of its neck."""
+        for node, V in getattr(self, "cavities", []):
+            Y[node, node] += 2j * np.pi * f * V / (RHO0 * C0 ** 2)
 
     def _area_at(self, node):
         """Cross-section of the duct pieces meeting at a node (the largest)."""

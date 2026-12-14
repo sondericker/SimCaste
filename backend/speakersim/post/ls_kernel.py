@@ -52,7 +52,7 @@ def _curve(coef, nco, lo, hi, floor, x):
     return y, d, d2
 
 
-def step_chunk(nc, act, alg, br, coef, nco, lo, hi, floor, Re0, Rms, Kq, M, Kmat, Dmat,
+def step_chunk(nc, act, alg, br, hyb, coef, nco, lo, hi, floor, Re0, Rms, Kq, M, Kmat, Dmat,
                Ap, B0, B1, Rres, cp, Zeff, th, Rtv, Ctv, Rtm, Ctm, alpha, cool, h, V, state, xi,
                out_x, out_u, out_i, out_f, out_T, out_v):
     """Advance len(V) steps. V (nsteps, nc): coil voltage at each new step. state (10, nc): x, u, i, i2, Tv, Tm,
@@ -153,6 +153,19 @@ def step_chunk(nc, act, alg, br, coef, nco, lo, hi, floor, Re0, Rms, Kq, M, Kmat
                 r[2 * nc + k] = x - state[0, k] - 0.5 * h * (u + state[1, k])
                 J[2 * nc + k, 2 * nc + k] = 1.0
                 J[2 * nc + k, 3 * nc + k] = -0.5 * h
+                if hyb[k] == 1:
+                    # a port plug in hybrid form: the slot carries the force on the plug, the load's output for
+                    # this row is the plug's speed v; massless, so the force is the jet loss alone: f + Kq |v| v = 0
+                    vv = Fh[k]
+                    for l in range(nc):
+                        vv += Kmat[k, l] * y[2 * nc + l] + (Dmat[k, l] + Zeff[k, l]) * y[3 * nc + l]
+                    g2 = 2.0 * Kq[k] * abs(vv)
+                    r[3 * nc + k] = u + Kq[k] * abs(vv) * vv
+                    for l in range(nc):
+                        J[3 * nc + k, 3 * nc + l] = g2 * (Dmat[k, l] + Zeff[k, l])
+                        J[3 * nc + k, 2 * nc + l] = g2 * Kmat[k, l]
+                    J[3 * nc + k, 3 * nc + k] += 1.0
+                    continue
                 # momentum
                 f = bl * ii - km * x - Rms[k] * u + 0.5 * ii * ii * dle + 0.5 * i2 * i2 * dl2 - Kq[k] * abs(u) * u
                 f -= Fh[k]

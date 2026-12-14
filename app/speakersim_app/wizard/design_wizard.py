@@ -1188,6 +1188,13 @@ class DesignWizard(QDialog):
         self.pf_orient_label = QLabel("Orientation")
         form.addRow(self.pf_orient_label, self.pf_orient)
         tag(self.pf_orient, "wiz:pf_orientation"); tag(self.pf_orient_label, "wiz:pf_orientation")
+        self.cav = QComboBox()
+        self.cav.addItems(["None", "Against the 3rd harmonic", "Against the 5th harmonic", "Against the 3rd and 5th"])
+        self.cav.currentIndexChanged.connect(
+            lambda i: self._shape_changed("cavities", [[], [3], [5], [3, 5]][i]))
+        self.cav_label = QLabel("Band-stop cavity")
+        form.addRow(self.cav_label, self.cav)
+        tag(self.cav, "wiz:cavity"); tag(self.cav_label, "wiz:cavity")
         left.addLayout(form)
         self.fix_btn = QPushButton("Make the port fit automatically"); self.fix_btn.setObjectName("primary")
         self.fix_btn.clicked.connect(self._fix_port)
@@ -1282,6 +1289,11 @@ class DesignWizard(QDialog):
         pf = self.c.kind == "paraflex"
         for wdg in (self.pf_fold, self.pf_fold_label, self.pf_orient, self.pf_orient_label):
             wdg.setVisible(pf)
+        for wdg in (self.cav, self.cav_label):
+            wdg.setVisible(lines)
+        want = {(): 0, (3,): 1, (5,): 2, (3, 5): 3}.get(tuple(self.c.cavities or ()), 0)
+        if self.cav.currentIndex() != want:
+            self.cav.blockSignals(True); self.cav.setCurrentIndex(want); self.cav.blockSignals(False)
         rp = self.c.kind == "ported" and self.c.port_shape == "round"
         for wdg in (self.port_face, self.port_face_label):
             wdg.setVisible(rp)
@@ -1318,6 +1330,10 @@ class DesignWizard(QDialog):
                      ("Shared to the mouth", fmt_len(info["shared_length"], u)),
                      ("Folds", f"{info['folds']} ({'vertical' if info['fold'] == 'vertical' else 'horizontal'})"),
                      ("Mouth", "top of the front" if info["orientation"] == "up" else "bottom of the front")]
+        for cv in info.get("cavities") or []:
+            rows.append((cv["label"], f"{cv['f']:.0f} Hz · {fmt_vol(cv['volume'], u)} pod on the side"))
+        for prob in info.get("cavity_problems") or []:
+            rows.append(("Cavity", f"<span style='color:{t.warn}'>{prob}</span>"))
         self.dims.setText("<table cellspacing='4'>" + "".join(
             f"<tr><td style='color:{t.text_dim};padding-right:14px'>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows)
             + "</table>")

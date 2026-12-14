@@ -178,6 +178,8 @@ class Inspector(QScrollArea):
             elif "line_length" in info:
                 self._ro(form, "Line length", fmt_len(info["line_length"], u))
                 self._ro(form, "Quarter-wave", f"{info['f_quarter']:.0f} Hz")
+            for cv in info.get("cavities") or []:
+                self._ro(form, cv["label"], f"{cv['f']:.0f} Hz · {fmt_vol(cv['volume'], u)}")
             lay.addStretch(1)
         elif enc.kind == "mesh":
             lay, form = self._page("Enclosure", "Imported volume mesh")

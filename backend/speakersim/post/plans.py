@@ -488,7 +488,7 @@ def _panel_page(pdf, size, project, cl, units, page_no, letter, g, qty, name):
             lines.append(f"Driver cut-out Ø {fmt_len(h.d, units)}, centre {fmt_len(h.u, units)} from the {ue} edge "
                          f"and {fmt_len(h.v, units)} from the {ve} edge. {h.note}.")
         else:
-            lines.append(f"Port hole Ø {fmt_len(h.d, units)} ({h.note}), centre {fmt_len(h.u, units)} from the {ue} "
+            lines.append(f"{'Cavity neck' if h.what == 'cavity neck' else 'Port'} hole Ø {fmt_len(h.d, units)} ({h.note}), centre {fmt_len(h.u, units)} from the {ue} "
                          f"edge and {fmt_len(h.v, units)} from the {ve} edge.")
     for c in b.cutouts:
         lines.append(f"Opening {fmt_len(c.u1 - c.u0, units)} × {fmt_len(c.v1 - c.v0, units)}, corner "
