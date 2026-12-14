@@ -70,6 +70,48 @@ def vented_box(drv: Driver, Vb: float, port_r: float, port_len: float, f: np.nda
     return {"p": p, "u": u, "Z": V / I, "x": u / (1j * w), "Up": Up, "fb": fb, "Vb": Vb}
 
 
+def passive_radiator_box(drv: Driver, pr: Driver, Vb: float, f: np.ndarray, V: float = 2.83, r: float = 1.0,
+                         n_pr: int = 1):
+    """Driver plus n_pr identical passive radiators in a sealed box of net volume Vb, radiating into free space (4pi):
+    Small's model (JAES 1974), ka << 1, no mutual coupling. The radiator is the vented box's port with a
+    compliance and losses: acoustic mass Map = Mms_pr / Sp^2 (Mms with its air load, as datasheets give it),
+    compliance Cap = Cms_pr Sp^2, resistance Rap = Rms_pr / Sp^2. Box tuning (the impedance minimum)
+    fb = 1 / (2 pi sqrt(Map Cab Cap / (Cab + Cap))) with Map, Cap of all radiators together.
+    Returns dict with p (1 m), u (cone), u_pr (each radiator, outward), Z, x, x_pr, fb, fp (radiator in free air)."""
+    w = 2 * np.pi * f
+    k = w / C0
+    Sd, Sp = drv.Sd, pr.Sd * n_pr
+    m1 = 8.0 / 3.0 * RHO0 * drv.piston_radius ** 3
+    Cab = Vb / (RHO0 * C0 ** 2)
+    Ra = RHO0 * C0 * k ** 2 / (4 * np.pi)              # acoustic radiation resistance of a small monopole, 4pi
+    Map = pr.Mms * n_pr / Sp ** 2                       # n in parallel: mass n Mms over (n Sp)^2 = Mms / (n Sp^2)
+    Cap = pr.Cms * Sp ** 2 / n_pr
+    Rap = pr.Rms * n_pr / Sp ** 2
+    Zp = Rap + Ra + 1j * w * Map + 1.0 / (1j * w * Cap)
+    Zbox = 1.0 / (1j * w * Cab + 1.0 / Zp)
+    Zmech = drv.Rms + Ra * Sd ** 2 + 1j * w * (drv.Mmd + 2 * m1) + 1 / (1j * w * drv.Cms) + Sd ** 2 * Zbox
+    Ze = drv.Ze(w)
+    u = drv.Bl * V / (Ze * Zmech + drv.Bl ** 2)
+    I = (V - drv.Bl * u) / Ze
+    Uc = Sd * u
+    Up = -Uc * Zbox / Zp                                # all radiators' volume velocity, outward
+    p = 1j * w * RHO0 * (Uc + Up) / (4 * np.pi * r) * np.exp(-1j * k * r)
+    fb = 1 / (2 * np.pi * np.sqrt(Map * Cab * Cap / (Cab + Cap)))
+    u_pr = Up / Sp
+    return {"p": p, "u": u, "u_pr": u_pr, "Z": V / I, "x": u / (1j * w), "x_pr": u_pr / (1j * w), "fb": fb,
+            "fp": float(pr.Fs), "Vb": Vb}
+
+
+def pr_added_mass_for(fb: float, Vb: float, pr: Driver, n_pr: int = 1) -> float:
+    """Add-on mass per radiator (kg) that tunes a box of net volume Vb with n_pr radiators to fb (Small's tuning
+    condition solved for the mass; negative = the radiator alone is already too heavy for fb)."""
+    Sp = pr.Sd * n_pr
+    Cab = Vb / (RHO0 * C0 ** 2)
+    Cap = pr.Cms * Sp ** 2 / n_pr
+    Map = (Cab + Cap) / ((2 * np.pi * fb) ** 2 * Cab * Cap)
+    return float(Map * Sp ** 2 / n_pr - pr.Mms)
+
+
 def port_length_for(fb: float, Vb: float, port_r: float) -> float:
     """Physical port length that tunes a box of net volume Vb to fb."""
     Sp = np.pi * port_r**2

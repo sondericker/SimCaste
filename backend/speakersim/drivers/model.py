@@ -1,11 +1,13 @@
 """Driver models.
 
-Three kinds:
+Four kinds:
   * ``woofer``: moving-coil cone driver described by Thiele-Small parameters.
     The cone is a two-sided piston (front + back face) coupled to the FEM air
     load; voice coil Re + jwLe (optionally an L2/R2 semi-inductance branch).
   * ``tweeter``: the same T/S model as a one-sided piston (a dome with a sealed
     back chamber).
+  * ``passive``: passive radiator (drone cone): a two-sided piston on its suspension with no motor (Sd, moving
+    mass, compliance, mechanical losses, Xmax). Tuned by an add-on mass per placement (``with_added_mass``).
   * ``compression``: compression driver at a horn throat. Datasheets for these
     rarely give T/S data, so it is modelled as a one-sided pressure source with a
     matched (rho*c) source impedance, i.e. a plane-wave-tube calibrated
@@ -29,7 +31,7 @@ class Driver:
     id: str
     manufacturer: str
     model: str
-    kind: str = "woofer"  # "woofer" | "tweeter" (one-sided dome, sealed back) | "compression"
+    kind: str = "woofer"  # "woofer" | "tweeter" (one-sided dome, sealed back) | "passive" (radiator) | "compression"
     nominal_impedance: Optional[float] = None
     # --- Thiele-Small (woofer) ---
     Re: Optional[float] = None  # ohm
@@ -49,6 +51,7 @@ class Driver:
     Vas: Optional[float] = None  # m^3
     Xmax: Optional[float] = None  # m (one-way linear)
     Xmech: Optional[float] = None  # m
+    max_added_mass: Optional[float] = None  # kg, passive radiators: the most add-on mass the maker allows
     # --- Physical ---
     nominal_diameter: Optional[float] = None  # m
     cutout_diameter: Optional[float] = None  # m
@@ -110,6 +113,9 @@ class Driver:
         if self.kind == "compression":
             self._complete_compression()
             return self
+        if self.kind == "passive":
+            self._complete_passive()
+            return self
         self.warnings = []
         w = 2 * math.pi
         if self.Sd is None:
@@ -152,6 +158,57 @@ class Driver:
                 raise ValueError(f"{self.id}: Mmd <= 0 after removing air load; check Mms/Sd")
         return self
 
+    @property
+    def is_passive(self) -> bool:
+        return self.kind == "passive"
+
+    def _complete_passive(self):
+        """A passive radiator: Sd, a mass (Mms with its air load, or Mmd), a compliance (Cms, Vas or Fs) and losses
+        (Rms or Qms). Mms follows the driver convention: it includes the air load of both sides."""
+        self.warnings = []
+        w = 2 * math.pi
+        if self.Sd is None:
+            raise ValueError(f"{self.id}: Sd is required")
+        if self.Mms is None and self.Mmd is not None:
+            self.Mms = self.Mmd + 2.0 * self.air_load_mass()
+        if self.Cms is None and self.Vas is not None:
+            self.Cms = self.Vas / (RHO0 * C0**2 * self.Sd**2)
+        if self.Mms is None and self.Fs and self.Cms:
+            self.Mms = 1.0 / ((w * self.Fs) ** 2 * self.Cms)
+        if self.Cms is None and self.Fs and self.Mms:
+            self.Cms = 1.0 / ((w * self.Fs) ** 2 * self.Mms)
+        if self.Mms is None or self.Cms is None:
+            raise ValueError(f"{self.id}: a passive radiator needs Sd, a moving mass (Mms or Mmd) and a compliance "
+                             "(Cms or Vas), or Fs with one of them")
+        fs = 1.0 / (w * math.sqrt(self.Mms * self.Cms))
+        if self.Fs is not None and abs(fs - self.Fs) / self.Fs > 0.08:
+            self.warnings.append(f"Fs: datasheet {self.Fs:.4g} vs derived {fs:.4g} (>8% mismatch)")
+        self.Fs = self.Fs or fs
+        if self.Rms is None and self.Qms:
+            self.Rms = w * fs * self.Mms / self.Qms
+        if self.Rms is None:
+            raise ValueError(f"{self.id}: a passive radiator needs Qms or Rms")
+        self.Qms = self.Qms or w * fs * self.Mms / self.Rms
+        self.Vas = self.Vas or RHO0 * C0**2 * self.Sd**2 * self.Cms
+        if self.Mmd is None:
+            self.Mmd = self.Mms - 2.0 * self.air_load_mass()
+            if self.Mmd <= 0:
+                raise ValueError(f"{self.id}: Mmd <= 0 after removing the air load; check Mms / Sd")
+        self.Bl, self.Re, self.Le, self.Qes, self.Qts = 0.0, None, None, None, None
+
+    def with_added_mass(self, m: float) -> "Driver":
+        """A copy with add-on mass m (kg) on the cone (a passive radiator's tuning weights): Mms, Mmd and Fs move,
+        the compliance and Rms stay (Qms follows)."""
+        from dataclasses import replace
+        if not m:
+            return self
+        d = replace(self, Mms=self.Mms + m, Mmd=self.Mmd + m, warnings=list(self.warnings))
+        d.Fs = 1.0 / (2 * math.pi * math.sqrt(d.Mms * d.Cms))
+        d.Qms = 2 * math.pi * d.Fs * d.Mms / d.Rms
+        if self.max_added_mass is not None and m > self.max_added_mass * 1.001:
+            d.warnings.append(f"add-on mass {m * 1e3:.0f} g is over the maker's {self.max_added_mass * 1e3:.0f} g")
+        return d
+
     def _complete_compression(self):
         self.warnings = []
         if self.throat_diameter is None:
@@ -187,7 +244,9 @@ class Driver:
 
     # --------------------------------------------------------- frequency models
     def Ze(self, w: np.ndarray) -> np.ndarray:
-        """Blocked electrical impedance Re + jwLe [+ (jwL2 || R2)]."""
+        """Blocked electrical impedance Re + jwLe [+ (jwL2 || R2)] (a passive radiator: 1, it has no coil)."""
+        if self.kind == "passive":
+            return np.ones_like(np.asarray(w, float), dtype=complex)
         z = self.Re + 1j * w * (self.Le or 0.0)
         if self.L2 and self.R2:
             zl2 = 1j * w * self.L2

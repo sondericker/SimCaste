@@ -342,23 +342,29 @@ def g_eff(ds, o):
 
 
 # ============================================================ mechanical
+def _cones(ds):
+    """Driven cones, then passive radiators (moved by the box air): (label, data, is_radiator)."""
+    return ([(lab, d, False) for lab, d in _drv(ds).items()]
+            + [(lab, d, True) for lab, d in (ds.A.get("passive") or {}).items()])
+
+
 def g_x(ds, o):
     cs, hl = [], []
-    for i, (lab, d) in enumerate(_drv(ds).items()):
-        cs.append(Curve(f"Excursion {lab}", _f(ds), d["excursion_mm"], i, 2.4))
+    for i, (lab, d, pr) in enumerate(_cones(ds)):
+        cs.append(Curve(f"Excursion {lab}" + (" (radiator)" if pr else ""), _f(ds), d["excursion_mm"], i, 2.4))
         if d["xmax_mm"]:
             hl.append((d["xmax_mm"], f"Xmax {lab} {d['xmax_mm']:g} mm", theme.current().error))
     return XY(cs, "Excursion (peak)", "mm", hlines=hl)
 
 
 def g_v(ds, o):
-    return XY([Curve(f"Velocity {lab}", _f(ds), d["velocity_ms"], i, 2.2) for i, (lab, d) in enumerate(_drv(ds).items())],
-              "Cone velocity (peak)", "m/s")
+    return XY([Curve(f"Velocity {lab}" + (" (radiator)" if pr else ""), _f(ds), d["velocity_ms"], i, 2.2)
+               for i, (lab, d, pr) in enumerate(_cones(ds))], "Cone velocity (peak)", "m/s")
 
 
 def g_acc(ds, o):
-    return XY([Curve(f"Acceleration {lab}", _f(ds), d["acceleration_g"], i, 2.2) for i, (lab, d) in enumerate(_drv(ds).items())],
-              "Cone acceleration (peak)", "g")
+    return XY([Curve(f"Acceleration {lab}" + (" (radiator)" if pr else ""), _f(ds), d["acceleration_g"], i, 2.2)
+               for i, (lab, d, pr) in enumerate(_cones(ds))], "Cone acceleration (peak)", "g")
 
 
 # ============================================================ ports / lines / interior
@@ -414,7 +420,8 @@ def g_maxspl(ds, o):
     L = ds.A["limits"]
     if not L:
         raise LookupError("no limits")
-    names = {"excursion": "Excursion (Xmax)", "thermal": "Thermal (rated power)", "port_velocity": "Port air velocity"}
+    names = {"excursion": "Excursion (Xmax)", "thermal": "Thermal (rated power)", "port_velocity": "Port air velocity",
+             "radiator_excursion": "Passive radiator excursion (Xmax)"}
     cs = [Curve("Max SPL", _f(ds), L["spl_max"], 0, 3.0, db=True, fill=True)]
     for i, (k, v) in enumerate(L["spl_max_by_limit"].items()):
         cs.append(Curve(names.get(k, k), _f(ds), v, i + 1, 1.3, "dash", db=True, main=False))
@@ -425,7 +432,8 @@ def g_vmax(ds, o):
     L = ds.A["limits"]
     if not L:
         raise LookupError("no limits")
-    names = {"excursion": "Excursion", "thermal": "Thermal", "port_velocity": "Port velocity"}
+    names = {"excursion": "Excursion", "thermal": "Thermal", "port_velocity": "Port velocity",
+             "radiator_excursion": "Radiator excursion"}
     cs = [Curve("Max voltage", _f(ds), L["v_max"], 0, 2.6)]
     for i, (k, v) in enumerate(L["voltage_limits"].items()):
         cs.append(Curve(names.get(k, k), _f(ds), v, i + 1, 1.3, "dash", main=False))
@@ -562,6 +570,11 @@ def g_dashboard(ds, o):
         xm = d["excursion_mm"]
         cards.append((f"Max excursion {lab}", *fmt(float(np.nanmax(xm)), "mm", 2),
                       f"at {f[int(np.nanargmax(xm))]:.0f} Hz" + (f", Xmax {d['xmax_mm']:g} mm" if d["xmax_mm"] else "")))
+    for lab, d in (A.get("passive") or {}).items():
+        xm = d["excursion_mm"]
+        cards.append((f"Max excursion {lab}", *fmt(float(np.nanmax(xm)), "mm", 2),
+                      f"radiator, at {f[int(np.nanargmax(xm))]:.0f} Hz"
+                      + (f", Xmax {d['xmax_mm']:g} mm" if d["xmax_mm"] else "")))
     for k, p in A["ports"].items():
         u = p["velocity_peak_ms"]
         if np.isfinite(u).any():

@@ -8,6 +8,7 @@ reference. All models: driver + enclosure into free space (4pi), 1 m, rms.
   tl         1-D lossy transmission line: driver back at the closed end,
              radiating mouth (Z_in = Z0 (Zr + j Z0 tan kL)/(Z0 + j Zr tan kL))
   bandpass4  sealed rear chamber + vented front chamber, port output only
+  passive    sealed box + passive radiator(s) (lumped/reference.passive_radiator_box, Small 1974)
   paraflex   1-D two-line network (Hovorka): cone front -> HTR line, cone back -> LTR line,
              both meet at a junction feeding the shared segment that radiates from the mouth
              (transfer matrices; the cone sees p_front - p_back)
@@ -17,6 +18,7 @@ Alignments (Small / Thiele approximations):
   ported     QB3-like:    Vb = 15 Qts^2.87 Vas,  fb = 0.42 Fs Qts^-0.9
   tl         line tuned to Fs: L = c / (4 Fs), area ~ Sd
   bandpass4  rear as sealed Qtc 0.707, front = rear, fb = 1.4 Fs
+  passive    as ported (QB3-like volume and tuning); the radiator's add-on mass sets fb
   paraflex   LTR tuned a little below Fs (0.85 Fs), HTR ~1.7 octaves higher (3.2 x),
              line areas ~1.5 Sd (thesis case: 29.5 / 95 Hz with Fs 34 Hz)
 """
@@ -26,7 +28,7 @@ import numpy as np
 
 from ..constants import C0, P_REF, RHO0
 from ..drivers.model import Driver
-from .reference import closed_box, port_end_correction, vented_box
+from .reference import closed_box, passive_radiator_box, port_end_correction, vented_box
 
 FREQS = np.geomspace(10, 400, 300)
 
@@ -43,13 +45,16 @@ def suggest(kind: str, drv: Driver) -> dict:
             notes.append(f"Qts {Qts:.2f} is high for a sealed box; aiming for Qtc {qtc:.2f}.")
         out["volume"] = Vas / ((qtc / Qts) ** 2 - 1)
         out["qtc"] = qtc
-    elif kind == "ported":
+    elif kind in ("ported", "passive"):
         if Qts > 0.5:
             notes.append(f"Qts {Qts:.2f} is high for a ported box; expect a peaky response.")
         if Qts < 0.2:
             notes.append(f"Qts {Qts:.2f} is very low; consider a horn or a small sealed box.")
         out["volume"] = 15 * Qts ** 2.87 * Vas
         out["fb"] = 0.42 * Fs * Qts ** -0.9
+        if kind == "passive":
+            notes.append("A passive radiator works like a port with a spring: its add-on mass sets the tuning. "
+                         "Give it 1.5-2x the woofer's cone area and more excursion.")
     elif kind == "tl":
         out["line_length"] = C0 / (4 * Fs)
         out["line_area"] = drv.Sd * 1.1
@@ -134,6 +139,13 @@ def predict(kind: str, drv: Driver, p: dict, V: float = 2.83, f=FREQS) -> dict:
         r = vented_box(drv, p["volume"], r_eq, p["port_length"], f, V=V, Ql=p.get("Ql", 10.0))
         pr, u, Z = r["p"], r["u"], r["Z"]
         out["port_v_peak"] = np.abs(r["Up"]) / p["port_area"] * np.sqrt(2)
+    elif kind == "passive":
+        # p: pr (the radiator, Driver), pr_mass (add-on mass per radiator, kg), n_pr
+        n = int(p.get("n_pr", 1))
+        prd = p["pr"].with_added_mass(max(float(p.get("pr_mass", 0.0)), 0.0))
+        r = passive_radiator_box(drv, prd, p["volume"], f, V=V, n_pr=n)
+        pr, u, Z = r["p"], r["u"], r["Z"]
+        out["pr_x_peak_mm"] = np.abs(r["x_pr"]) * np.sqrt(2) * 1e3
     elif kind == "tl":
         L, S = p["line_length"], p["line_area"]
         alpha = p.get("line_loss", 0.03)  # damping (stuffing): imaginary part of k relative

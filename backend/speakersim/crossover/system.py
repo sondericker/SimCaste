@@ -162,7 +162,8 @@ def sources_box_model(project, lib, f=F_DEFAULT, channels=None) -> dict:
             ids = [i.driver_id for i in project.drivers]
             c = (wd.choice_from_dict(enc.wizard_choice) if getattr(enc, "wizard_choice", None)
                  else wd.choice_from_design(prm, ids, lib))
-            woofer = next((lib.get(i) for i in ids if lib.get(i).kind not in ("tweeter", "compression")), None)
+            woofer = next((lib.get(i) for i in ids if lib.get(i).kind not in ("tweeter", "compression", "passive")),
+                          None)
             if woofer is not None:
                 pp = wd.preview_params(c, woofer, prm["inner"][0])
                 if prm["type"] == "paraflex":
@@ -182,10 +183,11 @@ def sources_box_model(project, lib, f=F_DEFAULT, channels=None) -> dict:
     models = {}
     for i in project.drivers:
         try:
-            models[i.id] = lib.get(i.driver_id)
+            models[i.id] = lib.for_instance(i)
         except Exception:   # noqa: BLE001
             pass
-    in_box = [i for i in project.drivers if i.id in models and models[i.id].kind not in ("tweeter", "compression")]
+    in_box = [i for i in project.drivers if i.id in models and models[i.id].kind not in ("tweeter", "compression",
+                                                                                          "passive")]
     nbox = max(len(in_box), 1)
 
     def one(iid):
@@ -214,7 +216,7 @@ def sources_box_model(project, lib, f=F_DEFAULT, channels=None) -> dict:
 
     out = {}
     for ch in channels if channels is not None else (project.crossover or {}).get("channels", []):
-        mem = [m for m in ch.get("drivers", []) if m in insts and m in models]
+        mem = [m for m in ch.get("drivers", []) if m in insts and m in models and models[m].kind != "passive"]
         if mem:
             out[ch["name"]] = _combine([one(m) for m in mem], ch.get("wiring", "parallel"))
     return out
@@ -230,9 +232,10 @@ def sources_from_run(doc, run_id, lib, channels=None, off_angles=(30, 60)) -> tu
     rec = next(r for r in doc.project.runs if r.id == run_id)
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     insts = snap.drivers
-    drv = [lib.get(i.driver_id) for i in insts]
-    cur = {d.id: d for d in doc.project.drivers}
+    from ..project.pipeline import eval_driver
     lab = {d.label: d for d in doc.project.drivers}
+    drv = [eval_driver(lib, i, lab.get(i.label)) for i in insts]
+    cur = {d.id: d for d in doc.project.drivers}
 
     def ident(i):
         return (cur.get(i.id) or lab.get(i.label) or i).id

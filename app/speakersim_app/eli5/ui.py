@@ -13,6 +13,9 @@ for key, title, plain in (
     ("act:point_probe", "Interior probe", "Click an inside wall to record the pressure just inside the air there."),
     ("act:line_probe", "Trace a line", "Click points along a channel to record pressure all along it."),
     ("act:orient", "Units & orientation", "Set the units of an imported model and rotate it so UP and FRONT are right."),
+    ("act:export_vituixcad", "Export for VituixCAD", "Each driver's simulated response at many angles, plus its impedance, as files VituixCAD reads."),
+    ("act:export_cea2034", "Export CEA-2034 curves", "The spinorama curves (on axis, listening window, early reflections, sound power, DIs) as a CSV file."),
+    ("act:export_wav", "Export impulse responses", "The speaker's impulse responses as WAV files, for convolution in an audio program."),
 ):
     if key not in T:
         _t(key, title, plain, "", "")
@@ -134,3 +137,35 @@ for key, tip, text in (
      "## What it is\nA stored result with a snapshot of the design at the time it was run, so old runs stay meaningful after you change the design."),
 ):
     add(key, tip, text)
+
+add("act:export_vituixcad", "Polar FRD files and a ZMA per driver, for designing the crossover in VituixCAD.", """
+## What it writes
+A folder with, for every driver:
+- '<driver> hor <angle>.frd' and '<driver> ver <angle>.frd' from -180 to +180 degrees (every 10 or 5 degrees): the driver playing **on its own** at 2.83 V, 1 m. The other drivers stay connected but silent, so the air coupling between them is included, and passive radiators move with the driver that plays.
+- '<driver>.zma': its impedance in the box.
+- README.txt with the angle and phase conventions.
+
+## The one thing to get right in VituixCAD
+Every file's phase is measured from one common point, so the distance between the drivers is already in the files. In VituixCAD's Drivers tab set **X, Y and Z to 0 for every driver**. Entering the real positions counts the offsets twice.
+
+## How it was checked
+Re-reading the files gives the simulated curves to 0.01 dB and 0.1 degree, and the drivers summed through SimCaste's own crossover reproduce the whole speaker within 0.05 dB.
+""")
+add("act:export_cea2034", "The CEA-2034 (spinorama) curves of the shown run as a CSV file.", """
+## What it writes
+One CSV: Frequency, On Axis, Listening Window, Early Reflections, Sound Power, Early Reflections DI, Sound Power DI and Estimated In-Room Response, in dB, with the drive and crossover of Analysis. This is the column layout spinorama tools read.
+
+## Where the curves come from
+The horizontal and vertical orbits of the run (every 10 degrees is needed), averaged in power exactly as CTA-2034-A lists the positions. Sound power uses the full sphere of directions when the run has one, otherwise the standard's orbit estimate. See [[graph:spin]].
+""")
+add("act:export_wav", "Impulse responses as 32-bit float WAV files (on axis and off axis), for convolution.", """
+## What it writes
+WAV files of the whole speaker's impulse response, on axis and at 30 and 60 degrees each way (horizontal and vertical), at 48 or 96 kHz, plus impulses.txt with each file's scale and time zero.
+
+## Options
+- **Flight time removed** (usual): the 1 m travel time is taken out, so the pulse starts near the beginning of the file.
+- **Flight time kept**: the files keep the true arrival time, for comparing timing between files.
+
+## Good to know
+The response is band-limited to the simulated range and tapered gently at the top, so the files do not ring. The level is normalised to a peak of 0.5; impulses.txt gives the factor back to pascals. Checked: the spectrum of each file matches the simulated response within 0.05 dB.
+""")

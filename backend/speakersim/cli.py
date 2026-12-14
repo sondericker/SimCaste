@@ -4,6 +4,7 @@
     run <project.ssim> [--name N]      simulate (in a worker process) and save the run into the file
     info <project.ssim>                show project contents and stored runs
     export <project.ssim> <out_dir>    write on-axis SPL / impedance / excursion CSVs for the latest run
+                                       [--vituixcad [--step 5]] [--cea2034] [--wav [96000]]
     report <project.ssim> <out.pdf>    PDF design report of the latest run
     sweep <project.ssim> [PARAM FROM TO STEPS]
                                        parameter sweep (SI units: m, Hz); without PARAM it lists the
@@ -78,6 +79,18 @@ def _cmd_export(a):
                    delimiter=",", header="freq_Hz,Z_ohm,phase_deg", comments="")
         np.savetxt(out / f"excursion_{label}.csv", np.c_[f, np.abs(d["excursion"]) * 1e3 * np.sqrt(2)],
                    delimiter=",", header="freq_Hz,excursion_peak_mm", comments="")
+    from .post import exchange
+    if a.vituixcad:
+        exchange.write_vituixcad(doc, run.id, out / "VituixCAD", step=float(a.step))
+    if a.cea2034:
+        why = exchange.cea2034_check(res)
+        if why:
+            print("CEA-2034:", why)
+        else:
+            exchange.write_cea2034_csv(res, out / "CEA-2034.csv")
+    if a.wav:
+        exchange.write_wav_impulses(res, out / "impulses", fs=int(a.wav), angles=(0, 30, -30, 60, -60),
+                                    planes=("hor", "ver"))
     print(f"exported run '{run.name}' to {out}")
 
 
@@ -138,7 +151,12 @@ def main(argv=None):
     s = sub.add_parser("run"); s.add_argument("project"); s.add_argument("--name"); s.add_argument("--workers", type=int)
     s.set_defaults(fn=_cmd_run)
     s = sub.add_parser("info"); s.add_argument("project"); s.set_defaults(fn=_cmd_info)
-    s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir"); s.set_defaults(fn=_cmd_export)
+    s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir")
+    s.add_argument("--vituixcad", action="store_true", help="polar FRD + ZMA per driver for VituixCAD")
+    s.add_argument("--step", default="10", help="VituixCAD angle step in degrees (5 or 10)")
+    s.add_argument("--cea2034", action="store_true", help="CEA-2034 spinorama curves as CSV")
+    s.add_argument("--wav", metavar="RATE", nargs="?", const="48000", help="impulse responses as WAV (48000 or 96000)")
+    s.set_defaults(fn=_cmd_export)
     s = sub.add_parser("report"); s.add_argument("project"); s.add_argument("out"); s.set_defaults(fn=_cmd_report)
     s = sub.add_parser("plans", help="build plans PDF: dimensioned drawings and a cut list (wizard designs) + horn templates")
     s.add_argument("project"); s.add_argument("out"); s.add_argument("--units", choices=["in", "mm", "cm"], default="mm")

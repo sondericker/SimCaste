@@ -104,7 +104,7 @@ def default_crossover(project, lib=None):
         except Exception:
             return "woofer"
     tw = [i.id for i in project.drivers if kind(i) in ("tweeter", "compression")]
-    lo = [i.id for i in project.drivers if i.id not in tw]
+    lo = [i.id for i in project.drivers if i.id not in tw and kind(i) != "passive"]   # radiators: no amplifier
     chans = [{"name": "Low", "drivers": lo, "wiring": "parallel", "hp": None, "lp": ["lr", 4, 2500.0] if tw else None,
               "gain_db": 0.0, "delay_s": 0.0, "polarity": 1}]
     if tw:

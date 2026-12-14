@@ -101,9 +101,11 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     Ze = np.array([drivers[j].Ze(w) for j in widx])
     Bl = np.array([drivers[j].Bl for j in widx])
     pos = {j: k for k, j in enumerate(widx)}
+    # passive radiators: cones with no motor (Bl = 0, no coil): moved only by the air; never in a channel
+    passive = {k for k, j in enumerate(widx) if drivers[j].kind == "passive"}
     series = []
     for ch in channels or []:
-        mem = [pos[j] for j in ch["members"] if j in pos]
+        mem = [pos[j] for j in ch["members"] if j in pos and pos[j] not in passive]
         if ch.get("wiring") == "series" and len(mem) > 1:
             series.append(mem)
         elif ch.get("wiring") == "series_parallel" and len(mem) > 3:   # two series strings in parallel
@@ -116,11 +118,13 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     # drive is meaningless where the filter has removed the voltage but neighbours still move the cone.
     grp_of = {}
     for ch in channels or []:
-        mem = [pos[j] for j in ch["members"] if j in pos]
+        mem = [pos[j] for j in ch["members"] if j in pos and pos[j] not in passive]
         for k in mem:
             grp_of.setdefault(k, tuple(mem))
-    cases = list(dict.fromkeys(grp_of.get(k, (k,)) for k in range(nw)))
+    cases = list(dict.fromkeys(grp_of.get(k, (k,)) for k in range(nw) if k not in passive))
     case_of = {k: c for c, mem in enumerate(cases) for k in mem}
+    for k in passive:                     # (no drive of their own: their column stays zero)
+        case_of[k] = 0
     nk = len(cases)
     Iser = np.zeros((ns, nf), complex)
     U1 = np.zeros((nk, nw, nf), complex)      # cone velocities per unit-voltage case
@@ -177,6 +181,7 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
         "angles": sweep.obs.angles_deg,
         "contrib_on_axis": {sweep.source_labels[j]: contrib[j, 0] for j in range(len(kinds))},
         "drivers": {},
+        "passive": {},              # passive radiators: velocity, excursion, air load (no electrical quantities)
         "excitation": excit,        # (nsrc, nf): cone velocity (woofers) or source pressure p_s (compression drivers)
     }
     def unit_current(k):
@@ -190,6 +195,12 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     Za = np.asarray(sweep.Za) if nw else None          # (nf, nw, nw) acoustic load on the cones (both sides)
     Zu = np.einsum("fkl,lf->kf", Za, u) if nw else None   # load force per cone with all cones moving
     for k, j in enumerate(widx):
+        if k in passive:
+            out["passive"][sweep.source_labels[j]] = {
+                "velocity": u[k], "excursion": u[k] / (1j * w), "Za_self": Za[:, k, k],
+                "Za_eff": np.where(np.abs(u[k]) > 1e-30, Zu[k] / np.where(np.abs(u[k]) > 1e-30, u[k], 1.0),
+                                   Za[:, k, k])}
+            continue
         if k in in_series:   # the group's current; this coil's share of the channel voltage
             I = Iser[in_series[k]]
             Vk = Ze[k] * I + Bl[k] * u[k]
@@ -210,7 +221,7 @@ def evaluate(sweep: SweepResult, drivers: list[Driver], drives: list[Drive], cha
     # what the amplifier channel sees: total current and impedance per crossover channel
     out["channels"] = {}
     for ch in channels or []:
-        mem = [j for j in ch["members"] if j in pos]
+        mem = [j for j in ch["members"] if j in pos and pos[j] not in passive]
         if not mem:
             continue
         labs = [sweep.source_labels[j] for j in mem]

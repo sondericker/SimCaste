@@ -408,20 +408,29 @@ class Inspector(QScrollArea):
             model.setCurrentIndex(max(i, 0))
             model.currentIndexChanged.connect(lambda: self._set_driver(d, driver_id=model.currentData()))
             form.addRow("Model", model)
+        try:
+            radiator = self._lib.get(d.driver_id).is_passive
+        except KeyError:
+            radiator = False
+        if radiator:   # its tuning first: the one setting a radiator has
+            self._passive_rows(d, self._lib.get(d.driver_id), form)
         self._placement_block(d, lay, form)
         hole = QCheckBox("Cut a mounting hole through the panel")
         hole.setChecked(d.cut_hole)
         hole.toggled.connect(lambda v: self._set_driver(d, cut_hole=v))
         form.addRow(hole)
-        self._device_rows(d, form)
+        if not radiator:   # horns, plugs and covers belong on driven cones
+            self._device_rows(d, form)
         try:
             drv = self._lib.get(d.driver_id)
-            self._ro(form, "Fs · Qts · Vas", f"{drv.Fs:.1f} Hz · {drv.Qts:.3f} · {drv.Vas * 1e3:.1f} L")
+            if not drv.is_passive:
+                self._ro(form, "Fs · Qts · Vas", f"{drv.Fs:.1f} Hz · {drv.Qts:.3f} · {drv.Vas * 1e3:.1f} L")
             self._ro(form, "Sd · Xmax", f"{drv.Sd * 1e4:.0f} cm² · {fmt_len(drv.Xmax, 'mm') if drv.Xmax else '—'}")
             if drv.generic:
                 n = QLabel("Placeholder driver data (not a real product)."); n.setStyleSheet(f"color:{t.warn}")
                 n.setWordWrap(True); lay.addWidget(n)
-            self._breakup_rows(d, drv, form)
+            if not drv.is_passive:
+                self._breakup_rows(d, drv, form)
         except KeyError:
             n = QLabel(f"'{d.driver_id}' is not in the library."); n.setStyleSheet(f"color:{t.error}")
             lay.addWidget(n)
@@ -430,6 +439,51 @@ class Inspector(QScrollArea):
         delete.clicked.connect(lambda: self.deleteDriver.emit(d.id))
         lay.addWidget(delete)
         lay.addStretch(1)
+
+    def _passive_rows(self, d, drv, form):
+        """A passive radiator: its add-on mass (applied when the results are evaluated, so tuning needs no re-run)
+        and the resulting free-air resonance and box tuning (Small's model, net volume of a wizard box)."""
+        from PySide6.QtWidgets import QDoubleSpinBox
+        from ..explain import tag
+        mass = QDoubleSpinBox()
+        mass.setRange(0.0, 5000.0)
+        mass.setDecimals(1)
+        mass.setSuffix(" g")
+        mass.setValue(float(getattr(d, "added_mass", 0.0)) * 1e3)
+        mass.setToolTip("Mass glued to the radiator; lowers its tuning")
+        mass.editingFinished.connect(lambda: self._set_added_mass(d, mass.value() * 1e-3))
+        form.addRow("Add-on mass", mass)
+        tag(mass, "param:max_added_mass_g")
+        tuned = drv.with_added_mass(float(getattr(d, "added_mass", 0.0)))
+        self._ro(form, "Fs · Mms · Qms", f"{tuned.Fs:.1f} Hz · {tuned.Mms * 1e3:.0f} g · {tuned.Qms:.1f}")
+        if drv.max_added_mass:
+            self._ro(form, "Max add-on mass", f"{drv.max_added_mass * 1e3:.0f} g")
+        enc = self.doc.project.enclosure
+        if enc.kind == "wizard" and enc.params:
+            try:
+                from speakersim.geometry import wizard
+                from speakersim.lumped.reference import passive_radiator_box
+                import numpy as _np
+                vb = wizard.describe(enc.params).get("net_volume")
+                n = sum(1 for o in self.doc.project.drivers if o.driver_id == d.driver_id)
+                woofer = next((self._lib.get(o.driver_id) for o in self.doc.project.drivers
+                               if self._lib.get(o.driver_id).kind not in ("passive", "tweeter")), None)
+                if vb and woofer is not None:
+                    fb = passive_radiator_box(woofer, tuned, vb, _np.array([30.0]), n_pr=max(1, n))["fb"]
+                    self._ro(form, "Box tuning", f"{fb:.1f} Hz  ({vb * 1e3:.1f} L net, {n} radiator{'s' * (n > 1)})")
+            except Exception:  # noqa: BLE001  (a read-out only)
+                pass
+
+    def _set_added_mass(self, d, kg):
+        """The same add-on mass on every radiator of this model (they are tuned as a set)."""
+        if abs(kg - float(getattr(d, "added_mass", 0.0))) < 1e-9:
+            return
+        for o in self.doc.project.drivers:
+            if o.driver_id == d.driver_id:
+                o.added_mass = kg
+        self.changed.emit("driver")
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _breakup_rows(self, d, drv, form):
         """Cone break-up: physics only or calibrated to a curve, and the calibration dialog."""

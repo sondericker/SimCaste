@@ -720,6 +720,33 @@ cone-plug contact (checked, not simulated).
 - 2026-12-13: **Improvement plan Phase 0 approved and done** (user: "I don't have measurements. Go ahead and do
   phase 0"). Phase 0 = safe threaded sweeps + benchmark harness ([IMPROVEMENT_PLAN.txt](IMPROVEMENT_PLAN.txt)).
   No measurements: every later gate uses published data or physics only.
+- 2026-12-13: **Improvement plan Phase 1, C3 passive radiators** (user: "yes, go ahead with phase 1 and install
+  Hornresp"). A driver kind "passive" (Bl = 0, no electrical side; `Driver._complete_passive`, `with_added_mass`,
+  `max_added_mass`); generic 6.5"/12"/15" radiators (placeholders, `generic: true`). `evaluate()` treats a radiator
+  as a cone with zero drive and returns it under `out["passive"]`; the add-on mass lives on
+  `DriverInstance.added_mass` and is applied at evaluation (`pipeline.eval_driver`), so re-tuning needs no re-solve.
+  Wizard: "Passive radiator" type (radiator model, 1-2 radiators, front or back panel, add-on mass for the chosen
+  tuning, checks for too heavy / above the maker's limit / area ratio / radiator Xmax), Instant preview with the
+  radiator's excursion. Inspector: add-on mass, tuned Fs, box tuning. Analysis: radiator excursion/velocity curves,
+  a radiator-Xmax limit in max SPL, a key-metrics card; radiators stay out of crossover channels.
+  Gate (`test_passive_radiator.py`): vs Small's model (JAES 1974) the 3D FEM impedance minimum is within 2 %, SPL
+  within 0.5 dB (20-80 Hz) and radiator excursion within 3 % (20-45 Hz), woofer and radiator on one baffle. Found
+  on the way: with the radiator on the back panel the front SPL is up to 1.9 dB below Small near fb (the two
+  sources on opposite sides of a rigid box: monopole + dipole terms move the acoustic centre; the woofer alone on
+  the back panel shows the same). **Bug fixed** in `fem/analytic._field`: the edge-diffraction weight was −½
+  everywhere; it is −½ on the lit side and +½ in the shadow, so rear ports and radiators had inverted polarity at
+  low frequency in the Instant engine and the piston model above the 3D range (Instant vs 3D was off by up to
+  15 dB near fb for rear sources; now within 2.2 dB). Help: type:passive, param:max_added_mass_g, enclosure guide,
+  accuracy guide.
+- 2026-12-13: **Phase 1, D1 / D2 / D4a exports** (`post/exchange.py`; File ▸ Export for other tools; CLI
+  `export ... --vituixcad [--step 5] --cea2034 --wav [96000]`). D1 VituixCAD: per driver alone at 2.83 V (others
+  connected and silent, radiators moving), '<driver> hor|ver <angle>.frd' -180..180 every 10 or 5 degrees, a ZMA
+  and a README (one common phase reference: X, Y, Z = 0 in VituixCAD). D2 CEA-2034 CSV (spinorama column
+  layout; refuses runs without 10-degree orbits). D4a 32-bit float WAV impulses at 48/96 kHz, flight time removed
+  or kept, scale and time zero in impulses.txt. Gates (`test_exchange.py`): FRD re-import 0.01 dB / 0.1 degree;
+  drivers summed through the crossover = system within 0.05 dB; CTA-2034-A position lists on a synthetic balloon
+  (exact); CSV round trip; WAV spectrum = simulated response within 0.05 dB (the low-end pre-ring is kept for
+  that: cutting it cost 0.3 dB at 20 Hz). Still to do by the user once: open the folder in VituixCAD.
 
 ---
 

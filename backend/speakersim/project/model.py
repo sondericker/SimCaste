@@ -88,6 +88,8 @@ class DriverInstance:
     horn: Optional[dict] = None
     # slotted cover (slot loading) on the baffle in front of the driver (geometry/cover.py record, mm); None = none
     cover: Optional[dict] = None
+    # passive radiators: add-on mass on the cone (kg), the tuning weights; 0 for drivers
+    added_mass: float = 0.0
     drive: DriveSpec = field(default_factory=DriveSpec)
     id: str = field(default_factory=_new_id)
 

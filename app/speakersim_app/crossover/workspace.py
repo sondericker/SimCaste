@@ -454,6 +454,8 @@ class CrossoverWorkspace(QWidget):
             except Exception:  # noqa: BLE001
                 return "woofer"
         for d in new:
+            if kind(d) == "passive":    # passive radiators are driven by the box air, not by an amplifier
+                continue
             high = kind(d) in ("tweeter", "compression")
             role = "high" if high else "low"
             ch = next((c for c in xo["channels"] if c.get("role") == role), None)

@@ -32,6 +32,7 @@ GROUPS = [
     ("Physical and limits", [("nominal_diameter_mm", "Nominal diameter", "mm"), ("cutout_diameter_mm", "Cutout", "mm"),
                            ("mounting_depth_mm", "Mounting depth", "mm"), ("displacement_volume_L", "Displacement", "L"),
                            ("Xmax_mm", "Xmax (one-way)", "mm"), ("Xmech_mm", "Xmech", "mm"),
+                           ("max_added_mass_g", "Max add-on mass", "g"),
                            ("power_aes_W", "Power (AES)", "W"), ("sensitivity_dB", "Sensitivity", "dB")]),
     ("Compression driver", [("throat_diameter_mm", "Throat diameter", "mm"),
                             ("pwt_sensitivity_dB", "PWT sensitivity", "dB/1mW"), ("f_low_Hz", "Low corner", "Hz"),
@@ -47,7 +48,7 @@ CONE_FIELDS = [("depth_mm", "Cone depth", "mm", 1.0), ("cap_radius_mm", "Dust ca
 CONE_CHOICES = [("cap", "Dust cap", ["dome", "inverted", "flat", "none"]),
                 ("profile", "Cone profile", ["straight", "curved"]),
                 ("source", "Shape data", ["measured", "datasheet", "estimated"])]
-KINDS = ["woofer", "tweeter", "compression"]      # Driver.kind values (drivers/model.py)
+KINDS = ["woofer", "tweeter", "passive", "compression"]      # Driver.kind values (drivers/model.py)
 
 
 def _fmt_small(v) -> str:
@@ -74,7 +75,8 @@ class DriverLibraryDialog(QDialog):
         frow = QHBoxLayout()
         self.search = QLineEdit(); self.search.setPlaceholderText("Search model or maker…")
         self.cat = QComboBox(); self.cat.addItems(["All types", "Subwoofers (12\" and up)", "Woofers (8-10\")",
-                                                    "Mid/bass (7\" and under)", "Compression drivers", "Tweeters"])
+                                                    "Mid/bass (7\" and under)", "Compression drivers", "Tweeters",
+                                                    "Passive radiators"])
         self.maker = QComboBox()
         self.quality = QComboBox(); self.quality.addItems(["Any data", "Datasheet (verified)", "Unverified", "Placeholder"])
         for w in (self.search,):
@@ -228,6 +230,8 @@ class DriverLibraryDialog(QDialog):
             return 4
         if rec.get("kind") == "tweeter":
             return 5
+        if rec.get("kind") == "passive":
+            return 6
         d = rec.get("nominal_diameter_mm") or (2 * (rec.get("Sd_cm2", 0) / 3.1416) ** 0.5 * 10 * 1.25)
         return 1 if d >= 290 else (2 if d >= 195 else 3)
 
@@ -422,7 +426,7 @@ class DriverLibraryDialog(QDialog):
             return None
         self.b_use.setEnabled(True)
         self.pwt_box.setVisible(d.kind == "compression")
-        self.vc_box.setVisible(d.kind != "compression")
+        self.vc_box.setVisible(d.kind not in ("compression", "passive"))
         self._vc_shown(rec.get("vc_fit"))
         if d.kind == "compression":
             from speakersim.drivers import compression as cdm
@@ -439,6 +443,12 @@ class DriverLibraryDialog(QDialog):
                 St = cdm.throat_area(d)
                 txt += (f" · compression {d.Sd / St:.1f}:1 · chamber corner "
                         f"{343.0 * St / (2 * 3.14159 * d.front_chamber) / 1000:.1f} kHz")
+        elif d.kind == "passive":
+            txt = (f"<b>Passive radiator</b> (no motor): Fs {d.Fs:.1f} Hz · Vas {_fmt_small(d.Vas * 1e3)} L · "
+                   f"Mms {d.Mms * 1e3:.1f} g (cone {d.Mmd * 1e3:.1f} g + air) · Cms {d.Cms * 1e3:.3f} mm/N · "
+                   f"Rms {d.Rms:.2f} kg/s · Qms {d.Qms:.1f} · piston radius {d.piston_radius * 1e3:.0f} mm"
+                   "<br>Its add-on mass is set per design (Design ▸ the radiator, or the box wizard's "
+                   "\"Sealed + passive radiator\"), which tunes the box.")
         else:
             eb = d.Fs / d.Qes
             fit = "sealed" if eb < 50 else ("ported" if eb > 90 else "sealed or ported")

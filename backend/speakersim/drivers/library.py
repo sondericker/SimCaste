@@ -38,6 +38,7 @@ UNIT_MAP = {
     "Vas_L": ("Vas", 1e-3),
     "Xmax_mm": ("Xmax", 1e-3),
     "Xmech_mm": ("Xmech", 1e-3),
+    "max_added_mass_g": ("max_added_mass", 1e-3),
     "nominal_diameter_mm": ("nominal_diameter", 1e-3),
     "cutout_diameter_mm": ("cutout_diameter", 1e-3),
     "mounting_depth_mm": ("mounting_depth", 1e-3),
@@ -122,6 +123,12 @@ class DriverLibrary:
             if r["id"] == driver_id:
                 return record_to_driver(r).complete()
         raise KeyError(driver_id)
+
+    def for_instance(self, inst) -> Driver:
+        """The driver of a placed instance as it is used: a passive radiator with its add-on mass."""
+        d = self.get(inst.driver_id)
+        m = float(getattr(inst, "added_mass", 0.0) or 0.0)
+        return d.with_added_mass(m) if m and d.kind == "passive" else d
 
     def add(self, rec: dict) -> Driver:
         """Validate and store a user driver record (datasheet units)."""

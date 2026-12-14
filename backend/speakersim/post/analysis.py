@@ -385,6 +385,16 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
                 Zl = np.asarray(d.get(key), complex) / z0
                 A["drivers"][lab][tag + "_R"] = Zl.real
                 A["drivers"][lab][tag + "_X"] = Zl.imag
+    # passive radiators: driven by the box air only (no electrical side); excursion is what limits them
+    A["passive"] = {}
+    for lab, d in (res.get("passive") or {}).items():
+        drv = drivers[labels.index(lab)] if lab in labels else None
+        x_pk = np.abs(d["excursion"]) * SQ2
+        xmax = drv.Xmax if drv is not None and drv.Xmax else None
+        A["passive"][lab] = {"excursion_mm": x_pk * 1e3, "velocity_ms": np.abs(d["velocity"]) * SQ2,
+                             "acceleration_g": np.abs(d["velocity"]) * SQ2 * w / 9.81,
+                             "xmax_mm": xmax * 1e3 if xmax else None,
+                             "xmax_margin_db": 20 * np.log10(xmax / np.maximum(x_pk, 1e-12)) if xmax else None}
     for P_cd in (res.get("cd_power") or {}).values():      # compression drivers: |V|^2 / R
         P_tot = P_tot + P_cd
     A["acoustic"]["electrical_power_W"] = P_tot
@@ -552,6 +562,12 @@ def max_spl(f, spl_on, res, drivers, labels, A, opts) -> dict:
             v_th = np.minimum(v_th, np.sqrt(P_rated * (drv.nominal_impedance or drv.Re * 1.25)) * np.ones(len(f)))
     if np.isfinite(v_exc).any():
         limits["excursion"] = v_exc
+    v_pr = np.full(len(f), np.inf)
+    for lab, d in (A.get("passive") or {}).items():       # radiators move with the drive voltage too
+        if d["xmax_mm"]:
+            v_pr = np.minimum(v_pr, V_ref * d["xmax_mm"] / np.maximum(d["excursion_mm"], 1e-9))
+    if np.isfinite(v_pr).any():
+        limits["radiator_excursion"] = v_pr
     if np.isfinite(v_th).any():
         limits["thermal"] = v_th
     v_port = np.full(len(f), np.inf)

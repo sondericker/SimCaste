@@ -69,6 +69,10 @@ _t("param:Xmax_mm", "Xmax: linear excursion",
    "How far the cone can move out (or in) before it starts to distort. It's measured one way, from rest.",
    "It sets how loud the deepest bass can get cleanly: bass needs big cone movements.",
    "3-6 mm hi-fi woofers · 8-15 mm subwoofers · 15 mm+ long-throw subs.")
+_t("param:max_added_mass_g", "Max add-on mass (passive radiators)",
+   "The most extra mass the maker lets you glue or bolt onto a passive radiator's cone to tune it lower.",
+   "More mass tunes the box lower, but past this limit the suspension sags and the radiator can bottom out.",
+   "Often 1-4 times the radiator's own moving mass.")
 _t("param:Xmech_mm", "Xmech: mechanical limit",
    "The travel at which the cone physically hits something. Never go here!", "Exceeding it damages the driver.", "")
 _t("param:nominal_impedance_ohm", "Nominal impedance",
@@ -262,6 +266,9 @@ _t("type:sealed", "Sealed enclosure", "An air-tight box. The trapped air acts li
 _t("type:ported", "Ported enclosure (bass reflex)",
    "A box with a tube (port). The air in the port bounces on the air in the box and adds deep bass.",
    "More bass from the same box, but the cone unloads below the tuning: use a high-pass filter.", "")
+_t("type:passive", "Passive radiator",
+   "A sealed box with a second cone that has no magnet. The box air pushes it, and its mass tunes the box like a port.",
+   "Ported-style deep bass from a small box, with no port noise. The radiator must move a lot of air.", "")
 _t("type:tl", "Quarter-wave / transmission line",
    "A long folded channel behind the driver. Sound travels down it and comes out a quarter of a wave later, "
    "helping the bass.", "Deep, well-damped bass, but large and more complex to build.", "")
@@ -482,7 +489,7 @@ SHORT.update({
     "place:free": "No walls nearby (4π)", "place:floor": "Floor reflection: about +6 dB bass",
     "place:floor_back": "Floor + wall: up to +12 dB bass", "place:corner": "Three surfaces: up to +18 dB bass",
     "type:sealed": "Air-tight enclosure: tight, accurate bass", "type:ported": "Tuned port adds deep bass",
-    "type:bandpass4": "Two chambers, only the port plays",
+    "type:bandpass4": "Two chambers, only the port plays", "type:passive": "Motorless cone tunes the box",
     "view:smoothing": "Average out small wiggles", "view:normalize": "Shift curves to compare shapes",
     "view:range": "Vertical scale of the graphs", "view:contrib": "Each driver's own share",
     "view:diff": "Show changes vs the main run",

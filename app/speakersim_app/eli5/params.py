@@ -316,6 +316,21 @@ Qms = 2π·Fs·Mms / Rms. A large Rms means a low Qms (well damped mechanically)
 Rms adds damping that does not depend on the amplifier, which helps when the electrical damping is weak. It also slightly lowers efficiency. In most designs it is a small player; it is listed mainly so simulations can reproduce the measured impedance peak accurately.
 """)
 
+add("param:max_added_mass_g", "Passive radiators only: the most extra mass the maker allows on the cone for tuning.", """
+## What it is
+A passive radiator is tuned by its moving mass: heavier cone, lower tuning. Makers sell radiators with a light cone and a threaded rod or rings so you can add mass, and give the most you may add. SimCaste's wizard works out the add-on mass for the tuning you pick, and the radiator's properties panel lets you change it later.
+
+## Why there is a limit
+The radiator's suspension holds the cone centred. Every gram added pulls it down a little under gravity (in a radiator mounted on a vertical baffle, the cone sags) and lowers its own resonance. Past the maker's limit the cone sits off-centre, runs out of travel on one side and can bottom out on loud bass notes.
+
+## How SimCaste uses it
+- The wizard warns when the mass it needs is above this limit, and suggests a bigger box, a second radiator or a higher tuning.
+- With no limit in the library entry, no warning is given: check the datasheet.
+
+## Typical values
+Often 1-4 times the radiator's own moving mass (Mms): 50-100 g for a 6.5" radiator, several hundred grams for a 12" or 15".
+""")
+
 add("param:Xmax_mm", "Linear excursion, one way. Beyond it distortion rises fast. Sub 10-25 mm, woofer 4-12 mm.", """
 ## What it is
 Xmax is how far the cone can move in one direction (peak, not peak-to-peak) while staying reasonably linear. Manufacturers define it differently: most use the coil-overhang geometry ((coil height − gap height)/2), better ones use the point where Bl drops to 82 % or where distortion reaches 10 %.
@@ -625,3 +640,6 @@ The top of the recommended band. Above it the cone stops moving as one rigid pis
 ## Why you should care
 Cross over at least half an octave below this. For woofers, the beaming frequency (where the wavelength equals the cone diameter: about 1.1 kHz for a 12") is another practical limit for a smooth off-axis response.
 """)
+
+from . import related as _related  # noqa: E402
+_related("param:max_added_mass_g", "type:passive", "param:Mms_g", "param:Fs_Hz", "param:Xmax_mm")

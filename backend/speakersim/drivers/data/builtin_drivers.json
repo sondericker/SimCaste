@@ -1394,6 +1394,54 @@
    "verified": true,
    "generic": false,
    "notes": "Minimum impedance 7.9 ohm; 70 mm before damage. Power = Nominal Power Handling (continuous 3600 W). Cms derived from Vas."
+  },
+  {
+   "id": "generic-6.5-passive",
+   "manufacturer": "Generic",
+   "model": "6.5in passive radiator",
+   "kind": "passive",
+   "Sd_cm2": 137,
+   "Mms_g": 25.0,
+   "Cms_mm_per_N": 0.9,
+   "Qms": 6.0,
+   "Xmax_mm": 8.0,
+   "max_added_mass_g": 60,
+   "nominal_diameter_mm": 165,
+   "cutout_diameter_mm": 146,
+   "source": "Representative values for a passive radiator of this size, not a real product.",
+   "generic": true
+  },
+  {
+   "id": "generic-12-passive",
+   "manufacturer": "Generic",
+   "model": "12in passive radiator",
+   "kind": "passive",
+   "Sd_cm2": 530,
+   "Mms_g": 120.0,
+   "Cms_mm_per_N": 0.4,
+   "Qms": 7.0,
+   "Xmax_mm": 15.0,
+   "max_added_mass_g": 400,
+   "nominal_diameter_mm": 310,
+   "cutout_diameter_mm": 282,
+   "source": "Representative values for a passive radiator of this size, not a real product.",
+   "generic": true
+  },
+  {
+   "id": "generic-15-passive",
+   "manufacturer": "Generic",
+   "model": "15in passive radiator",
+   "kind": "passive",
+   "Sd_cm2": 855,
+   "Mms_g": 250.0,
+   "Cms_mm_per_N": 0.25,
+   "Qms": 7.0,
+   "Xmax_mm": 18.0,
+   "max_added_mass_g": 800,
+   "nominal_diameter_mm": 385,
+   "cutout_diameter_mm": 352,
+   "source": "Representative values for a passive radiator of this size, not a real product.",
+   "generic": true
   }
  ]
 }

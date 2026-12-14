@@ -76,13 +76,17 @@ def _field(center, axis, a, k, w, pts, edges, ewts):
     direct = np.zeros((len(k), len(pts)), complex)
     direct[:, front] = (A[:, None] * np.exp(-1j * np.outer(k, r[front])) / r[front]
                         * _piston_dir(np.outer(k, a * sin_t[front])))
-    # edge diffraction: incident (grazing) sound at each edge point, re-radiated with weight -1/2
+    # edge diffraction: incident (grazing) sound at each edge point, re-radiated with weight -1/2 on the lit side
+    # (in front of the face) and +1/2 in its shadow (behind it): across the shadow boundary the diffracted wave jumps
+    # by the whole incident wave, so a small box radiates the same in-phase monopole all round at low frequency
+    # (direct - 1/2 in front, +1/2 behind). (Until 2026-12-13 it was -1/2 everywhere: anything heard from behind
+    # its own panel, a rear port or radiator or the back of a polar, had its polarity inverted at low frequency.)
     rse = np.linalg.norm(edges - center, axis=1)                # source -> edge
     rex = np.linalg.norm(pts[:, None, :] - edges[None, :, :], axis=2)  # (nobs, nedge)
     graze = _piston_dir(np.outer(k, a * np.ones_like(rse)))     # (nf, nedge): the piston's level at 90 deg
     inc = A[:, None] * np.exp(-1j * np.outer(k, rse)) * graze * ewts[None, :]   # (nf, nedge), 1/r_se removed
     diff = np.einsum("fe,foe->fo", inc, np.exp(-1j * k[:, None, None] * rex[None]) / rex[None])
-    return direct - 0.5 * diff
+    return direct + np.where(front, -0.5, 0.5)[None, :] * diff
 
 
 def throat_pt(placements, kinds, freqs):

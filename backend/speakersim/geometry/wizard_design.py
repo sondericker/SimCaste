@@ -57,6 +57,11 @@ class Choice:
                                                  # OUTER left and bottom edges of the baffle (or back, for "P" on back)
     port_face: str = "front"           # "front" | "back" (round ports)
     tweeter_horn: dict | None = None   # waveguide on the tweeter (geometry/horn.py record, mm); None = flush
+    # sealed box + passive radiator(s) (kind "passive"): which radiator, how many, on which face; fb sets the add-on
+    # mass (pr_mass_for), placed on each radiator instance
+    pr_id: str | None = None
+    n_pr: int = 1
+    pr_face: str = "front"             # "front" (in the baffle layout) | "back" (centred on the back panel)
 
 
 def seal_radius(drv: Driver) -> float:
@@ -66,7 +71,8 @@ def seal_radius(drv: Driver) -> float:
     return drv.piston_radius + (0.008 if drv.kind == "tweeter" else 0.015)
 
 
-MULTI_KINDS = ("sealed", "ported")
+MULTI_KINDS = ("sealed", "ported", "passive")
+MAX_RADIATORS = 2
 MAX_WOOFERS = 4
 WIRING_NAMES = {"parallel": "parallel", "series": "series", "series_parallel": "series-parallel"}
 
@@ -125,9 +131,49 @@ def scale_for_woofers(c: Choice, n_new: int) -> None:
     c.n_woofers = n_new
 
 
+def _lib():
+    from ..drivers import DriverLibrary
+    return DriverLibrary()
+
+
+def radiator(c: Choice, lib=None) -> Driver | None:
+    """The passive radiator of a 'passive' choice (None for other kinds or when it is not in the library)."""
+    if c.kind != "passive" or not c.pr_id:
+        return None
+    try:
+        return (lib or _lib()).get(c.pr_id)
+    except KeyError:
+        return None
+
+
+def recommended_radiator(drv: Driver, lib=None) -> tuple[str | None, int]:
+    """(radiator id, count) for a woofer: the library radiator closest in size, two of them when one has less than
+    1.5x the woofer's cone area (a radiator moves more than the cone; the area keeps its excursion in check)."""
+    lib = lib or _lib()
+    prs = []
+    for r in lib.records():
+        if r.get("kind") == "passive":
+            try:
+                prs.append(lib.get(r["id"]))
+            except Exception:   # noqa: BLE001
+                pass
+    if not prs:
+        return None, 1
+    best = min(prs, key=lambda p: (abs(np.log(p.Sd / drv.Sd)), p.generic))
+    return best.id, (2 if best.Sd < 1.5 * drv.Sd else 1)
+
+
+def pr_mass_for(c: Choice, pr: Driver, volume: float | None = None) -> float:
+    """Add-on mass per radiator (kg) for the choice's tuning fb in its net volume (negative: too heavy already)."""
+    from ..lumped.reference import pr_added_mass_for
+    return pr_added_mass_for(c.fb, volume or c.volume, pr, max(1, int(c.n_pr)))
+
+
 def recommended(kind: str, drv: Driver) -> Choice:
     s = pv.suggest(kind, drv)
     c = Choice(kind=kind, driver_id=drv.id)
+    if kind == "passive":
+        c.pr_id, c.n_pr = recommended_radiator(drv)
     if "volume" in s:
         c.volume = float(s["volume"])
     if "fb" in s:
@@ -147,7 +193,7 @@ def recommended(kind: str, drv: Driver) -> Choice:
     return c
 
 
-DIMS_KINDS = ("sealed", "ported")
+DIMS_KINDS = ("sealed", "ported", "passive")
 
 
 def outer_dims(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[float, float, float]:
@@ -221,6 +267,10 @@ def preview_params(c: Choice, drv: Driver, inner_w: float | None = None) -> dict
         p["port_length"] = max(C0 ** 2 * A / ((2 * np.pi * c.fb) ** 2 * V) - port_end_correction(np.sqrt(A / np.pi)), 0.005)
     if c.kind == "paraflex":
         p.update(_pf_targets(c, drv))
+    if c.kind == "passive":
+        prd = radiator(c)
+        if prd is not None:
+            p.update(pr=prd, n_pr=max(1, int(c.n_pr)), pr_mass=max(pr_mass_for(c, prd), 0.0))
     return p
 
 
@@ -291,7 +341,7 @@ def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: 
     rp = pv.predict(c.kind, drv, p1, V=Vp * kv, f=f)
     Zw = r["Z"] * kz
     out = {"f": f, "Z": Zw, "x_mm": rp["x_peak_mm"], "port_v": rp["port_v_peak"], "voltage": Vp, "params": p,
-           "two_way": two, "n_woofers": nw}
+           "two_way": two, "n_woofers": nw, "pr_x_mm": rp.get("pr_x_peak_mm")}
     if two:
         bw = (info or {}).get("outer_w") or (inner_w + 2 * c.wall if inner_w else 2 * seal_radius(drv) + 0.08)
         bs = _baffle_step(f, bw)
@@ -396,6 +446,8 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
                                 f"{over.max():.0f} Hz. Use a high-pass filter or less power."))
         else:
             out.append(("ok", f"Cone stays within Xmax at {c.power_w:.0f} W."))
+    if c.kind == "passive":
+        out += _radiator_checks(c, drv, pred)
     if pred["port_v"] is not None:
         v = float(np.nanmax(pred["port_v"]))
         name = "Line mouth" if c.kind in ("tl", "paraflex") else "Port"
@@ -444,6 +496,40 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
                                      "Use a smaller port diameter or a bigger box."))
         if info.get("driver_fits") is False:
             out.append(("error", "The driver does not fit on the baffle. Choose wider proportions or a larger box."))
+    return out
+
+
+def _radiator_checks(c: Choice, drv: Driver, pred: dict) -> list:
+    out = []
+    pr = radiator(c)
+    if pr is None:
+        return [("error", "Choose a passive radiator (the library has none of that name).")]
+    n = max(1, int(c.n_pr))
+    m = pr_mass_for(c, pr)
+    from ..lumped.reference import passive_radiator_box
+    f_own = passive_radiator_box(drv, pr, c.volume, np.array([c.fb]), n_pr=n)["fb"]   # its tuning with no mass
+    if m < 0:
+        out.append(("error", f"The radiator alone already tunes this box to {f_own:.0f} Hz, below the {c.fb:.0f} Hz "
+                             "asked for: use a lighter or stiffer radiator, a smaller box or a lower tuning."))
+    elif pr.max_added_mass is not None and m > pr.max_added_mass:
+        out.append(("warn", f"The tuning needs {m * 1e3:.0f} g of add-on mass per radiator, more than its maker allows "
+                            f"({pr.max_added_mass * 1e3:.0f} g): use a bigger box, more radiators or a higher tuning."))
+    else:
+        out.append(("ok", f"Add {m * 1e3:.0f} g to each radiator for {c.fb:.0f} Hz."))
+    area = n * pr.Sd / (max(1, int(c.n_woofers)) * drv.Sd)
+    if area < 1.3:
+        out.append(("warn", f"The radiators have {area:.1f}x the woofers' cone area: below ~1.5x they must move "
+                            "much further than the cones. Use a bigger radiator or two."))
+    x = pred.get("pr_x_mm")
+    if pr.Xmax and x is not None:
+        f = pred["f"]
+        over = f[np.asarray(x) > pr.Xmax * 1e3]
+        if len(over):
+            out.append(("warn", f"At {c.power_w:.0f} W the radiator exceeds its Xmax ({pr.Xmax * 1e3:.0f} mm) around "
+                                f"{over.min():.0f}-{over.max():.0f} Hz. Use a high-pass filter, less power or more "
+                                "radiator area."))
+        else:
+            out.append(("ok", f"Radiator stays within Xmax at {c.power_w:.0f} W."))
     return out
 
 
@@ -531,6 +617,10 @@ def layout_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float
         items = [W[0], T[0], W[1]]
     else:
         items = T + W
+    pr = radiator(c)
+    if pr is not None and c.pr_face == "front":
+        n = max(1, min(MAX_RADIATORS, int(c.n_pr)))
+        items += [(f"R{k + 1}", seal_radius(pr), "Radiator" if n == 1 else f"Radiator {k + 1}") for k in range(n)]
     if port_r and c.kind == "ported" and c.port_shape == "round" and c.port_face == "front":
         items.append(("P", port_r, "Port"))
     return items
@@ -540,6 +630,11 @@ def layout_rows(items) -> list:
     """Rows of holes, top to bottom. One centred column, except three or more woofers without a tweeter (a
     subwoofer), which sit two abreast so a big multi-woofer box stays a sensible shape."""
     woofers = [it for it in items if it[0].startswith("W")]
+    rads = [it for it in items if it[0].startswith("R")]
+    if len(woofers) + len(rads) >= 3 and not any(it[0] == "T1" for it in items) and rads:
+        both = woofers + rads                    # a subwoofer with radiators: two abreast, woofers first
+        return [both[i:i + 2] for i in range(0, len(both), 2)] + [[it] for it in items
+                                                                    if it[0][0] not in "WR"]
     if len(woofers) >= 3 and not any(it[0] == "T1" for it in items):
         rows = [woofers[i:i + 2] for i in range(0, len(woofers), 2)]
         return rows + [[it] for it in items if not it[0].startswith("W")]
@@ -671,7 +766,7 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
         s = (c.volume * 1.05 / ratios.prod()) ** (1 / 3)
         w, h, d = ratios * s
         w = max(w, 2 * sr + 0.03)
-        p = {"type": c.kind, "inner": [w, h, d], "wall": t}
+        p = {"type": "sealed" if c.kind == "passive" else c.kind, "inner": [w, h, d], "wall": t}
         if c.kind == "ported":
             if c.port_shape == "slot":
                 p["port"] = {"shape": "slot", "slot_height": c.slot_height, "length": None, "fb": c.fb}
@@ -712,6 +807,11 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
     slot_res = (port["slot_height"] + t) if port and port.get("shape") == "slot" else 0.0
     need_h = stack_height(items) + 2 * EDGE + slot_res
     need_w = stack_width(items) + 2 * EDGE
+    prb = radiator(c)
+    if prb is not None and c.pr_face == "back":       # the back panel must hold the radiators too
+        nb, rb = max(1, min(MAX_RADIATORS, int(c.n_pr))), seal_radius(prb)
+        need_h = max(need_h, nb * 2 * rb + GAP * (nb - 1) + 2 * EDGE)
+        need_w = max(need_w, 2 * rb + 2 * EDGE)
     for _ in range(40):   # tall/wide enough for the drivers, volume kept in depth, deep enough for the port
         w, h, d = p["inner"]
         changed = False
@@ -743,14 +843,33 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
             pos[key] = [float(xy[0]), float(xy[1])]
     fr = wizard.frame(p)
     insts = []
+    prd = radiator(c)
+    pr_mass = max(pr_mass_for(c, prd), 0.0) if prd is not None else 0.0
     for key, r, label in items:
         if key == "P":
             continue
-        did = tw.id if key == "T1" else drv.id
+        did = tw.id if key == "T1" else (prd.id if key.startswith("R") else drv.id)
         insts.append({"label": label, "driver_id": did, "center": [float(pos[key][0]), float(pos[key][1]),
                                                                    float(fr["baffle_z_mid"])], "axis": [0.0, 0.0, 1.0]})
         if key == "T1" and c.tweeter_horn:
             insts[-1]["horn"] = dict(c.tweeter_horn)
+        if key.startswith("R"):
+            insts[-1]["added_mass"] = float(pr_mass)
+    back_probs = []
+    if prd is not None and c.pr_face == "back":       # centred on the back panel, one above the other
+        n = max(1, min(MAX_RADIATORS, int(c.n_pr)))
+        rr = seal_radius(prd)
+        ys = [H / 2] if n == 1 else [H / 2 + (rr + GAP / 2), H / 2 - (rr + GAP / 2)]
+        for k, y in enumerate(ys):
+            x, y = (c.layout or {}).get(f"R{k + 1}", [W / 2, y])
+            insts.append({"label": "Radiator" if n == 1 else f"Radiator {k + 1}", "driver_id": prd.id,
+                          "center": [float(x), float(y), float(t / 2)], "axis": [0.0, 0.0, -1.0],
+                          "added_mass": float(pr_mass)})
+            if x - rr < t + EDGE or x + rr > W - t - EDGE or y - rr < t + EDGE or y + rr > H - t - EDGE:
+                back_probs.append("A radiator does not fit on the back panel: choose a smaller radiator or a larger "
+                                  "box.")
+        if n == 2 and 4 * rr + GAP > H - 2 * t - 2 * EDGE:
+            back_probs.append("Two radiators do not fit one above the other on the back panel.")
     if port_r:
         if c.port_face == "front":
             port["x"], port["y"] = float(pos["P"][0]), float(pos["P"][1])
@@ -759,7 +878,7 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
             port["x"], port["y"] = float(bx), float(by)
     info = dict(wizard.describe(p))
     info["driver_fits"] = stack_width(items) + 2 * EDGE <= p["inner"][0] + 1e-6
-    probs = layout_problems(items, pos, W, H, t, slot_res)
+    probs = layout_problems(items, pos, W, H, t, slot_res) + sorted(set(back_probs))
     if port_r and c.port_face == "back":
         bx, by = port["x"], port["y"]
         if bx - port_r < t + EDGE or bx + port_r > W - t - EDGE or by - port_r < t + EDGE or by + port_r > H - t - EDGE:
@@ -861,10 +980,15 @@ def choice_from_design(params: dict, driver_ids: list, lib) -> Choice:
     driver, then the design's own measured values (volume, tuning, port, lines, wall) on top."""
     kind = params.get("type", "ported")
     drivers = [lib.get(i) for i in driver_ids]
-    woofers = [d for d in drivers if d.kind != "tweeter"] or drivers
+    rads = [d for d in drivers if d.kind == "passive"]
+    woofers = [d for d in drivers if d.kind not in ("tweeter", "passive")] or drivers
     tweeters = [d for d in drivers if d.kind == "tweeter"]
     drv = woofers[0]
+    if rads and kind == "sealed":
+        kind = "passive"
     c = recommended(kind, drv)
+    if rads:
+        c.pr_id, c.n_pr = rads[0].id, len(rads)
     info = wizard.describe(params)
     c.wall = float(params.get("wall", c.wall))
     c.n_woofers = max(1, len(woofers))

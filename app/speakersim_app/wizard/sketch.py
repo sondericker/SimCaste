@@ -15,6 +15,7 @@ EXAMPLES = {
     "sealed": {"type": "sealed", "inner": [0.3, 0.42, 0.3], "wall": 0.019},
     "ported": {"type": "ported", "inner": [0.32, 0.5, 0.34], "wall": 0.019,
                "port": {"shape": "round", "radius": 0.035, "length": 0.18, "fb": 40, "x": 0.18, "y": 0.44}},
+    "passive": {"type": "sealed", "inner": [0.3, 0.46, 0.3], "wall": 0.019, "sketch_radiator": True},
     "tl": {"type": "tl", "inner": [0.3, 0.75, 0.32], "wall": 0.018, "tl": {"folds": 2, "panel": 0.018}},
     "paraflex": {"type": "paraflex", "inner": [0.55, 1.00, 0.95], "wall": 0.019,
                  "paraflex": {"front_depth": 0.38, "panel": 0.019, "folds": 3, "junction_height": 0.22,
@@ -139,13 +140,21 @@ def draw_section(p: QPainter, rect: QRectF, params: dict, driver_radius: float |
             _arrow(p, P(D - L * 0.4, yy), P(D + 0.05, yy), accent, dashed=True)
     # drivers
     if drivers:
-        for c, ax, rr, dome in drivers:
-            _draw_driver(p, P, R, c[2], c[1], ax, rr, accent, dome)
+        for c, ax, rr, dome, *rest in drivers:
+            if rest and rest[0]:
+                _draw_radiator(p, P, R, c[2], c[1], ax, rr, accent)
+            else:
+                _draw_driver(p, P, R, c[2], c[1], ax, rr, accent, dome)
     else:
         try:
             m = wizard.mounts(par)[0]
-            _draw_driver(p, P, R, m["center"][2], m["center"][1], m["axis"],
-                         driver_radius or min(m["max_radius"], 0.12), accent, False)
+            rr = driver_radius or min(m["max_radius"], 0.12)
+            if par.get("sketch_radiator"):   # example card: woofer high, radiator below it on the same baffle
+                rr = min(rr, h * 0.2)
+                _draw_driver(p, P, R, m["center"][2], t + h * 0.72, m["axis"], rr, accent, False)
+                _draw_radiator(p, P, R, m["center"][2], t + h * 0.27, m["axis"], rr * 1.1, accent)
+            else:
+                _draw_driver(p, P, R, m["center"][2], m["center"][1], m["axis"], rr, accent, False)
         except Exception:  # noqa: BLE001
             pass
     if dims_units:
@@ -187,6 +196,18 @@ def _draw_driver(p, P, R, zc, yc, axis, rr, accent, dome=False):
     p.drawPolygon(cone)
     p.setBrush(QColor("#1b1b1e"))
     p.drawRect(R(zc - rr * 0.95, yc - rr * 0.3, zc - rr * 0.55, yc + rr * 0.3))  # magnet
+
+
+def _draw_radiator(p, P, R, zc, yc, axis, rr, accent):
+    """A passive radiator from the side: a flat diaphragm in its surround, no magnet (outlined, not filled)."""
+    sgn = 1 if axis[2] >= 0 else -1
+    p.setPen(QPen(accent, 1.6))
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(R(zc - sgn * 0.012 - 0.003, yc - rr * 0.85, zc - sgn * 0.012 + 0.003, yc + rr * 0.85))
+    p.setPen(QPen(accent, 1.2, Qt.DotLine))
+    p.drawLine(P(zc, yc - rr), P(zc - sgn * 0.012, yc - rr * 0.85))
+    p.drawLine(P(zc, yc + rr), P(zc - sgn * 0.012, yc + rr * 0.85))
+    p.setPen(Qt.NoPen)
 
 
 def _arrow(p, a: QPointF, b: QPointF, color, dashed=False):

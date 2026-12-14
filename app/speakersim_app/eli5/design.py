@@ -52,6 +52,25 @@ More output and deeper extension from the same driver and box size than sealed, 
 Drivers with Qts around 0.2-0.45 and EBP above roughly 70-100, when you want maximum bass per litre and per watt.
 """)
 
+add("type:passive", "Sealed box plus a motorless cone tuned by its mass: ported-style bass, no port noise.", """
+## How it works
+A passive radiator (PR, or "drone cone") is a driver without a magnet or voice coil: a cone, a surround and a spider. It sits in the wall of an otherwise sealed box. When the woofer moves in, the box pressure rises and pushes the radiator out. The radiator's moving mass bounces on the box's air spring at one frequency, the tuning fb, exactly like the air in a port. Around fb the radiator does most of the work and the woofer barely moves.
+
+## How it differs from a port
+- The radiator's mass replaces the port's air mass, so a low tuning needs no long tube: you add mass to the cone instead.
+- Its own suspension is a second spring in parallel with the box. That puts a notch (a dip to nothing) in the response just below fb, at the radiator's own resonance in the box. Below the notch the woofer and radiator cancel, so the roll-off is steeper than a port's.
+- Nothing blows through a hole, so there is no port noise or pipe resonance. In exchange, the radiator needs a lot of travel: usually it must move more air than the woofer, so give it 1.5-2 times the woofer's cone area, or a lot of Xmax.
+
+## How SimCaste models it
+Each radiator is a real cone in the 3D model, driven only by the air pressure on its two faces. Mass, compliance and losses come from its library entry. The add-on mass (in the radiator's properties) is applied when the results are evaluated, so changing it re-tunes the design instantly, with no new simulation. Checked against Small's passive-radiator model (JAES 1974): the impedance minimum agrees within 2 % and the SPL within 0.5 dB when woofer and radiator share the front baffle.
+
+## Front or back?
+On the same baffle the woofer and radiator add up as one source. On the back panel they are on opposite sides of the box, so close to the speaker the sum depends on where you listen. The 3D simulation shows this; Small's simple model does not.
+
+## When to choose it
+Drivers that suit a ported box (Qts 0.2-0.45), when the box is too small for a quiet port of the right length, or when port noise matters. Plan a high-pass filter below the notch: the woofer unloads there just as in a ported box.
+""")
+
 add("type:tl", "Long folded channel behind the driver; its quarter-wave resonance reinforces the bass.", """
 ## How it works
 The back wave of the cone travels down a long channel (the line) and comes out at the mouth. At the frequency where the line is a quarter wavelength long, the wave leaving the mouth is back in step with the front of the cone and reinforces it. The line also loads the cone, reducing its excursion around that frequency.
@@ -861,3 +880,5 @@ Automatic stepping of the frequency slider.
 ## Why you should care
 A relaxing way to see how the field evolves from deep bass upward, and to spot frequencies worth a closer look.
 """)
+
+related("type:passive", "type:ported", "type:sealed", "param:max_added_mass_g", "wiz:fb", "graph:x", "guide:enclosures")

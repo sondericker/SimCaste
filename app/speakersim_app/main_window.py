@@ -153,6 +153,8 @@ class MainWindow(QMainWindow):
                      (self.a_top, "act:top"), (self.a_side, "act:side"), (self.a_fit, "act:fit"),
                      (self.a_add_driver, "act:add_driver"), (self.a_cancel, "act:cancel")) + tuple(
                      (getattr(self, n), k) for n, k in (("a_example", "act:examples"), ("a_report", "act:report"), ("a_plans", "act:plans"),
+                                                         ("a_vcad", "act:export_vituixcad"),
+                                                         ("a_spin", "act:export_cea2034"), ("a_wav", "act:export_wav"),
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
                                                          ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
@@ -224,6 +226,10 @@ class MainWindow(QMainWindow):
                          tip="Dimensioned drawings and a cut list for building the box")
         self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
                           tip="PDF report of the selected run")
+        self.a_vcad = A("Driver responses for &VituixCAD…", self.export_vituixcad,
+                        tip="Polar FRD + ZMA files per driver")
+        self.a_spin = A("CEA-2034 &spinorama (CSV)…", self.export_cea2034, tip="Spinorama curves as CSV")
+        self.a_wav = A("Impulse responses (&WAV)…", self.export_wav, tip="Impulse responses as float WAV")
         self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
                           tip="Import a STEP/STL enclosure")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
@@ -251,6 +257,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_report)
         m.addAction(self.a_plans)
+        mx = m.addMenu("Export for other &tools")
+        mx.addActions([self.a_vcad, self.a_spin, self.a_wav])
         m.addSeparator()
         m.addAction(self.a_quit)
         m = mb.addMenu("&Edit")
@@ -442,6 +450,8 @@ class MainWindow(QMainWindow):
         cur = self.tree.currentItem().data(0, Qt.UserRole) if self.tree.currentItem() else None
         if kind in ("driver", "sweep"):
             self.viewport.show_document(self.doc)
+        if kind == "driver":  # e.g. a radiator's add-on mass: applied at evaluation, so the results follow it
+            self._xo_stale = True
         elif kind == "probe":
             self.viewport.refresh_probes(self.doc, self.viewport.selected_probe)
         self.tree.blockSignals(True)
@@ -1407,6 +1417,91 @@ class MainWindow(QMainWindow):
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _export_run(self):
+        """(project, run id) for the exports, or None (with a message) when there is nothing to export."""
+        p = self.doc.project if self.doc else None
+        if not p or not p.runs:
+            QMessageBox.information(self, "No results", "Run a simulation first.")
+            return None
+        return p, (self.analysis.session.primary or p.runs[-1].id)
+
+    def _export_done(self, what, path):
+        self.log_panel.append("OK", f"{what} written to {path}")
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def export_vituixcad(self):
+        """Polar FRD sets and ZMA per driver (each driver alone, 2.83 V, 1 m) for VituixCAD, with a README."""
+        got = self._export_run()
+        if not got:
+            return
+        p, rid = got
+        from PySide6.QtWidgets import QInputDialog
+        step, ok = QInputDialog.getItem(self, "VituixCAD export", "Angle step", ["10 degrees", "5 degrees"], 0, False)
+        if not ok:
+            return
+        base = QFileDialog.getExistingDirectory(self, "Folder for the VituixCAD files",
+                                                str(self.settings.value("lastDir", str(Path.home()))))
+        if not base:
+            return
+        out = Path(base) / f"{p.name} VituixCAD"
+        from speakersim.post.exchange import write_vituixcad
+        self.log_panel.set_progress(0.5, "writing VituixCAD files…")
+        try:
+            files = write_vituixcad(self.doc, rid, out, None, step=float(step.split()[0]))
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "VituixCAD export failed", str(e))
+            return
+        finally:
+            self.log_panel.set_progress(None, "")
+        self._export_done(f"{len(files)} VituixCAD files", out)
+
+    def export_cea2034(self):
+        """The CEA-2034 curves of the shown run (current drive and crossover) as CSV."""
+        got = self._export_run()
+        if not got:
+            return
+        p, rid = got
+        from speakersim.post.exchange import cea2034_check, write_cea2034_csv
+        from speakersim.project.pipeline import evaluate_run
+        res = evaluate_run(self.doc, rid)
+        why = cea2034_check(res)
+        if why:
+            QMessageBox.information(self, "CEA-2034 export", why)
+            return
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{p.name} CEA-2034.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Export CEA-2034 curves", start, "CSV (*.csv)")
+        if not path:
+            return
+        write_cea2034_csv(res, path)
+        self._export_done("CEA-2034 curves", path)
+
+    def export_wav(self):
+        """Impulse responses (on axis, 30 and 60 degrees each way) as 32-bit float WAV files."""
+        got = self._export_run()
+        if not got:
+            return
+        p, rid = got
+        from PySide6.QtWidgets import QInputDialog
+        opts = ["48 kHz, flight time removed", "96 kHz, flight time removed", "48 kHz, flight time kept",
+                "96 kHz, flight time kept"]
+        pick, ok = QInputDialog.getItem(self, "Impulse responses", "Format", opts, 0, False)
+        if not ok:
+            return
+        base = QFileDialog.getExistingDirectory(self, "Folder for the WAV files",
+                                                str(self.settings.value("lastDir", str(Path.home()))))
+        if not base:
+            return
+        from speakersim.post.exchange import write_wav_impulses
+        from speakersim.project.pipeline import evaluate_run
+        out = Path(base) / f"{p.name} impulses"
+        res = evaluate_run(self.doc, rid)
+        fs = 96000 if pick.startswith("96") else 48000
+        files = write_wav_impulses(res, out, fs=fs, remove_delay="removed" in pick, angles=(0, 30, -30, 60, -60),
+                                   planes=("hor", "ver"))
+        self._export_done(f"{len(files) - 1} impulse responses", out)
 
     def export_plans(self):
         """Build plans: dimensioned assembled + exploded drawings and one drawing per panel, as a PDF."""

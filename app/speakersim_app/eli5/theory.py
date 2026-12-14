@@ -246,6 +246,9 @@ A tube or slot lets the back wave out, but the **air in the port** is a mass tha
 
 @img concept_helmholtz | The air in the port bounces on the box air. Ported boxes go deeper, then fall off faster.
 
+## Passive radiator ([[type:passive]])
+A sealed box with a second cone that has no motor. The box air pushes it, and its **mass** bounces on the box's air spring, just like the air in a port, so it tunes the box to [[wiz:fb|Fb]]. You tune it by adding mass to the cone instead of lengthening a tube. There is no port noise, but the radiator must move a lot of air, and its own suspension adds a deep notch just below the tuning, so the roll-off is even steeper than a port's.
+
 ## Transmission line and quarter-wave ([[type:tl]])
 The back wave travels down a long folded pipe. At the frequency where the pipe is a **quarter of a wavelength** long, the wave leaves the mouth in step with the front and reinforces the bass. A tapered line and damping material shape the response. Lines give deep, well-controlled bass, but they are big. Their higher pipe resonances (3/4, 5/4 wavelength…) make ripples that SimCaste shows clearly.
 
@@ -267,7 +270,7 @@ SimCaste's wizard can fold the long line as horizontal shelves or as a vertical 
 ## Where SimCaste helps most
 Sealed and ported boxes are well described by simple formulas, and the FEM agrees with them. Lines, bandpass and para-flex designs have internal resonances, folds and interactions that formulas miss. Those are where the 3D simulation pays off.
 """)
-related("guide:enclosures", "type:sealed", "type:ported", "type:tl", "type:bandpass4", "type:paraflex", "act:wizard")
+related("guide:enclosures", "type:sealed", "type:ported", "type:passive", "type:tl", "type:bandpass4", "type:paraflex", "act:wizard")
 
 # ------------------------------------------------------------------ reading graphs
 add("guide:reading", "Axes, scales, overlays: how to read any graph, and the five to start with.", """
@@ -331,6 +334,7 @@ add("guide:accuracy", "What's modelled, what isn't, validation, and settings tha
 SimCaste's test suite compares the FEM with the classic analytic models where those are exact:
 - **Sealed box:** the system resonance fc and Q match the textbook formulas within about 2%.
 - **Ported box:** the tuning Fb and the impedance peaks match within about 2%.
+- **Passive radiator box:** the impedance minimum matches Small's passive-radiator model within 2 %, the level within 0.5 dB and the radiator's travel within 3 %, with woofer and radiator on one baffle ([[type:passive]]). With the radiator on the back panel the 3D result is up to about 2 dB lower near the tuning at the front, because the two sources sit on opposite sides of the box; Small's model treats them as one point.
 - **Boundary-layer losses** match Kirchhoff's analytic tube solution.
 - **The 2D solver for round parts** matches a piston in a baffle within 0.2 % and a pulsating sphere within 0.3 %; devices agree between the 3D FEM and the transient solver within about 0.5 dB ([[guide:devices]]).
 - **The transient solver** agrees with the full 3D solver on a two-way bookshelf speaker: on-axis level within about 0.3 dB (median) and cone loading within about 5 %; where the two are joined they agree to about 0.3 dB.

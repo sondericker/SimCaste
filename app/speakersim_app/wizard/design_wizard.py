@@ -41,6 +41,10 @@ TYPE_TEXT = {
                "A tuned port reuses the sound from the back of the cone to boost the deep bass.",
                "More output and deeper bass from a moderate-size enclosure",
                "Bigger enclosure; needs a high-pass filter below tuning; port noise if the port is too small"),
+    "passive": ("Passive radiator",
+                "A sealed box with a second, motorless cone. It is tuned by its mass, like a port with no air.",
+                "Deep bass from a small box · no port noise · no port to fit",
+                "Radiators add cost; the response falls fast below tuning"),
     "tl": ("Quarter-wave / transmission line",
            "A long folded channel behind the driver. Its quarter-wave resonance reinforces the bass.",
            "Deep, well-damped bass with low port noise · tower designs",
@@ -533,7 +537,7 @@ class DesignWizard(QDialog):
         keep = self.table.blockSignals(True)
         for rec in self.lib.records():
             kind = rec.get("kind")
-            if kind == "compression":
+            if kind in ("compression", "passive"):   # radiators are chosen on the Tune step
                 continue
             if (want == 1 and kind == "tweeter") or (want == 2 and kind != "tweeter"):
                 continue
@@ -647,7 +651,7 @@ class DesignWizard(QDialog):
                     return
         if self.drv is None:    # nothing in the (filtered) list: fall back to the library
             self.drv = self.lib.get(next(r["id"] for r in self.lib.records() if r.get("kind") not in
-                                         ("tweeter", "compression")))
+                                         ("tweeter", "compression", "passive")))
 
     def _driver_selected(self):
         rows = self.table.selectionModel().selectedRows()
@@ -697,6 +701,7 @@ class DesignWizard(QDialog):
         t = theme.current()
         eb = d.Fs / d.Qes
         good = {"sealed": eb < 100 and d.Qts > 0.3, "ported": 50 < eb and d.Qts < 0.55, "tl": d.Qts < 0.5,
+                "passive": 50 < eb and d.Qts < 0.55,
                 "bandpass4": d.Qts < 0.6, "paraflex": d.Qts < 0.5}[self.kind]
         s = wd.recommended(self.kind, d)
         size = (fmt_len(s.line_length, self.units) + " long line" if self.kind in ("tl", "paraflex")
@@ -705,8 +710,14 @@ class DesignWizard(QDialog):
         msg = (f'<span style="color:{col};font-size:12pt">{"●  Good match" if good else "●  Possible, with compromises"}</span>'
                f"<br><br><b>{d.manufacturer} {d.model}</b> in a {TYPE_TEXT[self.kind][0].lower()}:<br>"
                f"suggested size <b>{size}</b>")
-        if self.kind in ("ported", "bandpass4"):
+        if self.kind in ("ported", "bandpass4", "passive"):
             msg += f", tuned to <b>{s.fb:.0f} Hz</b>"
+        if self.kind == "passive" and s.pr_id:
+            try:
+                prd = self.lib.get(s.pr_id)
+                msg += f" with {s.n_pr} × {prd.manufacturer} {prd.model}"
+            except KeyError:
+                pass
         if self.kind == "paraflex":
             msg += f", tuned to <b>{s.fb:.0f} Hz</b> and <b>{s.f_htr:.0f} Hz</b>"
         msg += f".<br>Qts {d.Qts:.2f} · EBP {eb:.0f}"
@@ -840,7 +851,7 @@ class DesignWizard(QDialog):
             if isinstance(widget, ValueSlider):
                 widget.valueChanged.connect(lambda v, k=key: self._ctl_changed(k, v))
 
-        if c.kind in ("sealed", "ported"):
+        if c.kind in ("sealed", "ported", "passive"):
             add("volume", "Enclosure size", ValueSlider(max(c.volume / 8, 0.002), max(c.volume * 10, 8.0), c.volume, " L", 1e-3),
                 "Internal air volume")
             # the box's own outside dimensions: moving one changes the volume (and so the tuning port)
@@ -871,6 +882,28 @@ class DesignWizard(QDialog):
                 f"Quiet minimum: {fmt_len(wd.min_port_diameter(c, self.drv), u)}")
             add("slot_height", "Slot height", ValueSlider(0.01, 0.40, c.slot_height, f" {lu}", ls, decimals=2),
                 "Slot opening height")
+        if c.kind == "passive":
+            add("fb", "Tuning", ValueSlider(10, 150, c.fb, " Hz", 1, decimals=1),
+                "Box tuning; sets the add-on mass")
+            rad = QComboBox()
+            for rec in self.lib.records():
+                if rec.get("kind") == "passive":
+                    rad.addItem(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip(), rec["id"])
+            rad.setCurrentIndex(max(rad.findData(c.pr_id), 0))
+            rad.currentIndexChanged.connect(lambda i, w=rad: self._ctl_changed("pr_id", w.itemData(i)))
+            n_pr = QComboBox(); n_pr.addItems(["One radiator", "Two radiators"])
+            n_pr.setCurrentIndex(min(max(int(c.n_pr), 1), wd.MAX_RADIATORS) - 1)
+            n_pr.currentIndexChanged.connect(lambda i: self._ctl_changed("n_pr", i + 1))
+            face = QComboBox(); face.addItems(["Front baffle", "Back panel"])
+            face.setCurrentIndex(1 if c.pr_face == "back" else 0)
+            face.currentIndexChanged.connect(lambda i: self._ctl_changed("pr_face", ("front", "back")[i]))
+            from ..explain import tag as _tpr
+            for wdg, label, tip in ((rad, "Radiator", "Passive radiator model"),
+                                    (n_pr, "Radiators", "How many radiators"),
+                                    (face, "Radiator on", "Which panel the radiators sit on")):
+                lab = QLabel(label); lab.setToolTip(tip); wdg.setToolTip(tip)
+                f.addRow(lab, wdg)
+                _tpr(wdg, "type:passive"); _tpr(lab, "type:passive")
         if c.kind == "tl":
             add("line_length", "Line length", ValueSlider(0.4, 10.0, c.line_length, f" {lu}", ls, decimals=1),
                 "Length along the folds")
@@ -1001,8 +1034,8 @@ class DesignWizard(QDialog):
 
     def _ctl_changed(self, key, value):
         setattr(self.c, key, value)
-        if key == "volume":
-            QTimer.singleShot(0, self._refresh_dims)      # the dimensions scale with the volume
+        if key in ("volume", "n_pr", "pr_face", "pr_id"):
+            QTimer.singleShot(0, self._refresh_dims)      # the dimensions scale with the volume (and radiators)
         if key == "port_shape":
             wd.fit_port(self.c, self.drv)        # the new port style must fit too
             QTimer.singleShot(0, self._build_tune_controls)   # sliders show the fitted size
@@ -1022,7 +1055,7 @@ class DesignWizard(QDialog):
                 d = self.lib.get(i["driver_id"])
             except Exception:  # noqa: BLE001
                 continue
-            out.append((i["center"], i["axis"], d.piston_radius, d.kind == "tweeter"))
+            out.append((i["center"], i["axis"], d.piston_radius, d.kind == "tweeter", d.kind == "passive"))
         return out or None
 
     def _update_tune_preview(self):
@@ -1067,6 +1100,9 @@ class DesignWizard(QDialog):
         self.p_x.plot(f, pr["x_mm"], pen=pk.pen(0, 2.4), name=f"At {c.power_w:.0f} W")
         if d.Xmax:
             pk.add_xmax_line(self.p_x.getPlotItem(), d.Xmax * 1e3, f"Xmax {d.Xmax * 1e3:.1f} mm")
+        if pr.get("pr_x_mm") is not None:   # the passive radiators move too, often more than the woofer
+            self.p_x.plot(f, pr["pr_x_mm"], pen=pk.pen(color=theme.BRAND_HOVER, width=1.8, style="dash"),
+                          name="Radiator")
         self.p_v.getPlotItem().clear()
         if pr["port_v"] is not None:
             self.p_v.plot(f, pr["port_v"], pen=pk.pen(0, 2.4), name=f"At {c.power_w:.0f} W")
@@ -1074,7 +1110,7 @@ class DesignWizard(QDialog):
         self.tune_tabs.setTabEnabled(2, pr["port_v"] is not None)
         self.p_z.getPlotItem().clear()
         self.p_z.plot(f, pr["Z"], pen=pk.pen(0, 2.2), name="|Z|")
-        if c.kind in ("sealed", "ported"):
+        if c.kind in ("sealed", "ported", "passive"):
             size = fmt_vol(c.volume, self.units)
         elif c.kind == "tl":
             size = fmt_len(c.line_length, self.units) + " line"

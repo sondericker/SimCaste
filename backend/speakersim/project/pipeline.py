@@ -26,12 +26,22 @@ def _noop(*_a, **_k):
 
 
 # ------------------------------------------------------------------ drivers
+def eval_driver(lib: DriverLibrary, snap_inst, current=None):
+    """The driver of a stored run's instance for evaluation: the run's driver with the CURRENT add-on mass of a
+    passive radiator (its tuning is a live setting: the solved air load does not depend on the cone's mass)."""
+    d = lib.get(snap_inst.driver_id)
+    if d.kind != "passive":
+        return d
+    src = current if current is not None and current.driver_id == snap_inst.driver_id else snap_inst
+    return d.with_added_mass(float(getattr(src, "added_mass", 0.0) or 0.0))
+
+
 def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
     """Return (placements, drivers) for enabled driver instances, in source order."""
     lib = lib or DriverLibrary()
     placements, drivers = [], []
     for inst in project.drivers:
-        drv = lib.get(inst.driver_id)
+        drv = lib.for_instance(inst)
         a = drv.piston_radius
         placements.append(DriverPlacement(
             label=inst.label, driver_id=inst.driver_id, center=np.array(inst.center, float),
@@ -663,7 +673,7 @@ def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = 
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     current = {d.label: d for d in doc.project.drivers}
     insts = snap.drivers
-    drv = [lib.get(i.driver_id) for i in insts]
+    drv = [eval_driver(lib, i, current.get(i.label)) for i in insts]
     channels = None
     if drives is None:
         drives, channels = crossover_setup(doc.project, insts)
@@ -751,7 +761,8 @@ def analyze_run(doc: ProjectDocument, run_id: str, opts=None, lib: DriverLibrary
     rec = next(r for r in doc.project.runs if r.id == run_id)
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     labels = [i.label for i in snap.drivers]
-    drivers = [lib.get(i.driver_id) for i in snap.drivers]
+    cur = {d.label: d for d in doc.project.drivers}
+    drivers = [eval_driver(lib, i, cur.get(i.label)) for i in snap.drivers]
     A = analyze(res, drivers, labels, role_options(doc.project, opts, lib))
     mp = doc.results_dir(run_id) / "modes.npz"
     if mp.exists():                 # box resonances found by the eigenmode engine (shapes are loaded by the 3D view)
