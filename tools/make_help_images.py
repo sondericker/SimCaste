@@ -48,6 +48,8 @@ def make_graphs(only=None):
     from speakersim_app.analysis.session import AnalysisSession
 
     app = QApplication.instance() or QApplication(sys.argv)
+    from speakersim_app import gc_guard
+    gc_guard.install(app)
     try:
         theme.apply(app)
     except Exception:  # noqa: BLE001

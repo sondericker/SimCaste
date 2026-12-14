@@ -81,6 +81,13 @@ class PreviewProgress:
             txt += f", about {left:.0f} s left" if left >= 1 else ", almost done"
         self.status.setText(txt)
 
+    def _stop_preview(self):
+        """Closing the dialog: a running preview stops after its current frequency (instead of solving on
+        in the background for a dialog that is gone)."""
+        ev = getattr(self, "_cancel", None)
+        if ev is not None:
+            ev.set()
+
     def _end_progress(self):
         self.run_btn.setText(self.RUN_TEXT)
         self.run_btn.setToolTip(getattr(self, "_run_tip", ""))

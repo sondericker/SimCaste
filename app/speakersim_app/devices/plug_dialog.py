@@ -395,6 +395,7 @@ class PlugDialog(QDialog, PreviewProgress):
                             "off axis.")
 
     def done(self, r):
+        self._stop_preview()
         self._pool.shutdown(wait=False, cancel_futures=True)
         self.pview.shutdown()
         super().done(r)

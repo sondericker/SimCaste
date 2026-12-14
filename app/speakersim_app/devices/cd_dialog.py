@@ -290,5 +290,6 @@ class CDDialog(QDialog, PreviewProgress):
         self.accept()
 
     def done(self, r):
+        self._stop_preview()
         self._pool.shutdown(wait=False, cancel_futures=True)
         super().done(r)

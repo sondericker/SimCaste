@@ -60,6 +60,8 @@ def main(argv=None):
     QApplication.setOrganizationName(COMPANY)
     QApplication.setApplicationDisplayName(PRODUCT)
     app = QApplication(sys.argv[:1])
+    from . import gc_guard
+    gc_guard.install(app)      # collect garbage on the GUI thread only (Qt widgets die in a solver thread otherwise)
     from . import theme
     theme.apply(app, "dark")   # SimCaste is dark-only
     app.setWindowIcon(QIcon(brand_path("app.ico" if sys.platform == "win32" else "app_icon.png")))
@@ -182,7 +184,11 @@ def _finish(code: int) -> None:
 
     By now the main window's closeEvent has saved the settings and closed the project. Letting Python finalise would
     run PySide6's shutdown clean-up, which on macOS can delete Qt widgets a second time and segfault ("Python quit
-    unexpectedly" on Cmd-Q). Flush what matters, stop any worker processes, then exit directly."""
+    unexpectedly" on Cmd-Q). Flush what matters, stop any worker processes, then exit directly.
+
+    On Windows even os._exit runs every DLL's unload code (ExitProcess), and a native library with a live thread
+    (the GPU thread's CUDA context, a solver pool) could crash there: an access violation on 3 of 4 quits after a
+    run. Everything worth keeping is written by then, so the process ends with TerminateProcess, which skips that."""
     import logging
     import multiprocessing
     from PySide6.QtCore import QSettings
@@ -194,6 +200,16 @@ def _finish(code: int) -> None:
         logging.shutdown()
         sys.stdout.flush(); sys.stderr.flush()
     finally:
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+                k32 = ctypes.WinDLL("kernel32")
+                k32.GetCurrentProcess.restype = wintypes.HANDLE
+                k32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+                k32.TerminateProcess(k32.GetCurrentProcess(), code & 0xFFFFFFFF)
+            except Exception:  # noqa: BLE001 - fall back to the plain exit
+                pass
         os._exit(code)
 
 

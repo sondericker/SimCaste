@@ -580,6 +580,7 @@ class HornDialog(QDialog, PreviewProgress):
         self.pview.describe(self.status, "", msg)
 
     def done(self, r):
+        self._stop_preview()
         self._pool.shutdown(wait=False, cancel_futures=True)
         self.pview.shutdown()
         super().done(r)
