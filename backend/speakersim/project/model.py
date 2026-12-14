@@ -53,11 +53,13 @@ class DriveSpec:
     hp: Optional[list] = None  # ["bw"|"lr", order, fc]
     lp: Optional[list] = None
     enabled: bool = True
+    dsp: Optional[list] = None  # active DSP blocks (crossover/dsp.py), from the crossover channel
 
     def to_drive(self):
         from ..post.response import Drive
         return Drive(self.voltage, self.polarity, self.gain_db, self.delay_s,
-                     tuple(self.hp) if self.hp else None, tuple(self.lp) if self.lp else None, self.enabled)
+                     tuple(self.hp) if self.hp else None, tuple(self.lp) if self.lp else None, self.enabled,
+                     dsp=list(self.dsp) if self.dsp else None)
 
 
 @dataclass
@@ -154,7 +156,8 @@ class Project:
     notes: str = ""
     # crossover (ideal filters, like an active/DSP crossover). Empty = off: each driver uses its own DriveSpec.
     # {"enabled": bool, "voltage": V rms, "channels": [{"name", "drivers": [instance ids], "wiring": "parallel"|
-    #   "series", "hp": [type, order, fc] | None, "lp": [...] | None, "gain_db", "delay_s", "polarity"}]}
+    #   "series", "hp": [type, order, fc] | None, "lp": [...] | None, "gain_db", "delay_s", "polarity",
+    #   "dsp": [DSP blocks, crossover/dsp.py] (active crossovers only)}]}
     crossover: dict = field(default_factory=dict)
     # what the speaker is for (project/role.py): "auto" (worked out from the drivers and filters) or one of
     # "sub", "full", "bassmid", "mid", "top". It picks the key metrics, graphs and default frequency range.

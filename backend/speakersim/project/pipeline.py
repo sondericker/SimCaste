@@ -610,7 +610,7 @@ def crossover_setup(project: Project, insts):
                                 gain_db=0.0 if passive else float(ch.get("gain_db", 0.0)),
                                 delay_s=float(ch.get("delay_s", 0.0)),
                                 hp=None if passive else ch.get("hp"), lp=None if passive else ch.get("lp"),
-                                enabled=live.drive.enabled))
+                                enabled=live.drive.enabled, dsp=None if passive else (ch.get("dsp") or None)))
     for c, ch in enumerate(xo["channels"]):
         mem = [j for j, inst in enumerate(insts) if member_of.get(inst.id) == c or
                member_of.get((current.get(inst.id) or by_label.get(inst.label) or inst).id) == c]

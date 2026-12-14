@@ -80,6 +80,12 @@ class ChannelEditor(QFrame):
         f.addRow("", self.pol)
         _tag(self.delay, "drive:delay"); _tag(self.pol, "drive:polarity")
         v.addLayout(f)
+        if not passive:     # DSP blocks (EQ, shelves, Linkwitz transform, all-passes, FIR) and the biquad export
+            from .dsp_ui import DspSection
+            self.dsp = DspSection(ch, self)
+            self.dsp.edited.connect(self.edited)
+            self.dsp.structure.connect(self.structure)
+            v.addWidget(self.dsp)
         if passive:
             v.addWidget(_label("Network, from the amplifier (top) to the driver (bottom):", "dim"))
             self.rows = QVBoxLayout(); self.rows.setSpacing(6)
@@ -660,6 +666,11 @@ class CrossoverWorkspace(QWidget):
         xo = xd.apply_template(tp, self.fc.value(), chans, {k: v[0] for k, v in models.items()},
                                {k: v[1] for k, v in models.items()}, xs.baffle_width(p), self.volt.value())
         xo["enabled"] = True
+        if xo.get("type") != "passive":       # a template sets the filters; keep each way's own DSP blocks (EQ...)
+            old = {c["name"]: c.get("dsp") for c in p.crossover.get("channels", []) if c.get("dsp")}
+            for c in xo.get("channels", []):
+                if old.get(c["name"]):
+                    c["dsp"] = old[c["name"]]
         p.crossover = xo
         self.on.blockSignals(True); self.on.setChecked(True); self.on.blockSignals(False)
         self._match_levels(rebuild=False)
@@ -781,7 +792,7 @@ class CrossoverWorkspace(QWidget):
             xo = copy.deepcopy(xo)
             xo["type"] = "active"
             for ch in xo.get("channels", []):
-                ch.update(hp=None, lp=None, gain_db=0.0, delay_s=0.0, polarity=1)
+                ch.update(hp=None, lp=None, gain_db=0.0, delay_s=0.0, polarity=1, dsp=None)
                 ch.pop("network", None)
         return xs.evaluate(xo, src, f)
 
@@ -872,7 +883,7 @@ class CrossoverWorkspace(QWidget):
                 warn.append(f"the tweeter is crossed at {fh:.0f} Hz, close to its resonance ({tw.Fs:.0f} Hz)")
         if xo.get("template") == "none" and not xo.get("enabled", True):
             warn.append("no crossover: every driver plays the full range (pick a template to add one)")
-        elif not xo.get("enabled", True) and any(c.get("hp") or c.get("lp") or c.get("network")
+        elif not xo.get("enabled", True) and any(c.get("hp") or c.get("lp") or c.get("network") or c.get("dsp")
                                                   for c in xo.get("channels", [])):
             warn.append("this crossover is switched off for Results")
         txt = " · ".join(bits)
@@ -880,7 +891,9 @@ class CrossoverWorkspace(QWidget):
         lone = len(chans) == 1 and not high
         enc = self.doc.project.enclosure
         inside = enc.kind == "wizard" and (enc.params or {}).get("type") in ("bandpass4", "paraflex")
-        if lone and not inside and not (xo.get("enabled", True) and chans[0].get("lp")):
+        from speakersim.crossover.dsp import edges
+        lp_set = chans and (chans[0].get("lp") or edges(chans[0].get("dsp"))[1])
+        if lone and not inside and not (xo.get("enabled", True) and lp_set):
             txt += (f"<br><span style='color:{t.text_dim}'>No low-pass: the woofer plays up to its natural roll-off. "
                     "The broad hump around 300-600 Hz is real (the baffle step lifts the upper range by up to 6 dB, "
                     "then the voice-coil inductance rolls it off). For a subwoofer, add a low-pass around "
@@ -894,5 +907,8 @@ class CrossoverWorkspace(QWidget):
         xo = self.doc.project.crossover
         if not xs.is_passive(xo):
             ch = next((c for c in xo["channels"] if c["name"] == name), {})
-            return float(ch["hp"][2]) if ch.get("hp") else None
+            if ch.get("hp"):
+                return float(ch["hp"][2])
+            from speakersim.crossover.dsp import edges
+            return edges(ch.get("dsp"))[0]
         return float(xo.get("fc")) if xo.get("fc") else None
