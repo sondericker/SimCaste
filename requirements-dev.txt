@@ -1,0 +1,5 @@
+# Development-only tools, never shipped in the app (pip install -r requirements-dev.txt).
+# tools/hornresp_run.py drives Hornresp's windows to regenerate backend/tests/data/hornresp (Windows only).
+pywinauto==0.6.9; sys_platform == "win32"    # BSD-3-Clause
+comtypes==1.5.0; sys_platform == "win32"     # MIT (pywinauto dependency)
+six==1.17.0                                  # MIT (pywinauto dependency)

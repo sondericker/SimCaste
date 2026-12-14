@@ -25,6 +25,7 @@ Desktop loudspeaker design and analysis tool (Windows + macOS), **a Subcaste Sou
 - Tests: `.venv/Scripts/python -m pytest -q` (~1.5 min); quick: `-m "not slow"`
 - Validation plots: `.venv/Scripts/python backend/tests/validate_ported_box.py <out_dir>` (~1 min), `validate_sealed_box.py` likewise.
 - Benchmarks: `.venv/Scripts/python tools/bench.py [--cases sealed,ported,...] [--repeat N] [--label x]` writes `docs/benchmarks/<date>-<machine>.json/.txt` (time, peak memory, size, key results); `--compare old.json new.json`. Run before and after every speed change. Stress test of the threaded 2D sweeps: `tools/stress_axisym.py [runs] [batch] [--parallel P] [--blas-all]`.
+- Hornresp reference data (dev only, Windows, Hornresp + `pip install -r requirements-dev.txt`): `.venv/Scripts/python tools/hornresp_run.py [case ...]` drives Hornresp's windows (hands off the mouse while it runs) and rewrites `backend/tests/data/hornresp/`; `test_hornresp.py` compares the 1D box & line model with it.
 
 ## Rules
 - **Licensing:** permissive or LGPL dependencies only. Never GPL (no gmsh, scikit-umfpack, electroacPy). Pin exact versions in `requirements.txt`.

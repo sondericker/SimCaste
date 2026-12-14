@@ -5,8 +5,8 @@ Subcaste Sound - SimCaste loudspeaker simulator
 Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at commit 93b3e04
 (branch loading-devices).
 
-Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13) and Phase 1 (approved 2026-12-13, in progress:
-C3, D1, D2, D4a, C6, C11, D8 done; see docs/PLAN.md). Each phase ends at a decision point
+Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13) and Phase 1 (approved 2026-12-13, done
+2026-12-14: C3, D1, D2, D4a, C6, C11, D8, B4; see docs/PLAN.md). Each phase ends at a decision point
 where you approve, reorder or drop the next phase.
 
 
@@ -294,6 +294,11 @@ B4  Hornresp cross-check                                                        
     cross-mode: impedance peaks within 3 %, SPL (Hornresp power -> 2pi SPL) within 1 dB.
   - Hornresp reports sound power for most topologies: convert carefully and document it.
   - Needs: Hornresp runs (free Windows program, closed source). See DECISION D4.
+  Done 2026-12-14 (Hornresp 60.90; tools/hornresp_run.py drives it, test_hornresp.py gates it). The set became
+  sealed, ported, straight TL and para-flex (Hornresp PH3): SimCaste's wizard has no tapped horn and no
+  mass-loaded line to compare, and Hornresp only exports a 4th-order bandpass from its Loudspeaker Wizard with QL
+  capped at 20, so BP4 is not in the gate. Impedance peaks agree within 1.5 % (SimCaste ~1.4 % lower: it adds the
+  cone's near-field air mass inside the box, Hornresp does not), SPL within 1 dB, excursion within 5 % of peak.
 
 -----------------------------------------------------------------------------------------------------
 D8  IGES import                                                                   Effort S

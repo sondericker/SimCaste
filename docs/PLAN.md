@@ -85,8 +85,8 @@ decisions D3 / D10: published data and physics gates only).
   case repeats within 5 % with identical results (the harness gate). Baseline (slow session): sealed 20.6 s,
   ported 82.8 s, para-flex 25.5 s, 2-way BEM 252 s, 2-way transient 411 s (FDTD 170 s of it, 11 M cells), horn 2D
   8.1 s, CD 2D 3.4 s; peak memory 0.1-5.2 GB.
-- [ ] Next (needs approval, plan decision D2 / Phase 1): passive radiators, VituixCAD / CEA-2034 / WAV export,
-  R-OSSE, tolerance study, Hornresp cross-check, IGES.
+- [x] Improvement plan Phase 1 (2026-12-13/14): passive radiators, VituixCAD / CEA-2034 / WAV export, R-OSSE,
+  tolerance study, IGES import, Hornresp cross-check. Next: decision D2 (approve Phase 2, large signal).
 
 **Ideas for later** (none requested)
 - Real driver datasheets in the built-in library (only a few verified entries today).
@@ -801,6 +801,25 @@ cone-plug contact (checked, not simulated).
   same volume (0.1 %; exact to 1e-6 against the formula) and bounds; ".igs" + a brace; an inch file converted;
   open surfaces refused with a clear message; (slow) the 3D sealed-box impedance peak 107.128 Hz (STEP) vs
   107.129 Hz (IGES).
+- 2026-12-14: **Phase 1, B4 Hornresp cross-check** (`backend/tests/test_hornresp.py`, cases in
+  `tests/hornresp_cases.py`, reference data in `tests/data/hornresp/`). Hornresp 60.90 is GUI-only, so
+  `tools/hornresp_run.py` drives it with pywinauto (BSD, dev-only, `requirements-dev.txt`): writes the input
+  record built from the SimCaste design into Hornresp's Import folder, imports it, calculates (chamber resonances
+  not masked), exports all chart data, then deletes the record and its files again. Record formats come from
+  Hornresp's own Input Wizard examples (`data/hornresp/templates`); a vented box keeps QL in the "Cir" slot as
+  -(100 + 10 QL) (QL = 100 used, close to lossless). Both sides lossless, same rounded driver numbers; SimCaste side =
+  the 1D box & line network with every opening radiating Hornresp's way (power into 2 pi, sources summed with
+  phase). Results below the first cross-mode (10-400 Hz): sealed fc 63.3 vs 64.2 Hz, ported impedance peaks
+  22.9 / 69.9 vs 22.9 / 70.9 Hz and Zmin 37.3 Hz both, straight TL line resonances 34.2 / 68.0 / 151 / 250 vs
+  34.2 / 68.9 / 154 / 253 Hz, para-flex (Hornresp PH3: LTR = H7 + H2 + H3, HTR = H6, shared = H4) 23.6 / 46.2 /
+  93.1 / 125.7 / 177 / 272 vs 23.6 / 46.2 / 94.4 / 125.7 / 177 / 272 Hz; SPL within 0.5 dB on smooth stretches.
+  The steady ~1.4 % lower resonances: SimCaste adds the cone's near-field air mass inside the box (Karal's duct
+  correction), Hornresp does not. Gates: peaks within 3 %; SPL within 1 dB and excursion within 5 % of peak, both
+  against Hornresp within +-2 % in frequency (that offset alone moves steep flanks by >1 dB); deep notches (>15 dB
+  down) skipped. Not covered: tapped horn and mass-loaded TL (no SimCaste wizard type), 4th-order bandpass (Hornresp
+  exports it only from its Loudspeaker Wizard, QL capped at 20). Automation notes: Hornresp ignores programmatic
+  list selection and reports item rectangles unscaled on a high-DPI screen (keyboard selection is used); records
+  need CRLF line ends.
 
 ---
 
