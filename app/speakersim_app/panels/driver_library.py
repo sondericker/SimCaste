@@ -207,7 +207,8 @@ class DriverLibraryDialog(QDialog):
         bot = QHBoxLayout()
         hint = QLabel("Enter what the datasheet gives; minimum: Fs, Re, Qes, Qms (or Qts), Vas (or Mms) and Sd.")
         hint.setObjectName("dim"); hint.setWordWrap(True)
-        bot.addWidget(hint, 1)
+        rv.addWidget(hint)                 # its own line: beside four buttons it wrapped to one word per line
+        bot.addStretch(1)
         self.b_save = QPushButton("Save to my library"); self.b_save.setObjectName("primary")
         self.b_save.clicked.connect(self._save)
         self.b_use = QPushButton("Use this driver"); self.b_use.clicked.connect(self._use)

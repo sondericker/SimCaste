@@ -14,16 +14,23 @@ Windows and macOS · design wizard · full 3D acoustic simulation · deep analys
 SimCaste takes a loudspeaker from idea to a design ready to build:
 
 1. **Design**: a visual wizard builds sealed, ported (round or slot), transmission-line, 4th-order bandpass and
-   para-flex enclosures around a driver from the library, with instant predictions while you drag the sliders. Or
-   import your own cabinet from CAD (STEP, STL). Messy STLs from SketchUp and similar are checked and rebuilt into
-   a clean, closed surface automatically. Place drivers in 3D at any angle (click a panel, move, rotate, seat in a wall, fire through slots, cut the box open to see
-   inside), add a tweeter and a crossover, line the walls, stuff the line.
-2. **Simulate**: the air inside and around the cabinet is solved in 3D with the finite element method, coupled to
+   para-flex enclosures around a driver from the library, with instant predictions while you drag the sliders, plus
+   passive radiators and band-stop cavities on lines. Or import your own cabinet from CAD (STEP, IGES, STL) or a
+   volume mesh from another mesher (gmsh, VTK, NASTRAN, UNV). Messy STLs from SketchUp and similar are checked and
+   rebuilt into a clean, closed surface automatically. Place drivers in 3D at any angle (click a panel, move, rotate,
+   seat in a wall, fire through slots, cut the box open to see inside), add a tweeter and a crossover (passive, or
+   active with DSP blocks and biquad export), line the walls, stuff the line. Loading devices: phase plugs, horns
+   (OS, R-OSSE, tractrix, ...), slotted covers, real cone shapes with break-up, and a compression driver designer.
+2. **Simulation**: the air inside and around the cabinet is solved in 3D with the finite element method, coupled to
    each driver's Thiele-Small model. Ports, folded lines, box resonances, baffle diffraction, room boundaries and
    directivity all come out of the physics.
-3. **Analyze**: more than 40 graphs (response, phase, impedance, excursion, port air speed, polar maps, spinorama,
+3. **Analysis**: more than 40 graphs (response, phase, impedance, excursion, port air speed, polar maps, spinorama,
    waterfall, impulse, box resonances, animated 3D pressure fields), cursors, markers, comparisons between runs, and
-   live drive and crossover changes without re-simulating.
+   live drive and crossover changes without re-simulating. **Large-signal behaviour** from a stored run (no new
+   solve): distortion (THD, H2-H5, IMD), compression vs level, max SPL at a THD limit, port compression, coil
+   heating under pink noise and a WAV auralisation, from Bl(x), Kms(x), Le(x) curves (imported, or estimated and
+   labelled so). Tolerance studies (Monte Carlo) and exports for other tools: VituixCAD FRD/ZMA, CEA-2034 CSV, WAV
+   impulses, SOFA and CLF2 text balloons, PDF reports and build plans with a cut list.
 
 Every control explains itself: hover for a hint, press **F1** (or the **ELI5** button) for the illustrated Help
 Center, from "what is a decibel" to how the solvers work.
@@ -31,7 +38,7 @@ Center, from "what is a decibel" to how the solvers work.
 ## Solvers
 
 The full 3D simulation is exact but its cost grows steeply with frequency, so you pick a configuration and the
-frequency where faster solvers take over (the **3D limit**). The Simulate page offers six configurations in one
+frequency where faster solvers take over (the **3D limit**). The Simulation workspace offers six configurations in one
 drop-down, slowest and most complete first:
 
 | Configuration | Up to the hand-over | Above it |
@@ -59,7 +66,7 @@ Under the hood:
   continued back to the real axis: sharp box resonances without longer runs), **dispersion-warped transforms** (each
   frequency evaluated where the grid really carries it) and a **smart seam** (the hand-over to the 3D FEM goes where
   the two engines agree best; the agreement is reported). It also delivers **3D pressure fields** up to the top and a
-  **time movie** of the pulse (Analyze ▸ Sound in motion). A two-way bookshelf to 18 kHz takes about 4.5 minutes on an
+  **time movie** of the pulse (Analysis ▸ Sound in motion). A two-way bookshelf to 18 kHz takes about 4.5 minutes on an
   RTX 4070 Ti.
 - **Box resonances**: eigenmodes of the 3D model by shift-invert Arnoldi, shown in 3D.
 
@@ -82,7 +89,7 @@ python -m venv .venv
 .venv\Scripts\python -m speakersim_app               # add --example to open an example
 ```
 
-Command line: `python -m speakersim example|run|info|export|report|plans …` (see `--help`).
+Command line: `python -m speakersim example|run|info|export|largesignal|report|plans …` (see `--help`).
 
 ## Build the installer
 
@@ -96,8 +103,8 @@ and an Inno Setup installer in `dist\installer\`.
 ## Tests
 
 ```bash
-.venv\Scripts\python -m pytest -q                    # everything (~6 min)
-.venv\Scripts\python -m pytest -q -m "not slow"      # quick (~45 s)
+.venv\Scripts\python -m pytest -q                    # everything (slow 3D checks included: an hour or more)
+.venv\Scripts\python -m pytest -q -m "not slow"      # quick (~10 min)
 .venv\Scripts\python backend\tests\validate_sealed_box.py out\   # validation plots
 .venv\Scripts\python backend\tests\validate_ported_box.py out\
 ```
@@ -108,9 +115,9 @@ and an Inno Setup installer in `dist\installer\`.
 |---|---|
 | `backend/speakersim/fem/` | Helmholtz FEM, sweep, outside-air boundaries, BEM, eigenmodes, GPU solver, analytic piston |
 | `backend/speakersim/fdtd/` | transient solver: cubic grid, GPU time stepping, far-field projection, run sizing |
-| `backend/speakersim/lumped/` | analytic references, instant wizard predictions, 1D duct network |
-| `backend/speakersim/geometry/` | wizard enclosures, STEP and STL routes, orientation |
-| `backend/speakersim/drivers/`, `materials/`, `crossover/`, `post/`, `measure/` | drivers, damping, crossovers, analysis and reports, measurements |
+| `backend/speakersim/lumped/` | analytic references, instant wizard predictions, 1D duct network, load fitting for the large-signal model |
+| `backend/speakersim/geometry/` | wizard enclosures, STEP / IGES / STL / mesh import, orientation, loading devices, cavities, cut lists |
+| `backend/speakersim/drivers/`, `materials/`, `crossover/`, `post/` | drivers (incl. large-signal data, compression drivers), damping, crossovers and DSP, analysis, large signal, exports and reports |
 | `backend/speakersim/project/` | project model, `.ssim` files, pipeline, solver engines, estimates, worker jobs |
 | `app/speakersim_app/` | the PySide6 / PyVista application (the only layer that imports Qt or VTK) |
 | `packaging/`, `tools/` | PyInstaller spec, installer script, build and asset tools |

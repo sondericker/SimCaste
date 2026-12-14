@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-12 |
+| **Last updated** | 2026-12-14 (release 0.4.0) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -903,6 +903,12 @@ cone-plug contact (checked, not simulated).
 - 2026-12-14: **Phase 2 UI**: Analysis ▸ Large-signal behaviour (dialog, worker thread, stored results per run),
   driver library "Large-signal data…" (curves, polynomials, ESTIMATE, thermal), wizard "Band-stop cavity", inspector
   rows, help pages act:large_signal, ls:data, ls:port, ls:distortion, wiz:cavity; CLI `largesignal`.
+- 2026-12-14: **Release 0.4.0** (user: wrap up the week, then test for a few days with nothing new added).
+  `loading-devices` merged into `app-phase0`; version bumped everywhere (both `__init__`, pyproject, installer,
+  mac plist); README brought up to date (loading devices, large signal, exchange / DSP, mesh import, workspace
+  names). Windows installer published as the Latest GitHub release; the Mac .dmg is built later on the Mac
+  (`tools/build_macos.sh`) and attached to the same release. Small fix: the driver library's datasheet hint has
+  its own line (beside the buttons it wrapped to one word per line). Open for after testing: DECISION D5 (Phase 3).
 
 ---
 
