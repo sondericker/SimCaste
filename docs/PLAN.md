@@ -825,10 +825,8 @@ cone-plug contact (checked, not simulated).
   exports it only from its Loudspeaker Wizard, QL capped at 20). Automation notes: Hornresp ignores programmatic
   list selection and reports item rectangles unscaled on a high-DPI screen (keyboard selection is used); records
   need CRLF line ends.
-<<<<<<< HEAD
 - 2026-12-14: **D2 answered:** Phase 2 (large signal) approved, to completion; Phase 5 (exchange / DSP) runs in
   parallel on its own branch (`phase5-exchange-dsp`, merged into loading-devices when done).
-=======
 - 2026-12-14: **Phase 5 C10 active DSP** (`crossover/dsp.py`, `app/.../crossover/dsp_ui.py`). Each active way can
   carry a chain of DSP blocks, evaluated as exact analog transfer functions everywhere the crossover is used
   (graphs, Analysis, 3D field, `DriveSpec.dsp`). Biquad export: the textbook bilinear transform is 2.8 dB off for a
@@ -856,7 +854,6 @@ cone-plug contact (checked, not simulated).
   the cabinet's construction) and to the exact DtN outside air (no PML shell in a foreign mesh). meshio has no UNV
   reader, so datasets 2411 / 2412 / 2467 are read by own code. Drivers must be solid plugs (faces on the air's
   boundary); a symmetry plane is mirrored on import. Gate: 0.001 % (whole) / 0.04 % (half) vs the built-in route.
->>>>>>> origin/phase5-exchange-dsp
 
 ---
 
