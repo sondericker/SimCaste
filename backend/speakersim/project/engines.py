@@ -73,6 +73,11 @@ def settings(project) -> dict:
     # a loading device (phase plug) must be solved by an engine that sees it: above the 3D range that is the
     # transient solver (the 1D model, BEM and the baffled piston model the cone as a bare piston)
     out["device_forced"] = False
+    out["mesh_forced"] = False
+    if getattr(project.enclosure, "kind", "") == "mesh" and out["preset"] != "all3d":
+        # an imported volume mesh is known only as tetrahedra: the other engines need the cabinet's construction
+        out["preset"] = "all3d"
+        out["mesh_forced"] = True
     if out["preset"] not in ("fdtd", "all3d") and has_device(project):
         out["preset"] = "fdtd"
         out["device_forced"] = True
@@ -128,7 +133,7 @@ def exterior(project) -> str:
     """The outside-air treatment actually used. "auto" is the exact boundary: on every example it needs 25-45 %
     fewer unknowns than the absorbing sphere, with better accuracy."""
     e = getattr(project.sweep, "exterior", "auto") or "auto"
-    if e == "auto":
+    if e == "auto" or (e == "pml" and getattr(project.enclosure, "kind", "") == "mesh"):   # imports: no PML shell
         return "dtn"
     return e if e in ("sphere", "dtn", "pml") else "dtn"
 

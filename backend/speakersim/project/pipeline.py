@@ -54,7 +54,8 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
             from ..geometry import device as devmod
             dev = devmod.from_record(inst.device)
         cov = getattr(inst, "cover", None)
-        placements[-1].cone = real_cone(project, drv, placements[-1], force=dev is not None or bool(cov))
+        placements[-1].cone = (None if project.enclosure.kind == "mesh"      # an imported mesh: its own faces
+                               else real_cone(project, drv, placements[-1], force=dev is not None or bool(cov)))
         placements[-1].device = dev if placements[-1].cone is not None else None
         if dev is not None and placements[-1].cone is None:
             log.warning("%s: the loading device needs a cone driver in the wall; it is left out", inst.label)
@@ -159,6 +160,12 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
 
     p = doc.project
     enc = p.enclosure
+    if enc.kind == "mesh":                  # an imported volume mesh: its cabinet surfaces, for the 3D view
+        import trimesh
+
+        from ..geometry import mesh_import
+        v, f = mesh_import.wall_surface(doc)
+        return "stl", trimesh.Trimesh(v, f, process=False)
     if enc.kind == "stl":
         from ..geometry.orient import orient_trimesh
         m = sb.load_stl(str(doc.asset_path(enc.asset)), enc.units)
@@ -210,6 +217,12 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     settings.domain_margin, settings.pml_thickness = margins(exterior(p), settings.h_max)
     if float(getattr(p.sweep, "air_clearance", 0.0) or 0.0) > 0:      # the user's own air-ball size
         settings.domain_margin = float(p.sweep.air_clearance)
+    if enc.kind == "mesh":                  # an imported volume mesh goes straight to the solver
+        from ..geometry import mesh_import
+        progress("mesh", 0.0, f"reading the imported mesh {enc.asset}")
+        mesh = mesh_import.project_mesh(doc, placements)
+        progress("mesh", 1.0, f"mesh: {len(mesh.points)} nodes, {len(mesh.tets)} tets (imported)")
+        return mesh
     progress("geometry", 0.0, f"building {enc.kind} geometry")
     kind, geo = enclosure_geometry(doc, placements)
     if kind == "none":

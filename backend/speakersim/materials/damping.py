@@ -357,6 +357,15 @@ def _air_side(mesh, idx, c, n):
 def apply(project, mesh) -> dict:
     """Mark the lining (tag 'lining') and the fill (tet region) on a freshly built mesh. Returns a summary."""
     out = {"lining_area": 0.0, "fill_volume": 0.0}
+    if project.enclosure.kind == "mesh":         # an imported mesh marks its lined walls itself
+        if "lining" in mesh.tag_names:
+            if lining_spec(project) is None:     # no lining material chosen: those walls are bare
+                mesh.tri_tag = mesh.tri_tag.copy()
+                if "wall" not in mesh.tag_names:
+                    mesh.tag_names.append("wall")
+                mesh.tri_tag[mesh.tri_tag == mesh.tag_names.index("lining")] = mesh.tag_names.index("wall")
+            out["lining_area"] = mesh.tag_area("lining")
+        return out
     if lining_spec(project) is not None and "wall" in mesh.tag_names:
         mask = lined_walls(project, mesh)
         if mask.any():

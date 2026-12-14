@@ -29,6 +29,9 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
     enc = p.enclosure
     if enc.kind == "wizard" and not enc.params:
         out.append(("error", "No enclosure yet.", "new_enclosure"))
+    elif enc.kind == "mesh":
+        out.append(("ok", f"Enclosure: imported mesh {enc.asset} ({enc.units}); solved in 3D over the whole sweep.",
+                    ""))
     elif enc.kind in ("step", "stl"):
         out.append(("ok", f"Enclosure: {enc.asset} ({enc.units}).", "orient"))
         if enc.kind == "stl" and enc.voxel_pitch and enc.voxel_pitch < 0.0045:
