@@ -6,7 +6,7 @@ from . import add
 for key, title, plain in (
     ("act:examples", "Example projects", "Ready-made designs with 3D models and finished simulations, from a simple sealed box to para-flex."),
     ("act:report", "Design report", "A multi-page PDF of the selected run with the key numbers and graphs."),
-    ("act:import", "Import CAD", "Bring in your own enclosure model as STEP (exact) or STL (repaired automatically)."),
+    ("act:import", "Import CAD", "Bring in your own enclosure model as STEP or IGES (exact) or STL (repaired automatically)."),
     ("act:library", "Driver library", "Browse, search, add and edit drivers (Thiele-Small parameters), including PDF datasheet import."),
     ("act:preview_mesh", "Preview mesh", "Builds the simulation mesh and shows it with its size, before you run."),
     ("act:port_probe", "Mark a port opening", "Click the rim of a port or line mouth to measure its air speed and output."),
@@ -16,6 +16,7 @@ for key, title, plain in (
     ("act:export_vituixcad", "Export for VituixCAD", "Each driver's simulated response at many angles, plus its impedance, as files VituixCAD reads."),
     ("act:export_cea2034", "Export CEA-2034 curves", "The spinorama curves (on axis, listening window, early reflections, sound power, DIs) as a CSV file."),
     ("act:export_wav", "Export impulse responses", "The speaker's impulse responses as WAV files, for convolution in an audio program."),
+    ("act:tolerance", "Driver tolerance study", "How much the results move when real drivers differ from their datasheet, as a band around each curve."),
 ):
     if key not in T:
         _t(key, title, plain, "", "")
@@ -92,9 +93,12 @@ Writes a five-page PDF of the selected run, ready to share:
 
 Everything comes from the run as it was made, even if the design has changed since. The graphs use the current drive and crossover settings of Analysis.
 """)
-add("act:import", "Load your own enclosure from STEP (exact) or STL (auto-repaired).", """
+add("act:import", "Load your own enclosure from STEP or IGES (exact) or STL (auto-repaired).", """
 ## What it does
-Opens a CAD file and walks you through units and orientation. STEP models are used exactly; STL meshes are repaired into a watertight volume automatically.
+Opens a CAD file and walks you through units and orientation. STEP and IGES models are used exactly; STL meshes are repaired into a watertight volume automatically.
+
+## IGES files
+Many programs write IGES as loose surfaces rather than solid bodies. SimCaste sews the surfaces together and closes them into solids; the inside faces of the walls become the cavity. If the surfaces have gaps the import says so: export solid bodies (or STEP) instead. A file ending in .igs or .iges works; its own units are read from the file.
 
 ## Tips
 Model the enclosure as solid walls with the air cavities empty. Existing driver cut-outs are detected so drivers snap into them.
@@ -168,4 +172,20 @@ WAV files of the whole speaker's impulse response, on axis and at 30 and 60 degr
 
 ## Good to know
 The response is band-limited to the simulated range and tapered gently at the top, so the files do not ring. The level is normalised to a peak of 0.5; impulses.txt gives the factor back to pascals. Checked: the spectrum of each file matches the simulated response within 0.05 dB.
+""")
+add("act:tolerance", "How much the results move when real drivers differ from their datasheet, as a band around each curve.", """
+## Why
+No two drivers of the same model are identical. Resonance, Q and compliance typically differ by 10 to 20 % from the datasheet, the coil resistance by a few %. A design that only looks good with the exact datasheet values is fragile; a professional looks at the band the real speakers will fall in.
+
+## What it does
+It takes the selected run and evaluates it again many times (200 by default), each time with the driver data changed by a random amount within the spreads you set. No new simulation is needed: the solve does not depend on the driver data, so 200 samples take a second or two. The graph shows the curve with the datasheet values, the median of the samples (dashed) and a band holding the middle 80 % of them (10th to 90th percentile). Curves: on-axis SPL and phase, each driver's impedance, every cone's excursion (radiators too) and the amplifier's load per crossover channel.
+
+## The settings
+- **Spreads** are plus or minus, sample to sample. Bl and the moving mass follow from Fs, Vas, Qes and Re, so they are not set separately (that would count the same variation twice). The cone area stays.
+- **Distribution**: even within the limits, or a bell curve where the limit is two standard deviations (95 % of samples inside).
+- **Same batch**: drivers of the same model get the same values in each sample, like a matched pair. Off, each driver varies on its own, which is the harder test for a multi-driver design.
+- **Crossover parts**: with a passive crossover, capacitors, coils and resistors can vary too (defaults 5 %, 5 % and 2 %).
+
+## Checked
+With no spread the samples equal the nominal response exactly. On a sealed box, the spread of the resonance matches the lumped-box formula sample by sample within 0.5 %.
 """)

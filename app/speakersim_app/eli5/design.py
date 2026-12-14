@@ -422,7 +422,7 @@ The deepest bass gain (up to +18 dB), which is why subwoofers in corners sound s
 
 # ------------------------------------------------------------------ setup checklist
 for key, tip, text in (
-    ("setup:enclosure", "The box geometry: from the wizard or an imported STEP/STL model, with units and orientation.",
+    ("setup:enclosure", "The box geometry: from the wizard or an imported STEP, IGES or STL model, with units and orientation.",
      "## What it is\nThe first setup step: the enclosure the simulation will use. Wizard boxes are exact parametric geometry. Imported CAD needs the right units and orientation so that UP is up and FRONT faces the listener.\n\n## Why you should care\nWrong units make the box 25 times too big or small (inches vs millimetres), which moves every resonance. Wrong orientation makes 'on-axis' point at the ceiling. Use Units & orientation… to check."),
     ("setup:drivers", "Mount each driver by clicking the panel it sits on. Clicking inside a cut-out centres it there.",
      "## What it is\nThe drivers placed in the enclosure, each with a model from the library, a position and a direction.\n\n## Why you should care\nPosition matters acoustically: a driver's place along a quarter-wave line suppresses or excites line modes; its place on the baffle changes diffraction. In imported models with existing cut-outs, clicking inside the hole snaps the driver exactly into it."),

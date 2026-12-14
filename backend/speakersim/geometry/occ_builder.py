@@ -19,16 +19,79 @@ def _occ():
     return occ
 
 
-def load_step(path: str, units: str = "mm"):
-    """Load a STEP file and scale it to metres. Returns a single fused shape."""
+CAD_SUFFIXES = (".step", ".stp", ".iges", ".igs")
+
+
+def _read_occ(path):
+    """The file's shape. OpenCASCADE converts both formats to millimetres from the units stored in the file.
+    netgen recognises IGES only by the ".iges" ending, so a ".igs" file is read through a temporary copy."""
     occ = _occ()
-    shape = occ.OCCGeometry(str(path)).shape
+    from pathlib import Path
+    p = Path(path)
+    if p.suffix.lower() == ".igs":
+        import shutil
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            q = Path(td) / (p.stem + ".iges")
+            shutil.copyfile(p, q)
+            return occ.OCCGeometry(str(q)).shape
+    return occ.OCCGeometry(str(p)).shape
+
+
+def _sew_solids(shape):
+    """Solids from loose faces (IGES files often hold surfaces, not solids): sew them into shells and close each
+    shell into a solid, turned outward when the faces came in inside-out. [] when nothing closes."""
+    occ = _occ()
+    faces = list(shape.faces)
+    if not faces:
+        return []
+    bb = shape.bounding_box
+    size = max(bb[1].x - bb[0].x, bb[1].y - bb[0].y, bb[1].z - bb[0].z, 1e-9)
+    sewn = occ.Sew(faces, tolerance=1e-5 * size)
+    closed = []
+    for sh in sewn.shells:
+        # closed: every edge of the sewn shell borders exactly two of its faces (OCC builds a "solid" from an
+        # open shell without complaint, so check first)
+        if sum(len(f.edges) for f in sh.faces) != 2 * len({hash(e) for e in sh.edges}):   # .edges repeats shared
+            continue
+        try:
+            so = occ.Solid(sh)
+            if so.mass < 0:
+                so = occ.Solid(sh.Reversed())
+            if so.mass > 0:
+                closed.append(so)
+        except Exception:  # noqa: BLE001 - an open shell (a gap in the surfaces) cannot become a solid
+            continue
+    # a shell inside another is a hollow (the inside faces of a box's walls): take it away from the outer one.
+    # A body that sits in an existing hollow (a brace inside the box) removes nothing there: it stays a body.
+    closed.sort(key=lambda s: -s.mass)
+    out = []
+    for so in closed:
+        lo, hi = shape_bounds(so)
+        for i, big in enumerate(out):
+            blo, bhi = shape_bounds(big)
+            if np.all(lo > blo) and np.all(hi < bhi):
+                cut = big - so
+                if big.mass - cut.mass > 0.5 * so.mass:
+                    out[i] = cut
+                    break
+        else:
+            out.append(so)
+    return out
+
+
+def load_step(path: str, units: str = "mm"):
+    """Load a STEP or IGES file and scale it to metres. Returns a single fused shape. IGES surfaces (no solid
+    bodies) are sewn into solids."""
+    occ = _occ()
+    shape = _read_occ(path)
     s = UNIT_SCALE[units]
     if s != 1.0:
         shape = shape.Scale(occ.Pnt(0, 0, 0), s)
-    solids = list(shape.solids)
+    solids = list(shape.solids) or _sew_solids(shape)
     if not solids:
-        raise ValueError("STEP file contains no solids (export solid bodies, not surfaces)")
+        raise ValueError("The file contains no solids and its surfaces do not close into one (export solid "
+                         "bodies, or close the gaps between the surfaces)")
     fused = solids[0]
     for so in solids[1:]:
         fused = fused + so

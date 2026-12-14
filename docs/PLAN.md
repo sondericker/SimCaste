@@ -73,7 +73,9 @@ decisions D3 / D10: published data and physics gates only).
   0 crashes); with the fix, the gate: 300 sweeps, 3 overlapping, numba loaded, 0 crashes; quick suite 324
   passed, no abort, no exit segfault. Oversubscription was the likely trigger, and removing it was also a
   speed-up: 2D sweeps 1.12 → 0.82 s each (3 overlapping), 3D ported example 149 → 88.5 s (1.69x), sealed 1.11x,
-  run-to-run spread 21 % → 0.6 %, results identical. If an abort is ever seen again: serialise `factor()`.
+  run-to-run spread 21 % → 0.6 %, results identical. The abort itself came back later and its real cause was
+  found (2026-12-13, decision log): Qt widgets freed by the garbage collector in a solver thread, fixed by
+  `speakersim_app/gc_guard.py`; the solver needs no lock.
 - [x] **Benchmark harness** `tools/bench.py`: seven fixed cases (sealed, ported, para-flex top, SB Tifa 6 2-way
   with "Full detail" BEM and with "Transient" to 18 kHz, 2D horn preview, 2D compression driver two-port), each in
   its own process: wall time, the run's timings, peak memory, size (unknowns, tetrahedra), key results (impedance
@@ -588,7 +590,8 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       bullet and renders *italic* (both showed wrong on ~20 pages); help `guide:devices` (how loading devices are
       simulated and checked), `guide:accuracy` no longer says the cone is always a rigid piston.
       The intermittent native abort in the threaded 2D sweep (seen once in a quick-suite run) is addressed by
-      improvement plan Phase 0 (A6, below the status table): BLAS single-threaded inside the sweeps.
+      improvement plan Phase 0 (A6, below the status table): BLAS single-threaded inside the sweeps; its real
+      cause (garbage collection of Qt widgets in a solver thread) was fixed on 2026-12-13 (`gc_guard.py`).
     - [ ] Next: ring (annular) diaphragms; rear chamber + foam; voice-coil gap / suspension chamber leaks; Panzer
       pattern; excursion in the preview.
 - [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
@@ -756,12 +759,48 @@ cone-plug contact (checked, not simulated).
   example is 260 mm wide and 77.7 mm long ("slightly less than 80 mm"; no coordinate table is published),
   y(0) = r0 and y(1) = R exactly; OCC and manifold volumes = Pappus within 0.1 %; CSV round trip 1e-8 m; 2D
   solve: open below ~420 Hz, -6 dB beamwidth 80-110 degrees from 1 to 12 kHz (nominal 78; qualitative, the paper's
-  BEM is free-standing). **Open issue found:** an intermittent native abort in the threaded 2D sweep
-  (`axisym.sweep`), reproducible 2 of 5 runs with `test_eli5 + test_device + test_horn` together, also on the
-  previous commit (so older than this work; probably the abort Phase 0 could not reproduce). One worker or one
-  lock around the whole solve step avoids it; BLAS pinned to one thread, a lock around splu, the dense LAPACK
-  step or the triangular solves alone, and removing PySide6's import hook do not. The thread that aborts is the
-  main thread while it waits on the pool. Being investigated next.
+  BEM is free-standing). An intermittent native abort in the threaded 2D sweep turned up here (fixed next).
+- 2026-12-13: **Fixed: the intermittent "Fatal Python error: Aborted" in threaded sweeps** (probably also the
+  abort Phase 0 could not reproduce). Not the solver: Python's cyclic garbage collector runs in whichever thread
+  allocates when a generation fills, and when that was a 2D-sweep worker it freed closed device dialogs (left in
+  reference cycles by earlier tests) there; Qt aborts when widgets die off the GUI thread. Reproduced
+  deterministically (`test_gc_guard.py`: dialog garbage collected in a worker thread aborts every time). Fix:
+  `speakersim_app/gc_guard.py` switches the automatic collector off in the GUI process and runs the same
+  generational steps from a 0.5 s timer on the GUI thread (pyqtgraph's approach); `conftest.py` does the same per
+  test (collect after each test on the main thread); the help/tour image tools install it too. The device
+  designers also stop a running preview when closed (it solved on for a dialog that was gone). The old reproduction
+  (`test_eli5 + test_horn_profiles + test_device + test_horn`) passes 5 of 5 (was 2 of 5 aborting). The solver
+  code is unchanged, so its threading (one factorisation per frequency, 4 workers) keeps its speed.
+- 2026-12-13: **Fixed: access violation when quitting after a run** (Windows, 3 of 4 quits; also on the previous
+  commit). `main._finish` ends with os._exit, which on Windows still runs every DLL's unload code, and a native
+  library with a live thread (the GPU thread's CUDA context or a pool) crashed there. It now ends the process with
+  TerminateProcess once settings, logs and workers are done (5 of 5 clean). Crossover page: a lone woofer group no
+  longer offers a "2500 Hz crossover" (a subwoofer gets a 100 Hz low-pass suggestion and the hint says a template
+  adds a low-pass), and "switched off for Results" only shows when there are filters to switch off. Glossary: 19
+  new terms for the devices, passive radiators and the exports; "Piston" no longer says cones are always rigid.
+- 2026-12-13: **Phase 1, C11 driver tolerance study** (`post/tolerance.py`; Analysis ▸ Driver tolerance study…,
+  `analysis/tolerance_dialog.py`). Monte Carlo over a stored run: each sample re-evaluates it (no new solve; 200
+  samples of a 2-way passive-radiator box in about 3 s). Spreads on Fs, Qms, Qes, Vas, Re, Le (defaults ±10/15/10/
+  15/5/0 %); Bl and Mms follow from them (varying them too would count the same variation twice; Sd fixed); base
+  values are the driver's own mechanical ones, so zero spread is exactly nominal. Uniform or normal (± = 2 sigma,
+  cut at 1.5x); "same batch" shares draws per model; passive crossover parts C/L/R ±5/5/2 % on request (a coil's
+  DCR stays). Curves: on-axis SPL and phase, impedance and excursion per driver, radiator excursion, amplifier load
+  per channel; the dialog shows nominal, median and the 10-90 % band (pyqtgraph fill, own dialog rather than an
+  overlay on every graph). Gates (`test_tolerance.py`): zero spread = nominal (1e-9); sealed box with Fs ±10 %, Vas
+  ±15 %: fc spread = lumped sealed-box propagation within 3 % and every sample within 0.5 % (the reference keeps the
+  air-load mass D the box takes off the cone, taken from the nominal fc only: D = 6 g of the 7 g one-sided air load;
+  the textbook Fs sqrt(1 + Vas/Vb) leaves it out and under-predicts the spread by 9 %).
+- 2026-12-13: **Phase 1, D8 IGES import** (`occ_builder.load_step` reads STEP and IGES; File ▸ Import enclosure
+  (STEP / IGES / STL); enclosure kind "step" = the exact OCC route for both). netgen recognises IGES only as
+  ".iges", so ".igs" is read through a temporary copy; OpenCASCADE converts the file's own units to mm (the import
+  dialog's units guess then works as for STEP). IGES often holds loose surfaces: they are sewn, each shell checked
+  closed (every edge on exactly two faces; OCC makes a "solid" of an open shell without complaint), turned outward,
+  and a shell inside another becomes its hollow unless subtracting it removes nothing (a brace sitting in the
+  cavity stays a body). Gates (`test_iges.py`, a minimal IGES 5.3 writer in `tests/iges_writer.py`: faces as
+  bilinear B-spline surfaces, as many CAD programs export): the same walled box as STEP and as IGES surfaces has the
+  same volume (0.1 %; exact to 1e-6 against the formula) and bounds; ".igs" + a brace; an inch file converted;
+  open surfaces refused with a clear message; (slow) the 3D sealed-box impedance peak 107.128 Hz (STEP) vs
+  107.129 Hz (IGES).
 
 ---
 

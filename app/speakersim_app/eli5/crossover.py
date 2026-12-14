@@ -177,9 +177,9 @@ It sets the enclosure type, the drivers, the published volume and tuning, and op
 
 > Manufacturers' recommended boxes are usually aimed at pro use with plenty of power: the wizard's checks may warn about excursion or port air speed at full power. That is normal: use a high-pass filter, or less power.
 """),
-    "wiz:own_model": ("Start a new design from a box you drew yourself (STL or STEP).", """
+    "wiz:own_model": ("Start a new design from a box you drew yourself (STL, STEP or IGES).", """
 ## When to use it
-You drew the enclosure in SketchUp, Fusion, Onshape, FreeCAD or similar: a folded horn, a transmission line, anything the wizard's box types don't cover. Export it as **STEP** if your program can (exact geometry) or as **STL** (SketchUp, most modelling programs).
+You drew the enclosure in SketchUp, Fusion, Onshape, FreeCAD or similar: a folded horn, a transmission line, anything the wizard's box types don't cover. Export it as **STEP** (or **IGES**) if your program can (exact geometry) or as **STL** (SketchUp, most modelling programs).
 
 ## What happens next
 1. The import window reads the file, guesses its units and lets you turn it so the front faces the listener.

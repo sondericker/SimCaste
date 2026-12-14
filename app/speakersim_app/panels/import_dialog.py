@@ -35,7 +35,8 @@ class ImportDialog(QDialog):
     def __init__(self, path: str, parent=None):
         super().__init__(parent)
         self.path = Path(path)
-        self.kind = "step" if self.path.suffix.lower() in (".step", ".stp") else "stl"
+        # the exact (OpenCASCADE) route for STEP and IGES; "step" is that route's enclosure kind for both
+        self.kind = "step" if self.path.suffix.lower() in (".step", ".stp", ".iges", ".igs") else "stl"
         self.rotations: list = []
         self.setWindowTitle(f"Import {self.path.name}")
         from .. import theme as _th
@@ -158,16 +159,27 @@ class ImportDialog(QDialog):
                             + "SimCaste rebuilds the surface automatically; <b>Preview repair</b> shows the result.")
                 self.report.setText(head + "<br>" + body)
             else:
-                import netgen.occ as occ
+                from speakersim.geometry import occ_builder as ob
                 from speakersim.geometry.tessellate import tessellate_occ
-                shape = occ.OCCGeometry(str(self.path)).shape
+                shape = ob._read_occ(self.path)
                 n = len(list(shape.solids))
+                sewn = 0
+                if not n:                                   # IGES: often surfaces only; sew them like the import does
+                    sewn = len(ob._sew_solids(shape))
                 s = tessellate_occ(shape)
                 self._pts, self._faces = s.points, s.tris
-                self.report.setText(f"<b>STEP model</b>: {n} solid bod{'y' if n == 1 else 'ies'}. "
-                                    + (f"<span style='color:{t.ok}'>✓ Exact geometry is used.</span>" if n else
-                                       f"<span style='color:{t.error}'>✖ No solids found: export solid bodies, "
-                                       "not surfaces.</span>"))
+                fmt = "IGES" if self.path.suffix.lower() in (".iges", ".igs") else "STEP"
+                if n:
+                    msg = (f"<b>{fmt} model</b>: {n} solid bod{'y' if n == 1 else 'ies'}. "
+                           f"<span style='color:{t.ok}'>✓ Exact geometry is used.</span>")
+                elif sewn:
+                    msg = (f"<b>{fmt} model</b>: surfaces only, sewn into {sewn} closed bod"
+                           f"{'y' if sewn == 1 else 'ies'}. <span style='color:{t.ok}'>✓ Exact geometry is "
+                           "used.</span>")
+                else:
+                    msg = (f"<b>{fmt} model</b>: <span style='color:{t.error}'>✖ No solids found, and the surfaces "
+                           "do not close into one: export solid bodies, or close the gaps.</span>")
+                self.report.setText(msg)
         except Exception as e:  # noqa: BLE001
             self.report.setText(f"<span style='color:{t.error}'>Could not read the file: {e}</span>")
         ext = (self._pts.max(0) - self._pts.min(0)) if self._pts is not None else np.ones(3)

@@ -6,7 +6,7 @@ Written 2026-12-13, based on docs/STATE_OF_THE_ART_COMPARISON.md and the code at
 (branch loading-devices).
 
 Status: PROPOSAL, except Phase 0 (approved and done 2026-12-13) and Phase 1 (approved 2026-12-13, in progress:
-C3, D1, D2, D4a, C6 done; see docs/PLAN.md). Each phase ends at a decision point
+C3, D1, D2, D4a, C6, C11, D8 done; see docs/PLAN.md). Each phase ends at a decision point
 where you approve, reorder or drop the next phase.
 
 
@@ -122,6 +122,11 @@ Plan
      uses 1 BLAS thread, since parallelism comes from the frequencies. Re-run the stress test.
   3. If crashes remain, serialise SuperLU factorisation with a lock (keep solves parallel), measure
      the cost, and as a last resort use a process pool for 2D sweeps.
+Outcome (2026-12-13)
+  The crash came back and was traced: not SuperLU or BLAS but Python's garbage collector freeing
+  closed Qt dialogs inside a solver thread (Qt aborts). Fixed in the GUI layer
+  (app/speakersim_app/gc_guard.py: collect on the GUI thread only; same in the test conftest);
+  gate backend/tests/test_gc_guard.py. No lock or process pool is needed.
   4. Apply the same treatment to the 3D sweep's threads (fem/simulation.py) if the stress test
      shows any issue there.
 Gate
@@ -271,6 +276,11 @@ Gates
   - A zero-spread run equals the nominal result.
   - Sealed box: the fc spread matches the analytic propagation of the Fs and Vas spread within
     10 % (statistical).
+Outcome (2026-12-13)
+  Done: post/tolerance.py + Analysis > Driver tolerance study (its own dialog with the band, not
+  an overlay on every graph). Bl is not a separate spread (it follows from Fs, Vas, Qes, Re).
+  Gates met tighter than planned: fc spread within 3 %, each sample within 0.5 % of the lumped
+  sealed box (with the box's air-load mass; the textbook formula is 9 % off).
 
 -----------------------------------------------------------------------------------------------------
 B4  Hornresp cross-check                                                          Effort S

@@ -75,7 +75,7 @@ SimCaste instead simulates the **air itself**, in 3D, inside and around the encl
 @img concept_pipeline | The five stages of a simulation. Only the first three take time; everything after "Store" is instant.
 
 ## Step 1: geometry
-SimCaste builds an exact 3D model of the enclosure: from the [[act:wizard|design wizard]], or from your imported STEP or STL file. The [[setup:drivers|drivers]] become circular pistons at their mounting positions, with their rear sides opening into the box. A large **sphere of air** is placed around everything, because the sound outside the box matters just as much as inside.
+SimCaste builds an exact 3D model of the enclosure: from the [[act:wizard|design wizard]], or from your imported STEP, IGES or STL file. The [[setup:drivers|drivers]] become circular pistons at their mounting positions, with their rear sides opening into the box. A large **sphere of air** is placed around everything, because the sound outside the box matters just as much as inside.
 
 ## Step 2: mesh
 The air (inside the box, inside ports and lines, and around the box out to the sphere) is cut into thousands of small **tetrahedra** (4-cornered pyramids). This is the **mesh**. Small pieces are used where the shape is detailed or the frequency is high; bigger pieces where nothing much happens. See [[mesh:quality]] and [[mesh:f_max]].
@@ -546,7 +546,7 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Passband": ("The frequency range where the speaker plays at full level.", "metric:ripple"),
     "Phase": ("Timing of a wave as a fraction of a cycle, in degrees.", "graph:phase"),
     "PIR": ("Predicted in-room response: a weighted mix of listening window, early reflections and sound power.", "graph:spin"),
-    "Piston": ("A rigid moving surface. SimCaste models cones as pistons.", "guide:accuracy"),
+    "Piston": ("A rigid moving surface. SimCaste treats cones as pistons unless cone break-up (flex) is switched on.", "guide:accuracy"),
     "Polar plot": ("Loudness around a circle at one frequency: the speaker's radiation pattern.", "graph:polar_h"),
     "Port": ("A tube or slot that lets air in and out of a box, tuned to resonate at Fb.", "type:ported"),
     "Probe": ("A virtual microphone or air-speed meter you place in the model.", "setup:probes"),
@@ -588,5 +588,28 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Smart seam": ("Where the 3D and transient results are joined: the frequency where they agree best.", "sim:seam"),
     "Solver": ("The calculation method. On the Simulation page you pick one of six configurations, from All 3D to Instant.", "panel:solvers"),
     "Transient solver": ("Follows one short pulse from each cone through the whole cabinet in time and gets every frequency from that one run.", "eng:fdtd"),
+    "Passive radiator": ("A driver with no magnet or coil. The air in the box moves it, and with its added mass it tunes the box like a port does.", "type:passive"),
+    "Add-on mass": ("Weight screwed onto a passive radiator's cone to lower the box tuning.", "param:max_added_mass_g"),
+    "FRD / ZMA": ("Plain text files of a frequency response (FRD) or an impedance (ZMA) that crossover programs read.", "act:export_vituixcad"),
+    "VituixCAD": ("A free crossover and system design program. SimCaste exports each driver's responses for it.", "act:export_vituixcad"),
+    "Impulse WAV": ("The speaker's impulse response saved as an audio file, for convolution in a player or room simulator.", "act:export_wav"),
+    "Convolution": ("Playing music through a measured or simulated impulse response, so you hear what that system would do.", "act:export_wav"),
+    "Loading device": ("Anything in front of a cone that shapes its sound: a horn, a waveguide, a phase plug or a slotted cover.", "guide:devices"),
+    "Horn": ("A flared duct in front of a driver. It loads the cone for more output and controls where the sound goes.", "device:horn"),
+    "Waveguide": ("A short, wide horn used mainly to control directivity rather than to add output.", "device:horn"),
+    "Throat": ("The narrow end of a horn, where the driver sits.", "device:horn"),
+    "Mouth": ("The wide, open end of a horn or line, where the sound leaves.", "device:horn"),
+    "R-OSSE": ("A published waveguide profile (Batík) whose mouth rolls back smoothly towards the baffle.", "device:horn"),
+    "Phase plug": ("A solid shape in front of a cone or in a compression driver that keeps sound from different parts of the diaphragm in step.", "device:phase_plug"),
+    "Slotted cover": ("A plate with slots in front of a driver. It acts as a small phase plug and protects the cone.", "device:cover"),
+    "Compression driver": ("A small diaphragm pressing into a narrow throat through a phase plug; it drives a horn.", "device:compression_driver"),
+    "Two-port": ("A box with an input and an output that describes how something passes sound on, such as a compression driver's chamber and slots.", "device:compression_driver"),
+    "Cone break-up": ("At high frequencies a cone stops moving as one piece and ripples, which colours the response.", "param:cone_breakup"),
+    "2D (axisymmetric) solver": ("A fast solver for round parts: it solves one slice through the axis and spins it, used by the device previews.", "guide:devices"),
+    "STEP / IGES": ("CAD file formats that store exact surfaces and solids. SimCaste uses them exactly as drawn.", "act:import"),
+    "STL": ("A CAD file format made of triangles only. SimCaste checks it and rebuilds a watertight surface.", "act:import"),
+    "Tolerance band": ("The range most real samples of a design fall in when drivers differ from their datasheet (the middle 80 % of many simulated samples).", "act:tolerance"),
+    "Monte Carlo": ("Working out a spread by trying many random variations and looking at all the results together.", "act:tolerance"),
+    "Voice-coil fit": ("Inductance values (Le, L2, R2) fitted to a measured impedance curve so the treble impedance is right.", "param:vc_fit"),
 }
 add("guide:glossary", "Every acronym and technical word in one place.", "")

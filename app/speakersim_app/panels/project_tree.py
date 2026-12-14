@@ -37,7 +37,7 @@ class ProjectTree(QTreeWidget):
         ro.setData(0, ROLE, ("role", None))
         enc = p.enclosure
         etxt = {"wizard": f"Enclosure · {enc.params.get('type', 'none')} (wizard)",
-                "step": f"Enclosure · {enc.asset} (STEP)", "stl": f"Enclosure · {enc.asset} (STL)"}.get(enc.kind, "Enclosure")
+                "step": f"Enclosure · {enc.asset} ({'IGES' if str(enc.asset).lower().endswith(('.iges', '.igs')) else 'STEP'})", "stl": f"Enclosure · {enc.asset} (STL)"}.get(enc.kind, "Enclosure")
         e = QTreeWidgetItem(root, [etxt]); e.setIcon(0, icon("box", t.text_dim)); e.setData(0, ROLE, ("enclosure", None))
         drv = QTreeWidgetItem(root, [f"Drivers ({len(p.drivers)})"]); drv.setIcon(0, icon("driver", t.text_dim))
         drv.setData(0, ROLE, ("drivers", None))

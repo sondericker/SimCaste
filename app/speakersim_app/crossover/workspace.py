@@ -412,7 +412,7 @@ class CrossoverWorkspace(QWidget):
             i = self.tpl.findData(tid)
             self.tpl.blockSignals(True); self.tpl.setCurrentIndex(i if i >= 0 else 1)
             self.tpl.blockSignals(False)
-        self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc()))
+        self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc(lone=True)))
         self.volt.setValue(float(xo.get("voltage", 2.83)))
         self.on.setChecked(bool(xo.get("enabled", True)))
         self._tpl_preview()
@@ -518,13 +518,23 @@ class CrossoverWorkspace(QWidget):
         high = next((c["name"] for c in chans if c.get("role") == "high"), None)
         return low, high
 
-    def _suggested_fc(self):
+    def _suggested_fc(self, lone: bool = False):
+        """The crossover frequency to offer. lone: the crossover has one channel (a woofer group alone), so a
+        template only adds its low-pass: about 100 Hz for a subwoofer."""
         from speakersim.geometry import wizard_design as wd
         low, high = self._roles()
         m = self._channel_models()
         if low and high and m.get(low, (None,))[0] and m.get(high, (None,))[0]:
             return wd.recommended_xo(m[low][0], m[high][0])
+        if lone and self._lone():
+            from speakersim.project import role as rl
+            if rl.effective_role(self.doc.project) == "sub":
+                return 100.0
         return 2500.0
+
+    def _lone(self) -> bool:
+        """One channel and no tweeter: a template adds a low-pass, not a crossover between drivers."""
+        return len(self.doc.project.crossover.get("channels", [])) == 1 and not self._roles()[1]
 
     def _xo_fc(self):
         for ch in self.doc.project.crossover.get("channels", []):
@@ -626,7 +636,13 @@ class CrossoverWorkspace(QWidget):
         tp = xd.XO_BY_ID.get(self.tpl.currentData())
         if tp:
             self.tpl_note.setText(tp.summary)
-        self.fc_hint.setText(f"Suggested for these drivers: {self._suggested_fc():.0f} Hz" if self.doc else "")
+        if not self.doc:
+            self.fc_hint.setText("")
+        elif self._lone():
+            self.fc_hint.setText(f"One driver group: a template adds a low-pass here (suggested "
+                                 f"{self._suggested_fc(lone=True):.0f} Hz)")
+        else:
+            self.fc_hint.setText(f"Suggested for these drivers: {self._suggested_fc():.0f} Hz")
 
     def _apply_template(self):
         p = self.doc.project
@@ -856,7 +872,8 @@ class CrossoverWorkspace(QWidget):
                 warn.append(f"the tweeter is crossed at {fh:.0f} Hz, close to its resonance ({tw.Fs:.0f} Hz)")
         if xo.get("template") == "none" and not xo.get("enabled", True):
             warn.append("no crossover: every driver plays the full range (pick a template to add one)")
-        elif not xo.get("enabled", True):
+        elif not xo.get("enabled", True) and any(c.get("hp") or c.get("lp") or c.get("network")
+                                                  for c in xo.get("channels", [])):
             warn.append("this crossover is switched off for Results")
         txt = " · ".join(bits)
         chans = xo.get("channels", [])

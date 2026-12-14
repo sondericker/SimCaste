@@ -33,7 +33,7 @@ PAGES = [
     ("examples", "OR", "Start from an example",
      "<b>File ▸ Examples</b> opens ready-made projects, from a simple sealed enclosure to three different "
      "para-flex designs based on the TU Graz thesis, each with 3D models and finished simulations. "
-     "You can also <b>import your own CAD</b> (STEP or STL)."),
+     "You can also <b>import your own CAD</b> (STEP, IGES or STL)."),
     ("setup", "STEP 2 · SET IT UP", "Fine-tune it in the Design panel",
      "The <b>Design</b> panel on the left lists everything in your speaker. <b>Edit design…</b> reopens the "
      "wizard pages to change the driver or box sizes; <b>Filters &amp; crossover</b> adds filters (the controls "

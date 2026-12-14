@@ -665,11 +665,16 @@ def apply_networks(sweep, drv, drives, channels, evaluate):
 def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = None, drives=None) -> dict:
     """Curves for a stored run with the project's CURRENT drive settings
     (or `drives`: list of DriveSpec in source order). Instant: no FEM solve."""
-    from ..post.response import evaluate
+    return evaluate_inputs(*run_inputs(doc, run_id, lib, drives))
+
+
+def run_inputs(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = None, drives=None):
+    """(sweep, drivers, drives, channels, instances) that evaluate_run evaluates: the stored solve, the drivers
+    as they were at run time (labels/order match the sweep; a radiator's add-on mass is the current one), the
+    current drive and crossover. The tolerance study varies the drivers and crossover parts of these."""
     lib = lib or DriverLibrary()
     sweep = doc.load_run(run_id)
     rec = next(r for r in doc.project.runs if r.id == run_id)
-    # drivers as they were at run time (labels/order must match the stored sweep)
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     current = {d.label: d for d in doc.project.drivers}
     insts = snap.drivers
@@ -680,6 +685,12 @@ def evaluate_run(doc: ProjectDocument, run_id: str, lib: DriverLibrary | None = 
         if drives is None:
             drives = [(current.get(i.label) or i).drive for i in insts]
     dr = [d.to_drive() for d in drives]
+    return sweep, drv, dr, channels, insts
+
+
+def evaluate_inputs(sweep, drv, dr, channels, _insts=None) -> dict:
+    """evaluate() of run_inputs(...) (passive networks solved with the drivers' impedances)."""
+    from ..post.response import evaluate
     if channels and any("network" in ch for ch in channels):
         return apply_networks(sweep, drv, dr, channels, evaluate)
     return evaluate(sweep, drv, dr, channels)

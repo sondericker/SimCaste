@@ -15,7 +15,7 @@ all included.</p>
 <ul>
 <li><b>Design wizard</b> (File ▸ New design wizard): choose sealed, ported, transmission line or bandpass,
 pick a driver, tune with live predictions, and SimCaste sizes everything.</li>
-<li><b>Import CAD</b> (File ▸ Import): STEP (exact) or STL (repaired automatically). Set the units and rotate
+<li><b>Import CAD</b> (File ▸ Import): STEP or IGES (exact) or STL (repaired automatically). Set the units and rotate
 the model until UP and FRONT are correct.</li>
 </ul>
 

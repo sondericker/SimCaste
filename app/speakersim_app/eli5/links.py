@@ -287,7 +287,7 @@ Open an example, change one thing (a port length, the driver, the placement), ru
 ## Preparing your model
 - Model the **air** spaces as empty, with solid walls around them (as you would build it).
 - Include driver cut-outs. SimCaste centres drivers on them when you click inside a hole.
-- STEP is exact and preferred; STL works and is repaired automatically.
+- STEP (or IGES) is exact and preferred; STL works and is repaired automatically.
 """, ("act:orient", "setup:enclosure", "act:add_driver")),
     ("act:library", "## See also\nThe [[panel:driver_library]] page explains every part of the library window.", ("panel:driver_library", "guide:drivers")),
 ):

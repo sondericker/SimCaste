@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
                                                          ("a_vcad", "act:export_vituixcad"),
                                                          ("a_spin", "act:export_cea2034"), ("a_wav", "act:export_wav"),
                                                          ("a_import", "act:import"), ("a_drivers", "act:library"),
-                                                         ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"),
+                                                         ("a_mesh", "act:preview_mesh"), ("a_sweep", "sweep:param"), ("a_tol", "act:tolerance"),
                                                          ("a_port", "act:port_probe"), ("a_point", "act:point_probe"))
                      if hasattr(self, n)):
             a.setToolTip(tooltip_for(k, a.text()))
@@ -230,8 +230,8 @@ class MainWindow(QMainWindow):
                         tip="Polar FRD + ZMA files per driver")
         self.a_spin = A("CEA-2034 &spinorama (CSV)…", self.export_cea2034, tip="Spinorama curves as CSV")
         self.a_wav = A("Impulse responses (&WAV)…", self.export_wav, tip="Impulse responses as float WAV")
-        self.a_import = A("&Import enclosure (STEP / STL)…", self.import_cad, "Ctrl+I", "import",
-                          tip="Import a STEP/STL enclosure")
+        self.a_import = A("&Import enclosure (STEP / IGES / STL)…", self.import_cad, "Ctrl+I", "import",
+                          tip="Import a STEP, IGES or STL enclosure")
         self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
                               tip="Add a driver")
         self.a_undo = A("&Undo", self.undo, "Ctrl+Z")
@@ -242,6 +242,8 @@ class MainWindow(QMainWindow):
         self.a_point = A("Add interior probe", lambda: self._start_pick("point"))
         self.a_mesh = A("Preview mesh", self.preview_mesh, "M")
         self.a_sweep = A("Parameter sweep…", self.parameter_sweep, "Ctrl+Shift+P")
+        self.a_tol = A("Driver &tolerance study…", self.tolerance_study,
+                       tip="How sample-to-sample driver spread moves the results")
         self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
                            tip="Driver library")
 
@@ -289,6 +291,8 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Analysis")
         self.a_anpage = self._act("Analysis (graphs && runs)", lambda: self.set_mode("analysis"), "Ctrl+4")
         m.addAction(self.a_anpage)
+        m.addSeparator()
+        m.addAction(self.a_tol)
         m = mb.addMenu("&View")
         m.addActions([self.a_iso, self.a_front, self.a_top, self.a_side, self.a_fit])
         m.addSeparator()
@@ -662,7 +666,7 @@ class MainWindow(QMainWindow):
     def import_cad(self, fresh=False):
         """fresh: start a new project from the model (New design ▸ Import my own model)."""
         start = self.settings.value("lastDir", str(Path.home()))
-        path, _ = QFileDialog.getOpenFileName(self, "Import enclosure", start, "CAD (*.step *.stp *.stl)")
+        path, _ = QFileDialog.getOpenFileName(self, "Import enclosure", start, "CAD (*.step *.stp *.iges *.igs *.stl)")
         if path:
             self._import_path(path, fresh=fresh is True)
 
@@ -1431,6 +1435,15 @@ class MainWindow(QMainWindow):
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def tolerance_study(self):
+        """Analysis ▸ Driver tolerance study on the shown run (post/tolerance.py; no new solve)."""
+        got = self._export_run()
+        if not got:
+            return
+        _p, rid = got
+        from .analysis.tolerance_dialog import ToleranceDialog
+        ToleranceDialog(self.doc, rid, self.inspector._lib, self).exec()
 
     def export_vituixcad(self):
         """Polar FRD sets and ZMA per driver (each driver alone, 2.83 V, 1 m) for VituixCAD, with a README."""
