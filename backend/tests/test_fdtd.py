@@ -18,6 +18,7 @@ def _sealed_doc(f_max=500.0):
                 drivers=[DriverInstance(**i) for i in insts])
     p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave = 150.0, f_max, 6
     p.mesh.f_max = f_max
+    p.mesh.cone_model = "flat"  # solver agreement on one geometry (the real cone's staircase is tested elsewhere)
     p.sweep.fem_fmax = 0.0
     p.sweep.snap_freqs = []
     return ProjectDocument(p)

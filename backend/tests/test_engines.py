@@ -237,6 +237,9 @@ def test_eigenmodes_of_a_sealed_box_match_the_rigid_box_resonances():
     p = doc.project
     p.sweep.f_min, p.sweep.f_max, p.sweep.points_per_octave, p.sweep.fem_fmax = 40.0, 700.0, 2, 0
     p.sweep.engines = {"preset": "fast", "modes": {"on": True, "fmax": 700.0, "count": 4}}
+    # the rigid-box formula is for an empty box: a flat cone (with "auto", a 3D range this high brings in the real
+    # 10" cone and frame, whose volume in an 18 cm deep box lowers the height mode by 8 %)
+    p.mesh.cone_model = "flat"
     rec = pipeline.run(doc, name="modes")
     ms = ModeSet.load(doc.results_dir(rec.id) / "modes.npz")
     w, h, d = p.enclosure.params["inner"]
