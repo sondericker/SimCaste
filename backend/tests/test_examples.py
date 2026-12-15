@@ -2,6 +2,7 @@
 import pytest
 
 from speakersim.geometry import wizard
+from speakersim.geometry import wizard_design as wd
 from speakersim.project import preflight
 from speakersim.project.examples import EXAMPLES
 
@@ -13,11 +14,20 @@ def test_example_definition(ex):
     info = wizard.describe(params)
     if "port_fits" in info:
         assert info["port_fits"], f"{ex.id}: port does not fit"
-    m = wizard.mounts(params)[0]
     from speakersim.drivers import DriverLibrary
-    for d in p.drivers:
-        # the cut-out (piston + 10 mm) must clear the panel edges, or netgen meets sliver faces
-        assert m["max_radius"] >= DriverLibrary().get(d.driver_id).piston_radius + 0.012
+    lib = DriverLibrary()
+    wc = getattr(p.enclosure, "wizard_choice", None)
+    if len(p.drivers) > 1 and wc and wd.supports_multi(wc["kind"]):
+        # a multi-driver baffle (2-way, radiators): the wizard's layout check (edges, port, spacing)
+        c = wd.choice_from_dict(wc)
+        tw = lib.get(c.tweeter_id) if wd.is_two_way(c) else None
+        _, _, info = wd.build(c, lib.get(c.driver_id), tw)
+        assert not info["layout_problems"], f"{ex.id}: {info['layout_problems']}"
+    else:
+        m = wizard.mounts(params)[0]
+        for d in p.drivers:
+            # the cut-out (piston + 10 mm) must clear the panel edges, or netgen meets sliver faces
+            assert m["max_radius"] >= lib.get(d.driver_id).piston_radius + 0.012
     solid = wizard.build_solid(params)
     assert len(list(solid.solids)) >= 1
     assert not preflight.blocking(preflight.checks(p))

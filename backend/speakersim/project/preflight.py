@@ -78,8 +78,10 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
         out.append(("error", "Sweep start must be below its end.", "edit_sweep"))
     if p.drivers:
         try:
-            fs = min(lib.get(d.driver_id).Fs for d in p.drivers)
-            if s.f_min > 0.6 * fs:
+            fss = [lib.get(d.driver_id).Fs for d in p.drivers]
+            fss = [f for f in fss if f]                  # compression drivers have no Fs
+            fs = min(fss) if fss else None
+            if fs and s.f_min > 0.6 * fs:
                 out.append(("warn", f"The sweep starts at {s.f_min:.0f} Hz, above the bass region of the drivers "
                                     f"(lowest Fs {fs:.0f} Hz).", "edit_sweep"))
         except KeyError:
