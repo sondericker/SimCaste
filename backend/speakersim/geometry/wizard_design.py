@@ -218,18 +218,21 @@ def set_outer_dims(c: Choice, drv: Driver, tw: Driver | None, outer) -> None:
     c.volume = float(max(net, 0.001))
 
 
-def fit_port(c: Choice, drv: Driver) -> Choice:
+def fit_port(c: Choice, drv: Driver, tw: Driver | None = None) -> Choice:
     """Largest port (<= current) whose length fits the box: smaller ports are shorter. Round ports shrink their
-    diameter; slot ports (ported only) their height."""
+    diameter; slot ports (ported only) their height. A 2-way is fitted in its own box (the tweeter makes the
+    baffle taller, so the box is shallower); tw defaults to the choice's tweeter."""
     if c.kind not in ("ported", "bandpass4"):
         return c
+    if tw is None and is_two_way(c):
+        tw = _lib().get(c.tweeter_id)
     if c.port_shape == "slot":
         if c.kind != "ported":
             return c
         lo, hi, best = 0.005, c.slot_height, None
         for _ in range(18):
             mid = 0.5 * (lo + hi)
-            _, _, info = build(Choice(**{**c.__dict__, "slot_height": mid}), drv)
+            _, _, info = build(Choice(**{**c.__dict__, "slot_height": mid}), drv, tw)
             if info.get("port_fits"):
                 best, lo = mid, mid
             else:
@@ -242,7 +245,7 @@ def fit_port(c: Choice, drv: Driver) -> Choice:
     for _ in range(18):
         mid = 0.5 * (lo + hi)
         trial = Choice(**{**c.__dict__, "port_diameter": mid})
-        _, _, info = build(trial, drv)
+        _, _, info = build(trial, drv, tw)
         if info.get("port_fits"):
             best, lo = mid, mid
         else:

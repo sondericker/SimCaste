@@ -58,11 +58,20 @@ def thumbnail(solid, project, path: Path):
         pl.add_mesh(pv.Disc(center=c, inner=a * 0.86, outer=a, normal=ax, c_res=72), color="#f2449a")
         pl.add_mesh(pv.Cone(center=c - ax * a * 0.1, direction=-ax, height=a * 0.2, radius=a * 0.86, resolution=72,
                             capping=False), color="#151517")
+        if getattr(inst, "horn", None):      # waveguide: its mouth block on the baffle (front-facing drivers)
+            from speakersim.geometry import horn as hm
+            h = hm.from_record(inst.horn)
+            hx, hy = (h.outer[0], h.outer[1]) if hm.is_rect(h) else (hm.outer_radius(h),) * 2
+            plate = pv.Box(bounds=(c[0] - hx, c[0] + hx, c[1] - hy, c[1] + hy, c[2] - 0.004, c[2] + 0.002))
+            pl.add_mesh(plate, color="#151517")
+            pl.add_mesh(plate.extract_feature_edges(60), color="#f2449a", line_width=2.0)
     b = pd.bounds
     ctr = np.array([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2])
     pl.camera_position = [tuple(ctr + np.array([0.75, 0.5, 1.25])), tuple(ctr), (0, 1, 0)]
     pl.reset_camera()
-    pl.camera.zoom(1.15)
+    # gallery cards show a wide centre strip of the image: tall cabinets need to zoom out to keep their top
+    tall = (b[3] - b[2]) / max(b[1] - b[0], b[5] - b[4])
+    pl.camera.zoom(1.15 if tall <= 1.5 else max(0.62, 1.15 * 1.5 / tall))
     pl.screenshot(str(path))
     pl.close()
 

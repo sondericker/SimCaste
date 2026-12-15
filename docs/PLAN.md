@@ -909,6 +909,17 @@ cone-plug contact (checked, not simulated).
   names). Windows installer published as the Latest GitHub release; the Mac .dmg is built later on the Mac
   (`tools/build_macos.sh`) and attached to the same release. Small fix: the driver library's datasheet hint has
   its own line (beside the buttons it wrapped to one word per line). Open for after testing: DECISION D5 (Phase 3).
+- 2026-12-14: **Full-range examples** (user: the examples were all subwoofers; wanted bookshelf, living-room,
+  PA top and passive radiator designs, run 18 Hz - 18 kHz). Six new examples, all on the Transient preset (3D FEM
+  to 250 Hz, FDTD above): `bookshelf_tifa6` (SB's published Tifa 6), `bookshelf_sealed_5`, `bookshelf_pr_5`
+  (generic 6.5" radiator, labelled), `tower_2x6` (slot port: a round one needed a 0.5 m tube, 0.7 m deep box),
+  `ported_8in` (slot), `horn_top_10` (Faital 10PR300 + BMS 4550 on the wizard's 90x50 waveguide, LR4 at 2 kHz:
+  the small waveguide only loads the driver from ~2 kHz, 1.2 kHz left an 8 dB hole). Each is voiced in the
+  crossover from its own run (baffle-step shelf, tweeter level / polarity / delay; `examples._voice`), on-axis
+  within about +/-3.5-5 dB 150 Hz - 10 kHz. The FDTD time movie is left out of the example files (37-163 MB
+  each); fields kept (examples 15-37 MB). Fixed on the way: `wizard_design.fit_port` sized a 2-way's port in a
+  box without the tweeter (port longer than the box was deep); preflight crashed on compression drivers (no Fs);
+  thumbnails zoom out for tall cabinets and draw waveguides. Not a release: 0.4.0 testing continues.
 
 ---
 
