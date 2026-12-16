@@ -1233,8 +1233,13 @@ class DesignWizard(QDialog):
         self._debounce.start()
 
     def _prop_changed(self, text):
-        if text.startswith("Custom"):
+        if text.startswith("Custom"):     # keep the box as it is now; from here each side is set on its own
             self.c.prop_preset = None
+            if self.dim_ctl:
+                try:
+                    we.set_outer_dims(self.c, tuple(self.dim_ctl[k].value() for k in ("w", "h", "d")), self.lib)
+                except Exception:  # noqa: BLE001
+                    pass
             return
         self.c.proportions = text
         self.c.prop_preset = text
