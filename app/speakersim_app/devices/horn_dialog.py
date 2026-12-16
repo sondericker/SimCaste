@@ -141,8 +141,7 @@ class HornDialog(QDialog, PreviewProgress):
         form = QFormLayout(); form.setHorizontalSpacing(12)
         self.shape = QComboBox()
         self.shape.addItem("Round", "round")
-        if family != "horn":
-            self.shape.addItem("Rectangular (own width and height angles)", "rect")
+        self.shape.addItem("Rectangular (own width and height angles)", "rect")
         self.profile = QComboBox()
         keep = {"horn": ("exponential", "tractrix", "conical", "freeform"),
                 "waveguide": ("os", "rosse", "freeform")}.get(family, hornmod.PROFILES)

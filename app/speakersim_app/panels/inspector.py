@@ -440,9 +440,12 @@ class Inspector(QScrollArea):
             self._device_rows(d, form)
         try:
             drv = self._lib.get(d.driver_id)
-            if not drv.is_passive:
+            if not drv.is_passive and drv.Fs and drv.Qts and drv.Vas:
                 self._ro(form, "Fs · Qts · Vas", f"{drv.Fs:.1f} Hz · {drv.Qts:.3f} · {drv.Vas * 1e3:.1f} L")
-            self._ro(form, "Sd · Xmax", f"{drv.Sd * 1e4:.0f} cm² · {fmt_len(drv.Xmax, 'mm') if drv.Xmax else '—'}")
+            if drv.Sd:
+                self._ro(form, "Sd · Xmax", f"{drv.Sd * 1e4:.0f} cm² · {fmt_len(drv.Xmax, 'mm') if drv.Xmax else '—'}")
+            elif getattr(drv, "throat_diameter", None):   # compression driver: the throat is what matters
+                self._ro(form, "Throat", fmt_len(drv.throat_diameter, "mm"))
             if drv.generic:
                 n = QLabel("Placeholder driver data (not a real product)."); n.setStyleSheet(f"color:{t.warn}")
                 n.setWordWrap(True); lay.addWidget(n)

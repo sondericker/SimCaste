@@ -350,6 +350,10 @@ class DesignWizard(QDialog):
         self.b_next.setEnabled(True)
         if i >= 1 and self.kind is None:
             return
+        if i >= 2 and wd.supports_multi(self.kind) and self.multi.get("n", 1) == 0 and not self.multi.get("tweeter"):
+            QMessageBox.information(self, "Design wizard", "With no woofer, pick a tweeter or compression driver "
+                                    "in the list (or set at least one woofer).")
+            return
         if i >= 2 and self.drv is None:
             self._select_default_driver()
         if i == 2 or (i > 2 and self._needs_tune()):
@@ -433,7 +437,7 @@ class DesignWizard(QDialog):
             b.setChecked(getattr(b, "kind", None) == d.kind)
         self.drv = self.lib.get(d.driver_id)
         self._tweeter_id = d.tweeter_id
-        self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(0); self.n_woof.blockSignals(False)
+        self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(1); self.n_woof.blockSignals(False)
         self._multi_changed()
         self.c = pb.choice_for(d, self.lib)
         multi = wd.supports_multi(self.kind)
@@ -499,7 +503,7 @@ class DesignWizard(QDialog):
         bf.addWidget(QLabel("Woofer"), 0, 0)
         self.woof_name = QLabel("—"); self.woof_name.setWordWrap(True)
         bf.addWidget(self.woof_name, 0, 1)
-        self.n_woof = QComboBox(); self.n_woof.addItems([f"× {k}" for k in range(1, wd.MAX_WOOFERS + 1)])
+        self.n_woof = QComboBox(); self.n_woof.addItems(["× 0 (no woofer)"] + [f"× {k}" for k in range(1, wd.MAX_WOOFERS + 1)])
         self.n_woof.setToolTip("How many of this woofer (identical)")
         bf.addWidget(self.n_woof, 0, 2)
         self.tw_label = QLabel("Tweeter")
@@ -618,8 +622,11 @@ class DesignWizard(QDialog):
             return
         multi = wd.supports_multi(self.kind)
         self.n_woof.setEnabled(multi)
-        if not multi and self.n_woof.currentIndex():
-            self.n_woof.setCurrentIndex(0)
+        item0 = self.n_woof.model().item(0)
+        if item0 is not None:                 # no woofer: a sealed top only (a port or radiator needs a woofer)
+            item0.setEnabled(self.kind == "sealed")
+        if (not multi and self.n_woof.currentIndex() != 1) or (self.kind != "sealed" and self.n_woof.currentIndex() == 0):
+            self.n_woof.setCurrentIndex(1)
         d = self.drv
         self.woof_name.setText(f"<b>{d.manufacturer} {d.model}</b>" if d else "click a woofer in the list")
         tw = self.lib.get(self._tweeter_id) if (self._tweeter_id and multi) else None
@@ -652,7 +659,7 @@ class DesignWizard(QDialog):
     def _multi_changed(self, *_):
         multi = wd.supports_multi(self.kind)
         faces = dict(self.multi.get("faces", {}))
-        self.multi = {"n": self.n_woof.currentIndex() + 1 if multi else 1,
+        self.multi = {"n": self.n_woof.currentIndex() if multi else 1,
                       "tweeter": self._tweeter_id if multi else None,
                       "nt": self.n_tw.currentIndex() + 1, "npr": self.n_pr_c.currentIndex() + 1,
                       "pr": self.pr_combo.currentData() if self._pr_user else self.multi.get("pr"), "faces": faces}
@@ -665,7 +672,7 @@ class DesignWizard(QDialog):
     def _set_counts_ui(self):
         """Put the multi state into the count / radiator controls (no signals)."""
         m = self.multi
-        for wdg, i in ((self.n_woof, m.get("n", 1) - 1), (self.n_tw, m.get("nt", 1) - 1),
+        for wdg, i in ((self.n_woof, m.get("n", 1)), (self.n_tw, m.get("nt", 1) - 1),
                        (self.n_pr_c, m.get("npr", 1) - 1)):
             wdg.blockSignals(True); wdg.setCurrentIndex(max(0, i)); wdg.blockSignals(False)
         if m.get("pr"):
@@ -932,7 +939,8 @@ class DesignWizard(QDialog):
                     tw = self.lib.get(new_tw)
                     self.c.tweeter_id = tw.id
                     wd.ensure_cd_horn(self.c, tw)
-                    self.c.xo_freq = wd.recommended_xo(self.drv, tw)
+                    self.c.xo_freq = (wd.recommended_xo(self.drv, tw) if self.multi["n"]
+                                      else wd.recommended_hp(tw))
                     self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
                 elif not new_tw:
                     self.c.tweeter_id = None
@@ -948,7 +956,8 @@ class DesignWizard(QDialog):
                     tw = self.lib.get(self.multi["tweeter"])
                     self.c.tweeter_id = tw.id
                     wd.ensure_cd_horn(self.c, tw)
-                    self.c.xo_freq = wd.recommended_xo(self.drv, tw)
+                    self.c.xo_freq = (wd.recommended_xo(self.drv, tw) if self.multi["n"]
+                                      else wd.recommended_hp(tw))
                 if tw is not None:
                     self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
             self._apply_counts(self.c)
@@ -1052,8 +1061,9 @@ class DesignWizard(QDialog):
             from ..explain import tag as _t4
             _t4(wir, "wiz:woofer_wiring"); _t4(lab, "wiz:woofer_wiring")
         if wd.is_two_way(c):
-            add("xo_freq", "Crossover", ValueSlider(600, 6000, c.xo_freq, " Hz", 1, decimals=0),
-                "Where the woofers hand over to the tweeter")
+            top = wd.hf_only(c)
+            add("xo_freq", "High-pass" if top else "Crossover", ValueSlider(300, 8000, c.xo_freq, " Hz", 1, decimals=0),
+                "Where the driver's high-pass starts" if top else "Where the woofers hand over to the tweeter")
             xt = QComboBox()
             for k, name in wd.XO_NAMES.items():
                 xt.addItem(name, k)
@@ -1068,6 +1078,12 @@ class DesignWizard(QDialog):
             match = QPushButton("Match tweeter level"); match.setAutoDefault(False)
             match.clicked.connect(self._match_level)
             f.addRow(QLabel(""), match)
+            if top:                         # nothing to level against or to invert relative to
+                for w_ in (self.ctl["tweeter_level_db"], pol, match):
+                    w_.setVisible(False)
+                    lb_ = f.labelForField(w_)
+                    if lb_ is not None:
+                        lb_.setVisible(False)
             hz = QComboBox()
             cd = self.tw.kind == "compression"
             for k, name in wd.TWEETER_HORNS.items():
@@ -1091,7 +1107,7 @@ class DesignWizard(QDialog):
             for wdg, k in ((xt, "wiz:xo_type"), (lab, "wiz:xo_type"), (pol, "wiz:tweeter_polarity"),
                            (match, "wiz:tweeter_level_db")):
                 _t5(wdg, k)
-        if wd.supports_multi(c.kind) and self.drv is not None and self.drv.kind == "woofer":
+        if wd.supports_multi(c.kind) and self.drv is not None and self.drv.kind == "woofer" and not wd.hf_only(c):
             from ..devices.loading_dialog import summary as _ld_sum2
             wb = self._front_row(f, "Woofer front", _ld_sum2(SimpleNamespace(horn=c.woofer_horn, cover=c.woofer_cover,
                                                                              device=c.woofer_plug)), "woofer")
@@ -1311,7 +1327,7 @@ class DesignWizard(QDialog):
         f3 = f"{pr['f3']:.0f} Hz" if pr["f3"] else "—"
         self.big_numbers.setText(
             f'<table cellspacing="18"><tr>'
-            f'<td><span style="color:{t.text_dim}">BASS DOWN TO (−3 dB)</span><br>'
+            f'<td><span style="color:{t.text_dim}">{'PLAYS DOWN TO' if pr.get('top_only') else 'BASS DOWN TO'} (−3 dB)</span><br>'
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{f3}</span></td>'
             f'<td><span style="color:{t.text_dim}">SENSITIVITY</span><br>'
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{pr["ref"]:.1f} dB</span></td>'
@@ -1793,7 +1809,7 @@ class DesignWizard(QDialog):
         multi = wd.supports_multi(self.kind)
         self._tweeter_id = c.tweeter_id if multi else None
         if hasattr(self, "n_woof"):
-            self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, int(c.n_woofers) - 1))
+            self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, int(c.n_woofers)))
             self.n_woof.blockSignals(False)
         self.multi = {"n": int(c.n_woofers) if multi else 1, "tweeter": self._tweeter_id,
                       "nt": wd.n_tweeters(c), "npr": max(1, int(c.n_pr)), "pr": c.pr_id, "faces": dict(c.faces or {})}
@@ -1857,7 +1873,7 @@ class DesignWizard(QDialog):
         self.multi = copy.deepcopy(b["multi"])
         self._tweeter_id = self.multi.get("tweeter")
         self._set_counts_ui()
-        self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, self.multi["n"] - 1))
+        self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, self.multi["n"]))
         self.n_woof.blockSignals(False)
         multi = wd.supports_multi(self.kind)
         self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
@@ -1914,7 +1930,7 @@ class DesignWizard(QDialog):
             if tw is not None:
                 rec.tweeter_id = tw.id
                 wd.ensure_cd_horn(rec, tw)
-                rec.xo_freq = wd.recommended_xo(self.drv, tw)
+                rec.xo_freq = wd.recommended_xo(self.drv, tw) if self.multi["n"] else wd.recommended_hp(tw)
                 rec.tweeter_level_db = wd.match_tweeter_level(rec, self.drv, tw)
         if self.kind in ("ported", "bandpass4"):
             wd.fit_port(rec, self.drv)

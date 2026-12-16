@@ -46,6 +46,8 @@ def horn_family(rec: dict | None) -> str | None:
     """'horn' or 'waveguide' for a horn record (None: no horn)."""
     if not rec:
         return None
+    if rec.get("family") in ("horn", "waveguide"):     # the family the user picked
+        return rec["family"]
     if rec.get("kind") == "rect" or rec.get("profile") in ("os", "rosse"):
         return "waveguide"
     return "horn"
@@ -251,7 +253,7 @@ class LoadingDialog(QDialog):
             dlg = HornDialog(self.drv, self._inst(), self.units, self, f_low=self.f_low, references=self.refs,
                              measurement=self.meas, family=f)
             if dlg.exec():
-                self.rec["horn"] = dlg.result_record()
+                self.rec["horn"] = dict(dlg.result_record(), family=f)
                 if self.rec["horn"] is None and not self.need_front:
                     self.radios["none"].setChecked(True)
         elif f == "slotted":

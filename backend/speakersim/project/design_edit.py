@@ -38,7 +38,8 @@ def wizard_crossover(c, insts, lib) -> dict | None:
     tweets = [i for i in insts if _role(lib, i.driver_id) == "high"]
     if not (two or len(woofers) > 1):
         return None
-    chans = [{"name": "Low (woofers)" if len(woofers) > 1 else "Low (woofer)", "role": "low",
+    chans = [] if not woofers else [
+             {"name": "Low (woofers)" if len(woofers) > 1 else "Low (woofer)", "role": "low",
               "drivers": [i.id for i in woofers], "wiring": c.woofer_wiring,
               "hp": None, "lp": wd.xo_spec(c, False) if two else None,
               "gain_db": 0.0, "delay_s": 0.0, "polarity": 1}]

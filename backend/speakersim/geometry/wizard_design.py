@@ -122,6 +122,15 @@ def is_two_way(c: Choice) -> bool:
     return supports_multi(c.kind) and bool(c.tweeter_id)
 
 
+def hf_only(c: Choice) -> bool:
+    """No woofer: a high-frequency top (tweeters / a compression driver on its horn) in a small sealed box."""
+    return is_two_way(c) and int(c.n_woofers) == 0
+
+
+def n_woofers(c: Choice) -> int:
+    return max(0 if hf_only(c) else 1, min(MAX_WOOFERS, int(c.n_woofers))) if supports_multi(c.kind) else 1
+
+
 def xo_spec(c: Choice, high: bool):
     t, order = XO_TYPES.get(c.xo_type, ("lr", 4))
     return [t, order, float(c.xo_freq)]
@@ -155,11 +164,23 @@ def recommended_xo(woofer: Driver, tweeter: Driver) -> float:
     return round(f / 100.0) * 100.0
 
 
+def recommended_hp(tweeter: Driver) -> float:
+    """A top on its own: the high-pass that keeps the driver safe (about 2.2x Fs, or twice a compression driver's
+    rated lower limit), rounded to 100 Hz."""
+    lo = 2.2 * tweeter.Fs if tweeter.Fs else 2.0 * (getattr(tweeter, "f_low", None) or 500.0)
+    return round(lo / 100.0) * 100.0
+
+
 def scale_for_woofers(c: Choice, n_new: int) -> None:
     """Keep the alignment when the woofer count changes: box volume and port area scale with the count."""
     n_old = max(1, int(c.n_woofers))
+    if int(n_new) <= 0:                  # no woofer: a top, its box only as big as the drivers need
+        c.n_woofers = 0
+        c.volume = 0.002
+        return
     n_new = max(1, min(MAX_WOOFERS, int(n_new)))
     if n_new == n_old:
+        c.n_woofers = n_new
         return
     k = n_new / n_old
     c.volume *= k
@@ -361,6 +382,8 @@ def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: 
     Multi-driver: n identical woofers = one woofer per 1/n of the box, outputs added; wiring sets the voltage per
     woofer. 2-way (tw): woofers and tweeter through the crossover filters, with a baffle-step correction."""
     from ..post.response import _filter
+    if hf_only(c) and tw is not None:
+        return _predict_top(c, tw, _filter, inner_w, info)
     p = preview_params(c, drv, inner_w)
     if c.kind == "paraflex" and info and "ltr_length" in info:
         p.update(_pf_targets(c, drv, info))
@@ -410,8 +433,37 @@ def predict(c: Choice, drv: Driver, inner_w=None, info: dict | None = None, tw: 
     return out
 
 
+def _predict_top(c: Choice, tw: Driver, _filter, inner_w=None, info=None) -> dict:
+    """No woofer: the tweeters (or the compression driver on its horn) through the high-pass, on their own."""
+    f = np.geomspace(10, 20000, 720)
+    nt = n_tweeters(c)
+    if tw.kind == "compression":
+        rt, pt = _cd_preview(tw, f)
+        x = np.zeros(len(f))
+    else:
+        rt = pv.predict("sealed", tw, {"volume": 1.0}, V=2.83, f=f)
+        pt = _complex_p(rt)
+        if c.tweeter_horn:
+            pt = pt * horn_gain(c.tweeter_horn, tw.piston_radius, f)
+        x = np.asarray(rt.get("x_peak_mm", np.zeros(len(f))), float)
+    hp = _filter(tuple(xo_spec(c, True)), f, high=True)
+    bw = (info or {}).get("outer_w") or (inner_w + 2 * c.wall if inner_w else 2 * _tweeter_room(c, tw) + 0.08)
+    bs = 1.0 if tw.kind == "compression" else _baffle_step(f, bw)   # an on-horn rating is already 2 pi
+    tot = pt * nt * hp * bs * 10 ** (c.tweeter_level_db / 20)
+    zn = tw.nominal_impedance or ((tw.Re or 6.4) * 1.25)
+    Vp = float(np.sqrt(c.power_w * zn / nt))
+    spl = 20 * np.log10(np.abs(tot) / 2e-5 + 1e-30)
+    out = {"f": f, "Z": np.abs(rt["Z"]) / nt, "x_mm": x * Vp / 2.83, "port_v": np.zeros(len(f)), "voltage": Vp,
+           "params": {"volume": c.volume}, "two_way": False, "top_only": True, "n_woofers": 0, "pr_x_mm": None,
+           "spl": spl, "spl_power": spl + 20 * np.log10(Vp / 2.83)}
+    out["f3"], out["ref"] = pv.f3(f, spl, c.xo_freq / 1.5)
+    return out
+
+
 def match_tweeter_level(c: Choice, drv: Driver, tw: Driver, inner_w=None, info=None) -> float:
     """Tweeter trim (dB) that levels the tweeter's passband with the woofers' (rounded to 0.5 dB)."""
+    if hf_only(c):
+        return 0.0                       # nothing to match: a top on its own
     keep = (c.tweeter_level_db, c.xo_type)
     c.tweeter_level_db = 0.0
     pr = predict(c, drv, inner_w, info, tw)
@@ -437,11 +489,28 @@ def crossover_dip(c: Choice, pred: dict) -> float:
     return float(max(0.0, np.max(ps - pred["spl"][band])))
 
 
+def _checks_top(c: Choice, pred: dict, tw: Driver) -> list:
+    out = [("ok", "No woofer: a high-frequency top, for use above a separate bass or mid speaker. The crossover "
+                  "slider sets its high-pass.")]
+    fl = tw.Fs * 2.0 if tw.Fs else 2.0 * (getattr(tw, "f_low", None) or 500.0)
+    if c.xo_freq < fl:
+        out.append(("warn", f"High-pass at {c.xo_freq:.0f} Hz is low for this driver: keep it above about {fl:.0f} Hz "
+                            "or it can be damaged."))
+    else:
+        out.append(("ok", f"High-pass {XO_NAMES.get(c.xo_type, c.xo_type)} at {c.xo_freq:.0f} Hz protects the "
+                          "driver."))
+    if tw.kind == "compression" and not c.tweeter_horn:
+        out.append(("error", "A compression driver needs a horn or waveguide: choose one under Tweeter front."))
+    return out
+
+
 def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Driver | None = None) -> list:
     """[(level, message)] with level in ok | warn | error."""
     out = []
     for msg in (info or {}).get("layout_problems", []):
         out.append(("error", msg))
+    if hf_only(c) and tw is not None:
+        return out + _checks_top(c, pred, tw)
     nw = pred.get("n_woofers", 1)
     if nw > 1:
         zn = drv.nominal_impedance or drv.Re * 1.25
@@ -693,7 +762,7 @@ def face_of(c: Choice, key: str) -> str:
 def all_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float | None = None):
     """[(key, hole radius, label)] of every driver (and the round port) on any face, in the default top-to-bottom
     order of the chosen arrangement."""
-    nw = max(1, min(MAX_WOOFERS, int(c.n_woofers))) if supports_multi(c.kind) else 1
+    nw = n_woofers(c)
     W = [(f"W{k + 1}", _woofer_room(c, drv), "Woofer" if nw == 1 else f"Woofer {k + 1}") for k in range(nw)]
     nt = n_tweeters(c)
     T = ([(f"T{k + 1}", _tweeter_room(c, tw), "Tweeter" if nt == 1 else f"Tweeter {k + 1}") for k in range(nt)]
@@ -814,7 +883,7 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
     t = c.wall
     ratios = (np.array(c.proportions, float) if isinstance(c.proportions, (list, tuple))
               else np.array(PROPORTIONS.get(c.proportions, (0.618, 1.0, 0.618)), float))
-    sr = seal_radius(drv)
+    sr = _tweeter_room(c, tw) if (hf_only(c) and tw is not None) else seal_radius(drv)
     if c.kind == "tl":
         S = c.line_area_ratio * drv.Sd
         tp = t
@@ -926,7 +995,7 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
     for it in items:
         by_face.setdefault(face_of(c, it[0]), []).append(it)
     slot_res = (port["slot_height"] + t) if port and port.get("shape") == "slot" else 0.0
-    mins = [2 * seal_radius(drv) + 0.03, 0.0, 0.0]
+    mins = [2 * (_tweeter_room(c, tw) if hf_only(c) and tw is not None else seal_radius(drv)) + 0.03, 0.0, 0.0]
     for face, its in by_face.items():
         iu, iv = FACE_AXES[face]
         mins[iu] = max(mins[iu], stack_width(its) + 2 * EDGE)

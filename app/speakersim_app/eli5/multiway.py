@@ -27,6 +27,9 @@ PAGES = {
 ## In plain words
 Two woofers move twice the air of one. That gives about **6 dB more output** at the same cone travel, or the same loudness with half the excursion each. Four give about 12 dB more: the way to a really big subwoofer.
 
+## No woofer at all
+In a **sealed** enclosure you can pick **× 0 (no woofer)** and add a tweeter or a compression driver: a high-frequency **top** (a horn tweeter on its own, for use above a separate bass or mid speaker). The box is then only as big as the drivers and their horn need, the crossover slider becomes the driver's **high-pass** (it protects the driver), and the project gets a single high channel. Ported and passive-radiator boxes need a woofer to work, so the option is off for them.
+
 ## What the wizard does
 - It **scales the box volume** (and the port area) with the count: each woofer needs the same amount of air behind it as it would alone, so the bass shape stays the same.
 - Two woofers sit one above the other (or around the tweeter in the **MTM** arrangement). Three or four woofers in a subwoofer (no tweeter) sit **two abreast**, so the box stays a sensible shape.
