@@ -238,21 +238,19 @@ def test_wizard_dialog_builds_a_passive_radiator_design():
     from PySide6.QtWidgets import QApplication, QComboBox
     app = QApplication.instance() or QApplication(sys.argv)
     from speakersim_app.wizard.design_wizard import DesignWizard
+    from speakersim.geometry import wizard_elements as we
     dlg = DesignWizard(units="in")
     app.processEvents()
     dlg._pick_type("passive"); app.processEvents()
     dlg._goto(1); app.processEvents()
-    dlg._select_default_driver(); app.processEvents()
-    for k in ("R1", "R2"):                                       # step 2: each radiator's panel
-        cb = dlg._face_combos[k]
-        cb.setCurrentIndex(cb.findData("back")); app.processEvents()
+    rads = we.of_role(dlg.c, "radiator")                        # step 2: the template's radiators
+    assert len(rads) == 2
+    for e in rads:
+        e["face"] = "back"
     dlg._goto(2); app.processEvents()
-    assert dlg.pages.currentIndex() == 2 and dlg.c.kind == "passive" and dlg.c.pr_id
-    assert dlg.drv.kind != "passive"
-    assert dlg.c.faces.get("R1") == "back" and dlg.c.n_pr == 2
+    assert dlg.pages.currentIndex() == 2 and dlg.c.kind == "passive" and dlg.c.pr_id and dlg.c.n_pr == 2
     assert dlg.pred.get("pr_x_mm") is not None and np.nanmax(dlg.pred["pr_x_mm"]) > 0
     dlg._goto(3); app.processEvents()
-    dlg._goto(4); app.processEvents()
     rads = [i for i in dlg.insts if DriverLibrary().get(i["driver_id"]).kind == "passive"]
     assert rads and all(i.get("added_mass", 0.0) >= 0.0 for i in rads)
     assert all(i["axis"][2] < 0 for i in rads)                  # on the back panel, facing backwards

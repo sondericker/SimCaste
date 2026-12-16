@@ -73,6 +73,15 @@ class BoxNetwork:
         self.pieces = []        # dict(a, b, l, S, P, filled, lined, dir, p0, p1)
         self.openings = []      # dict(name, node, area, center, normal, kind, ...)
         cx, cy = t + w / 2, t + h / 2
+        self.pods = []          # midrange chambers: (air lo, hi, node ids)
+        pod_out = [wizard.pod_boxes(ch)[0] for ch in (p.get("chambers") or [])]
+        if pod_out and self.kind in ("sealed", "ported"):   # run the box's path clear of the chambers
+            for fx, fy in ((0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.5, 0.15),
+                           (0.5, 0.85), (0.15, 0.5), (0.85, 0.5)):
+                x_, y_ = t + w * fx, t + h * fy
+                if not any(lo_[0] <= x_ <= hi_[0] and lo_[1] <= y_ <= hi_[1] for lo_, hi_ in pod_out):
+                    cx, cy = x_, y_
+                    break
         if self.kind in ("sealed", "ported"):
             self._path([[cx, cy, t + d], [cx, cy, t]])
         elif self.kind == "bandpass4":
@@ -91,6 +100,22 @@ class BoxNetwork:
             self._path(G["ltr"])
         else:
             raise ValueError(f"no 1D model for '{self.kind}'")
+        for ch in p.get("chambers") or []:   # a midrange chamber: its own closed duct, front (driver) to back
+            _o, (lo_, hi_) = wizard.pod_boxes(ch)
+            ax, side = int(ch["open"][0]), int(ch["open"][1])
+            c0 = (lo_ + hi_) / 2
+            a_, b_ = c0.copy(), c0.copy()
+            a_[ax], b_[ax] = (hi_[ax], lo_[ax]) if side > 0 else (lo_[ax], hi_[ax])
+            cr = [i for i in range(3) if i != ax]
+            s1, s2 = hi_[cr[0]] - lo_[cr[0]], hi_[cr[1]] - lo_[cr[1]]
+            L = float(abs(b_[ax] - a_[ax]))
+            n = max(1, int(np.ceil(L / PIECE)))
+            ids = [self._node(a_, merge=False)]
+            for k in range(1, n + 1):
+                ids.append(self._node(a_ + (b_ - a_) * k / n, merge=False))
+                self.pieces.append(dict(a=ids[-2], b=ids[-1], l=L / n, S=s1 * s2, P=2 * (s1 + s2), s=(s1, s2),
+                                        filled=self.fill is not None, lined=self.lining is not None, port=False))
+            self.pods.append((lo_, hi_, ids))
         # ports: an explicit duct from the inside end to the opening
         for op in wizard.openings(p):
             if op["length"] is not None:
@@ -152,7 +177,20 @@ class BoxNetwork:
         return len(self.nodes) - 1
 
     def _nearest(self, x):
-        return int(np.argmin(np.linalg.norm(np.array(self.nodes) - x, axis=1)))
+        """The nearest node: inside a midrange chamber one of its own, elsewhere never one of a chamber's."""
+        X = np.array(self.nodes)
+        d = np.linalg.norm(X - x, axis=1)
+        pods = getattr(self, "pods", [])
+        if pods:
+            tol = 0.03
+            for lo_, hi_, ids in pods:
+                if np.all(x >= lo_ - tol) and np.all(x <= hi_ + tol):
+                    return int(ids[int(np.argmin(d[ids]))])
+            mask = np.ones(len(X), bool)
+            for _lo, _hi, ids in pods:
+                mask[ids] = False
+            d = np.where(mask, d, np.inf)
+        return int(np.argmin(d))
 
     def _path(self, pts):
         from ..materials import damping

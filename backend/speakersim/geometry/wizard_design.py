@@ -74,6 +74,14 @@ class Choice:
     pr_face: str = "front"             # "front" (in the baffle layout) | "back" (centred on the back panel)
     cavities: list = field(default_factory=list)   # TL / para-flex: odd pipe harmonics to notch with band-stop
                                                    # cavities (geometry/cavity.py), e.g. [3] or [3, 5]
+    # the element list (geometry/wizard_elements.py): every driver, radiator and port with its role and panel.
+    # Empty for designs made before it (they build from the fields above).
+    elements: list = field(default_factory=list)
+    template: str | None = None        # the type picked on the Type step (sealed / ported / passive are one family)
+    xo_freq2: float = 3000.0           # 3-way: midrange -> tweeter crossover (Hz); xo_freq is the lower one
+    top_hp: float = 1500.0             # no woofer: the high-pass on the lowest way (Hz)
+    mid_level_db: float = 0.0
+    mid_polarity: int = 1
 
 
 def seal_radius(drv: Driver) -> float:

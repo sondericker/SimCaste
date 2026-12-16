@@ -63,6 +63,8 @@ def suggested(project, lib=None, fem_fmax=None) -> dict:
         port = (enc.params.get("port") or (enc.params.get("bandpass") or {}).get("port") or {})
         if port.get("fb"):
             lows.append(float(port["fb"]))
+        if enc.params.get("ports") and enc.params.get("ports_fb"):     # the wizard's general ports
+            lows.append(float(enc.params["ports_fb"]))
         if enc.params.get("paraflex", {}).get("fb"):
             lows.append(float(enc.params["paraflex"]["fb"]))
     f_lo = max(10.0, float(round(0.5 * min(lows)))) if lows else 20.0

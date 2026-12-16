@@ -165,33 +165,34 @@ def test_tweeter_waveguide_in_the_wizard():
 
 
 def test_wizard_waveguide_control(tmp_path):
-    """The Tune step of a 2-way has the waveguide choice; picking one fits it, re-levels the tweeter and builds
-    the tweeter with it; a hand-edited horn on the project's tweeter shows as "your own"."""
+    """Editing a 2-way made before the element list: its drivers become elements that keep the project instances'
+    ids and loading devices (a hand-edited horn shows), a waveguide set on the tweeter element is built with it."""
+    import copy
     import sys
-    from PySide6.QtWidgets import QApplication, QComboBox
+    from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
+    from speakersim.geometry import horn as hm
+    from speakersim.geometry import wizard_elements as we
     from speakersim_app.wizard.design_wizard import DesignWizard
     p = _project(n=1)
-    dlg = DesignWizard(units="in", edit=p, start="driver")
-    for _ in range(5):
-        app.processEvents()
-    dlg.b_next.click(); app.processEvents()
-    combos = [w for w in dlg.findChildren(QComboBox) if w.findData("rect") >= 0]
-    assert combos
-    lvl = dlg.c.tweeter_level_db
-    combos[0].setCurrentIndex(combos[0].findData("rect")); app.processEvents()
-    assert dlg.c.tweeter_horn and dlg.c.tweeter_horn["kind"] == "rect" and dlg.c.tweeter_level_db < lvl
-    dlg.b_next.click(); app.processEvents()                   # the next step builds the design
-    assert any(i.get("horn") for i in dlg.insts)
-    dlg.done(0)
-    from speakersim.geometry import horn as hm
     tw_p = next(d for d in p.drivers if d.driver_id == T)
     tw_p.horn = hm.starting_horn(LIB.get(T).piston_radius, 60.0).to_record()
     dlg = DesignWizard(units="in", edit=p, start="driver")
     for _ in range(5):
         app.processEvents()
-    assert dlg.c.tweeter_horn == tw_p.horn
+    assert dlg.pages.currentIndex() == 1
+    tws = we.of_role(dlg.c, "tweeter")
+    assert len(tws) == 1 and tws[0]["uid"] == tw_p.id and tws[0]["horn"] == tw_p.horn
+    assert {e["uid"] for e in dlg.c.elements if e["role"] != "port"} == {d.id for d in p.drivers}
+    tws[0]["horn"] = wd.tweeter_horn_preset("rect", LIB.get(T))
     dlg.b_next.click(); app.processEvents()
-    combos = [w for w in dlg.findChildren(QComboBox) if w.findData("rect") >= 0]
-    assert combos[0].currentData() == "custom"
+    assert dlg.pages.currentIndex() == 2
+    ti = next(i for i in dlg.insts if i["id"] == tw_p.id)
+    assert ti["horn"]["kind"] == "rect"
+    dlg._goto(3); app.processEvents()
+    assert dlg.b_next.isEnabled()
+    dlg._create()
+    trial = copy.deepcopy(p)
+    apply_wizard_edit(trial, dlg.edit_result, LIB)
+    assert next(d for d in trial.drivers if d.id == tw_p.id).horn["kind"] == "rect"
     dlg.done(0)

@@ -30,7 +30,7 @@
 
 | Area | State |
 |---|---|
-| Design | Wizard for sealed, ported (round / slot, front / rear), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import (also a card on the New design page) with **mesh check and surface rebuild** for SketchUp-style STLs and orientation; driver placement with move / rotate about X, Y, Z, click-a-panel (firing out of it or through it from behind), seat-on-wall, fit check, drivers at any angle in STL models; view cube; section bar (cut open along X/Y/Z with a slider, flip, see-through); driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
+| Design | Wizard (Type, Drivers, Enclosure, Review; any number of drivers, passive radiators and ports as one element list, each driver with its own loading device; mids in their own sealed chamber; per-way crossover; drag elements in 3D) for sealed, ported (round / slot, any panel), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import (also a card on the New design page) with **mesh check and surface rebuild** for SketchUp-style STLs and orientation; driver placement with move / rotate about X, Y, Z, click-a-panel (firing out of it or through it from behind), seat-on-wall, fit check, drivers at any angle in STL models; view cube; section bar (cut open along X/Y/Z with a slider, flip, see-through); driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
 | Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **six solver configurations** in one drop-down, slowest to fastest (All 3D / Transient / Full detail / Ports & lines / Fast / Instant) on a simple Simulation setup card (Start, 3D limit, Stop, points per octave, 3D mesh, Full range, Suggested); 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); **transient solver** (FDTD, whole cabinet to 18 kHz on 2 mm cubes; GPU or compiled CPU kernels; porous damping; resonance continuation, dispersion warp, smart seam; 3D fields and time movie); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
 | Analysis | 43 graph types (role-filtered; new: acoustic load on the cone) incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
 | Loading devices (milestone in progress) | Phase plugs, horns and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
@@ -920,6 +920,20 @@ cone-plug contact (checked, not simulated).
   each); fields kept (examples 15-37 MB). Fixed on the way: `wizard_design.fit_port` sized a 2-way's port in a
   box without the tweeter (port longer than the box was deep); preflight crashed on compression drivers (no Fs);
   thumbnails zoom out for tall cabinets and draw waveguides. Not a release: 0.4.0 testing continues.
+- 2026-12-16: **Design wizard redesign: element list** (user spec: Type -> Drivers -> Enclosure -> Review; "a box
+  with 5 different tweeters each with a different loading device should be possible"). User decisions: a mid
+  gets its **own sealed chamber** (automatic size, Qtc 0.7, or set by hand); elements are **dragged in the 3D
+  view** (spins stay for exact values); each type starts from a **locked minimum + extras** (para-flex / TL /
+  bandpass keep their solved driver and line, extras are mids and tweeters); the crossover is **per way,
+  auto-suggested** (1-, 2- or 3-way from the roles present, Suggest / Match levels buttons).
+  Backend: `geometry/wizard_elements.py` (elements = drivers, passive radiators and ports as one list; roles
+  woofer / mid / tweeter / radiator; each driver with its own panel, horn / cover / device; the box grows to fit
+  everything and never shrinks below that; auto layout with collision checks across panels; per-way prediction and
+  checks). Wizard params gained general `ports` (round or slot on any panel, each length fixed or solved together
+  for `ports_fb`) and `chambers` (sealed mid pods, 12 mm walls) in `wizard.py`, the 1D box model (pods as their
+  own closed ducts), damping zones and the run-time estimate. Old designs open converted (instance ids kept).
+  GUI: `wizard/design_wizard.py` rewritten, `element_dialog.py` (Add driver / Add port), `drag3d.py`; help topics
+  in `eli5/wizard_elements.py`. Sealed 106.3 Hz / ported 37.7 Hz unchanged.
 
 ---
 

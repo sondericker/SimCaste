@@ -33,6 +33,9 @@ def _is_radiator(lib, driver_id) -> bool:
 def wizard_crossover(c, insts, lib) -> dict | None:
     """The crossover a new wizard design starts with (None for a single driver): a Low channel for the woofers
     and, in a 2-way, a High channel, with the wizard's crossover settings."""
+    if getattr(c, "elements", None):          # an element-list design: one channel per way
+        from ..geometry import wizard_elements as we
+        return we.crossover(c, insts)
     two = wd.is_two_way(c)
     woofers = [i for i in insts if _role(lib, i.driver_id) == "low" and not _is_radiator(lib, i.driver_id)]
     tweets = [i for i in insts if _role(lib, i.driver_id) == "high"]
@@ -53,6 +56,9 @@ def wizard_crossover(c, insts, lib) -> dict | None:
 def apply_wizard_edit(p, result: dict, lib) -> list[str]:
     """Apply an Edit design result ({"params", "insts", "name", "choice"}) to project p. Returns short notes on
     what changed in the crossover (for the status bar)."""
+    if (result.get("choice") or {}).get("elements"):     # an element-list design: matched by element
+        from ..geometry import wizard_elements as we
+        return we.apply_edit(p, result, lib)
     old_c = wd.choice_from_dict(p.enclosure.wizard_choice) if p.enclosure.wizard_choice else None
     new_c = wd.choice_from_dict(result["choice"])
     p.enclosure.params = result["params"]

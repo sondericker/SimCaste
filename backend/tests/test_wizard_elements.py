@@ -1,0 +1,136 @@
+"""The wizard's element list (geometry/wizard_elements.py): any number of drivers, radiators and ports on any panel,
+1- to 3-way crossovers, midrange chambers, general ports, the box growing to hold everything."""
+import warnings
+
+import numpy as np
+import pytest
+
+from speakersim.drivers import DriverLibrary
+from speakersim.geometry import wizard, wizard_design as wd, wizard_elements as we
+
+LIB = DriverLibrary()
+W = "generic-12-woofer"
+MID = "sbacoustics-sb15nrx2c30-8"
+
+
+def _ids(kind, real=True):
+    return [r["id"] for r in LIB.records() if r.get("kind") == kind and not (real and r.get("generic"))]
+
+
+def _build(c):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return we.build(c, LIB)
+
+
+@pytest.mark.parametrize("kind", ["sealed", "ported", "passive", "tl", "paraflex", "bandpass4"])
+def test_templates_build_with_extras(kind):
+    c = we.template(kind, LIB.get(W), LIB)
+    locked = [e for e in c.elements if e.get("locked")]
+    assert bool(locked) == (kind in we.LINE_KINDS)
+    c.elements.append(we.new_element("tweeter", _ids("tweeter")[0]))
+    we.recommend_crossover(c, LIB)
+    p, insts, info = _build(c)
+    assert len(insts) == len([e for e in c.elements if e["role"] != "port"])
+    assert {i["id"] for i in insts} == {e["uid"] for e in c.elements if e["role"] != "port"}
+    pr = we.predict(c, LIB, info)
+    assert pr["two_way"] and np.isfinite(pr["spl"]).all()
+    xo = we.crossover(c, insts)
+    assert [ch["role"] for ch in xo["channels"]] == ["low", "high"]
+    wizard.build_solid(p)
+
+
+def test_general_ports_tune_together():
+    c = we.template("ported", LIB.get(W), LIB)
+    c.elements.append(we.new_element("port", shape="slot", slot_w=0.12, slot_h=0.03, face="back"))
+    p, _i, info = _build(c)
+    assert p["type"] == "sealed" and len(p["ports"]) == 2
+    assert info["fb"] == pytest.approx(c.fb, rel=0.01)
+    assert all(info["ports_fit"]) and len(wizard.openings(p)) == 2
+    assert sum(1 for pr in wizard.default_probes(p) if pr["role"] == "port") == 2
+    # a port with its own length: the other one makes up the tuning
+    c.elements[1]["length"] = 0.12
+    p, _i, info = _build(c)
+    assert info["port_lengths"][0] == pytest.approx(0.12)
+    assert info["fb"] == pytest.approx(c.fb, rel=0.01)
+
+
+def test_three_way_with_mid_chamber_and_five_tweeters():
+    """A woofer, a midrange in its own chamber and five tweeters, each with a different loading device."""
+    c = we.template("sealed", LIB.get(W), LIB)
+    c.elements.append(we.new_element("mid", MID))
+    tw = LIB.get(_ids("tweeter")[0])
+    devs = [None, wd.tweeter_horn_preset("round", tw), wd.tweeter_horn_preset("rect", tw), None, None]
+    for k, h in enumerate(devs):
+        c.elements.append(we.new_element("tweeter", tw.id, face=("front", "top", "left", "right", "back")[k],
+                                         horn=h))
+    we.recommend_crossover(c, LIB)
+    p, insts, info = _build(c)
+    assert len(p["chambers"]) == 1 and info["chambers"][0]["volume"] > 0
+    assert not info["layout_problems"], info["layout_problems"]
+    hs = [i.get("horn") for i in insts if i["driver_id"] == tw.id]
+    assert len(hs) == 5 and sum(1 for h in hs if h) == 2
+    axes = {tuple(i["axis"]) for i in insts if i["driver_id"] == tw.id}
+    assert len(axes) == 5                                      # one on every panel asked for
+    xo = we.crossover(c, insts)
+    roles = [ch["role"] for ch in xo["channels"]]
+    assert roles == ["low", "mid", "high"]
+    mid = xo["channels"][1]
+    assert mid["hp"][2] == pytest.approx(c.xo_freq) and mid["lp"][2] == pytest.approx(c.xo_freq2)
+    assert len(xo["channels"][2]["drivers"]) == 5
+    pr = we.predict(c, LIB, info)
+    assert set(pr["spl_bands"]) == {"woofer", "mid", "tweeter"}
+    wizard.build_solid(p)
+
+
+def test_box_grows_to_hold_everything():
+    c = we.template("sealed", LIB.get(W), LIB)
+    c.volume = 0.005                                       # far too small for a 12" woofer
+    c.elements.append(we.new_element("woofer", W, face="back"))
+    p, _i, info = _build(c)
+    w, h, d = p["inner"]
+    sr = wd.seal_radius(LIB.get(W))
+    assert w >= 2 * sr and h >= 2 * sr
+    assert d >= 2 * wd._driver_depth(LIB.get(W))            # two magnets reaching in from front and back
+    assert info["driver_fits"] and not info["layout_problems"]
+    # asking for a smaller outside than that keeps the minimum
+    we.set_outer_dims(c, (0.1, 0.1, 0.1), LIB)
+    p2, _i, info2 = _build(c)
+    assert all(a >= b - 1e-6 for a, b in zip(p2["inner"], info["min_inner"]))
+
+
+def test_top_without_woofer_and_legacy_conversion():
+    c = we.template("sealed", LIB.get(W), LIB)
+    c.elements = [we.new_element("tweeter", _ids("compression")[0],
+                                 horn=wd.tweeter_horn_preset("rect", LIB.get(_ids("compression")[0])))]
+    we.recommend_crossover(c, LIB)
+    p, insts, info = _build(c)
+    pr = we.predict(c, LIB, info)
+    assert pr["top_only"] and pr["f3"] and pr["f3"] > 300
+    xo = we.crossover(c, insts)
+    assert xo["channels"][0]["hp"][2] == pytest.approx(c.top_hp)
+    # an old 2-way choice turns into the same drivers as elements
+    old = wd.recommended("ported", LIB.get(W))
+    old.n_woofers, old.tweeter_id, old.n_tweeters = 2, _ids("tweeter")[0], 1
+    new = we.from_legacy(old, LIB)
+    assert [e["role"] for e in new.elements] == ["woofer", "woofer", "tweeter", "port"]
+    _build(new)
+
+
+def test_mid_chamber_in_the_1d_model():
+    """The box & line model runs a midrange chamber as its own closed duct: the mid's back feeds it, not the box."""
+    from speakersim.lumped.boxmodel import BoxNetwork
+    from speakersim.project import DriverInstance, EnclosureSpec, Project
+    c = we.template("ported", LIB.get(W), LIB)
+    c.elements.append(we.new_element("mid", MID))
+    p, insts, _info = _build(c)
+    proj = Project(enclosure=EnclosureSpec(kind="wizard", params=p), drivers=[DriverInstance(**i) for i in insts])
+    from speakersim.project.pipeline import resolve_drivers
+    pls, _ = resolve_drivers(proj)
+    net = BoxNetwork(proj, pls)
+    assert len(net.pods) == 1
+    pod_nodes = set(net.pods[0][2])
+    mid_i = next(k for k, i in enumerate(proj.drivers) if i.driver_id == MID)
+    woof_i = next(k for k, i in enumerate(proj.drivers) if i.driver_id == W)
+    assert all(n in pod_nodes for n, _s in net.inj[mid_i])
+    assert not any(n in pod_nodes for n, _s in net.inj[woof_i])

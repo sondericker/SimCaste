@@ -144,3 +144,4 @@ from . import engines  # noqa: E402,F401  (solver configurations, transient solv
 from . import roles  # noqa: E402,F401  (speaker role, its metrics, the load graph; Design | Simulation | Analysis)
 from . import exchange  # noqa: E402,F401  (Phase 5: DSP blocks and export, SOFA / CLF exports, mesh import)
 from . import large_signal  # noqa: E402,F401  (Phase 2: large-signal analysis, data, port compression, cavities)
+from . import wizard_elements  # noqa: E402,F401  (the wizard's element list, ways, ports, placement)

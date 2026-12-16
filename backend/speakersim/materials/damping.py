@@ -189,8 +189,25 @@ def _port_zones(p: dict):
     """Regions to keep clear (port tubes and slots), as functions points (n, 3) -> bool."""
     from ..geometry import wizard
     kind = p["type"]
+    zones = []
+    if p.get("ports"):          # general ports: a box around each tube
+        L = wizard.describe(p)["port_lengths"]
+        for pt, ln in zip(p["ports"], L):
+            if not np.isfinite(ln):
+                continue
+            a, u, v = wizard._gp_axes(pt)
+            hu, hv = wizard._gp_halves(pt)
+            c = np.array(pt["center"], float)
+            sgn = 1.0 if pt["axis"][a] > 0 else -1.0
+            z0, z1 = sorted([c[a], c[a] - sgn * ln])
+            m_ = 0.012 + wizard.PORT_TUBE_WALL
+            lo = c.copy(); hi = c.copy()
+            lo[a], hi[a] = z0 - m_, z1 + m_
+            lo[u], hi[u] = c[u] - hu - m_, c[u] + hu + m_
+            lo[v], hi[v] = c[v] - hv - m_, c[v] + hv + m_
+            zones.append(lambda X, lo=lo, hi=hi: np.all((X >= lo) & (X <= hi), axis=1))
     if kind not in ("ported", "bandpass4"):
-        return []
+        return zones
     w, h, d = p["inner"]
     t = p.get("wall", 0.019)
     fr = wizard.frame(p)
@@ -200,14 +217,14 @@ def _port_zones(p: dict):
     if port.get("shape", "round") == "slot":
         hs = port["slot_height"]
         z1 = fr["baffle_z_outer"]
-        return [lambda X, z1=z1, hs=hs, L=L: (X[:, 1] < t + hs + t + m) & (X[:, 2] > z1 - L - m)]
+        return zones + [lambda X, z1=z1, hs=hs, L=L: (X[:, 1] < t + hs + t + m) & (X[:, 2] > z1 - L - m)]
     rear = kind == "ported" and port.get("face") == "back"
     z0, z1 = (0.0, L) if rear else (fr["baffle_z_outer"] - L, fr["baffle_z_outer"])
     r = port["radius"] + wizard.PORT_TUBE_WALL + m
 
     def tube(X, x=port["x"], y=port["y"], z0=z0, z1=z1, r=r):
         return ((X[:, 0] - x) ** 2 + (X[:, 1] - y) ** 2 < r * r) & (X[:, 2] > z0 - m) & (X[:, 2] < z1 + m)
-    return [tube]
+    return zones + [tube]
 
 
 def _inside(p: dict, X, eps: float):

@@ -33,6 +33,15 @@ Common keys:  {"type", "inner": [w, h, d], "wall": 0.019}
                         "orientation": "down" (driver fires down, mouth at the bottom: default) or
                         "up" (everything mirrored: driver fires up, mouth at the top of the front).
 
+Any box may also carry (the design wizard's element list puts them there):
+  "ports": [{"name", "shape": "round" | "slot", "center": [x, y, z] (middle of the opening on the OUTER face),
+             "axis": outward face normal, "radius" (round) | "width", "height" (slot: width along "u_axis", a world
+             axis index), "length": m | None}]  general ports on any panel; a None length is solved so that all
+             the ports together tune the box to "ports_fb" (Hz)
+  "chambers": [{"name", "lo", "hi" (the chamber's AIR box, world), "open": [axis index, +1 | -1]}]: sealed
+             sub-boxes behind midranges; walls POD_WALL thick on five sides, the sixth (open) side is the cabinet
+             panel the driver sits in
+
 `mounts(p)` suggests driver positions; `default_probes(p)` the field probes the
 type gets automatically; `describe(p)` the derived numbers shown in the wizard.
 """
@@ -109,6 +118,163 @@ def _solve_port(port, inner_w, gross, t):
         return float("inf") if port.get("length") is None else L, net, float("nan")
     fb = C0 / (2 * np.pi) * np.sqrt(A / (net * (L + ec)))
     return L, net, fb
+
+
+# ------------------------------------------------------------------ general ports and midrange chambers
+POD_WALL = 0.012
+
+
+def _gp_area(pt):
+    return np.pi * pt["radius"] ** 2 if pt.get("shape", "round") == "round" else pt["width"] * pt["height"]
+
+
+def _gp_halves(pt):
+    """(half size along u, half size along v) of a general port's opening."""
+    if pt.get("shape", "round") == "round":
+        return pt["radius"], pt["radius"]
+    return pt["width"] / 2, pt["height"] / 2
+
+
+def _gp_axes(pt):
+    """World axis indices (along, u, v) of a general port: along its axis, u = the slot's width direction."""
+    a = int(np.argmax(np.abs(pt["axis"])))
+    others = [i for i in range(3) if i != a]
+    u = int(pt.get("u_axis", others[0]))
+    if u == a:
+        u = others[0]
+    v = [i for i in others if i != u][0]
+    return a, u, v
+
+
+def _gp_tube_volume(pt, L, t):
+    hu, hv = _gp_halves(pt)
+    s = PORT_TUBE_WALL
+    if pt.get("shape", "round") == "round":
+        return np.pi * (hu + s) ** 2 * max(L - t, 0)
+    return (2 * hu + 2 * s) * (2 * hv + 2 * s) * max(L - t, 0)
+
+
+def _gp_ec(pt):
+    from ..lumped.reference import port_end_correction
+    return port_end_correction(np.sqrt(_gp_area(pt) / np.pi))
+
+
+def pod_boxes(ch):
+    """((outer lo, hi), (air lo, hi)) of a midrange chamber."""
+    lo, hi = np.array(ch["lo"], float), np.array(ch["hi"], float)
+    w = float(ch.get("wall", POD_WALL))
+    olo, ohi = lo - w, hi + w
+    ax, side = int(ch["open"][0]), int(ch["open"][1])
+    if side > 0:
+        ohi[ax] = hi[ax]
+    else:
+        olo[ax] = lo[ax]
+    return (olo, ohi), (lo, hi)
+
+
+def solve_ports(p, base_net):
+    """([length per general port], net volume, fb) for the general ports in air of base_net (before their tubes).
+    Ports with a length keep it; the others share one effective length that tunes the box to p["ports_fb"]."""
+    from ..constants import C0
+    ports = p.get("ports") or []
+    t = p.get("wall", 0.019)
+    if not ports:
+        return [], base_net, float("nan")
+    L = [pt.get("length") for pt in ports]
+    auto = [i for i, x in enumerate(L) if x is None]
+    fb = p.get("ports_fb")
+    L = [float(x) if x is not None else 0.1 for x in L]
+    if auto and fb:
+        for _ in range(60):
+            net = base_net - sum(_gp_tube_volume(pt, ln, t) for pt, ln in zip(ports, L))
+            if net <= 0:
+                for i in auto:
+                    L[i] = float("inf")
+                break
+            K = (2 * np.pi * fb / C0) ** 2 * net
+            rem = K - sum(_gp_area(ports[i]) / (L[i] + _gp_ec(ports[i])) for i in range(len(ports)) if i not in auto)
+            if rem <= 0:     # the ports with a set length already tune the box above the target
+                for i in auto:
+                    L[i] = float("inf")
+                break
+            Le = sum(_gp_area(ports[i]) for i in auto) / rem
+            new = [max(Le - _gp_ec(ports[i]), t + 0.005) for i in auto]
+            done = all(abs(n - L[i]) < 1e-7 for n, i in zip(new, auto))
+            for n, i in zip(new, auto):
+                L[i] = n
+            if done:
+                break
+    finite = [ln for ln in L if np.isfinite(ln)]
+    net = base_net - sum(_gp_tube_volume(pt, ln, t) for pt, ln in zip(ports, L) if np.isfinite(ln))
+    if len(finite) < len(L) or net <= 0:
+        return L, net, float("nan")
+    S = sum(_gp_area(pt) / (ln + _gp_ec(pt)) for pt, ln in zip(ports, L))
+    return L, net, float(C0 / (2 * np.pi) * np.sqrt(S / net))
+
+
+def _general_extras(p, out):
+    """describe(): the midrange chambers and general ports of any box."""
+    chambers = p.get("chambers") or []
+    if chambers:
+        vol = []
+        for ch in chambers:
+            (olo, ohi), (lo, hi) = pod_boxes(ch)
+            out["net_volume"] -= float(np.prod(ohi - olo))
+            vol.append({"name": ch.get("name", "Chamber"), "volume": float(np.prod(hi - lo))})
+        out["chambers"] = vol
+    if p.get("ports"):
+        t = p.get("wall", 0.019)
+        L, net, fb = solve_ports(p, out["net_volume"])
+        fits = []
+        for pt, ln in zip(p["ports"], L):
+            a, _u, _v = _gp_axes(pt)
+            hu, hv = _gp_halves(pt)
+            fits.append(bool(np.isfinite(ln) and ln - t + max(min(hu, hv), 0.02) <= p["inner"][a] + 1e-9))
+        out.update(net_volume=net, fb=fb, port_lengths=[float(x) for x in L], ports_fit=fits,
+                   port_fits=bool(all(fits)), port_length=float(max(L)),
+                   port_area=float(sum(_gp_area(pt) for pt in p["ports"])))
+    return out
+
+
+def _add_general_port(solid, pt, L):
+    if pt.get("shape", "round") == "round":
+        return ob.add_port(solid, pt["center"], pt["axis"], pt["radius"], L)
+    a, u, v = _gp_axes(pt)
+    c = np.array(pt["center"], float)
+    sgn = 1.0 if pt["axis"][a] > 0 else -1.0
+    z0, z1 = sorted([c[a], c[a] - sgn * L])
+    hu, hv = _gp_halves(pt)
+
+    def bx(hu_, hv_, e):
+        lo, hi = c.copy(), c.copy()
+        lo[a], hi[a] = z0 - e, z1 + e
+        lo[u], hi[u] = c[u] - hu_, c[u] + hu_
+        lo[v], hi[v] = c[v] - hv_, c[v] + hv_
+        return _box(lo, hi)
+    s = PORT_TUBE_WALL
+    return (solid + bx(hu + s, hv + s, 0.0)) - bx(hu, hv, 0.001)
+
+
+def general_openings(p) -> list:
+    """openings() entries of the general ports."""
+    out = []
+    if not p.get("ports"):
+        return out
+    L = describe(p)["port_lengths"]
+    for k, (pt, ln) in enumerate(zip(p["ports"], L)):
+        c = np.array(pt["center"], float)
+        n = np.array(pt["axis"], float)
+        name = pt.get("name") or f"Port {k + 1}"
+        if pt.get("shape", "round") == "round":
+            r = pt["radius"]
+            out.append({"name": name, "kind": "disc", "center": c, "normal": n, "radius": r, "area": np.pi * r * r,
+                        "inner": c - ln * n, "length": ln, "perimeter": 2 * np.pi * r})
+        else:
+            _a, u, v = _gp_axes(pt)
+            hu, hv = _gp_halves(pt)
+            out.append({"name": name, "kind": "rect", "center": c, "normal": n, "half": (hu, hv), "axes": (u, v),
+                        "area": 4 * hu * hv, "inner": c - ln * n, "length": ln, "perimeter": 4 * (hu + hv)})
+    return out
 
 
 # ------------------------------------------------------------------ TL geometry
@@ -362,11 +528,26 @@ def describe(p: dict) -> dict:
         L, net, fb = _solve_port(bp["port"], w, front_gross, t)
         out.update(net_volume=rear + net, rear_volume=rear, front_volume=net, port_length=L, fb=fb,
                    port_fits=bool(L < d - dr - tp - bp["port"]["radius"]))
-    return out
+    return _general_extras(p, out)
 
 
 def build_solid(p: dict):
     """OCC solid of the enclosure walls, partitions and ports (without driver holes)."""
+    solid = _kind_solid(p)
+    for ch in p.get("chambers") or []:
+        (olo, ohi), (lo, hi) = pod_boxes(ch)
+        solid = solid + (_box(olo, ohi) - _box(lo, hi))
+    if p.get("ports"):
+        info = describe(p)
+        for pt, ln, ok in zip(p["ports"], info["port_lengths"], info["ports_fit"]):
+            if not ok:
+                raise ValueError(f"{pt.get('name') or 'a port'} does not fit in the box: "
+                                 + ("no length tunes it" if not np.isfinite(ln) else f"{ln * 1e3:.0f} mm long"))
+            solid = _add_general_port(solid, pt, ln)
+    return solid
+
+
+def _kind_solid(p: dict):
     kind = p["type"]
     w, h, d = p["inner"]
     t = p.get("wall", 0.019)
@@ -455,6 +636,8 @@ def internal_boxes(p: dict) -> list:
         L = describe(p)["port_length"]
         z1 = frame(p)["baffle_z_outer"]
         out.append(((t, t + hs, z1 - L), (t + w, t + hs + t, z1 - t)))
+    for ch in p.get("chambers") or []:       # a midrange chamber is a solid block as far as the box air goes
+        out.append(tuple(tuple(x) for x in pod_boxes(ch)[0]))
     return [(np.array(a, float), np.array(b, float)) for a, b in out]
 
 
@@ -488,6 +671,7 @@ def openings(p: dict) -> list:
         return {"name": name, "kind": "disc", "center": c, "normal": np.array([0.0, 0.0, 1.0]), "radius": r,
                 "area": np.pi * r * r, "inner": c - [0, 0, L], "length": L, "perimeter": 2 * np.pi * r}
 
+    out += general_openings(p)
     if kind == "ported":
         out.append(port_entry(p["port"], describe(p)["port_length"], "Port"))
     elif kind == "bandpass4":
@@ -552,6 +736,15 @@ def default_probes(p: dict) -> list:
     lo, hi = np.array(fr["inner_min"]), np.array(fr["inner_max"])
     out = []
     kind = p["type"]
+    for op in general_openings(p):      # general ports: flux at mid-length inside the duct
+        c = np.asarray(op["center"], float) - np.asarray(op["normal"], float) * op["length"] / 2
+        if op["kind"] == "disc":
+            out.append({"name": op["name"], "kind": "disc", "role": "port", "center": c.tolist(),
+                        "normal": [float(x) for x in op["normal"]], "radius": op["radius"]})
+        else:
+            out.append({"name": op["name"], "kind": "disc", "role": "port", "center": c.tolist(),
+                        "normal": [float(x) for x in op["normal"]], "radius": 0.9 * min(op["half"]),
+                        "area_eff": op["area"]})
     if kind in ("ported", "bandpass4"):
         # flux at mid-length INSIDE the duct, where the flow is plane and uniform;
         # at the mouth plane it spreads and a central-difference gradient under-reads (~18 %)
