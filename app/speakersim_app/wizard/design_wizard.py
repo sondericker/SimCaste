@@ -1614,6 +1614,14 @@ class DesignWizard(QDialog):
         ids = [d.driver_id for d in p.drivers]
         if enc.wizard_choice and enc.wizard_choice.get("elements"):
             c = wd.choice_from_dict(enc.wizard_choice)
+            # a horn, cover or plug edited outside the wizard (Design panel) lives on the project's driver: the
+            # project is the truth, the wizard's stored copy may be older
+            insts = {d.id: d for d in p.drivers}
+            for e in c.elements:
+                d = insts.get(e.get("uid"))
+                if d is not None:
+                    for k in ("horn", "cover", "device"):
+                        e[k] = copy.deepcopy(getattr(d, k, None))
         else:
             lc = (wd.choice_from_dict(enc.wizard_choice) if enc.wizard_choice
                   else wd.choice_from_design(enc.params, ids, self.lib))
