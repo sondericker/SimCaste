@@ -24,7 +24,7 @@ With the plug free (its force zero) its velocity is G u and the cones see Za: th
 any Zpp. Zpp only sets how strongly the jet loss acts back on the system (the loop impedance it works against);
 the 1D model gives it from the real port and chamber geometry. The on-axis pressure likewise: the cones' blocked
 transfer is H - Hp G, with Hp the port mouth's radiation per unit plug velocity (a baffled piston of the port's
-area, as above the 3D range), so H u_c + Hp u_p = H u_c when u_p = G u_c.
+area, as above the 3D FEM range), so H u_c + Hp u_p = H u_c when u_p = G u_c.
 
 The time model takes this in hybrid form (hybrid_fit): the plug's input is the force on it, its output its
 speed, so the large, cancelling terms of the matrix above are never fitted.

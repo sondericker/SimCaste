@@ -161,12 +161,12 @@ SimCaste meshes its own designs and imported CAD automatically. Use this when yo
 Give only half of a symmetric speaker and mark the cut as the symmetry plane: SimCaste mirrors the mesh on import, so the run still sees the whole speaker. A driver on the plane is completed; a driver off it gets a mirrored twin.
 
 ## Good to know
-The mesh is used as it is: its element size sets the highest frequency it resolves (about 5 quadratic elements per wavelength). Linear tetrahedra are raised to quadratic ones; quadratic tetrahedra keep their curved edges. The run uses the 3D solver over the whole sweep, because the other engines need the cabinet's construction. Checked: a sealed box meshed outside SimCaste gives the same box resonance as SimCaste's own route within 0.01 % (whole) and 0.05 % (mirrored half).
+The mesh is used as it is: its element size sets the highest frequency it resolves (about 5 quadratic elements per wavelength). Linear tetrahedra are raised to quadratic ones; quadratic tetrahedra keep their curved edges. The run uses the 3D FEM solver over the whole sweep, because the other engines need the cabinet's construction. Checked: a sealed box meshed outside SimCaste gives the same box resonance as SimCaste's own route within 0.01 % (whole) and 0.05 % (mirrored half).
 """)
 related("act:import_mesh", "act:import", "eng:exterior")
 
 GLOSSARY.update({
-    "Tetrahedral mesh": ("The air split into small four-cornered cells (tetrahedra); the 3D solver computes the "
+    "Tetrahedral mesh": ("The air split into small four-cornered cells (tetrahedra); the 3D FEM solver computes the "
                          "pressure on them.", "act:import_mesh"),
     "Symmetry plane": ("A mirror plane through a symmetric speaker: model one half, SimCaste mirrors it to the "
                        "whole.", "act:import_mesh"),

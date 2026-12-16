@@ -233,7 +233,7 @@ class _Stepper:
 
     def set_throats(self, throats, driven=None):
         """Compression-driver throats: faces with a matched (rho c) source impedance, v_n = (p_s - p) / (rho c), the
-        driver's model in the 3D solver (fem/solver.py). throats: ConeSide per compression driver (its front);
+        driver's model in the 3D FEM solver (fem/solver.py). throats: ConeSide per compression driver (its front);
         driven: the index into throats whose source sends p_s = u (the others only absorb). The pressure in the
         face's air cell is taken at the middle of the step, (p^n + p^(n+1)) / 2: the faces get w (u d - p^n / 2)
         before the pressure update and each such cell is then divided by 1 + beta (beta = kappa / (2 rho c) x its
@@ -398,7 +398,7 @@ def warped_omega(w, h, dt, ndir: int = 64):
 
 def wall_loss_rate(w, volume: float, area: float):
     """Decay rate (1/s) the viscothermal boundary layers on the walls give a box resonance: sigma = w / (2 Q) with
-    1 / Q = area (delta_v + (gamma - 1) delta_T) / (2 volume), the same physics as the 3D solver's wall losses
+    1 / Q = area (delta_v + (gamma - 1) delta_T) / (2 volume), the same physics as the 3D FEM solver's wall losses
     (fem/solver.boundary_layer_terms; for a 16 L box at 700 Hz Q = 630, the 3D eigenmode solver finds 634). The grid
     of cubes has no such loss, so resonance continuation stops at this rate instead of the lossless axis."""
     from ..constants import ETA, GAMMA, PRANDTL
@@ -486,19 +486,19 @@ def _surround_filter(f_s, dt, zeta):
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
         movie_frames=0, movie_points=150_000, wall_losses=None, cabinet_loss=0.0, refine=False):
-    """Transfer arrays of every driver at freqs, as a fem.simulation.SweepResult (laid out like the 3D solver's:
+    """Transfer arrays of every driver at freqs, as a fem.simulation.SweepResult (laid out like the 3D FEM solver's:
     Za between the cone drivers, D = force on each cone per unit source pressure p_s of each compression driver, H
     and the probe rows G per unit cone velocity or unit p_s).
 
     kinds: driver kind per placement ("woofer", "tweeter", "compression", ...; Driver objects are accepted too). A
     compression driver is a matched source at its throat (Stepper.set_throats): in its own run it sends the pulse
-    as p_s, in the other runs it only absorbs, as its rho c source impedance does in the 3D solver.
+    as p_s, in the other runs it only absorbs, as its rho c source impedance does in the 3D FEM solver.
     window: time constant T (s) of the exponential window (resonances get a bandwidth of 1 / (pi T) Hz).
     f_top: highest frequency that must be right (sets the pulse width; default max(freqs)).
     continuation: resonance continuation (three windows from the one run, continued to the undamped axis).
     warp: dispersion-corrected transform (warped_omega).
     wall_losses: (volume, area) of the inside of the box: continuation stops at the walls' boundary-layer loss
-    (wall_loss_rate) instead of the lossless axis, as the 3D solver with wall losses does. None = lossless.
+    (wall_loss_rate) instead of the lossless axis, as the 3D FEM solver with wall losses does. None = lossless.
     cabinet_loss: decay rate (1/s) the cabinet panels add to every resonance (materials/damping.cabinet_rate); the
     continuation stops this much further off the axis.
     refine: add frequencies around resonances the grid of freqs is too coarse for (post/refine.py), evaluated from
@@ -535,7 +535,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
     import scipy.sparse as sp
     rows = []
     # cone flex (geometry/cone.py): a flexing cone's force is recorded per ring and combined with the ring weights
-    # at each frequency after the transform (the same reciprocity as the 3D solver); its drive is one signal per
+    # at each frequency after the transform (the same reciprocity as the 3D FEM solver); its drive is one signal per
     # ring, the pulse through that ring's roll-off
     flexg = [getattr(pl, "cone", None) if (not is_cd[j] and hasattr(getattr(pl, "cone", None), "ring_nodes"))
              else None for j, pl in enumerate(placements)]

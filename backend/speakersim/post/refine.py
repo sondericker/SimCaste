@@ -5,7 +5,7 @@ narrower than that: Q = 100 at 700 Hz is 7 Hz wide, a third of the spacing. On t
 one-point spike (or dip) whose height depends on where the grid happens to fall. These helpers find such
 under-resolved features and suggest a few extra frequencies around each one:
 
-* the 3D solver solves them (a handful of extra solves, capped: pipeline.run);
+* the 3D FEM solver solves them (a handful of extra solves, capped: pipeline.run);
 * the transient solver gets them for free from its resonance continuation (fdtd/engine.run, refine=True).
 
 Detection (any output that shows it):

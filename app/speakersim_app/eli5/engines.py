@@ -4,7 +4,7 @@ from ..explain_kb import T, _t
 from . import add, related
 
 for key, title, plain, why in (
-    ("eng:fem", "3D FEM", "The full 3D simulation: the air inside and around the cabinet, one frequency at a time.",
+    ("eng:fem", "3D FEM", "The full 3D FEM simulation: the air inside and around the cabinet, one frequency at a time.",
      "It is the reference every other engine is checked against."),
     ("eng:fdtd", "Transient solver", "Fires a short pulse from each driver and follows the sound through the whole "
      "cabinet and the air around it, in time.", "One run gives every frequency up to 20 kHz, with the cabinet's "
@@ -22,11 +22,11 @@ for key, title, plain, why in (
 add("panel:solvers", "Six solver configurations, from the slowest and most complete to the fastest.", """
 A loudspeaker simulation has two jobs: what the air does **inside** the box (ports, lines, chambers, standing
 waves, damping) and how the sound gets **outside** to you (radiation, diffraction, directivity). No single method is
-best at every frequency, so each configuration uses the full [[eng:fem|3D simulation]] up to the **3D limit** and a
+best at every frequency, so each configuration uses the full [[eng:fem|3D simulation]] up to the **3D FEM limit** and a
 faster method above it, blended where they meet. You only pick the configuration; SimCaste sets the rest.
 
 ## The six configurations (slowest to fastest)
-- **All 3D**: 3D everywhere. The most exact, very slow at high frequencies. Good for subwoofers.
+- **All 3D FEM**: 3D FEM everywhere. The most exact, very slow at high frequencies. Good for subwoofers.
 - **Transient**: 3D in the bass, then the [[eng:fdtd|transient solver]] for the whole cabinet up to Stop: box resonances, ports, slots, diffraction and damping, plus 3D pictures and the [[graph:movie|Sound in motion]] movie. Minutes on a GPU (NVIDIA, or an Apple Silicon Mac's), much longer on a CPU alone.
 - **Full detail**: 3D, then the [[eng:line|1D network]] inside the box and [[eng:bem|BEM radiation]] from the cabinet shape.
 - **Ports & lines**: 3D, then the 1D network for ports and lines plus the [[eng:piston|baffled piston]].
@@ -34,21 +34,21 @@ faster method above it, blended where they meet. You only pick the configuration
 - **Instant**: no 3D: the 1D network and the baffled piston. A second or two.
 
 Under the drop-down, the dots show the speed (more pink = faster) and the lines below say which method covers which
-frequencies for this design. **More options** has the 3D solver's details (outside air, wall losses, snapshots, box
-resonances). Bandpass and para-flex designs always use the 1D network above the 3D limit (the driver is inside the
+frequencies for this design. **More options** has the 3D FEM solver's details (outside air, wall losses, snapshots, box
+resonances). Bandpass and para-flex designs always use the 1D network above the 3D FEM limit (the driver is inside the
 box, so all sound leaves through the port or mouth).
 
 ## Which one?
 Start with **Fast**. Use **Ports & lines** for ported boxes, lines and para-flex designs, **Transient** when you want
-the whole cabinet right up to the treble (and the 3D pictures and movie there), **All 3D** for subwoofers and short
+the whole cabinet right up to the treble (and the 3D pictures and movie there), **All 3D FEM** for subwoofers and short
 ranges, **Instant** while sketching.
 
-## Peaks and dips above the 3D limit
+## Peaks and dips above the 3D FEM limit
 With **Ports & lines**, **Full detail** or **Transient** you may see narrow dip-and-peak pairs, for example around
 500 Hz and 1 kHz. They are real: a port is also a pipe with its own resonances (at about 343 / (2 × port length) Hz
-and multiples), and a box has front-to-back standing waves. A full 3D check on a ported example shows the same peaks
+and multiples), and a box has front-to-back standing waves. A full 3D FEM check on a ported example shows the same peaks
 within 1-2 dB. Lining and fill ([[damp:panel|Box damping]]) tame them, in the box and in the simulation. **Fast**
-does not show them because it ignores the inside of the box above the 3D limit.
+does not show them because it ignores the inside of the box above the 3D FEM limit.
 
 > **Try this:** run once with Fast, once with Ports & lines, and compare the runs. Where they differ, the inside of
 > the box is at work.
@@ -56,13 +56,13 @@ does not show them because it ignores the inside of the box above the 3D limit.
 related("panel:solvers", "sweep:fem_fmax", "eng:fem", "eng:fdtd", "eng:line", "eng:bem", "eng:piston", "eng:instant", "sim:seam",
         "eng:modes")
 
-add("eng:fem", "The full 3D simulation: exact for everything the mesh resolves, slow at high frequencies.", """
+add("eng:fem", "The full 3D FEM simulation: exact for everything the mesh resolves, slow at high frequencies.", """
 The 3D finite-element method divides the air inside and around the cabinet into small tetrahedra and solves the
 wave equation at each frequency, with the drivers' electrical and mechanical behaviour coupled in. Wall losses,
 lining and fill are included. It is the reference the other engines are validated against.
 
 Its cost grows steeply with frequency: the cells must be a fraction of a wavelength, so twice the frequency means
-about eight times the cells. That is why the configurations use it in the bass and midrange, up to the 3D limit, and hand over above.
+about eight times the cells. That is why the configurations use it in the bass and midrange, up to the 3D FEM limit, and hand over above.
 """)
 related("eng:fem", "panel:solvers", "eng:exterior", "mesh:quality")
 
@@ -83,19 +83,19 @@ damping material. It also produces **3D pressure fields** for the animation and 
   That fade is exactly the same as looking at the response a little off the real frequency axis, which smears
   resonances. SimCaste applies three windows to the same run and fits each frequency with the curve one resonance
   makes, which it continues back onto the real axis. Sharp resonances return without a longer run: against the full
-  3D solver the cone-load error drops from 17 % to 5 % (median), and a 10 ms run beats the old 15 ms one.
+  3D FEM solver the cone-load error drops from 17 % to 5 % (median), and a 10 ms run beats the old 15 ms one.
 - **Dispersion correction.** On a grid of cubes, high frequencies travel very slightly slower than in air. The
   transform is evaluated at the frequency the grid actually uses for each wavelength, so high-frequency features land
   where they belong (about 0.5 % at the top).
 - **Porous damping in the time domain.** Lining and fill become cubes of a lossy fluid whose density, flow
-  resistance and stiffness are fitted to the same porous model the 3D solver uses, over the transient band. Fill
-  agrees with the 3D solver to 0.16 dB (median). Against a reference with the foam layer fully meshed, the
+  resistance and stiffness are fitted to the same porous model the 3D FEM solver uses, over the transient band. Fill
+  agrees with the 3D FEM solver to 0.16 dB (median). Against a reference with the foam layer fully meshed, the
   transient solver's lining came closest of all the models.
 - **Wall losses.** Real walls drag on the air in a thin layer (viscosity and heat exchange), which damps every box
-  resonance a little. The 3D solver includes it; the grid of cubes does not, so continuing a resonance all the way
+  resonance a little. The 3D FEM solver includes it; the grid of cubes does not, so continuing a resonance all the way
   back would make an empty box ring as if its walls were perfectly lossless: a spike of 20 dB or more at one
   frequency. The continuation therefore stops at the damping the walls give (worked out from the box's inside volume
-  and wall area), plus the damping of the [[damp:walls|cabinet walls]] you chose, which matches the 3D solver's
+  and wall area), plus the damping of the [[damp:walls|cabinet walls]] you chose, which matches the 3D FEM solver's
   box resonances (a 16 L box at 700 Hz: Q about 630 with rigid walls, about 90 with typical ones). Around a sharp
   resonance the same fits also give extra frequency points for free, so the graph shows its real shape instead
   of one spiky point.
@@ -115,7 +115,7 @@ Ultra), the faster. Without a usable GPU it runs on all CPU cores with compiled 
 NVIDIA GPU: practical up to a few kHz. This simulation shows the estimated time for this computer before you run.
 
 ## Compression drivers and horns
-A [[param:kind|compression driver]] is simulated as it is in the 3D solver: a source at its throat with the air's
+A [[param:kind|compression driver]] is simulated as it is in the 3D FEM solver: a source at its throat with the air's
 own resistance (rho c) behind it, scaled by its plane-wave-tube sensitivity. In its own pulse it pushes sound into
 the horn; in the other drivers' pulses it soaks up the sound that comes back down the horn, as a real driver's
 diaphragm and phase plug do. The horn's own resonances are found on the throat the way a cone driver's are found on
@@ -136,14 +136,14 @@ chambers and ports).
 related("eng:instant", "panel:solvers", "eng:line", "eng:piston")
 
 add("sim:seam", "The 3D and transient results are joined where they agree best, and the agreement is reported.", """
-The transient solver produces every frequency of its band from one run, so it can start well below the 3D limit
-at no extra cost. Between the 3D limit divided by 1.5 and the 3D limit, both engines have answers. SimCaste
+The transient solver produces every frequency of its band from one run, so it can start well below the 3D FEM limit
+at no extra cost. Between the 3D FEM limit divided by 1.5 and the 3D FEM limit, both engines have answers. SimCaste
 compares them (on-axis level and cone loading) and places the join where they agree best, blending over about a
 sixth of an octave either side.
 
 The [[sim:console|console]] reports the agreement, for example "agree best at 268 Hz (0.38 dB there, 0.37 dB median over the
 overlap)". Two completely different methods agreeing that closely is a strong check on both. A large number points
-at a problem worth a look (a very coarse mesh, or a resonance right at the 3D limit).
+at a problem worth a look (a very coarse mesh, or a resonance right at the 3D FEM limit).
 """)
 related("sim:seam", "eng:fdtd", "panel:solvers")
 

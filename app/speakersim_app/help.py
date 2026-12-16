@@ -31,7 +31,7 @@ record pressure inside.</li>
 </ul>
 
 <h3 style="color:{accent}">3 · Simulate</h3>
-<p>Click <b>Simulation</b> at the top right. Set the frequency range and 3D limit (or press <b>Suggested</b>), pick a
+<p>Click <b>Simulation</b> at the top right. Set the frequency range and 3D FEM limit (or press <b>Suggested</b>), pick a
 <b>Solver</b> (Fast is the everyday choice), check the estimated size and time, and press <b>Run simulation</b> (F5). The progress bar and the console show
 what the solver is doing; when it finishes, the <b>Analysis</b> workspace opens on the new run. Its <b>Runs</b> list (top left) shows, compares,
 renames and deletes runs. For

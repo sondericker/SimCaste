@@ -1,6 +1,6 @@
 """Parameter sweep dialog: pick one design value, a range and a number of steps.
 
-Each step is a full 3D simulation of a variant of the project; when they finish the runs open
+Each step is a full 3D FEM simulation of a variant of the project; when they finish the runs open
 overlaid in the analysis workspace so the effect of the parameter is visible at a glance."""
 from __future__ import annotations
 

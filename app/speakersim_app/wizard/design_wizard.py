@@ -101,6 +101,9 @@ class ValueSlider(QWidget):
         self.spin = QDoubleSpinBox(); self.spin.setDecimals(decimals); self.spin.setSuffix(suffix)
         self.spin.setRange(lo / scale, hi / scale); self.spin.setKeyboardTracking(False); self.spin.setFixedWidth(110)
         h.addWidget(self.slider, 1); h.addWidget(self.spin)
+        # while dragging only the number follows; the design updates when the slider is let go
+        self.slider.setTracking(False)
+        self.slider.sliderMoved.connect(self._show_drag)
         self.slider.valueChanged.connect(self._from_slider)
         self.spin.valueChanged.connect(self._from_spin)
         self.set_value(value)
@@ -126,6 +129,9 @@ class ValueSlider(QWidget):
 
     def value(self):
         return self.spin.value() * self.scale
+
+    def _show_drag(self, pos):
+        self.spin.blockSignals(True); self.spin.setValue(self._val(pos) / self.scale); self.spin.blockSignals(False)
 
     def _from_slider(self, pos):
         v = self._val(pos)

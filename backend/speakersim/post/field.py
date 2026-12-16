@@ -120,7 +120,7 @@ class FieldInterpolator:
 
 class FdtdField:
     """The transient solver's 3D pressure fields (fdtd_field.npz): unit-velocity fields per source on a regular grid
-    of sampled cubes at a few frequencies per octave above the 3D range. pressure(f, excitation) blends the two
+    of sampled cubes at a few frequencies per octave above the 3D FEM range. pressure(f, excitation) blends the two
     nearest stored frequencies in log f like FieldInterpolator and drives them with the cone velocities (and the
     compression drivers' source pressures: FieldInterpolator.excitation)."""
 

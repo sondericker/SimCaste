@@ -175,10 +175,10 @@ def host_need_hybrid(hybrid_max_gb: float, limit_gb: float) -> float:
 def too_big_message(need_gb: float, gpu_gb: float, ram_free_gb: float, hybrid: bool = False) -> str:
     how = (" (it doesn't fit on the card, and solving partly from RAM needs about that much RAM)" if hybrid else
            " of RAM next to the graphics card")
-    return (f"This simulation is too big for this computer: the 3D solver needs about {need_gb:.0f} GB{how}, "
+    return (f"This simulation is too big for this computer: the 3D FEM solver needs about {need_gb:.0f} GB{how}, "
             f"and this PC has {gpu_gb:.0f} GB on the graphics card and {ram_free_gb:.0f} GB of free RAM. "
-            "Lower the 3D limit on the Simulate page (the chosen solver covers the higher frequencies) "
-            "or choose a coarser 3D mesh, then run it again. Closing other apps frees RAM too.")
+            "Lower the 3D FEM limit on the Simulate page (the chosen solver covers the higher frequencies) "
+            "or choose a coarser 3D FEM mesh, then run it again. Closing other apps frees RAM too.")
 
 
 class GpuLU:

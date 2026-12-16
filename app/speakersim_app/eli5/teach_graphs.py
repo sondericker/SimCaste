@@ -615,7 +615,7 @@ See the sound itself. A slice through the air, inside and around the box, colour
 
 ## What it is
 The 3D pressure field the simulation computed, shown on a **section plane**:
-- **Frequency**: pick any stored frequency. With the **Transient** solver the slider continues above the 3D limit, all the way to Stop, with fields from the [[eng:fdtd|transient solver]] (the label says which solver drew the picture).
+- **Frequency**: pick any stored frequency. With the **Transient** solver the slider continues above the 3D FEM limit, all the way to Stop, with fields from the [[eng:fdtd|transient solver]] (the label says which solver drew the picture).
 - **Show**: *Pressure (animated)* plays one cycle over and over. Pink is compression (air squeezed), blue is suction. *SPL* shows the loudness in dB. *Phase* shows the timing (which parts move together).
 - **Plane**: Side (YZ), Top (XZ) or Front (XY) cut, with a slider to move the cut through the box.
 - **Cabinet**: show or hide the box walls.

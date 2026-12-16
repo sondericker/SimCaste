@@ -8,7 +8,7 @@ def test_native_gpu_crash_is_explained(tmp_path):
                  'line 1721 in factorize\n', encoding="utf-8")
     msg, trace = jobs.crash_message(3221225477, "speakersim.gpu: factorisation needs 10.0 GB ... (hybrid mode)", f)
     assert "NVIDIA GPU solver library crashed" in msg and "0xC0000005" in msg and "out of memory" in msg
-    assert "hybrid mode" in msg and "Lower the 3D limit" in msg
+    assert "hybrid mode" in msg and "Lower the 3D FEM limit" in msg
     assert "factorize" in trace
 
 

@@ -8,11 +8,11 @@ uses the simplest equivalent fluid with the same physics, a Darcy / Rayleigh flu
     (1 / K)  dp/dt            = -div v               K_eq(w)   ~ K
 
 rho_inf, sigma_e and K are fitted to the frequency-domain model by least squares over the band the transient solver
-covers (log-spaced, weighted to its lower part where box resonances live), so the transient and the 3D solver see
+covers (log-spaced, weighted to its lower part where box resonances live), so the transient and the 3D FEM solver see
 the same material where they meet. The fit keeps the local sound speed at or below c0, which keeps the scheme stable.
 
-Where (the same zones as the 3D solver, materials/damping.py):
-  * lining: the air cubes inside the cabinet within the lining thickness of a wall (the 3D solver treats the
+Where (the same zones as the 3D FEM solver, materials/damping.py):
+  * lining: the air cubes inside the cabinet within the lining thickness of a wall (the 3D FEM solver treats the
     lining as a surface impedance of that layer; here the layer occupies its real volume). Cubes next to the
     drivers are left open so the cones keep their air.
   * fill: the cubes in damping.fill_zone (wizard designs: the whole box, the rear chamber, or the first part of a

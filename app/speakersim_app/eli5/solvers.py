@@ -3,12 +3,12 @@ from ..explain_kb import T, _t
 from . import add, img, related
 
 for key, title, plain, why in (
-    ("panel:solvers", "Solvers", "Which calculation covers which frequencies: the full 3D simulation where the box "
+    ("panel:solvers", "Solvers", "Which calculation covers which frequencies: the full 3D FEM simulation where the box "
      "matters, faster solvers above it.", "It is the biggest lever on run time and on what the results include."),
     ("eng:exterior", "Outside air", "How the 3D model ends: what happens to sound leaving the ball of air around the "
      "box.", "The exact boundary lets that ball hug the cabinet, so there is less air to calculate."),
     ("eng:line", "1D box & line model", "The inside of the box as a network of tubes and chambers, above the 3D "
-     "range.", "It keeps ports, lines and the box's front-to-back resonance in the results above the 3D range."),
+     "range.", "It keeps ports, lines and the box's front-to-back resonance in the results above the 3D FEM range."),
     ("eng:bem", "BEM radiation", "The sound radiated by the real cabinet shape, calculated on its outside surface.",
      "Every face, edge and corner shapes the response and the directivity, not just the front baffle."),
     ("eng:piston", "Baffled piston", "Each cone as a flat piston on its baffle, with sound bending around the "
@@ -33,7 +33,7 @@ bounce back, and how that is done decides how big the ball has to be.
 - **Absorbing sphere**: the classic approach. The edge of a larger ball (0.3 m clearance) absorbs outgoing sound
   approximately. Kept for comparison.
 - **PML layer**: a "perfectly matched layer" around a tighter ball soaks up the outgoing sound like an anechoic
-  wedge. Useful as a cross-check; it pays off only when the 3D range goes high (above about 1 kHz).
+  wedge. Useful as a cross-check; it pays off only when the 3D FEM range goes high (above about 1 kHz).
 
 All three give the same results within a fraction of a dB; they differ in speed.
 
@@ -48,13 +48,13 @@ automatic value and how big the ball is for this design.
   better further away), at the cost of time and memory.
 - Set it larger when you want to look at the 3D pressure field further out from the cabinet.
 
-It applies to the 3D solver only; the transient solver sizes its own grid around the cabinet.
+It applies to the 3D FEM solver only; the transient solver sizes its own grid around the cabinet.
 """)
 related("eng:exterior", "panel:solvers", "sweep:fem_fmax", "guide:fem")
 
-add("eng:line", "Ports, lines and chambers above the 3D range, as a network of tubes. Instant.", """
+add("eng:line", "Ports, lines and chambers above the 3D FEM range, as a network of tubes. Instant.", """
 ## What it is
-Above the 3D range, the inside of the box becomes a network of tubes and chambers: the chamber, the port, the
+Above the 3D FEM range, the inside of the box becomes a network of tubes and chambers: the chamber, the port, the
 folds of a transmission line, the two lines of a para-flex. Sound travels along each tube as a plane wave. The
 cross-sections come from your actual design, and damping (lining and fill) is included the same way the 3D model
 includes it.
@@ -66,10 +66,10 @@ includes it.
 
 ## Limits
 It knows nothing about standing waves **across** a chamber (width or height); those need the 3D model. For short,
-wide lines (many para-flex designs) the plane-wave picture is approximate: the automatic 3D range keeps those in 3D
+wide lines (many para-flex designs) the plane-wave picture is approximate: the automatic 3D FEM range keeps those in 3D
 up to 500 Hz.
 
-For bandpass and para-flex designs it is always on: the driver sits inside the box, so above the 3D range all sound
+For bandpass and para-flex designs it is always on: the driver sits inside the box, so above the 3D FEM range all sound
 leaves through the port or mouth.
 """)
 related("eng:line", "panel:solvers", "damp:panel", "graph:port_v")
@@ -116,7 +116,7 @@ Analysis shows each one in 3D, so you can see where it lives: that is where damp
 the most good.
 
 ## Good to know
-- It looks up to the top of the 3D range (or the value you set), lowest first.
+- It looks up to the top of the 3D FEM range (or the value you set), lowest first.
 - It costs roughly as much as a few extra frequency groups of the sweep.
 - Q tells you how long it rings: above 50 it rings for a long time, below 10 it is well damped. Lining and fill
   lower the Q.

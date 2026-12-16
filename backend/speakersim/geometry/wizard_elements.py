@@ -530,9 +530,10 @@ def _build_box(c, lib):
     s = (max(c.volume, 1e-4) * 1.05 / ratios.prod()) ** (1 / 3)
     inner = list(ratios * s)
     port_len = {e["uid"]: None for e in els if e["role"] == "port"}
+    floor = [0.0, 0.0, 0.0]       # sizes a port needed to fit: the volume match never goes back below them
 
     def depth_mins():
-        m = list(mins)
+        m = [max(a, b) for a, b in zip(mins, floor)]
         for pair, ix in ((("front", "back"), 2), (("left", "right"), 0), (("top", "bottom"), 1)):
             dep = sum(max((_depth(e, lib, port_len.get(e["uid"]), t) for e, *_ in by_face.get(f, [])), default=0.0)
                       for f in pair)
@@ -560,18 +561,20 @@ def _build_box(c, lib):
         info = wizard.describe(p)
         for e, ln in zip([e for e in els if e["role"] == "port"], info.get("port_lengths", [])):
             port_len[e["uid"]] = ln if np.isfinite(ln) else None
-        # a port that doesn't fit: the box grows along it (the tuned length gets shorter as the box grows)
+        # a port that doesn't fit: the box grows along it (the tuned length gets shorter as the box grows), and
+        # that size becomes a floor, so matching the volume can't shrink it back (it would only flip-flop)
         for e, ok in zip([e for e in els if e["role"] == "port"], info.get("ports_fit", [])):
             if not ok:
                 ax = _face_geom(e["face"], inner, t)[0]
                 if np.isfinite(port_len[e["uid"]] or np.inf):
                     need = (port_len[e["uid"]] - t) + max(min(_half(e, lib)[:2]), 0.02) + 0.002
-                    if need > inner[ax] + 1e-6:
-                        inner[ax] = need
-                        changed = True
-                elif info["net_volume"] > 0 or True:
+                    grow = max(inner[ax] + 0.5 * (need - inner[ax]), inner[ax] * 1.02)
+                    floor[ax] = max(floor[ax], grow)
+                    inner[ax] = max(inner[ax], floor[ax])
+                else:                       # the tube alone would fill the box: grow it all round
                     inner = [x * 1.08 for x in inner]
-                    changed = True
+                    floor = [max(f, x) for f, x in zip(floor, inner)]
+                changed = True
         net = info["net_volume"]
         if not changed and not c.fixed_dims:
             if net <= 0:
@@ -782,7 +785,19 @@ def set_outer_dims(c: Choice, outer, lib=None) -> None:
     c.fixed_dims = True
     p, _i, _f = build(c, lib)
     p["inner"] = list(inner)
-    c.volume = float(max(wizard.describe(p)["net_volume"], 0.0005))
+    info = wizard.describe(p)
+    # a smaller box needs longer tuned ports: if one no longer fits, its own axis stops growing smaller
+    for _ in range(40):
+        bad = [i for i, ok in enumerate(info.get("ports_fit") or []) if not ok]
+        if not bad:
+            break
+        for i in bad:
+            ax = wizard._gp_axes(p["ports"][i])[0]
+            p["inner"][ax] *= 1.03
+        info = wizard.describe(p)
+    inner = [float(x) for x in p["inner"]]
+    c.proportions = list(inner)
+    c.volume = float(max(info["net_volume"], 0.0005))
 
 
 # ------------------------------------------------------------------ prediction
@@ -1121,9 +1136,11 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
                                 f"maker allows ({pr.max_added_mass * 1e3:.0f} g)."))
     nv = (info or {}).get("net_volume")
     if nv and base_kind(c) in wd.MULTI_KINDS and nv > 1.05 * c.volume and not c.fixed_dims:
+        why = ("the tuned ports are long and the box grew so they fit: a higher Box tuning or narrower ports "
+               "let it shrink" if of_role(c, "port") else
+               "move drivers so they don't reach in from opposite panels")
         out.append(("warn", f"The parts need a bigger box than the {c.volume * 1e3:.1f} L asked for: it holds "
-                            f"{nv * 1e3:.1f} L of air. Move ports or drivers so they don't reach in from opposite "
-                            "panels, or use smaller ports."))
+                            f"{nv * 1e3:.1f} L of air ({why})."))
     for e in of_role(c, "mid"):
         d = _drv(lib, e)
         out.append(("ok", f"{names[e['uid']]} has its own sealed chamber of "

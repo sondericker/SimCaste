@@ -151,7 +151,7 @@ def g_spl(ds, o):
     if o.show_contributions and len(F["contributions"]) > 1:
         for i, (k, v) in enumerate(F["contributions"].items()):
             cs.append(Curve(k, _f(ds), v, i + 2, 1.4, db=True, main=False))
-    for i, (k, pt) in enumerate(ds.A["ports"].items()):   # (no data above the 3D range: the line just stops)
+    for i, (k, pt) in enumerate(ds.A["ports"].items()):   # (no data above the 3D FEM range: the line just stops)
         cs.append(Curve(f"{k} (monopole est.)", _f(ds), pt["spl_monopole"], 1, 1.3, "dash", db=True, main=False))
     m = ds.A["metrics"]
     if role_of(ds) in ("", "sub"):   # bass extension: how far down it goes

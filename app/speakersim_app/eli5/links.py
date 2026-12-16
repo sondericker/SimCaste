@@ -173,7 +173,7 @@ See and edit all probes: port and line-mouth discs (air speed), interior points 
 """, ("setup:probes", "act:port_probe", "act:point_probe", "act:line_probe")),
     ("item:mesh", """
 ## What you can do
-Mesh settings are on the [[panel:simulate|Simulation page]]: [[mesh:quality]] (the top frequency follows the 3D range automatically). **Design ▸ Preview mesh** (M) shows the mesh in 3D.
+Mesh settings are on the [[panel:simulate|Simulation page]]: [[mesh:quality]] (the top frequency follows the 3D FEM range automatically). **Design ▸ Preview mesh** (M) shows the mesh in 3D.
 """, ("mesh:quality", "mesh:f_max", "act:preview_mesh", "guide:fem")),
     ("item:sweep", """
 ## What you can do
@@ -211,7 +211,7 @@ Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. 
     ("act:top", "## Tip\nUseful for checking that drivers and probes are centred left-right.", ("act:iso", "act:front", "act:side")),
     ("act:side", "## Tip\nThe pressure field's side section is seen best from here.", ("act:section", "field:mode", "act:iso")),
     ("act:fit", "## Tip\nPress it whenever you lose the model after zooming or panning.", ("panel:viewport", "act:iso")),
-    ("act:cancel", "## Tip\nCancelling is safe: your design is untouched. If runs take too long, choose a coarser 3D mesh, a lower 3D limit or a faster solver.", ("act:run", "mesh:quality")),
+    ("act:cancel", "## Tip\nCancelling is safe: your design is untouched. If runs take too long, choose a coarser 3D FEM mesh, a lower 3D FEM limit or a faster solver.", ("act:run", "mesh:quality")),
 ):
     more(key, body)
     related(key, *rel)

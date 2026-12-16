@@ -191,7 +191,7 @@ def test_cone_model_auto_rule_and_migration():
     assert 290 < f_shape < 330                                 # 10" woofer: ka = 0.6 at ~310 Hz
     p.sweep.f_max, p.sweep.fem_fmax = 2000.0, 400.0
     g, why = pp.cone_choice(p, drv, pl)
-    assert g is not None and "3D range" in why
+    assert g is not None and "3D FEM range" in why
     p.sweep.fem_fmax = 120.0                                   # 3D range stops at ~134 Hz: volume share decides
     g, why = pp.cone_choice(p, drv, pl)
     share = pp.cone_choice(p, drv, pl, device=True)[0].displaced_volume() / pp._box_volume(p)

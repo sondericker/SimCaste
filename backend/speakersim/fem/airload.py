@@ -8,7 +8,7 @@ flat estimate, that extra air would be counted twice (in Mms and again in the 3D
 out low.
 
 So for each real cone we compute, at a low frequency, the air mass on each side of the actual geometry and of a flat
-disc of the same Sd, each mounted in an infinite baffle (the flat formula's own assumption), with the same 3D solver.
+disc of the same Sd, each mounted in an infinite baffle (the flat formula's own assumption), with the same 3D FEM solver.
 Their difference dM corrects the diaphragm mass: Mmd = Mms - M_flat - dM (`post/response.evaluate` adds -j w dM to
 the mechanical impedance). Both sides are solved as "front" problems: the back side is mirrored through the frame
 plane, so the same weighted cone load applies.

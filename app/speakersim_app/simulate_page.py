@@ -104,21 +104,21 @@ def learn_speed(timings: dict) -> None:
 # The six solver configurations, slowest (most complete) to fastest: (name, speed, solvers used, what it does)
 SOLVER_ORDER = ("all3d", "fdtd", "detail", "lines", "fast", "instant")
 SOLVERS = {
-    "all3d": ("All 3D", "slowest, most exact", "3D FEM",
-              "The full 3D simulation over the whole range. Exact, but very slow and memory-hungry at high "
+    "all3d": ("All 3D FEM", "slowest, most exact", "3D FEM",
+              "The full 3D FEM simulation over the whole range. Exact, but very slow and memory-hungry at high "
               "frequencies; best for subwoofers and short ranges."),
     "fdtd": ("Transient", "slow, the whole cabinet to the top", "3D FEM + transient solver",
              "3D in the bass, then the transient solver for the whole cabinet up to Stop: box resonances, ports, "
              "slots, diffraction and damping, plus 3D pictures and the Sound in motion movie. Minutes on an NVIDIA "
              "GPU or an Apple Silicon Mac's GPU, much longer on a CPU alone."),
     "detail": ("Full detail", "medium", "3D FEM + 1D network + BEM + piston",
-               "3D below the 3D limit; above it the box and lines as a 1D network, sound radiated from the real "
+               "3D FEM below the 3D FEM limit; above it the box and lines as a 1D network, sound radiated from the real "
                "cabinet shape (BEM), then each cone as a piston."),
     "lines": ("Ports & lines", "fast", "3D FEM + 1D network + piston",
-              "3D below the 3D limit; above it the box, ports and lines as a 1D network (their pipe resonances "
+              "3D FEM below the 3D FEM limit; above it the box, ports and lines as a 1D network (their pipe resonances "
               "included) and each cone as a piston on its baffle."),
     "fast": ("Fast", "faster, recommended", "3D FEM + piston",
-             "3D below the 3D limit; above it each cone as a piston on its baffle. The everyday choice."),
+             "3D FEM below the 3D FEM limit; above it each cone as a piston on its baffle. The everyday choice."),
     "instant": ("Instant", "fastest, seconds", "1D network + piston",
                 "No 3D at all: the box, ports and lines as a 1D network and each cone as a piston on its baffle, "
                 "like a classic box calculator but with standing waves. For quick ideas."),
@@ -191,17 +191,17 @@ class SimulatePage(QScrollArea):
         c1 = self._card("Simulation setup")
         self.f_min = _hz(1, 20000, 1)
         self.cut = _hz(20, 20000, 0, 50)
-        self.cut.setToolTip("Full 3D below this, a faster solver above")
+        self.cut.setToolTip("3D FEM below this, a faster solver above")
         self.f_max = _hz(20, 40000, 0, 1000)
         self.f_max.setToolTip("End of the sweep")
         self.ppo = QSpinBox(); self.ppo.setRange(2, 96); self.ppo.setMinimumWidth(90)
         self.quality = QComboBox(); self.quality.addItems(list(est.QUALITY))
-        self.cut_label = _label("3D limit", "dim", False)
+        self.cut_label = _label("3D FEM limit", "dim", False)
         fg = QGridLayout(); fg.setHorizontalSpacing(14); fg.setVerticalSpacing(4)
         for i, (lab, w) in enumerate(((_label("Start", "dim", False), self.f_min), (self.cut_label, self.cut),
                                       (_label("Stop", "dim", False), self.f_max))):
             fg.addWidget(lab, 0, i); fg.addWidget(w, 1, i)
-        for i, (lab, w) in enumerate((("Points per octave", self.ppo), ("3D mesh", self.quality))):
+        for i, (lab, w) in enumerate((("Points per octave", self.ppo), ("3D FEM mesh", self.quality))):
             fg.addWidget(_label(lab, "dim", False), 2, i); fg.addWidget(w, 3, i)
         fg.setRowMinimumHeight(2, 26)
         self.b_reset = QPushButton("Suggested"); self.b_reset.setAutoDefault(False)
@@ -242,7 +242,7 @@ class SimulatePage(QScrollArea):
                           ("Flat disc", "flat")):
             self.real_cones.addItem(text, key)
         self.real_cones.setToolTip("Automatic: real shape where it changes the answer")
-        self.snaps = QLineEdit(); self.snaps.setPlaceholderText("automatic (8 across the 3D range)")
+        self.snaps = QLineEdit(); self.snaps.setPlaceholderText("automatic (8 across the 3D FEM range)")
         self.snaps.setToolTip("Hz, comma separated")
         from speakersim.fem.exterior import EXTERIORS
         self.ext = QComboBox()
@@ -559,7 +559,7 @@ class SimulatePage(QScrollArea):
         if eng.get("device_forced"):
             from speakersim.project.engines import device_names
             lines += (f"<br>• {device_names(self.doc.project) or 'a loading device'} fitted, so the transient "
-                      "solver runs above the 3D range (the other solvers would not see it)")
+                      "solver runs above the 3D FEM range (the other solvers would not see it)")
         note = (eng.get("fdtd") or {}).get("gap_note")
         if note:
             lines += f"<br>• {note}"
@@ -576,11 +576,11 @@ class SimulatePage(QScrollArea):
             return (f"{hz(s.f_min)} – {hz(s.f_max)}: the 1D box & line model inside the box (ports, lines, standing "
                     f"waves) and each cone as a piston on its baffle")
         if not eng["hybrid"]:
-            extra = (" (the 3D limit is above Stop, so the faster solver is not needed)"
+            extra = (" (the 3D FEM limit is above Stop, so the faster solver is not needed)"
                      if self.solver.currentData() != "all3d" and eng["cut"] > 0 else "")
-            return f"{hz(s.f_min)} – {hz(s.f_max)}: the full 3D simulation{extra}."
+            return f"{hz(s.f_min)} – {hz(s.f_max)}: the full 3D FEM simulation{extra}."
         cut = eng["cut"]
-        rows = [f"{hz(s.f_min)} – {hz(cut)}: the full 3D simulation"]
+        rows = [f"{hz(s.f_min)} – {hz(cut)}: the full 3D FEM simulation"]
         fd = eng.get("fdtd") or {}
         if fd.get("on"):
             from .units import fmt_len
@@ -603,7 +603,7 @@ class SimulatePage(QScrollArea):
             top = s.f_max if ln["forced"] else min(s.f_max, ln["fmax"])
             out.append(f"Inside the box, {hz(cut)} – {hz(top)}: the 1D box & line model (ports, lines, standing waves)")
         if ln["forced"] and not (self.solver.currentData() in ("lines", "detail")):
-            out.append("The 1D box model always runs above the 3D range for this design (the driver is inside "
+            out.append("The 1D box model always runs above the 3D FEM range for this design (the driver is inside "
                        "the box).")
         if self.modes_cb.isChecked():
             out.append(f"Box resonances up to {hz(eng['modes']['fmax'])}.")
@@ -655,7 +655,7 @@ class SimulatePage(QScrollArea):
         if key in self._ndofs:
             self._update_estimate()
             return
-        # a huge 3D range: don't build millions of cells just to count them; extrapolate from the last measured
+        # a huge 3D FEM range: don't build millions of cells just to count them; extrapolate from the last measured
         # mesh (unknowns grow with the cube of the top 3D frequency x the cells per wavelength)
         from speakersim.project.pipeline import fem_top
         p = self.doc.project
@@ -802,14 +802,14 @@ class SimulatePage(QScrollArea):
             e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed, groups=pl["groups"], nsrc=nsrc,
                                     lowrank=121 if eng["fem"]["exterior"] == "dtn" else 0, extra=extra)
             self._est_total = e
-            self._est_after = extra / max(e, 1e-6) if pl["hybrid"] else 0.0    # share of the run above the 3D range
+            self._est_after = extra / max(e, 1e-6) if pl["hybrid"] else 0.0    # share of the run above the 3D FEM range
             d = est.fmt_duration(e)
             if d[0].isdigit():
                 self.e_time.setText(f"<b>about {d}</b> <span style='color:{t.text_dim}'>"
                                     f"(likely {est.fmt_range(lo, hi)})</span>")
             else:                           # far too big: no false precision
                 self.e_time.setText(f'<b style="color:{t.error}">{d}</b> <span style="color:{t.text_dim}">'
-                                    "(lower the 3D limit or choose a faster solver)</span>")
+                                    "(lower the 3D FEM limit or choose a faster solver)</span>")
             mem = est.memory_gb(nd) * 1.2
             self._mem_need = mem
             self.e_mem.setText(f"about {mem:.1f} GB" if mem >= 1 else "under 1 GB")
@@ -866,8 +866,8 @@ class SimulatePage(QScrollArea):
                 errors.append(f"Too big for this computer: this simulation needs roughly {host:.0f} GB of RAM and "
                               f"this PC has {ram_total:.0f} GB" + (f" (plus {card:.0f} GB on the graphics card, which "
                                                                    "doesn't replace RAM)" if card else "")
-                              + ". Lower the 3D limit (the chosen solver covers the higher frequencies) "
-                                "or choose a coarser 3D mesh.")
+                              + ". Lower the 3D FEM limit (the chosen solver covers the higher frequencies) "
+                                "or choose a coarser 3D FEM mesh.")
             elif ram_free and host > ram_free:
                 need = host
                 warns.append(f"Large: this simulation may need up to about {need:.0f} GB of memory. SimCaste checks the "

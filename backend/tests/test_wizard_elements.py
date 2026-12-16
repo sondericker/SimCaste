@@ -134,3 +134,17 @@ def test_mid_chamber_in_the_1d_model():
     woof_i = next(k for k, i in enumerate(proj.drivers) if i.driver_id == W)
     assert all(n in pod_nodes for n, _s in net.inj[mid_i])
     assert not any(n in pod_nodes for n, _s in net.inj[woof_i])
+
+
+def test_small_sealed_box_grows_to_fit_an_added_port():
+    """A port added to a small sealed design is tuned and always fits: the box grows (no flip-flop with the
+    volume match), and shrinking the outside size stops where the port still fits."""
+    lib = DriverLibrary()
+    c = we.template("sealed", lib.get("sbacoustics-sb15nrx2c30-8"), lib)
+    c.elements += [we.new_element("tweeter", "sb-sb26adc-c000-4"), we.new_element("port", diameter=0.075, face="front")]
+    we.sync(c, lib)
+    _p, _i, info = we.build(c, lib)
+    assert info["ports_fit"] == [True] and not info["layout_problems"]
+    we.set_outer_dims(c, [0.05, 0.05, 0.05], lib)
+    _p, _i, info = we.build(c, lib)
+    assert info["ports_fit"] == [True] and not info["layout_problems"]

@@ -143,7 +143,7 @@ def crash_message(code, last: str, crash_file: Path | None = None) -> tuple[str,
         lib = "the NVIDIA GPU solver library" if gpu else "a solver library"
         err = f"Windows error 0x{u:08X}" if u > 0xFF else f"exit code {code}"
         msg = (f"The simulation stopped: {lib} crashed ({err}), almost always because the computer "
-               f"ran out of memory.{where} Lower the 3D limit or choose a coarser 3D mesh on the Simulate page, close "
+               f"ran out of memory.{where} Lower the 3D FEM limit or choose a coarser 3D FEM mesh on the Simulate page, close "
                "other apps, and run it again.")
     else:
         msg = f"The simulation process exited unexpectedly (code {code}).{where}"
@@ -257,7 +257,7 @@ class ParamSweepJob(SimulationJob):
 
 # ---------------------------------------------------------------------------------------------- mesh sizing
 # Counting the unknowns means building the mesh. netgen holds the GIL while it meshes, so in a GUI thread it freezes
-# the window for as long as that takes (tens of seconds for a large 3D range): it runs in a worker process instead.
+# the window for as long as that takes (tens of seconds for a large 3D FEM range): it runs in a worker process instead.
 _MESH_POOL = None
 
 

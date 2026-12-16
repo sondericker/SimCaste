@@ -88,7 +88,7 @@ For each frequency in the [[sweep:range|sweep]], SimCaste solves the **Helmholtz
 - At the sphere's surface the outgoing sound leaves without reflecting, so the air behaves as if it went on forever (an anechoic room). By default this uses an [[eng:exterior|exact boundary]], which lets the sphere hug the cabinet.
 - Optional extras: [[sweep:losses|boundary-layer losses]] in narrow channels, and damping material (foam, fibre) as a lossy "equivalent air".
 
-Above the [[sweep:fem_fmax|3D limit]] the full 3D solve would get very expensive, so the [[panel:solvers|Solver]] you chose takes over there: a piston on the baffle, a 1D network of the box, BEM radiation from the cabinet surface, or the [[eng:fdtd|transient solver]], which follows one short pulse through the whole cabinet on a grid of cubes and gets every frequency from one run.
+Above the [[sweep:fem_fmax|3D FEM limit]] the full 3D FEM solve would get very expensive, so the [[panel:solvers|Solver]] you chose takes over there: a piston on the baffle, a 1D network of the box, BEM radiation from the cabinet surface, or the [[eng:fdtd|transient solver]], which follows one short pulse through the whole cabinet on a grid of cubes and gets every frequency from one run.
 
 @img concept_absorbing | The air domain ends in a sphere that swallows outgoing sound. The far-away sound (1 m, polars) is computed from what crosses that sphere.
 
@@ -137,11 +137,11 @@ The **Helmholtz equation**, the wave equation for one frequency at a time:
 Each element contributes a small block of numbers ("stiffness" from how pressure bends, "mass" from how it compresses). These blocks are assembled into one giant but mostly empty (**sparse**) matrix A. The drivers go on the right-hand side b. Solving **A·p = b** gives the pressure p at every point. SimCaste uses a sparse direct solver (LU factorisation) and, for nearby frequencies, re-uses that factorisation to speed things up (GMRES iterations).
 
 ## Why the mesh size matters
-A wave must be drawn by enough points to look like a wave. The rule is a minimum number of **elements per wavelength**. With quadratic elements SimCaste aims for about 5 per wavelength (the Standard [[mesh:quality|3D mesh]]) at the [[mesh:f_max|highest 3D frequency]]. Higher frequencies mean shorter waves, so smaller elements and many more equations. That is why the solve time grows quickly with f max.
+A wave must be drawn by enough points to look like a wave. The rule is a minimum number of **elements per wavelength**. With quadratic elements SimCaste aims for about 5 per wavelength (the Standard [[mesh:quality|3D FEM mesh]]) at the [[mesh:f_max|highest 3D frequency]]. Higher frequencies mean shorter waves, so smaller elements and many more equations. That is why the solve time grows quickly with f max.
 
 @img concept_wavelength | Short waves (high frequency) need small elements; long bass waves are easy.
 
-> **Try this:** press **Preview mesh** (key M) in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Choose a finer 3D mesh on the Simulation page and watch both grow.
+> **Try this:** press **Preview mesh** (key M) in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Choose a finer 3D FEM mesh on the Simulation page and watch both grow.
 
 ## What the FEM gives you
 - The full 3D pressure inside and outside the box (see [[graph:field]]).
@@ -321,7 +321,7 @@ add("guide:accuracy", "What's modelled, what isn't, validation, and settings tha
 - Radiation into free space, plus floor, wall and corner boundaries ([[setup:placement]]).
 - Optional viscous and thermal losses in narrow channels ([[sweep:losses]]) and damping materials as lossy air.
 - Phase plugs, horns, slotted covers and compression drivers, in every solver that can see them ([[guide:devices]]).
-- Above the [[sweep:fem_fmax|3D limit]], whatever the chosen [[panel:solvers|Solver]] includes: from cone radiation only (Fast) to the whole cabinet with ports, slots, diffraction and damping (Transient).
+- Above the [[sweep:fem_fmax|3D FEM limit]], whatever the chosen [[panel:solvers|Solver]] includes: from cone radiation only (Fast) to the whole cabinet with ports, slots, diffraction and damping (Transient).
 
 ## What it leaves out
 - **The cone is simplified.** It is a flat rigid piston unless the real cone shape is in use ([[mesh:real_cones]]); then its bending is modelled as rings letting go one by one ([[mesh:cone_flex]]), which is approximate until it is calibrated to a measurement ([[param:cone_breakup]]). Leaks through the voice-coil gap and pole vent are not modelled.
@@ -338,14 +338,14 @@ SimCaste's test suite compares the FEM with the classic analytic models where th
 - **Boundary-layer losses** match Kirchhoff's analytic tube solution.
 - **Against Hornresp**, the long-standing free horn and line simulator: the same sealed box, ported box, straight transmission line and para-flex were run in both programs. Every impedance peak agrees within 1.5 %, the level within 1 dB and the cone travel within 5 %. SimCaste's resonances sit about 1.4 % lower because it includes the air the cone carries inside the box, which Hornresp leaves out ([[eng:instant|the 1D network]] is what was compared).
 - **The 2D solver for round parts** matches a piston in a baffle within 0.2 % and a pulsating sphere within 0.3 %; devices agree between the 3D FEM and the transient solver within about 0.5 dB ([[guide:devices]]).
-- **The transient solver** agrees with the full 3D solver on a two-way bookshelf speaker: on-axis level within about 0.3 dB (median) and cone loading within about 5 %; where the two are joined they agree to about 0.3 dB.
+- **The transient solver** agrees with the full 3D FEM solver on a two-way bookshelf speaker: on-axis level within about 0.3 dB (median) and cone loading within about 5 %; where the two are joined they agree to about 0.3 dB.
 These checks are re-run after every change to the engine.
 
 ## Settings that matter for trustworthy results
 - **Mesh quality and f max:** if a sharp feature appears near the top of the range, re-run with a finer mesh ([[mesh:quality]]). If it moves or disappears, it was a mesh effect.
 - **Sweep density:** narrow resonances need enough frequency points ([[sweep:density]]).
 - **Losses:** turn on boundary-layer losses for long lines and narrow slots, or the peaks come out too sharp.
-- **Solver:** above the 3D limit, Fast shows only the cones' radiation. If the inside of the box matters up there (ports, lines, box resonances), use Ports & lines or Transient.
+- **Solver:** above the 3D FEM limit, Fast shows only the cones' radiation. If the inside of the box matters up there (ports, lines, box resonances), use Ports & lines or Transient.
 - **Placement:** compare like with like. Free space shows less bass than a floor or corner.
 
 > **Good practice:** look at trends and differences between designs. A 1 dB difference at one frequency is within the uncertainty of real driver data; a 5 dB dip that moves with the line length is real physics.
@@ -367,7 +367,7 @@ the exact shape of every device, and then checks the result against exact soluti
 - **Curved elements.** The mesh follows the curved surfaces instead of cutting corners. A ball's volume error drops
   from 9 % to 0.1 %, and a piston's air mass matches the textbook to 0.03 %.
 - **Chosen automatically.** The real shape is used when it matters ([[mesh:real_cones]]):
-  - when the 3D range reaches the frequency where real and flat cones start to differ (k a about 0.6);
+  - when the 3D FEM range reaches the frequency where real and flat cones start to differ (k a about 0.6);
   - when the driver takes up 2 % or more of the box's air;
   - always when a device is fitted.
 - **Fs stays right.** The real cone carries a little more air than a flat one. That extra mass is taken off the
@@ -397,13 +397,13 @@ Plugs, round horns, covers and compression chambers are round, so they can be so
   - a piston in a baffle: load and level within 0.2 % up to k a = 7;
   - a pulsating sphere within 0.3 %;
   - a closed slit matches the lossy-tube formula within 1 %;
-  - the air on a real 6.5" or 10" cone matches the full 3D solver within 0.33 %.
+  - the air on a real 6.5" or 10" cone matches the full 3D FEM solver within 0.33 %.
 
 ## 4. Every engine sees the device
 A device is part of the geometry in every solver, not a correction added afterwards.
 - **3D FEM.** The device is cut out of the air exactly, from STEP and STL enclosures alike.
 - **Transient solver.** The device is built from cubes, and the cube size is picked from the narrowest gap.
-- **Engines that can't see devices are kept away.** Above the 3D range a device forces the transient solver
+- **Engines that can't see devices are kept away.** Above the 3D FEM range a device forces the transient solver
   (the faster solvers would not see it), and the Simulation page and the pre-run check say so.
 - **Cross-checked in 3D.** The 3D FEM and the transient solver, two completely different methods, agree on what
   each device does:
@@ -580,14 +580,14 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Xmax": ("Maximum linear excursion of the cone, one way, in mm.", "param:Xmax_mm"),
     "Xmech": ("The excursion at which the cone hits mechanical limits (damage risk).", "param:Xmech_mm"),
     "Zmin": ("The lowest impedance above resonance, which matters for amplifier safety.", "metric:zmin"),
-    "3D limit": ("The highest frequency the full 3D simulation covers; the chosen solver takes over above it.", "sweep:fem_fmax"),
+    "3D FEM limit": ("The highest frequency the full 3D FEM simulation covers; the chosen solver takes over above it.", "sweep:fem_fmax"),
     "BEM": ("Boundary element method: the sound radiated by the cabinet, calculated on its outside surface only.", "eng:bem"),
     "Exact boundary": ("SimCaste's default edge for the simulated air: outgoing sound described exactly as spherical waves, so the air ball can hug the cabinet.", "eng:exterior"),
     "FDTD": ("Finite-difference time-domain: the transient solver's method, stepping pressure and air speed forward in time on a grid of cubes.", "eng:fdtd"),
     "PML": ("Perfectly matched layer: an absorbing shell around the simulated air that soaks up outgoing sound like an anechoic wedge.", "eng:exterior"),
     "1D network": ("The box, ports and lines as a chain of tubes and chambers: fast, and keeps their pipe resonances.", "eng:line"),
     "Smart seam": ("Where the 3D and transient results are joined: the frequency where they agree best.", "sim:seam"),
-    "Solver": ("The calculation method. On the Simulation page you pick one of six configurations, from All 3D to Instant.", "panel:solvers"),
+    "Solver": ("The calculation method. On the Simulation page you pick one of six configurations, from All 3D FEM to Instant.", "panel:solvers"),
     "Transient solver": ("Follows one short pulse from each cone through the whole cabinet in time and gets every frequency from that one run.", "eng:fdtd"),
     "Passive radiator": ("A driver with no magnet or coil. The air in the box moves it, and with its added mass it tunes the box like a port does.", "type:passive"),
     "Add-on mass": ("Weight screwed onto a passive radiator's cone to lower the box tuning.", "param:max_added_mass_g"),

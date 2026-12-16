@@ -432,8 +432,8 @@ for key, tip, text in (
      "## What it is\nVirtual microphones and flow meters placed in the air: disc probes in ports and mouths measure volume flow and air speed; point probes record pressure; line probes record pressure along a channel.\n\n## Why you should care\nWithout a probe in a port, SimCaste can't report port air speed or port noise limits. Wizard boxes add probes automatically; imported models need you to mark each opening (and optionally trace lines)."),
     ("setup:placement", "Room boundaries for the simulation: free space, floor, floor + wall, or corner, with distances.",
      "## What it is\nRigid planes (floor, back wall, side wall) added to the far-field calculation by the image method.\n\n## Why you should care\nReal speakers sit on floors and near walls; each boundary adds bass and creates interference dips. Comparing presets shows how placement changes the bass you will actually hear."),
-    ("setup:simulation", "Simulation settings live on the Simulation page: frequencies, 3D limit, 3D mesh and solver.",
-     "## Where they are\nOn the [[panel:simulate|Simulation page]] (the step between Design and Analyze): the frequency range, the 3D limit (where the full 3D simulation hands over to a faster method), points per octave, the 3D mesh and the solver.\n\n## Why you should care\nThey decide what is calculated and how long it takes. The Simulation page shows the size and estimated time before you run."),
+    ("setup:simulation", "Simulation settings live on the Simulation page: frequencies, 3D FEM limit, 3D FEM mesh and solver.",
+     "## Where they are\nOn the [[panel:simulate|Simulation page]] (the step between Design and Analyze): the frequency range, the 3D FEM limit (where the full 3D FEM simulation hands over to a faster method), points per octave, the 3D FEM mesh and the solver.\n\n## Why you should care\nThey decide what is calculated and how long it takes. The Simulation page shows the size and estimated time before you run."),
     ("setup:preflight", "The final check before running. Red items block the run; yellow ones are warnings.",
      "## What it is\nAn automatic list of problems: missing drivers, unknown driver ids, probes outside the air, and so on.\n\n## Why you should care\nIt catches mistakes before you wait minutes for a simulation that can't be right."),
 ):
@@ -447,7 +447,7 @@ SimCaste fills the air with small tetrahedra (the mesh) and solves the wave equa
 ## Why you should care
 Too coarse and high-frequency results become wrong (resonances shift, wiggles appear). Too fine and solves take long. The presets are tuned for good accuracy; use Fine to confirm a result you will build from.
 """)
-add("mesh:f_max", "Highest frequency the 3D mesh is built for: the 3D limit, or Stop if that is lower.", """
+add("mesh:f_max", "Highest frequency the 3D FEM mesh is built for: the 3D FEM limit, or Stop if that is lower.", """
 ## What it is
 The frequency the mesh element size is designed for.
 
@@ -498,7 +498,7 @@ the driver has none, which the library marks as estimated).
 
 ## Automatic (the default)
 SimCaste uses the real shape for a driver when it changes the answer, and says why in the setup checklist:
-- **The 3D range reaches the cone's size.** Above ka ≈ 0.6 (about 500 Hz for a 6.5", 300 Hz for a 10", 200 Hz for a
+- **The 3D FEM range reaches the cone's size.** Above ka ≈ 0.6 (about 500 Hz for a 6.5", 300 Hz for a 10", 200 Hz for a
   15") the cone's cavity and depth change the response by half a decibel or more: a lift of 2–3 dB around ka ≈ 1.3,
   then the cone's own dips.
 - **The driver takes up a noticeable part of the box.** The motor and the cone's cavity are not box air. Once they
@@ -534,7 +534,7 @@ Adams (Audio, 1981) found.
 
 ## How SimCaste uses it
 The cone is split into rings. Each ring follows the voice coil below its ring frequency and moves less and later
-above it (a smooth second-order roll-off). The same ring motion drives the air in the 3D solver, the transient solver
+above it (a smooth second-order roll-off). The same ring motion drives the air in the 3D FEM solver, the transient solver
 and the phase-plug preview, and the force of the air on the rings comes back to the voice coil the same way. As the
 outer rings let go, the voice coil carries less of the moving mass, which keeps the on-axis level up while the
 radiating area shrinks; that is why real drivers keep playing above break-up and get wider dispersion.
@@ -605,7 +605,7 @@ Select a driver, scroll to **Loading device** in its properties and press **Desi
   later previews only re-solve the plug) and overlays them, on axis and 45° off axis. **Show** switches the graph between the level at 2.83 V and 1 m (from the driver's T/S data) and the change
   from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level.
 
-The full 3D run uses the plug exactly as drawn. Above the 3D range the transient solver takes over whatever
+The full 3D run uses the plug exactly as drawn. Above the 3D FEM range the transient solver takes over whatever
 solver you picked (the faster ones would not see the plug), with cubes small enough for the plug's narrowest gap. A plug turns on the real cone shape
 for that driver, because the cone's shape decides what the plug does.
 
@@ -647,7 +647,7 @@ roundover at the mouth. **Start from a waveguide of** sizes an OS waveguide for 
 pick. The read-outs give depth, coverage, cut-off and where the mouth takes control. **Preview the response**
 solves the bare driver and the driver with the horn on a large flat baffle and overlays them on axis, 30° and 60°
 off axis. **Show** switches the graph between the level at 2.83 V and 1 m (from the driver's T/S data) and the change
-from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level. The 3D run then uses the horn as drawn; above the 3D range the transient solver takes over (the faster
+from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level. The 3D run then uses the horn as drawn; above the 3D FEM range the transient solver takes over (the faster
 solvers would not see the horn).
 
 **In the design wizard** a 2-way (sealed or ported box with a tweeter) has **Tweeter waveguide** on the Tune step:
@@ -733,7 +733,7 @@ read-outs give the open area and compression, the chamber volume, the resonance 
 them on axis, 30° and 60° off axis. The preview is exact for a central hole and for ring slots without bridges;
 parallel and radial slots are previewed as rings with the same open area (marked *approximate*). **Show** switches the graph between the level at 2.83 V and 1 m (from the driver's T/S data) and the change
 from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]) is drawn over the level. The 3D run uses
-the real shape; above the 3D range the transient solver takes over (the faster solvers would not see the cover),
+the real shape; above the 3D FEM range the transient solver takes over (the faster solvers would not see the cover),
 with cubes small enough for the slots.
 
 A driver takes a horn or a slotted cover, not both. **Export build plans** ([[act:plans]]) adds the cover's

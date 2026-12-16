@@ -128,14 +128,14 @@ def cone_choice(project: Project, drv, pl, device: bool = False):
     top = engines.geometry_top(project)
     f_shape = shape_matters_from(drv.piston_radius)
     if top >= f_shape:
-        return geom, (f"real shape: the 3D range reaches {top:.0f} Hz and this cone's shape matters from about "
+        return geom, (f"real shape: the 3D FEM range reaches {top:.0f} Hz and this cone's shape matters from about "
                       f"{f_shape:.0f} Hz")
     vol = _box_volume(project)
     if vol:
         share = geom.displaced_volume() / vol
         if share >= CONE_VOLUME:
             return geom, f"real shape: the driver takes up {100 * share:.1f} % of the box air"
-    return None, (f"flat disc: the 3D range stops at {top:.0f} Hz, below where this cone's shape matters "
+    return None, (f"flat disc: the 3D FEM range stops at {top:.0f} Hz, below where this cone's shape matters "
                   f"(about {f_shape:.0f} Hz)")
 
 
@@ -193,7 +193,7 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
 
 
 def fem_top(project: Project) -> float:
-    """Highest frequency the 3D solver has to cover (the hybrid cut-over plus its blend band, or the sweep top)."""
+    """Highest frequency the 3D FEM solver has to cover (the hybrid cut-over plus its blend band, or the sweep top)."""
     s = project.sweep
     if no_fem(project):            # Instant: one coarse 3D frequency only anchors the arrays
         return min(s.f_max, s.f_min * HYBRID_BLEND)
@@ -202,7 +202,7 @@ def fem_top(project: Project) -> float:
 
 
 def no_fem(project: Project) -> bool:
-    """The Instant configuration: no 3D range at all (1D network + baffled piston over the whole sweep)."""
+    """The Instant configuration: no 3D FEM range at all (1D network + baffled piston over the whole sweep)."""
     return (getattr(project.sweep, "engines", None) or {}).get("preset") == "instant"
 
 
@@ -216,7 +216,7 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
     p = doc.project
     enc = p.enclosure
     settings = replace(p.mesh)
-    # the mesh resolves exactly the frequencies the 3D solver is asked for (fineness = elements per wavelength)
+    # the mesh resolves exactly the frequencies the 3D FEM solver is asked for (fineness = elements per wavelength)
     settings.f_max = fem_top(p)
     from ..fem.exterior import margins
     from .engines import exterior
@@ -533,7 +533,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
         sweep.timings["refined_fem"] = n_extra
     eng = engines.plan(p, lib)
     if hybrid:
-        # the solvers above the 3D range report as their own stage ("extend"; fraction -1 = text only), so the
+        # the solvers above the 3D FEM range report as their own stage ("extend"; fraction -1 = text only), so the
         # progress bar can give them their share of the run instead of sitting at the end of the 3D sweep
         def on_bem(n, total, f):
             progress("extend", n / max(total, 1), f"BEM radiation {n}/{total} ({f:.0f} Hz)")

@@ -261,7 +261,7 @@ class FieldView(_Base):
             self.grid = pv.UnstructuredGrid(cells, np.full(len(self.mesh.tets), pv.CellType.TETRA), self.mesh.points)
             self.sweep = doc.load_run(ds.run_id)
             self._cone_src = self._cone_meshes(doc)
-            # the transient solver's fields above the 3D range, on its grid of sampled cubes
+            # the transient solver's fields above the 3D FEM range, on its grid of sampled cubes
             self._fd, self._img = None, None
             fpath = doc.results_dir(ds.run_id) / "fdtd_field.npz"
             if fpath.exists():

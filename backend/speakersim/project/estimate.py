@@ -30,7 +30,7 @@ QUALITY = {"Quick preview": 4.0, "Standard": 5.0, "Fine": 6.0, "Very fine": 8.0}
 
 
 # automatic 3D cut-over by box type (Hz), leaning fast: sealed and ported boxes do almost everything below 250 Hz;
-# lines, bandpass and para-flex have their line/chamber resonances in the low midrange, which only the 3D solver sees
+# lines, bandpass and para-flex have their line/chamber resonances in the low midrange, which only the 3D FEM solver sees
 AUTO_FEM_FMAX = {"sealed": 250.0, "ported": 250.0, "bandpass4": 400.0, "tl": 500.0, "paraflex": 500.0}
 LONG_RUN_S = 15 * 60       # runs expected to take longer than this ask before starting
 
@@ -45,7 +45,7 @@ def auto_fem_fmax(project) -> float:
 
 def suggested(project, lib=None, fem_fmax=None) -> dict:
     """Settings to start from: from well below the lowest resonance to 20 kHz, 12 points per octave, standard mesh,
-    the 3D solver up to `fem_fmax` (None = automatic from the box type, auto_fem_fmax)."""
+    the 3D FEM solver up to `fem_fmax` (None = automatic from the box type, auto_fem_fmax)."""
     if fem_fmax is None:
         fem_fmax = auto_fem_fmax(project)
     from ..drivers import DriverLibrary

@@ -118,7 +118,7 @@ class SweepSettings:
     damping: dict = field(default_factory=lambda: {"lining": "none", "fill": "none", "fill_extent": 0.5})
     probes: list = field(default_factory=list)  # user ProbeSpec dicts (fem/probes.py); wizard adds its own
     # hybrid solver: the 3D FEM up to fem_fmax; above it each driver is modelled analytically as a piston on its
-    # baffle with edge diffraction (fem/analytic.py). Raise it to run the 3D solver higher (slow).
+    # baffle with edge diffraction (fem/analytic.py). Raise it to run the 3D FEM solver higher (slow).
     fem_fmax: float = 250.0
     # outside air for the 3D FEM (fem/exterior.py): "auto" | "sphere" | "dtn" (exact boundary) | "pml"
     exterior: str = "auto"      # auto = the exact boundary (fewest unknowns)
@@ -126,8 +126,8 @@ class SweepSettings:
     # 0 = automatic for the outside-air treatment (fem/exterior.margins: 5 cm exact boundary, 30 cm absorbing sphere)
     air_clearance: float = 0.0
     # solver configuration (project/engines.py PRESETS): "preset": fast | lines | detail | all3d decides which
-    #   engines run above the 3D range (1D box & line model, BEM radiation; their tops are automatic);
-    #   modes: box resonances (eigenmodes) from the 3D model, {"on", "fmax" (0 = the 3D range), "count"}
+    #   engines run above the 3D FEM range (1D box & line model, BEM radiation; their tops are automatic);
+    #   modes: box resonances (eigenmodes) from the 3D model, {"on", "fmax" (0 = the 3D FEM range), "count"}
     engines: dict = field(default_factory=lambda: {"preset": "fast",
                                                    "modes": {"on": False, "fmax": 0.0, "count": 12}})
 

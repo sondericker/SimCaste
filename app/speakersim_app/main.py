@@ -159,7 +159,7 @@ def _fdtd_check(out_path: str) -> int:
         if not fb.available():
             lines.append(f"GPU unavailable: {fb.reason() or 'no GPU add-on / NVIDIA GPU'}")
             from speakersim.fem import gpu
-            if gpu.status()["available"]:      # the GPU component works for the 3D solver: it must work here too
+            if gpu.status()["available"]:      # the GPU component works for the 3D FEM solver: it must work here too
                 ok = False
                 lines.append("FDTD GPU FAILED: the GPU component is installed and working, but the transient "
                              "solver cannot use it")

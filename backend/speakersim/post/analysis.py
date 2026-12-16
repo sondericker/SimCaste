@@ -307,7 +307,7 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     A = {"freqs": f}
     if res.get("flex_onset"):  # real-shaped cones flex above here (geometry/cone.py)
         A["flex_onset"] = float(res["flex_onset"])
-    if res.get("fem_fmax"):   # hybrid run: the 3D solver covers up to here, the analytic model above
+    if res.get("fem_fmax"):   # hybrid run: the 3D FEM solver covers up to here, the analytic model above
         A["fem_fmax"] = float(res["fem_fmax"])
     A["channels"] = {}
     for name, ch in (res.get("channels") or {}).items():   # crossover channels (what the amplifier sees)
@@ -403,7 +403,7 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     # ---- ports / probes -------------------------------------------------------
     A["ports"], A["probes"] = {}, {}
     # probes exist only in the 3D model: above the hybrid switchover they fade to zero (-600 dB), so mark that range
-    # as "no data" (NaN) instead (graphs then stop where the 3D solver stops)
+    # as "no data" (NaN) instead (graphs then stop where the 3D FEM solver stops)
     cut = res.get("fem_fmax")
     bad = f > float(cut) / 1.12 if cut else np.zeros(len(f), bool)
 

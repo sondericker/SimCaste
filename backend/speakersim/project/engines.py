@@ -1,6 +1,6 @@
 """Solver engines and how they share the frequency range (SweepSettings.engines / .exterior / .fem_fmax).
 
-    f_min ── 3D FEM ──┬── fem_fmax ── (above the 3D range) ──────────────────────────── f_max
+    f_min ── 3D FEM ──┬── fem_fmax ── (above the 3D FEM range) ──────────────────────────── f_max
                       │  inside the box:  1D box & line model up to line.fmax (lumped/boxmodel.py)
                       │  radiation:       BEM up to bem.fmax (fem/bem.py), then the baffled piston (fem/analytic.py)
     eigenmodes (box resonances) from the 3D model, up to modes.fmax (fem/modes.py)
@@ -8,10 +8,10 @@
 Every engine produces the same per-source transfer arrays as the FEM (Za, D, H, probe rows G), so all graphs work
 unchanged. Neighbouring engines are blended in log frequency over a band of x/1.12 ... x*1.12.
 
-Inside the box (above the 3D range) the 1D model gives the load each cone sees from inside and the volume velocity
+Inside the box (above the 3D FEM range) the 1D model gives the load each cone sees from inside and the volume velocity
 leaving every port / mouth; the radiation engine turns the cone fronts and the openings into sound outside. For
 designs whose driver sits inside the box (bandpass, para-flex) the 1D model is the only way sound gets out above
-the 3D range, so it always runs there.
+the 3D FEM range, so it always runs there.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ FDTD_CUBES = {"draft": (1.4, "Draft (bigger cubes, ~3x faster)"), "auto": (1.0, 
 FDTD_GAP_CUBES = 4       # a loading device's narrowest gap must be at least this many transient-solver cubes across
 FDTD_GAP_MIN_H = 0.0015  # ...but cubes no smaller than this (memory and time); finer gaps get a warning
 SEAM_RANGE = 1.5          # the smart seam may move down to cut / 1.5 where the engines agree best
-# solver configurations (the Simulate page offers these; each sets which engines run above the 3D range)
+# solver configurations (the Simulate page offers these; each sets which engines run above the 3D FEM range)
 PRESETS = {
     "instant": ("Instant (1D network / baffled piston)", "No 3D at all: the box, ports and lines as a 1D network and "
                 "each cone as a piston on its baffle. Seconds, like the classic box calculators but with standing "
@@ -49,7 +49,7 @@ PRESETS = {
                "(slower)", True, True),
     "fdtd": ("Transient (3D FEM / FDTD to the top)", "3D in the bass, then the time-domain solver (NVIDIA GPU, or all CPU cores) for the "
              "whole cabinet up to the top: box resonances, ports, slots and diffraction included", False, False),
-    "all3d": ("All 3D (3D FEM over the full band)", "The full 3D simulation over the whole range: the most exact, much slower at high "
+    "all3d": ("All 3D FEM (over the full band)", "The full 3D FEM simulation over the whole range: the most exact, much slower at high "
               "frequencies", False, False),
 }
 
@@ -70,7 +70,7 @@ def settings(project) -> dict:
         out["fdtd"]["window"] = "standard"
     if out["fdtd"]["cube"] not in FDTD_CUBES:
         out["fdtd"]["cube"] = "auto"
-    # a loading device (phase plug) must be solved by an engine that sees it: above the 3D range that is the
+    # a loading device (phase plug) must be solved by an engine that sees it: above the 3D FEM range that is the
     # transient solver (the 1D model, BEM and the baffled piston model the cone as a bare piston)
     out["device_forced"] = False
     out["mesh_forced"] = False
@@ -81,7 +81,7 @@ def settings(project) -> dict:
     if out["preset"] not in ("fdtd", "all3d") and has_device(project):
         out["preset"] = "fdtd"
         out["device_forced"] = True
-    # the configuration decides which engines run above the 3D range
+    # the configuration decides which engines run above the 3D FEM range
     _n, _d, line, bem = PRESETS[out["preset"]]
     out["line"]["on"], out["bem"]["on"] = line, bem
     return out
@@ -168,7 +168,7 @@ def plan(project, lib=None, extent=None) -> dict:
         line["on"] = line["forced"] or bool(st["line"]["on"])
         line["fmax"] = s.f_max if line["forced"] else (float(st["line"]["fmax"]) or auto)
         if line["forced"]:
-            line["reason"] = "always on: the driver is inside the box, so above the 3D range all sound leaves " \
+            line["reason"] = "always on: the driver is inside the box, so above the 3D FEM range all sound leaves " \
                              "through the port or mouth"
     out["line"] = line
     # BEM radiation
@@ -190,7 +190,7 @@ def plan(project, lib=None, extent=None) -> dict:
             want = float(st["bem"]["fmax"]) or min(cap, max(2.0 * (cut or 250.0), 800.0))
             bem["fmax"] = min(want, cap)
     out["bem"] = bem
-    # transient (FDTD) above the 3D range
+    # transient (FDTD) above the 3D FEM range
     out["fdtd"] = fdtd_plan(project, lib, st["preset"] == "fdtd", extent=extent)
     out["instant"] = {"available": line["available"], "reason": line["reason"]}
     # eigenmodes
@@ -263,7 +263,7 @@ def _driver_kinds(project, lib=None):
 def _line_auto(project) -> float:
     """Automatic top of the 1D model for designs with an exposed driver. Sealed / ported: 2 kHz (ports are narrow
     and stay one-dimensional far up; the chamber's own depth resonances are in the model too). Transmission lines:
-    the first cross-mode of the line's widest channel, at least 1.5 x the 3D range."""
+    the first cross-mode of the line's widest channel, at least 1.5 x the 3D FEM range."""
     p = _wizard(project)
     if p and p.get("type") in ("sealed", "ported", "bandpass4"):
         return 2000.0
@@ -288,7 +288,7 @@ def _weight(f, top):
     return float(1 - (np.log(f) - np.log(lo)) / (np.log(hi) - np.log(lo)))
 
 
-# ------------------------------------------------------------------ above the 3D range
+# ------------------------------------------------------------------ above the 3D FEM range
 def _opening_field(op, f, pts_groups, box_lo, box_hi):
     """Pressure at the observation points per unit volume velocity out of an opening (baffled piston of the same
     area, with edge diffraction from its face): (nf, nobs)."""
@@ -535,7 +535,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
 
 
 def geometry_top(project) -> float:
-    """Highest frequency solved by an engine that sees the real driver geometry (the 3D solver, and the transient
+    """Highest frequency solved by an engine that sees the real driver geometry (the 3D FEM solver, and the transient
     solver when it runs); above it the analytic / 1D engines model drivers as pistons."""
     from .pipeline import fem_top, no_fem
     if settings(project)["preset"] == "fdtd":
@@ -544,7 +544,7 @@ def geometry_top(project) -> float:
 
 
 def fem_only_top(project) -> float:
-    """Below this frequency a hybrid run's answer is the 3D solver's alone (extend blends other engines in above)."""
+    """Below this frequency a hybrid run's answer is the 3D FEM solver's alone (extend blends other engines in above)."""
     pl_ = plan(project)
     if pl_.get("no_fem"):
         return 0.0

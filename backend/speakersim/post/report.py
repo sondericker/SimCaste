@@ -63,7 +63,7 @@ def _hz(f: float) -> str:
 
 def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
     """How a stored run was simulated, in words: the solver configuration, which engine covered which frequencies,
-    the 3D mesh and outside air, damping, the transient solver and the smart seam. Works for older runs too (their
+    the 3D FEM mesh and outside air, damping, the transient solver and the smart seam. Works for older runs too (their
     timings lack the newer keys)."""
     from ..fem.exterior import EXTERIORS, margins
     from ..materials.damping import FILLS, LININGS, WALLS
@@ -82,9 +82,9 @@ def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
     rows.append(("Frequencies", f"{_hz(f0)} – {_hz(f1)}, {sw.points_per_octave} per octave"
                  + (f" ({nfreq} in all)" if nfreq else "")))
     if no_fem:
-        rows.append(("3D limit", "none: no 3D simulation"))
+        rows.append(("3D FEM limit", "none: no 3D simulation"))
     else:
-        rows.append(("3D limit", f"{_hz(cut)}" + ("" if hybrid else " (3D over the whole range)")
+        rows.append(("3D FEM limit", f"{_hz(cut)}" + ("" if hybrid else " (3D over the whole range)")
                      + (f" · {tm.get('fem_freqs')} frequencies in 3D" if tm.get("fem_freqs") else "")))
     # which engine covered which frequencies
     eng = list(tm.get("engines") or ["fem"])
@@ -111,7 +111,7 @@ def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
         epw = float(snap.mesh.elements_per_wavelength)
         q = min(QUALITY, key=lambda k: abs(QUALITY[k] - epw))
         cells = f" · cells up to {_len(float(ms['h_max']), units)}" if ms.get("h_max") else ""
-        rows.append(("3D mesh", f"{q} · {int(tm.get('ndofs') or 0):,} unknowns · {int(ms.get('tets') or 0):,} "
+        rows.append(("3D FEM mesh", f"{q} · {int(tm.get('ndofs') or 0):,} unknowns · {int(ms.get('tets') or 0):,} "
                                 f"tetrahedra{cells}"))
         ext = tm.get("exterior") or "sphere"
         clear = float(getattr(sw, "air_clearance", 0) or 0)
@@ -150,7 +150,7 @@ def simulation_facts(rec, snap, nfreq: int = 0) -> dict:
     wall = float(tm.get("wall_s") or 0)
     if wall:
         be = "NVIDIA GPU" if tm.get("backend") == "gpu" else "CPU"
-        rows.append(("Run time", f"{wall:.0f} s" + ("" if no_fem else f" · 3D solver on the {be}")))
+        rows.append(("Run time", f"{wall:.0f} s" + ("" if no_fem else f" · 3D FEM solver on the {be}")))
     return {"rows": rows, "bands": bands, "cut": None if (no_fem or not hybrid) else (seam or cut), "f0": f0, "f1": f1}
 
 

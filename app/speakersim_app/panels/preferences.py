@@ -25,7 +25,7 @@ def fem_fmax_auto() -> bool:
 
 
 def fem_fmax_default(project=None) -> float:
-    """The cut-over a design starts with (Hz; 0 = 3D solver over the whole range): automatic from the box type
+    """The cut-over a design starts with (Hz; 0 = 3D FEM solver over the whole range): automatic from the box type
     (speakersim.project.estimate.auto_fem_fmax) unless the user fixed a value in Settings."""
     if fem_fmax_auto():
         from speakersim.project.estimate import auto_fem_fmax
@@ -110,8 +110,8 @@ class PreferencesDialog(QDialog):
         self.cut.setValue(float(s0.value("sim/fem_fmax", DEFAULT_FEM_FMAX)))
         self.cut.setEnabled(not self.auto_cut.isChecked())
         self.auto_cut.toggled.connect(lambda on: self.cut.setEnabled(not on))
-        self.cut.setToolTip("Full 3D below this, the chosen solver above")
-        form.addRow("3D limit", self.cut)
+        self.cut.setToolTip("3D FEM below this, the chosen solver above")
+        form.addRow("3D FEM limit", self.cut)
         v.addLayout(form)
         anote = QLabel("Automatic: sealed and ported boxes 250 Hz (nearly everything they do is below it); "
                        "bandpass 400 Hz; transmission lines and para-flex 500 Hz (their line resonances sit in the "
@@ -120,11 +120,11 @@ class PreferencesDialog(QDialog):
         v.addWidget(anote)
         v.addSpacing(6)
         note = QLabel(
-            "SimCaste is a hybrid solver. Below the 3D limit the full 3D (FEM) simulation is used: it captures "
+            "SimCaste is a hybrid solver. Below the 3D FEM limit the full 3D FEM simulation is used: it captures "
             "the box, port, line and room exactly. Above it, the Solver chosen on the Simulation page takes over "
             "(baffled piston, 1D box & line model, BEM radiation or the transient solver), blended smoothly."
             "\n\n"
-            "Raise it to run the 3D solver higher (or choose the All 3D solver for 3D everywhere). It is more "
+            "Raise it to run the 3D FEM solver higher (or choose the All 3D FEM solver for 3D everywhere). It is more "
             "accurate but the run time and memory grow roughly with the frequency cubed: a 20 kHz 3D run can take "
             "hours.")
         note.setWordWrap(True); note.setStyleSheet(f"color:{theme.current().text_dim}")
@@ -134,7 +134,7 @@ class PreferencesDialog(QDialog):
         st = gpu.status()
         v.addSpacing(10)
         gh = QLabel("<b>Graphics card (GPU)</b>"); v.addWidget(gh)
-        self.gpu_cb = QCheckBox("Use the NVIDIA GPU for the 3D solver")
+        self.gpu_cb = QCheckBox("Use the NVIDIA GPU for the 3D FEM solver")
         self.gpu_cb.setChecked(gpu_preference())
         self.gpu_cb.setEnabled(st["available"])
         v.addWidget(self.gpu_cb)

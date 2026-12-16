@@ -139,7 +139,7 @@ FULL_RANGE = (18.0, 18000.0)
 
 
 def _full_range(p: Project, c, lib) -> Project:
-    """Settings of a full-range example: as the wizard's Create button sets them (suggested 3D limit, mesh and
+    """Settings of a full-range example: as the wizard's Create button sets them (suggested 3D FEM limit, mesh and
     points per octave), then 18 Hz - 18 kHz on the Transient preset (3D FEM, then the transient solver to the top)."""
     from . import estimate
     from .pipeline import fem_top

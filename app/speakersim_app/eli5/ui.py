@@ -91,7 +91,7 @@ Writes a five-page PDF of the selected run, ready to share:
 - **Electrical, mechanical and limits**: impedance, cone excursion against Xmax, maximum SPL.
 - **Directivity and ports**: the spinorama, the horizontal directivity map, port air speed (or the directivity index).
 - **Phase and time domain**: phase, group delay, impulse and step response.
-- **How it was simulated**: the solver configuration, the 3D limit, which engine covered which frequencies, the 3D mesh and outside air, damping, placement, the transient solver and the smart seam agreement (when used), the box resonances found, and the run time.
+- **How it was simulated**: the solver configuration, the 3D FEM limit, which engine covered which frequencies, the 3D FEM mesh and outside air, damping, placement, the transient solver and the smart seam agreement (when used), the box resonances found, and the run time.
 
 Everything comes from the run as it was made, even if the design has changed since. The graphs use the current drive and crossover settings of Analysis.
 """)

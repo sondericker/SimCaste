@@ -998,11 +998,11 @@ class Inspector(QScrollArea):
         cut = QDoubleSpinBox(); cut.setRange(0, 20000); cut.setDecimals(0); cut.setSingleStep(250)
         cut.setSuffix(" Hz"); cut.setSpecialValueText("everything (slow)"); cut.setValue(s.fem_fmax or 0)
         cut.setKeyboardTracking(False)
-        cut.setToolTip("Full 3D below this, the chosen solver above")
+        cut.setToolTip("3D FEM below this, the chosen solver above")
         cut.valueChanged.connect(lambda v: self._set(s, "sweep", fem_fmax=float(v)))
         from ..explain import tag as _tg
         _tg(cut, "sweep:fem_fmax")
-        form.addRow("3D limit", cut)
+        form.addRow("3D FEM limit", cut)
         n = int(np.ceil(np.log2(s.f_max / s.f_min) * s.points_per_octave)) + 1
         self._ro(form, "Frequencies", f"{n}")
         sph = QSpinBox(); sph.setRange(0, 2000); sph.setSingleStep(64); sph.setValue(s.sphere_points)
@@ -1029,7 +1029,7 @@ class Inspector(QScrollArea):
         from speakersim.project.pipeline import fem_top
         top = fem_top(p)
         if top < s.f_max:
-            w = QLabel(f"Hybrid: the 3D solver covers up to {s.fem_fmax:.0f} Hz; above that the solver chosen on the "
+            w = QLabel(f"Hybrid: the 3D FEM solver covers up to {s.fem_fmax:.0f} Hz; above that the solver chosen on the "
                        "Simulation page takes over.")
             w.setWordWrap(True); w.setStyleSheet(f"color:{theme.current().text_dim}")
             lay.addWidget(w)

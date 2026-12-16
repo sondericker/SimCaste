@@ -184,7 +184,7 @@ def _cone_items(p: Project, lib) -> list:
     if engines.has_device(p):
         if engines.settings(p)["device_forced"]:
             what = engines.device_names(p)
-            out.append(("ok", f"{what[0].upper() + what[1:]} fitted: above the 3D range the transient solver runs "
+            out.append(("ok", f"{what[0].upper() + what[1:]} fitted: above the 3D FEM range the transient solver runs "
                               "(the other engines would not see it).", "edit_sweep"))
         fd = engines.fdtd_plan(p, lib, on=engines.settings(p)["preset"] == "fdtd")
         if fd.get("gap_note"):

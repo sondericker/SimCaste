@@ -27,7 +27,7 @@ class MeshImportDialog(QDialog):
         self.setWindowTitle("Import volume mesh")
         self.resize(900, 560)
         v = QVBoxLayout(self)
-        v.addWidget(_dim("A tetrahedral mesh of the air from another mesher goes straight to SimCaste's 3D solver. "
+        v.addWidget(_dim("A tetrahedral mesh of the air from another mesher goes straight to SimCaste's 3D FEM solver. "
                          "Tell SimCaste what each group is. The mesh must hold the air outside the cabinet up to a "
                          "sphere (the exterior boundary), and each driver as a solid plug whose faces touch the air."))
         top = QHBoxLayout()
@@ -151,6 +151,6 @@ class MeshImportDialog(QDialog):
             q = "quadratic (curved edges kept)" if self.mf.info.get("quadratic") else "linear (raised to P2)"
             lines.insert(0, f"<span style='color:{t.text}'>Ready: {n:,} tetrahedra, {q}"
                             + (", mirrored across the symmetry plane" if any(r == "symmetry" for r in roles.values())
-                               else "") + ". The run uses the 3D solver over the whole sweep.</span>")
+                               else "") + ". The run uses the 3D FEM solver over the whole sweep.</span>")
         self.check.setText("<br>".join(lines))
         self.ok.setEnabled(not err)

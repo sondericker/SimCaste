@@ -6,7 +6,7 @@ each piece), joined at nodes. Each piece of length l has a series impedance and 
     Z' = j w rho / S,          Y' = j w S / K  (+ P_lined / Zs  for a lined wall)
 
 with the viscothermal boundary layer of the walls in rho and K (Kirchhoff's duct attenuation), or, in a filled
-piece, the porous fill's complex rho_e and K_e (materials/damping, the same model the 3D solver uses). A piece
+piece, the porous fill's complex rho_e and K_e (materials/damping, the same model the 3D FEM solver uses). A piece
 is the exact two-port of a uniform lossy line (gamma = sqrt(Z' Y'), Zc = Z' / gamma); its nodal admittance is
 
     [ coth(gamma l)   -csch(gamma l) ] / Zc
