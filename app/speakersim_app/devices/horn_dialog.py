@@ -292,6 +292,7 @@ class HornDialog(QDialog, PreviewProgress):
         split.setSizes([380, 640])
 
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.ok_btn = bb.button(QDialogButtonBox.Ok)
         self.remove_btn = bb.addButton("Remove the horn", QDialogButtonBox.DestructiveRole)
         self.remove_btn.setEnabled(bool(getattr(inst, "horn", None)))
         self.remove_btn.clicked.connect(self._remove)
@@ -444,13 +445,28 @@ class HornDialog(QDialog, PreviewProgress):
         self.length_label.setText({"tractrix": "Length (set by the mouth)", "rosse": "Length (set by the shape)",
                                    "freeform": "Length (from the profile)"}.get(self.profile.currentData(), "Length")
                                   if tractrix else "Length")
+        moved = None
         try:
             h = self._read()
+            if hornmod.is_rect(h) and h.multicell:   # cells too narrow where the vanes start: start them deeper
+                z = h.min_vane_start()
+                if z is not None and z > h.vane_start:
+                    h.vane_start = moved = z
+                    self.vane_start.blockSignals(True)
+                    self.vane_start.setValue(z / self._scale)
+                    self.vane_start.blockSignals(False)
             h.check_values()
         except ValueError as e:
+            # never let OK keep an older design than the one shown
             self.fit.setText(f"⚠ {str(e)[0].upper() + str(e)[1:]}.")
             self.fit.setStyleSheet(f"color:{t.warn}")
+            if hasattr(self, "ok_btn"):
+                self.ok_btn.setEnabled(False)
+                self.ok_btn.setToolTip("Fix the warning first")
             return
+        if hasattr(self, "ok_btn"):
+            self.ok_btn.setEnabled(True)
+            self.ok_btn.setToolTip("")
         self.horn = h
         if tractrix:
             for w, v in ((self.length, h.depth), (self.throat, 2 * h.throat_radius), (self.mouth, 2 * h.mouth_radius)):
@@ -458,6 +474,10 @@ class HornDialog(QDialog, PreviewProgress):
         probs = h.fit(self.a)
         if self.geom is not None:          # a cone driver: is the horn big enough for the band?
             probs += hornmod.band_fit(h, float(self.f_low.value()))
+        if moved is not None:
+            probs = [f"the vanes now start {moved / LENGTH[self.units][0]:.{LENGTH[self.units][2] + 1}f} "
+                     f"{LENGTH[self.units][1]} in, where {h.cells_w} × {h.cells_h} "
+                     "cells fit"] + probs
         if probs:
             self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in probs))
             self.fit.setStyleSheet(f"color:{t.warn}")

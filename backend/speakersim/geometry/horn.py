@@ -360,6 +360,16 @@ class RectHorn:
     def multicell(self) -> bool:
         return self.cells_w > 1 or self.cells_h > 1
 
+    def min_vane_start(self) -> float | None:
+        """The shallowest depth (m) where every cell is wider than two vanes (None: they never fit, even at
+        90 % of the length)."""
+        for z in np.linspace(0.0, 0.9 * self.length, 181):
+            w, h = (float(v) for v in self.half_widths(z))
+            if (self.cells_w <= 1 or 2 * w / self.cells_w > 2.4 * self.vane) and \
+                    (self.cells_h <= 1 or 2 * h / self.cells_h > 2.4 * self.vane):
+                return float(z)
+        return None
+
     def vanes(self) -> list[tuple[int, float]]:
         """[(direction 0 = across the width / 1 = across the height, fraction u)]: vane k sits at
         x = u w(z) (direction 0) or y = u h(z) (direction 1)."""
