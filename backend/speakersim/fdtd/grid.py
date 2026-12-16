@@ -195,7 +195,7 @@ def _driver(solid, origin, h, pl, log_):
             open_ = np.isfinite(d)
             if open_.mean() < 0.05:
                 raise ValueError(f"Driver '{pl.label}': there is solid wall {'in front of' if side > 0 else 'behind'} "
-                                 f"the cone for more than {reach * 1000:.0f} mm, so it has no air to push")
+                                 f"the cone for more than {reach * 1000:.0f} mm, so it has no air to push (is another driver's horn or flange covering it, or the driver seated too deep in the wall?)")
             need = float(np.quantile(d[open_], 0.05))
             depths[side] = max(1.25 * h, need + h) if need > 0.5 * h else 0.0
     ax = _cell_axes(origin, h, solid.shape)
@@ -373,7 +373,7 @@ def _cone_faces(solid, plug, origin, h, pl, lay):
             continue
         if not sides[side]:
             raise ValueError(f"Driver '{pl.label}': the {'front' if side > 0 else 'back'} of the cone has no air "
-                             "next to it on the FDTD grid")
+                             "next to it on the FDTD grid (is another driver's horn or flange covering it, or the driver seated too deep in the wall?)")
         ax_, face, air_, an, wt, rr = [], [], [], [], [], []
         for k, nsign, f_, a_, w_, r_ in sides[side]:
             ax_.append(np.full(len(f_), k))

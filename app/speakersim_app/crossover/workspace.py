@@ -503,6 +503,8 @@ class CrossoverWorkspace(QWidget):
                     d = self.lib.get(m.driver_id)
                 except Exception:   # noqa: BLE001
                     continue
+                if d.kind == "passive":     # a radiator has no voice coil: not part of the electrical load
+                    continue
                 drv = drv or d
                 zs.append(d.nominal_impedance or d.Re * 1.25)
             if not zs:
@@ -879,7 +881,7 @@ class CrossoverWorkspace(QWidget):
         if high and m.get(high, (None,))[0] is not None:
             tw = m[high][0]
             fh = self._high_pass_fc(high)
-            if fh and fh < 1.8 * tw.Fs:
+            if fh and tw.Fs and fh < 1.8 * tw.Fs:
                 warn.append(f"the tweeter is crossed at {fh:.0f} Hz, close to its resonance ({tw.Fs:.0f} Hz)")
         if xo.get("template") == "none" and not xo.get("enabled", True):
             warn.append("no crossover: every driver plays the full range (pick a template to add one)")

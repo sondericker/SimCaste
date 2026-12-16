@@ -27,7 +27,7 @@ class Dataset:
 @dataclass
 class ViewOptions:
     """Display options shared by all graphs (tools panel)."""
-    smoothing_oct: float = 0.0  # 0 = off, else 1/N octave
+    smoothing_oct: float = 1 / 12  # 0 = off, else 1/N octave (default 1/12)
     normalize: str = "none"  # none | on_axis | at_freq
     normalize_freq: float = 100.0
     difference: bool = False  # overlays drawn as (overlay - primary)
@@ -51,6 +51,7 @@ class AnalysisSession(QObject):
         self.view = ViewOptions()
         self.markers: list[dict] = []  # {graph, label, x, y, curve}
         self.hidden: set[str] = set()  # trace keys hidden on EVERY graph (see GraphPanel._trace_key)
+        self.shown: set[str] = set()   # trace keys the user turned on (each graph starts with its first curve only)
         self._cache: dict = {}
         self.cameras: dict = {}  # 3D analysis views: camera per kind of view, kept while the user is elsewhere
 
@@ -59,6 +60,7 @@ class AnalysisSession(QObject):
         same = doc is self.doc
         if not same:
             self.hidden.clear()      # hidden traces belong to one project
+            self.shown.clear()
             self.cameras = {}        # remembered 3D view cameras too (another box)
         self.doc = doc
         self._cache.clear()
@@ -96,8 +98,10 @@ class AnalysisSession(QObject):
         """Hide or show one trace (a source, a compared run, or a named curve) on all graphs at once."""
         if hidden:
             self.hidden.add(key)
+            self.shown.discard(key)
         else:
             self.hidden.discard(key)
+            self.shown.add(key)
         self.changed.emit()
 
     def set_view(self, **kw):

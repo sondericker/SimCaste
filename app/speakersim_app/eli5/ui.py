@@ -23,7 +23,7 @@ for key, title, plain in (
 
 add("act:wizard", "Guided new design: pick an enclosure type and driver, tune with live curves, SimCaste sizes it (Ctrl+Shift+N).", """
 ## What it does
-Opens the design wizard: five steps from box type to a finished, simulation-ready project. Every step shows predictions (response, excursion, port speed, impedance) and plain-language checks.
+Opens the design wizard: six steps from box type to a finished, simulation-ready project (Type, Drivers, Tune the box, Material & damping, Driver layout, Review). Every step shows predictions (response, excursion, port speed, impedance) and plain-language checks.
 
 ## When to use it
 Whenever you start a new design and don't already have CAD. It is also a fast way to explore: try the same driver in a sealed, ported and para-flex box and compare.
@@ -34,7 +34,9 @@ Opens the same wizard pages the design was made with, filled in with the current
 (start a new design to change it). You can change:
 - **Driver**: a different woofer, the number of woofers, or add / remove the tweeter;
 - **Tune**: size, tuning, port and the crossover; the dashed curve is the design as it was before this edit, and the button **Back to the design as it was** undoes everything;
-- **Shape & size**: proportions, walls, where the drivers and port sit.
+- **Tune** also holds the box shape: proportions, port position, line folds;
+- **Material & damping**: wall thickness, how stiff the panels are, wall lining and stuffing;
+- **Driver layout**: where the drivers and port sit on the baffle.
 
 **Review your changes** lists every number before and after, and what will happen to the crossover.
 
@@ -185,6 +187,19 @@ It takes the selected run and evaluates it again many times (200 by default), ea
 - **Distribution**: even within the limits, or a bell curve where the limit is two standard deviations (95 % of samples inside).
 - **Same batch**: drivers of the same model get the same values in each sample, like a matched pair. Off, each driver varies on its own, which is the harder test for a multi-driver design.
 - **Crossover parts**: with a passive crossover, capacitors, coils and resistors can vary too (defaults 5 %, 5 % and 2 %).
+
+## Where to find it
+**Analysis** tab, bottom of the left column: **Deeper analysis ▸ Driver tolerance study…** (also in the Analysis menu). It works on the run shown in the graphs.
+
+## How to read the results
+- **A narrow band** means the design is robust: any pair you build will sound like the simulation.
+- **A wide band in the bass** (several dB around the tuning or the box resonance) means the alignment depends on exact driver values. Typical fixes: a slightly lower Q alignment (a bit more box volume or a lower tuning), or measure your drivers and tune the box to the drivers you actually have.
+- **A wide band around the crossover** in a 2-way means the drivers' level and phase at the crossover move a lot: the sum can dip or bump. Gentler slopes or a crossover point away from a driver's resonance help.
+- **Left / right mismatch**: in a stereo pair each speaker is one sample. If the band is 2 dB wide, the two speakers can differ by up to that much, and the stereo image shifts toward the louder one. Matched drivers (the **Same batch** box) show what buying a matched pair buys you.
+- **Impedance and amplifier load**: check the lowest value of the band. A minimum that dips below about 3 Ω in some samples can trouble a modest amplifier.
+
+## Why it matters
+Simulations use one set of numbers; manufacturing does not. Professional designs are checked over the spread before parts are ordered, because the cost of a design that only works with ideal drivers turns up later as speakers that measure differently from each other. A minute here tells you which numbers to measure before you build and how much safety margin the design has.
 
 ## Checked
 With no spread the samples equal the nominal response exactly. On a sealed box, the spread of the resonance matches the lumped-box formula sample by sample within 0.5 %.

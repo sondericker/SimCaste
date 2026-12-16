@@ -1,6 +1,7 @@
 """New-design wizard: a visual, novice-friendly path from "what am I building" to a ready project.
 
-Steps: 1 Type · 2 Driver · 3 Tune (live prediction) · 4 Shape & size (to-scale drawing + 3D) · 5 Review
+Steps: 1 Type · 2 Drivers · 3 Tune (box size and shape, live prediction) · 4 Box material & damping ·
+5 Driver layout (to-scale drawing + 3D) · 6 Review
 """
 from __future__ import annotations
 
@@ -58,7 +59,7 @@ TYPE_TEXT = {
                  "Very high output over two tuned bands · deep bass from a compact sub",
                  "Complex to build; response ripple that wants DSP equalisation"),
 }
-STEPS = ["Type", "Driver", "Tune", "Shape & size", "Review"]
+STEPS = ["Type", "Drivers", "Tune", "Material & damping", "Driver layout", "Review"]
 
 
 def _scroll(w):
@@ -259,7 +260,7 @@ class DesignWizard(QDialog):
         self.c = None
         self.params = self.inst = self.info = None
         self.insts = []
-        self.multi = {"n": 1, "tweeter": None}   # drivers in the box (sealed / ported)
+        self.multi = {"n": 1, "tweeter": None, "nt": 1, "npr": 1, "pr": None, "faces": {}}   # drivers in the box
         self._sig = None
         self.project = None
         t = theme.current()
@@ -312,6 +313,7 @@ class DesignWizard(QDialog):
         self._build_type_page()
         self._build_driver_page()
         self._build_tune_page()
+        self._build_material_page()
         self._build_shape_page()
         self._build_review_page()
         self._debounce = QTimer(self); self._debounce.setSingleShot(True); self._debounce.setInterval(350)
@@ -351,8 +353,10 @@ class DesignWizard(QDialog):
         if i == 2 or (i > 2 and self._needs_tune()):
             self._enter_tune()
         if i == 3:
-            self._update_shape()
+            self._enter_material()
         if i == 4:
+            self._update_shape()
+        if i == 5:
             self._enter_review()
         self.pages.setCurrentIndex(i)
         self.steps.blockSignals(True); self.steps.setCurrentRow(i); self.steps.blockSignals(False)
@@ -459,7 +463,7 @@ class DesignWizard(QDialog):
         self.search = QLineEdit(); self.search.setPlaceholderText("Search drivers…")
         self.search.textChanged.connect(self._fill_drivers)
         self.type_filter = QComboBox()
-        self.type_filter.addItems(["All drivers", "Woofers & subwoofers", "Tweeters"])
+        self.type_filter.addItems(["All drivers", "Woofers & subwoofers", "Tweeters & compression drivers"])
         self.type_filter.currentIndexChanged.connect(self._fill_drivers)
         srow.addWidget(self.search, 1); srow.addWidget(self.type_filter)
         left.addLayout(srow)
@@ -500,18 +504,44 @@ class DesignWizard(QDialog):
         bf.addWidget(self.tw_label, 1, 0)
         self.tw_name = QLabel(""); self.tw_name.setWordWrap(True)
         bf.addWidget(self.tw_name, 1, 1)
+        self.n_tw = QComboBox(); self.n_tw.addItems([f"× {k}" for k in range(1, wd.MAX_TWEETERS + 1)])
+        self.n_tw.setToolTip("How many of this tweeter (identical)")
+        bf.addWidget(self.n_tw, 1, 2)
         self.tw_remove = QPushButton("Remove"); self.tw_remove.setAutoDefault(False)
         self.tw_remove.clicked.connect(lambda: self._set_tweeter(None))
-        bf.addWidget(self.tw_remove, 1, 2)
+        bf.addWidget(self.tw_remove, 1, 3)
+        self.pr_label = QLabel("Radiator")
+        bf.addWidget(self.pr_label, 2, 0)
+        self.pr_combo = QComboBox()
+        for rec in self.lib.records():
+            if rec.get("kind") == "passive":
+                self.pr_combo.addItem(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip(), rec["id"])
+        self.pr_combo.setToolTip("Passive radiator model")
+        bf.addWidget(self.pr_combo, 2, 1)
+        self.n_pr_c = QComboBox(); self.n_pr_c.addItems([f"× {k}" for k in range(1, wd.MAX_RADIATORS + 1)])
+        self.n_pr_c.setToolTip("How many radiators (identical)")
+        bf.addWidget(self.n_pr_c, 2, 2)
         bf.setColumnStretch(1, 1)
         right.addWidget(box)
+        right.addWidget(_h("Which panel is each driver on?"))
+        self.face_box = QFrame(); self.face_box.setObjectName("card")
+        self.face_grid = QGridLayout(self.face_box)
+        self.face_grid.setContentsMargins(14, 10, 14, 10); self.face_grid.setHorizontalSpacing(10)
+        self._face_combos = {}
+        right.addWidget(self.face_box)
+        self._pr_user = False
         self.box_note = _dim("")
         right.addWidget(self.box_note)
         right.addSpacing(10)
         self._tweeter_id = None
         self.n_woof.currentIndexChanged.connect(self._multi_changed)
+        self.n_tw.currentIndexChanged.connect(self._multi_changed)
+        self.n_pr_c.currentIndexChanged.connect(self._pr_ui_changed)
+        self.pr_combo.currentIndexChanged.connect(self._pr_ui_changed)
         from ..explain import tag as _tag3
-        _tag3(self.n_woof, "wiz:n_woofers"); _tag3(self.tw_name, "wiz:tweeter"); _tag3(self.tw_remove, "wiz:tweeter")
+        _tag3(self.n_woof, "wiz:n_woofers"); _tag3(self.n_tw, "wiz:tweeter"); _tag3(self.face_box, "wiz:faces")
+        _tag3(self.pr_combo, "type:passive"); _tag3(self.n_pr_c, "type:passive"); _tag3(self.pr_label, "type:passive")
+        _tag3(self.tw_name, "wiz:tweeter"); _tag3(self.tw_remove, "wiz:tweeter")
         _tag3(self.tw_label, "wiz:tweeter"); _tag3(self.type_filter, "wiz:driver_search")
         right.addWidget(_h("What the numbers mean"))
         gl = QLabel(
@@ -537,9 +567,10 @@ class DesignWizard(QDialog):
         keep = self.table.blockSignals(True)
         for rec in self.lib.records():
             kind = rec.get("kind")
-            if kind in ("compression", "passive"):   # radiators are chosen on the Tune step
+            if kind == "passive":   # radiators are chosen on the Tune step
                 continue
-            if (want == 1 and kind == "tweeter") or (want == 2 and kind != "tweeter"):
+            hf = kind in ("tweeter", "compression")
+            if (want == 1 and hf) or (want == 2 and not hf):
                 continue
             name = f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip()
             if q and q not in name.lower() and q not in rec["id"]:
@@ -550,15 +581,16 @@ class DesignWizard(QDialog):
                 continue
             r = self.table.rowCount()
             self.table.insertRow(r)
-            if d.kind == "tweeter":   # tweeters go by dome size, not the faceplate
+            if d.kind in ("tweeter", "compression"):   # dome / throat size, not the faceplate
                 size = f"{2 * d.piston_radius / 0.0254:.0f}\"" if d.piston_radius else "—"
             else:
                 size = f"{d.nominal_diameter / 0.0254:.0f}\"" if d.nominal_diameter else "—"
             in_box = d.id == (self.drv.id if self.drv else None) or d.id == self._tweeter_id
-            vals = [("●  " if in_box else "") + name, KIND_NAMES.get(d.kind, d.kind.title()), size, f"{d.Fs:.1f}",
-                    f"{d.Qts:.2f}", f"{d.Vas * 1e3:.1f}" if d.Vas and d.Vas > 5e-5 else "—",
+            vals = [("●  " if in_box else "") + name, KIND_NAMES.get(d.kind, d.kind.title()), size,
+                    f"{d.Fs:.1f}" if d.Fs else "—", f"{d.Qts:.2f}" if d.Qts else "—",
+                    f"{d.Vas * 1e3:.1f}" if d.Vas and d.Vas > 5e-5 else "—",
                     f"{d.Xmax * 1e3:.1f}" if d.Xmax else "—",
-                    f"{d.Fs / d.Qes:.0f}" if (d.Qes and d.kind != "tweeter") else "—",
+                    f"{d.Fs / d.Qes:.0f}" if (d.Qes and d.Fs and d.kind == "woofer") else "—",
                     "placeholder" if d.generic else "datasheet"]
             for col, v in enumerate(vals):
                 it = QTableWidgetItem(v)
@@ -592,21 +624,107 @@ class DesignWizard(QDialog):
         for wdg in (self.tw_label, self.tw_name):
             wdg.setVisible(multi)
         self.tw_remove.setVisible(tw is not None)
+        self.n_tw.setVisible(tw is not None)
+        pas = self.kind == "passive"
+        for wdg in (self.pr_label, self.pr_combo, self.n_pr_c):
+            wdg.setVisible(pas)
+        if pas and d is not None and not self._pr_user:
+            pid, npr = wd.recommended_radiator(d)
+            if pid:
+                self.multi["pr"], self.multi["npr"] = pid, max(1, min(wd.MAX_RADIATORS, int(npr)))
+                self._set_counts_ui()
+        self._rebuild_faces()
         self.tw_name.setText(f"<b>{tw.manufacturer} {tw.model}</b>" + (" (placeholder)" if tw.generic else "")
                              if tw else "none: click a tweeter in the list to add one (2-way)")
         if not multi:
-            note = "Tweeters and a second woofer can be added to sealed and ported enclosures."
+            note = "Tweeters and more woofers can be added to sealed, ported and passive-radiator enclosures."
         elif tw:
-            note = "You set the crossover on the next step, and place the drivers and port on the Shape & size step."
+            note = ("Put each driver on any panel below: the box always grows to hold them all. You set the "
+                    "crossover on the Tune step and fine-tune the front layout on the Driver layout step.")
         else:
             note = "Tip: choose “Tweeters” in the list filter to see just the tweeters."
         self.box_note.setText(note)
 
     def _multi_changed(self, *_):
         multi = wd.supports_multi(self.kind)
+        faces = dict(self.multi.get("faces", {}))
         self.multi = {"n": self.n_woof.currentIndex() + 1 if multi else 1,
-                      "tweeter": self._tweeter_id if multi else None}
+                      "tweeter": self._tweeter_id if multi else None,
+                      "nt": self.n_tw.currentIndex() + 1, "npr": self.n_pr_c.currentIndex() + 1,
+                      "pr": self.pr_combo.currentData() if self._pr_user else self.multi.get("pr"), "faces": faces}
         self._sync_multi_ui()
+
+    def _pr_ui_changed(self, *_):
+        self._pr_user = True
+        self._multi_changed()
+
+    def _set_counts_ui(self):
+        """Put the multi state into the count / radiator controls (no signals)."""
+        m = self.multi
+        for wdg, i in ((self.n_woof, m.get("n", 1) - 1), (self.n_tw, m.get("nt", 1) - 1),
+                       (self.n_pr_c, m.get("npr", 1) - 1)):
+            wdg.blockSignals(True); wdg.setCurrentIndex(max(0, i)); wdg.blockSignals(False)
+        if m.get("pr"):
+            self.pr_combo.blockSignals(True)
+            self.pr_combo.setCurrentIndex(max(0, self.pr_combo.findData(m["pr"])))
+            self.pr_combo.blockSignals(False)
+
+    def _rebuild_faces(self):
+        """One panel choice per driver in the box."""
+        g = self.face_grid
+        while g.count():
+            it = g.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        self._face_combos = {}
+        multi = wd.supports_multi(self.kind)
+        self.face_box.setVisible(multi and self.drv is not None)
+        if not multi or self.drv is None:
+            return
+        m = self.multi
+        keys = [(f"W{k + 1}", "Woofer" if m["n"] == 1 else f"Woofer {k + 1}") for k in range(m["n"])]
+        if m.get("tweeter"):
+            nt = m.get("nt", 1)
+            keys += [(f"T{k + 1}", "Tweeter" if nt == 1 else f"Tweeter {k + 1}") for k in range(nt)]
+        if self.kind == "passive":
+            npr = m.get("npr", 1)
+            keys += [(f"R{k + 1}", "Radiator" if npr == 1 else f"Radiator {k + 1}") for k in range(npr)]
+        faces = m.setdefault("faces", {})
+        for k in list(faces):
+            if k not in dict(keys):
+                del faces[k]
+        cols = 2
+        for i, (key, label) in enumerate(keys):
+            cb = QComboBox()
+            for f_ in wd.FACES:
+                cb.addItem(wd.FACE_NAMES[f_], f_)
+            cb.setCurrentIndex(wd.FACES.index(faces.get(key, "front")))
+            cb.setToolTip(f"The panel {label.lower()} is mounted on")
+            cb.currentIndexChanged.connect(lambda _i, k=key, w=cb: self._face_changed(k, w.currentData()))
+            r, c0 = divmod(i, cols)
+            g.addWidget(QLabel(label), r, 2 * c0)
+            g.addWidget(cb, r, 2 * c0 + 1)
+            self._face_combos[key] = cb
+        g.setColumnStretch(1, 1); g.setColumnStretch(3, 1)
+
+    def _face_changed(self, key, face):
+        faces = self.multi.setdefault("faces", {})
+        if face == "front":
+            faces.pop(key, None)
+        else:
+            faces[key] = face
+
+    def _apply_counts(self, c):
+        """Counts, radiator and panels chosen on step 2 into the wizard choice."""
+        if c is None or not wd.supports_multi(self.kind):
+            return
+        m = self.multi
+        c.n_tweeters = int(m.get("nt", 1))
+        c.faces = dict(m.get("faces", {}))
+        if self.kind == "passive":
+            if m.get("pr"):
+                c.pr_id = m["pr"]
+            c.n_pr = int(m.get("npr", c.n_pr))
 
     @property
     def tw(self):
@@ -618,12 +736,6 @@ class DesignWizard(QDialog):
         dlg = DriverLibraryDialog(self, select_id=self.drv.id if self.drv else None)
         if dlg.exec() and dlg.chosen_id:
             self.lib = DriverLibrary()
-            if self.lib.get(dlg.chosen_id).kind == "compression":
-                QMessageBox.information(self, "Compression driver", "Compression drivers need a horn, which the "
-                                        "design wizard does not build. Import a horn model (File ▸ Import enclosure) and "
-                                        "place the driver at its throat instead.")
-                self._fill_drivers()
-                return
             # the chosen driver must be in the list to be used: clear a search or type filter that hides it
             for wdg, clear in ((self.search, lambda: self.search.setText("")),
                                (self.type_filter, lambda: self.type_filter.setCurrentIndex(0))):
@@ -659,14 +771,15 @@ class DesignWizard(QDialog):
             return
         did = self.table.item(rows[0].row(), 0).data(Qt.UserRole)
         d = self.lib.get(did)
-        if d.kind == "tweeter":   # same gesture as a woofer: click to put it in the box
+        if d.kind in ("tweeter", "compression"):   # same gesture as a woofer: click to put it in the box
             if wd.supports_multi(self.kind):
                 self._tweeter_id = d.id
                 self._multi_changed()
                 self._update_tweeter_verdict(d)
             else:
-                self.verdict.setText(f"<b>{d.manufacturer} {d.model}</b> is a tweeter. Tweeters can be added to "
-                                     "sealed and ported enclosures: pick one of those on step 1 to build a 2-way.")
+                self.verdict.setText(f"<b>{d.manufacturer} {d.model}</b> is a high-frequency driver. Tweeters and "
+                                     "compression drivers can be added to sealed, ported and passive-radiator "
+                                     "enclosures: pick one of those on step 1 to build a 2-way.")
             QTimer.singleShot(0, self._fill_drivers)
             return
         self.drv = d
@@ -680,9 +793,16 @@ class DesignWizard(QDialog):
 
     def _update_tweeter_verdict(self, tw):
         t = theme.current()
-        msg = (f'<span style="color:{t.ok};font-size:12pt">●  Tweeter added</span><br><br>'
-               f"<b>{tw.manufacturer} {tw.model}</b> plays the highs above the crossover.<br>"
-               f"Fs {tw.Fs:.0f} Hz · keep the crossover above about <b>{2 * tw.Fs:.0f} Hz</b>")
+        if tw.kind == "compression":
+            msg = (f'<span style="color:{t.ok};font-size:12pt">●  Compression driver added</span><br><br>'
+                   f"<b>{tw.manufacturer} {tw.model}</b> plays the highs above the crossover, on a waveguide "
+                   "(a compression driver always needs a horn; the Tune step sets it, and the horn designer can "
+                   f"shape it).<br>Rated from {tw.f_low or 500:.0f} Hz · keep the crossover above about "
+                   f"<b>{2 * (tw.f_low or 500):.0f} Hz</b>")
+        else:
+            msg = (f'<span style="color:{t.ok};font-size:12pt">●  Tweeter added</span><br><br>'
+                   f"<b>{tw.manufacturer} {tw.model}</b> plays the highs above the crossover.<br>"
+                   f"Fs {tw.Fs:.0f} Hz · keep the crossover above about <b>{2 * tw.Fs:.0f} Hz</b>")
         if self.drv is not None:
             msg += f"; suggested with this woofer: <b>{wd.recommended_xo(self.drv, tw):.0f} Hz</b>"
         msg += "."
@@ -738,6 +858,7 @@ class DesignWizard(QDialog):
         self.tune_form = QFormLayout(self.tune_form_host)
         self.tune_form.setHorizontalSpacing(14); self.tune_form.setVerticalSpacing(10)
         left.addWidget(self.tune_form_host)
+        self._tune_left = left          # the box shape controls (built with the layout page) go in below
         b = QPushButton("Reset to the recommended design"); b.clicked.connect(self._reset_recommended)
         from ..explain import tag as _tag
         _tag(b, "wiz:reset")
@@ -806,10 +927,12 @@ class DesignWizard(QDialog):
                 if new_tw and new_tw != self.c.tweeter_id:
                     tw = self.lib.get(new_tw)
                     self.c.tweeter_id = tw.id
+                    wd.ensure_cd_horn(self.c, tw)
                     self.c.xo_freq = wd.recommended_xo(self.drv, tw)
                     self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
                 elif not new_tw:
                     self.c.tweeter_id = None
+            self._apply_counts(self.c)
             self._set_recommended_for_edit()
             self._sig = sig
         if self.c is None or sig != self._sig:
@@ -820,16 +943,20 @@ class DesignWizard(QDialog):
                 if self.multi["tweeter"]:
                     tw = self.lib.get(self.multi["tweeter"])
                     self.c.tweeter_id = tw.id
+                    wd.ensure_cd_horn(self.c, tw)
                     self.c.xo_freq = wd.recommended_xo(self.drv, tw)
                 if tw is not None:
                     self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
+            self._apply_counts(self.c)
             if self.kind in ("ported", "bandpass4"):   # the recommended port must fit in the enclosure
                 wd.fit_port(self.c, self.drv)
             import copy
             self.rec = copy.deepcopy(self.c)
             self.rec_pred = wd.predict(self.rec, self.drv, tw=tw)
             self._sig = sig
-        self.tune_title.setText(f"Tune your {TYPE_TEXT[self.kind][0].lower()}")
+        self._apply_counts(self.c)                # panels / counts changed on step 2 with the same drivers
+        self.tune_title.setText("Tune the box")      # the same for every type (radiators are tuned here too)
+        self._update_shape()              # the box-shape controls on this page: show the ones for this type
         self._build_tune_controls()
         self._update_tune()
 
@@ -885,34 +1012,11 @@ class DesignWizard(QDialog):
         if c.kind == "passive":
             add("fb", "Tuning", ValueSlider(10, 150, c.fb, " Hz", 1, decimals=1),
                 "Box tuning; sets the add-on mass")
-            rad = QComboBox()
-            for rec in self.lib.records():
-                if rec.get("kind") == "passive":
-                    rad.addItem(f"{rec.get('manufacturer', '')} {rec.get('model', '')}".strip(), rec["id"])
-            rad.setCurrentIndex(max(rad.findData(c.pr_id), 0))
-            rad.currentIndexChanged.connect(lambda i, w=rad: self._ctl_changed("pr_id", w.itemData(i)))
-            n_pr = QComboBox(); n_pr.addItems(["One radiator", "Two radiators"])
-            n_pr.setCurrentIndex(min(max(int(c.n_pr), 1), wd.MAX_RADIATORS) - 1)
-            n_pr.currentIndexChanged.connect(lambda i: self._ctl_changed("n_pr", i + 1))
-            face = QComboBox(); face.addItems(["Front baffle", "Back panel"])
-            face.setCurrentIndex(1 if c.pr_face == "back" else 0)
-            face.currentIndexChanged.connect(lambda i: self._ctl_changed("pr_face", ("front", "back")[i]))
-            from ..explain import tag as _tpr
-            for wdg, label, tip in ((rad, "Radiator", "Passive radiator model"),
-                                    (n_pr, "Radiators", "How many radiators"),
-                                    (face, "Radiator on", "Which panel the radiators sit on")):
-                lab = QLabel(label); lab.setToolTip(tip); wdg.setToolTip(tip)
-                f.addRow(lab, wdg)
-                _tpr(wdg, "type:passive"); _tpr(lab, "type:passive")
         if c.kind == "tl":
             add("line_length", "Line length", ValueSlider(0.4, 10.0, c.line_length, f" {lu}", ls, decimals=1),
                 "Length along the folds")
             add("line_area_ratio", "Line area", ValueSlider(0.5, 3.0, c.line_area_ratio, " × cone", 1, log=False, decimals=2),
                 "Line width vs cone area")
-            stuff = QComboBox(); stuff.addItems(["Light damping", "Medium damping", "Heavy damping"])
-            stuff.setCurrentIndex({0.015: 0, 0.03: 1, 0.06: 2}.get(c.line_loss, 1))
-            stuff.currentIndexChanged.connect(lambda i: self._ctl_changed("line_loss", (0.015, 0.03, 0.06)[i]))
-            f.addRow(QLabel("Stuffing"), stuff)
         if c.kind == "bandpass4":
             add("rear_volume", "Rear chamber", ValueSlider(max(c.rear_volume / 8, 0.002), max(c.rear_volume * 10, 0.6), c.rear_volume, " L", 1e-3),
                 "Sealed chamber volume")
@@ -961,15 +1065,21 @@ class DesignWizard(QDialog):
             match.clicked.connect(self._match_level)
             f.addRow(QLabel(""), match)
             hz = QComboBox()
+            cd = self.tw.kind == "compression"
             for k, name in wd.TWEETER_HORNS.items():
-                hz.addItem(name, k)
+                if not (cd and k == "none"):          # a compression driver always needs its horn
+                    hz.addItem(name, k)
             cur = wd.tweeter_horn_key(c.tweeter_horn, self.tw)
             if cur == "custom":
-                hz.addItem("Your own waveguide (edit it from the tweeter's properties)", "custom")
+                hz.addItem("Your own (from the horn designer)", "custom")
             hz.setCurrentIndex(max(hz.findData(cur), 0))
             hz.setToolTip("A waveguide narrows and lifts the tweeter")
             hz.currentIndexChanged.connect(lambda i, w=hz: self._set_tweeter_horn(w.itemData(i)))
-            hlab = QLabel("Tweeter waveguide"); f.addRow(hlab, hz)
+            hlab = QLabel("Horn / waveguide" if cd else "Tweeter waveguide"); f.addRow(hlab, hz)
+            hd = QPushButton("Edit in the horn designer…"); hd.setAutoDefault(False)
+            hd.setToolTip("Shape the waveguide: profile, size, coverage")
+            hd.clicked.connect(self._horn_designer)
+            f.addRow(QLabel(""), hd)
             from ..explain import tag as _t6
             _t6(hz, "device:horn"); _t6(hlab, "device:horn")
             from ..explain import tag as _t5
@@ -977,6 +1087,26 @@ class DesignWizard(QDialog):
                            (match, "wiz:tweeter_level_db")):
                 _t5(wdg, k)
         self._sync_port_rows()
+
+    def _horn_designer(self):
+        """The full horn designer on the high-frequency driver's waveguide (profile, mouth, coverage)."""
+        from types import SimpleNamespace
+        from ..devices.horn_dialog import HornDialog
+        tw = self.tw
+        if tw is None:
+            return
+        inst = SimpleNamespace(label="Tweeter" if tw.kind != "compression" else "Compression driver",
+                               horn=self.c.tweeter_horn, driver_id=tw.id, center=[0, 0, 0], axis=[0, 0, 1])
+        dlg = HornDialog(tw, inst, self.units, self, f_low=self.c.xo_freq)
+        if not dlg.exec():
+            return
+        rec = dlg.result_record()
+        if rec is None and tw.kind == "compression":
+            rec = wd.tweeter_horn_preset("rect", tw)
+        self.c.tweeter_horn = rec
+        self.c.tweeter_level_db = wd.match_tweeter_level(self.c, self.drv, tw)
+        self._build_tune_controls()
+        self._update_tune()
 
     def _set_tweeter_horn(self, key):
         """Fit (or remove) a waveguide on the tweeter and re-level it: the waveguide's gain (often 6-10 dB in the
@@ -1044,6 +1174,7 @@ class DesignWizard(QDialog):
     def _reset_recommended(self):
         import copy
         self.c = copy.deepcopy(self.rec)
+        self._apply_counts(self.c)
         self._build_tune_controls()
         self._update_tune()
 
@@ -1144,12 +1275,89 @@ class DesignWizard(QDialog):
                                         for l, m in items))
 
     # ================================================================ 4 shape
+    def _build_material_page(self):
+        """Step 4: what the box is made of and how it is damped (wall thickness and panel losses, lining, stuffing)."""
+        from speakersim.materials import damping as D
+        from ..explain import tag
+        w = QWidget(); v = QVBoxLayout(w)
+        v.addWidget(_h("Box material & damping", "h1"))
+        v.addWidget(_dim("What the box is made of and what goes inside it. Thicker, braced walls flex less; lining "
+                         "on the walls soaks up the midrange reflections inside the box; stuffing (polyester fibre) "
+                         "calms the box and line resonances and makes a sealed box act a little larger."))
+        form = QFormLayout(); form.setHorizontalSpacing(14); form.setVerticalSpacing(12)
+        ls = LENGTH[self.units][0]
+        self.wall = ValueSlider(0.009, 0.05, 0.019, f" {LENGTH[self.units][1]}", ls, log=False, decimals=2)
+        self.wall.valueChanged.connect(lambda val: self._shape_changed("wall", val))
+        form.addRow("Wall thickness", self.wall)
+        tag(self.wall, "wiz:wall")
+        self.m_walls = QComboBox()
+        for k, (txt, _b) in D.WALLS.items():
+            self.m_walls.addItem(txt, k)
+        form.addRow("Panels", self.m_walls)
+        tag(self.m_walls, "wiz:wall")
+        self.m_lining = QComboBox()
+        for k, (txt, _m, _d) in D.LININGS.items():
+            self.m_lining.addItem(txt, k)
+        form.addRow("Wall lining", self.m_lining)
+        self.m_fill = QComboBox()
+        for k, (txt, rho) in D.FILLS.items():
+            self.m_fill.addItem(txt if not rho else f"{txt} ({rho:.0f} kg/m³ polyester)", k)
+        form.addRow("Stuffing", self.m_fill)
+        self.m_extent = QComboBox()
+        for val, txt in D.EXTENTS.items():
+            self.m_extent.addItem(txt, val)
+        self.m_extent_label = QLabel("Stuffed part")
+        form.addRow(self.m_extent_label, self.m_extent)
+        for cb in (self.m_walls, self.m_lining, self.m_fill, self.m_extent):
+            cb.currentIndexChanged.connect(self._material_changed)
+        fw = QWidget(); fw.setLayout(form); fw.setMaximumWidth(760)
+        v.addWidget(fw)
+        self.m_note = QLabel(""); self.m_note.setWordWrap(True); self.m_note.setTextFormat(Qt.RichText)
+        self.m_note.setMaximumWidth(760)
+        v.addWidget(self.m_note)
+        v.addStretch(1)
+        self.damping = dict(D.DEFAULT)
+        if self.editing is not None:
+            self.damping.update(getattr(self.editing.sweep, "damping", None) or {})
+        self.pages.addWidget(_scroll(w))
+
+    def _enter_material(self):
+        self._update_shape()       # the design as tuned (drivers, waveguide, port) is built from here on
+        if self.c is not None and abs(self.wall.value() - self.c.wall) > 1e-6:
+            self.wall.set_value(self.c.wall)
+        lines = self.kind in ("tl", "paraflex")
+        for cb, key in ((self.m_walls, "walls"), (self.m_lining, "lining"), (self.m_fill, "fill"),
+                        (self.m_extent, "fill_extent")):
+            i = cb.findData(self.damping.get(key))
+            cb.blockSignals(True); cb.setCurrentIndex(max(i, 0)); cb.blockSignals(False)
+        self.m_extent.setVisible(lines); self.m_extent_label.setVisible(lines)
+        self._material_changed()
+
+    def _material_changed(self, *_):
+        from speakersim.materials import damping as D
+        t = theme.current()
+        self.damping.update(walls=self.m_walls.currentData(), lining=self.m_lining.currentData(),
+                            fill=self.m_fill.currentData(), fill_extent=float(self.m_extent.currentData() or 0.5))
+        if self.c is not None and self.c.kind == "tl":   # the line model's loss follows the stuffing
+            self.c.line_loss = {"none": 0.015, "loose": 0.015, "medium": 0.03, "tight": 0.06}[self.damping["fill"]]
+        rho = D.FILLS[self.damping["fill"]][1]
+        msg = ["The 3D simulation includes all of this: panel losses damp the box resonances, the lining is a sound "
+               "absorbing surface on the inside walls and the stuffing a porous fill in the air (its flow resistance "
+               "from the fibre density)."]
+        if rho:
+            msg.append(f"{rho:.0f} kg/m³ is about {rho * 0.001 * 28.3:.2f} lb per cubic foot of box.")
+        if self.kind in ("ported", "bandpass4") and self.damping["fill"] == "tight":
+            msg.append(f"<span style='color:{t.warn}'>Tight stuffing in a ported box also damps the port "
+                       "resonance and lowers the bass output: loose or medium is usual.</span>")
+        self.m_note.setText(" ".join(msg))
+
     def _build_shape_page(self):
         w = QWidget(); h = QHBoxLayout(w)
         left = QVBoxLayout()
-        left.addWidget(_h("Shape & size", "h1"))
-        left.addWidget(_dim("Choose the enclosure proportions and wall thickness. SimCaste solves the exact dimensions, "
-                            "port length and driver position for you."))
+        left.addWidget(_h("Driver layout", "h1"))
+        left.addWidget(_dim("Drag the drivers and the port on the baffle, or pick an arrangement. The box size and "
+                            "shape are set on the Tune step, its walls and damping on the step before this one. "
+                            "Drivers you put on other panels (step 2) are centred there automatically."))
         form = QFormLayout()
         self.prop = QComboBox(); self.prop.addItems(list(wd.PROPORTIONS))
         self.prop.currentTextChanged.connect(lambda s: self._shape_changed("proportions", s))
@@ -1157,11 +1365,6 @@ class DesignWizard(QDialog):
         self._shape_form = form
         from ..explain import tag
         tag(self.prop, "wiz:proportions")
-        ls = LENGTH[self.units][0]
-        self.wall = ValueSlider(0.009, 0.05, 0.019, f" {LENGTH[self.units][1]}", ls, log=False, decimals=2)
-        self.wall.valueChanged.connect(lambda v: self._shape_changed("wall", v))
-        form.addRow("Wall thickness", self.wall)
-        tag(self.wall, "wiz:wall")
         self.folds = QComboBox(); self.folds.addItems(["Automatic"] + [str(i) for i in range(0, 7)])
         self.folds.currentIndexChanged.connect(lambda i: self._shape_changed("folds", None if i == 0 else i - 1))
         self.folds_label = QLabel("Line folds")
@@ -1195,13 +1398,16 @@ class DesignWizard(QDialog):
         self.cav_label = QLabel("Band-stop cavity")
         form.addRow(self.cav_label, self.cav)
         tag(self.cav, "wiz:cavity"); tag(self.cav_label, "wiz:cavity")
-        left.addLayout(form)
+        # the box shape (proportions, port position, line folds...) is part of tuning: shown on the Tune step
+        shape_box = QWidget(); sbx = QVBoxLayout(shape_box); sbx.setContentsMargins(0, 6, 0, 0)
+        sbx.addWidget(_h("Box shape"))
+        sbx.addLayout(form)
         self.fix_btn = QPushButton("Make the port fit automatically"); self.fix_btn.setObjectName("primary")
         self.fix_btn.clicked.connect(self._fix_port)
-        left.addWidget(self.fix_btn)
-        left.addSpacing(6)
+        sbx.addWidget(self.fix_btn)
         self.dims = QLabel(""); self.dims.setTextFormat(Qt.RichText); self.dims.setWordWrap(True)
-        left.addWidget(self.dims)
+        sbx.addWidget(self.dims)
+        self._tune_left.insertWidget(3, shape_box)
         self.shape_checks = QLabel(""); self.shape_checks.setTextFormat(Qt.RichText); self.shape_checks.setWordWrap(True)
         left.addWidget(self.shape_checks)
         left.addStretch(1)
@@ -1259,6 +1465,8 @@ class DesignWizard(QDialog):
             self.c.fixed_dims = False          # a preset: back to automatic sizing
         setattr(self.c, key, value)
         self._debounce.start()
+        if self.pages.currentIndex() == 2:     # the shape controls sit on the Tune step: update its prediction
+            self._update_tune()
 
     def _fix_port(self):
         wd.fit_port(self.c, self.drv)
@@ -1520,7 +1728,14 @@ class DesignWizard(QDialog):
         if hasattr(self, "n_woof"):
             self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, int(c.n_woofers) - 1))
             self.n_woof.blockSignals(False)
-        self.multi = {"n": int(c.n_woofers) if multi else 1, "tweeter": self._tweeter_id}
+        self.multi = {"n": int(c.n_woofers) if multi else 1, "tweeter": self._tweeter_id,
+                      "nt": wd.n_tweeters(c), "npr": max(1, int(c.n_pr)), "pr": c.pr_id, "faces": dict(c.faces or {})}
+        if self.kind == "passive" and c.pr_face != "front":
+            for k in range(max(1, int(c.n_pr))):
+                self.multi["faces"].setdefault(f"R{k + 1}", c.pr_face)
+        self._pr_user = bool(c.pr_id)
+        if hasattr(self, "n_tw"):
+            self._set_counts_ui()
         self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
         self._set_recommended_for_edit()
         self._fill_drivers()
@@ -1545,7 +1760,7 @@ class DesignWizard(QDialog):
         self.review_hint.setText("Apply changes updates the box and drivers of the open project. Everything else you "
                                  "set up stays: the crossover parts, drive levels, room placement, probes and "
                                  "simulation settings.")
-        self._goto({"driver": 1, "tune": 2, "shape": 3}.get(start or "tune", 2))
+        self._goto({"driver": 1, "tune": 2, "material": 3, "shape": 4}.get(start or "tune", 2))
 
     def _key_numbers(self, c, drv, tw, params, info, pred) -> list:
         """[(label, text)]: the numbers the edit review compares before and after."""
@@ -1572,8 +1787,9 @@ class DesignWizard(QDialog):
         b = self.before
         self.c = copy.deepcopy(b["c"])
         self.drv = b["drv"]
-        self.multi = dict(b["multi"])
+        self.multi = copy.deepcopy(b["multi"])
         self._tweeter_id = self.multi.get("tweeter")
+        self._set_counts_ui()
         self.n_woof.blockSignals(True); self.n_woof.setCurrentIndex(max(0, self.multi["n"] - 1))
         self.n_woof.blockSignals(False)
         multi = wd.supports_multi(self.kind)
@@ -1630,6 +1846,7 @@ class DesignWizard(QDialog):
             wd.scale_for_woofers(rec, self.multi["n"])
             if tw is not None:
                 rec.tweeter_id = tw.id
+                wd.ensure_cd_horn(rec, tw)
                 rec.xo_freq = wd.recommended_xo(self.drv, tw)
                 rec.tweeter_level_db = wd.match_tweeter_level(rec, self.drv, tw)
         if self.kind in ("ported", "bandpass4"):
@@ -1640,7 +1857,7 @@ class DesignWizard(QDialog):
     def _create(self):
         if self.editing is not None:   # apply to the open project instead of making a new one
             self.edit_result = {"params": self.params, "insts": list(self.insts), "name": self.name.text().strip(),
-                                "choice": wd.choice_to_dict(self.c)}
+                                "choice": wd.choice_to_dict(self.c), "damping": dict(self.damping)}
             self.accept()
             return
         insts = [DriverInstance(**i) for i in self.insts]
@@ -1664,6 +1881,7 @@ class DesignWizard(QDialog):
         if pubd is not None and pubd.driver_id == self.drv.id and pubd.kind == self.kind:
             p.notes += f" Started from a published design: {pubd.published} Source: {pubd.source}"
         p.enclosure.wizard_choice = wd.choice_to_dict(self.c)
+        p.sweep.damping = dict(self.damping)
         self.project = p
         self.accept()
 

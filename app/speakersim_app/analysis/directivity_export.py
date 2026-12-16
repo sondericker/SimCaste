@@ -106,7 +106,8 @@ class DirectivityExportDialog(QDialog):
         self.path = None
 
     def _save(self):
-        name = self.doc.project.name
+        from speakersim.project.io import safe_filename
+        name = safe_filename(self.doc.project.name)
         if self.kind == "sofa":
             start = str(Path(self.start_dir) / f"{name}.sofa")
             path, _ = QFileDialog.getSaveFileName(self, "Export SOFA", start, "SOFA (*.sofa)")

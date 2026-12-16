@@ -36,6 +36,20 @@ The normal results are **small-signal**: they assume the driver behaves the same
 - **Pink noise**: coil heating over time and the power compression it causes.
 - **Listen**: a music clip through the model, written as WAV files: linear, with everything, and each effect alone.
 
+## Where to find it
+**Analysis** tab, bottom of the left column: **Deeper analysis ▸ Large-signal behaviour…** (also in the Analysis menu). It works on the run shown in the graphs.
+
+## How to read the results
+- **THD** (total harmonic distortion) in % or dB below the fundamental. Below 1 % (−40 dB) is clean for most listening; 3 % is clearly audible on pure tones, less on music; 10 % is the usual "this is the limit" figure for bass. Low frequencies tolerate more than the midrange, where the ear is most sensitive.
+- **H2 vs H3**: a second harmonic (H2) is an octave up and sounds "warm"; it comes from lopsided behaviour (a motor or suspension that is not symmetric). H3 and higher odd harmonics sound harsher; they come from symmetric limits (the coil leaving the gap evenly on both sides).
+- **Compression**: dB the output falls short of the linear prediction. 1 dB is the usual onset; 3 dB means the extra power is mostly turned into heat and distortion.
+- **DC offset**: the cone's rest position drifting at high level. Over about 10 to 15 % of Xmax it pushes the cone toward one end of its travel and distortion rises quickly.
+- **Max SPL at a THD limit**: the honest maximum loudness, per frequency. Compare with the small-signal **Max SPL** graph, which only stops at Xmax and the power rating.
+- **Port compression**: the bass output that goes missing when the port air jets at high speed. Above about 17 m/s (peak) a port also starts to chuff (audible noise).
+
+## Why it matters
+Every speaker is designed at some level and played at another. The small-signal graphs show how a design sounds quietly; this shows what happens when it is turned up: where the bass runs out, which driver limits first, whether the port or the cone is the bottleneck, and how much amplifier power is actually useful. It is the difference between "the graph says 110 dB" and "it plays 104 dB cleanly".
+
 ## What it needs
 Each driver's **large-signal data** ([[ls:data]]): curves of Bl, Kms and Le against excursion and its thermal constants. Without them a driver stays linear; tick **Estimate missing curves** to use generic shapes from Xmax, clearly marked ESTIMATED. Port compression ([[ls:port]]) needs a wizard ported or bandpass design.
 

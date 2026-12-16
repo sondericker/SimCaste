@@ -3,13 +3,14 @@ from ..explain_kb import T, _t
 from . import add, related
 
 NEW = [
-    ("wiz:n_woofers", "Number of woofers", "How many identical woofers share the box: one to four, working together."),
+    ("wiz:n_woofers", "Number of woofers", "How many identical woofers share the box: one to eight, working together."),
     ("wiz:tweeter", "Tweeter", "A small driver for the high notes, so the woofers only have to play the low ones (a 2-way speaker)."),
     ("wiz:woofer_wiring", "Woofer wiring", "How several woofers connect to the amplifier: side by side (parallel) or one after the other (series)."),
     ("wiz:xo_freq", "Crossover frequency", "The pitch where the woofers hand the sound over to the tweeter."),
     ("wiz:xo_type", "Crossover filter", "How steeply each driver is turned down past the crossover point."),
     ("wiz:tweeter_level_db", "Tweeter level", "Turns the tweeter up or down so it is as loud as the woofers."),
     ("wiz:tweeter_polarity", "Tweeter polarity", "Swaps the tweeter's + and - wires, so its cone moves the other way."),
+    ("wiz:faces", "Driver panels", "Which side of the box each driver is mounted on. The box grows to fit them all."),
     ("wiz:layout", "Baffle layout", "Where each driver and the port sit on the front of the box. Drag them to move them."),
     ("wiz:port_face", "Port position", "Whether the round port opens on the front (baffle) or on the back panel."),
     ("xo:crossover", "Crossover", "Splits the music into a low part for the woofers and a high part for the tweeter."),
@@ -22,7 +23,7 @@ for key, title, plain in NEW:
         _t(key, title, plain, "", "")
 
 PAGES = {
-    "wiz:n_woofers": ("One to four identical woofers in the same enclosure.", """
+    "wiz:n_woofers": ("One to eight identical woofers in the same enclosure.", """
 ## In plain words
 Two woofers move twice the air of one. That gives about **6 dB more output** at the same cone travel, or the same loudness with half the excursion each. Four give about 12 dB more: the way to a really big subwoofer.
 
@@ -106,6 +107,25 @@ Inverting the polarity makes the tweeter's dome move **in** when it would have m
 
 ## How to check
 Watch the summed curve around the crossover frequency. A deep notch there means the polarity is wrong.
+"""),
+    "wiz:faces": ("Pick the panel each driver is mounted on: front, back, sides, top or bottom.", """
+## In plain words
+Every woofer, tweeter and passive radiator in the box gets its own **panel**: the front (the baffle), the back, the left or right side, the top or the bottom. Pick one for each driver on step 2.
+
+## The box always fits
+You can't make the box too small for its drivers. The wizard works out what every panel needs:
+- each panel must be **wide and tall enough** for the holes on it, with wood left between them and at the edges;
+- two opposite panels must be **far enough apart** for the magnets of the drivers on both of them, plus some air.
+
+The box starts at the volume your tuning asks for and only grows where the drivers need room. If it has to grow, it is bigger than the target, and the Tune step's prediction uses the real size.
+
+## Why put drivers elsewhere?
+- **Side-firing woofers** keep a subwoofer's front narrow, and two opposite woofers cancel each other's shaking of the cabinet (force-cancelling).
+- A **passive radiator on the back** or a side frees the front and keeps its motion away from the listener.
+- A **down-firing** woofer couples to the floor (leave a gap under the box).
+
+## Good to know
+Bass below about 200 Hz spreads in all directions, so a woofer on the side sounds about the same as one on the front. Tweeters and midrange beam, so keep them on the front, facing the listener. The front panel's layout can be fine-tuned on the Driver layout step; drivers on other panels are centred automatically.
 """),
     "wiz:layout": ("Drag the drivers and port on the front of the enclosure. Red means overlap or too close to an edge.", """
 ## In plain words
@@ -199,6 +219,7 @@ related("wiz:xo_freq", "wiz:xo_type", "wiz:tweeter", "xo:crossover")
 related("wiz:xo_type", "wiz:xo_freq", "wiz:tweeter_polarity", "drive:hp", "drive:lp")
 related("wiz:tweeter_level_db", "wiz:tweeter", "drive:gain")
 related("wiz:tweeter_polarity", "wiz:xo_type", "drive:polarity")
+related("wiz:faces", "wiz:layout", "wiz:n_woofers", "type:passive")
 related("wiz:layout", "wiz:port_face", "wiz:n_woofers", "wiz:tweeter")
 related("wiz:port_face", "wiz:layout", "wiz:fb")
 related("xo:crossover", "xo:drivers", "xo:wiring", "drive:hp", "drive:lp", "wiz:xo_type")

@@ -113,3 +113,13 @@ def _same_file(a: Path, b: Path) -> bool:
         return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
     except OSError:
         return False
+
+
+def safe_filename(name: str, fallback: str = "project") -> str:
+    """A project name as a file name valid on Windows and macOS: inch marks become "-inch" (10" -> 10-inch),
+    other characters files can't hold are dropped."""
+    import re
+    s = re.sub(r"(\d)\s*(?:\"|”|'')", r"\1-inch", str(name or ""))
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f“”]', "", s)
+    s = re.sub(r"\s+", " ", s).strip(" .")
+    return s or fallback

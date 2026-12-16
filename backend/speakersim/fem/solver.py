@@ -479,6 +479,16 @@ def _robust_invF(self, x, tind=None, newton_max_iters=50, newton_tol=1e-12):
     raise Exception(f"Newton iteration didn't converge up to TOL={newton_tol}")
 
 
+
+def _det_noraise(mp, X):
+    """Jacobian determinant of an isoparametric mapping at reference points X, like skfem's detDF but returning an
+    exact zero (an edge midpoint pulled onto the surface so far that the tet folds) instead of raising: _curved then
+    straightens that tet's edges."""
+    J = [[mp.J(i, j, X) for j in range(3)] for i in range(3)]
+    return (J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+            + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]))
+
+
 def _curved(m1, mesh):
     """Isoparametric P2 mesh: the straight mesh with the curved edges' midpoints moved onto the true surface
     (mesh.edge_nodes/edge_points, from netgen's SecondOrder). Element and vertex numbering stay as they are."""
@@ -504,7 +514,7 @@ def _curved(m1, mesh):
     det0 = np.abs(np.linalg.det(np.stack([m1.p[:, m1.t[k]] - m1.p[:, m1.t[0]] for k in (1, 2, 3)], axis=1).T))
     for _ in range(6):
         Mc = MeshTet2(D, M.t.copy(), sort_t=False)
-        det = Mc._mapping().detDF(X)                # (nel, npts)
+        det = _det_noraise(Mc._mapping(), X)        # (nel, npts); skfem's detDF raises on an exact 0
         bad = np.nonzero((det.min(axis=1) * np.sign(det.mean(axis=1)) < 0.1 * det0))[0]
         if not len(bad):
             return Mc

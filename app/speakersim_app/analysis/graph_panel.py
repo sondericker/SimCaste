@@ -374,6 +374,9 @@ class GraphPanel(QFrame):
         v = self.session.view
         if c.db and v.smoothing_oct and len(c.x) > 3:
             y = smooth_oct(np.asarray(c.x), y, v.smoothing_oct)
+        elif v.smoothing_oct and len(c.x) > 3 and getattr(self, "_smooth_lin", False) and \
+                (self._yu_r if c.right else self._yu) != "°":   # ohms, mm, m/s, ms...: plain average (not phase)
+            y = _smooth_lin(np.asarray(c.x, float), y, v.smoothing_oct)
         if c.db and v.normalize == "at_freq":
             y = y - np.interp(np.log(v.normalize_freq), np.log(c.x), y)
         elif c.db and v.normalize == "on_axis" and ds_primary is not None:
@@ -415,6 +418,7 @@ class GraphPanel(QFrame):
             if spec.yrange_right:
                 vb2.setYRange(*spec.yrange_right, padding=0.02)
         X = (lambda x: np.log10(x)) if spec.xlog else (lambda x: x)  # noqa: E731
+        self._smooth_lin = spec.xlog and spec.xlabel.startswith("Frequency")
         self._curves = []
         self._tokens = None
         hidden = self.session.hidden
@@ -428,7 +432,7 @@ class GraphPanel(QFrame):
         diff = self.session.view.difference and len(dsets) > 1
         for ds in dsets:
             cs = spec.curves if ds.primary else [c for c in gd.build(ds, o).curves if c.main]
-            for c in cs:
+            for j, c in enumerate(cs):
                 y = self._process(c, prim_main, primary)
                 if ds.primary:
                     if c.main and prim_main is None:
@@ -454,7 +458,10 @@ class GraphPanel(QFrame):
                         kw = dict(fillLevel=float(np.nanmin(y)) - 40, brush=pg.mkBrush(qc))
                     item = pi.plot(np.asarray(c.x), y, pen=p, name=name, **kw)
                 item._trace_key = key
-                if key in hidden:   # hidden on another graph (or here): stays in the legend, greyed out
+                # a graph starts with its first curve (Total, or its one main curve) and compared runs; the
+                # rest are listed in the legend, off until the user turns them on (then on every graph)
+                off = key in hidden if (j == 0 or not ds.primary) else key not in self.session.shown
+                if off:   # stays in the legend, greyed out
                     item.setVisible(False)
                     hidden_curves.append((Curve(name, np.asarray(c.x), y, col, db=c.db, main=c.main), c.right))
                     continue        # ...and out of the readouts and tools
@@ -1067,3 +1074,13 @@ class GraphPanel(QFrame):
             data = np.c_[f, d["Z_mag"], d["Z_phase_deg"]]
         if path:
             np.savetxt(path, data, fmt="%.6g", header=f"SimCaste export: {ds.label}", comments="* ")
+
+
+def _smooth_lin(f, y, frac):
+    """Fractional-octave smoothing of a linear quantity (impedance, excursion, delay...): plain average in log f."""
+    lf = np.log2(f)
+    out = np.empty_like(y)
+    for i, x in enumerate(lf):
+        m = (lf >= x - frac / 2) & (lf <= x + frac / 2) & np.isfinite(y)
+        out[i] = np.mean(y[m]) if m.any() else y[i]
+    return out

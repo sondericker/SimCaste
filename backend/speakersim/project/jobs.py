@@ -253,3 +253,52 @@ class ParamSweepJob(SimulationJob):
                                       args=(str(self.doc.workdir), self.path, self.vals, self.names, self.workers,
                                             self.q, self.solver), daemon=True)
         self.proc.start()
+
+
+# ---------------------------------------------------------------------------------------------- mesh sizing
+# Counting the unknowns means building the mesh. netgen holds the GIL while it meshes, so in a GUI thread it freezes
+# the window for as long as that takes (tens of seconds for a large 3D range): it runs in a worker process instead.
+_MESH_POOL = None
+
+
+def _measure_mesh(workdir: str, project_json: str):
+    from . import estimate
+    from .pipeline import build_mesh, resolve_drivers
+    import numpy as np
+    doc = ProjectDocument.__new__(ProjectDocument)
+    doc.workdir, doc.path = Path(workdir), None
+    doc.project = Project.from_dict(json.loads(project_json))
+    doc.close = lambda: None
+    pl, _ = resolve_drivers(doc.project)
+    mesh = build_mesh(doc, pl)
+    wall = mesh.walls()
+    P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
+    air = max(4.19 * mesh.domain_radius ** 3 - float(np.prod(P.max(0) - P.min(0))), 1e-3)
+    return estimate.mesh_ndofs(mesh, doc.project.sweep.order), air, [float(x) for x in (P.max(0) - P.min(0))]
+
+
+def measure_mesh(doc):
+    """(unknowns, air volume m^3, cabinet extent [m]) of the project's mesh, built in a worker process (blocks the
+    calling thread, not the GUI; call it from a background thread)."""
+    global _MESH_POOL
+    import atexit
+    from concurrent.futures import ProcessPoolExecutor
+    if _MESH_POOL is None:
+        _MESH_POOL = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+        atexit.register(shutdown_mesh_pool)
+    fut = _MESH_POOL.submit(_measure_mesh, str(doc.workdir), json.dumps(doc.project.to_dict()))
+    return fut.result()
+
+
+def shutdown_mesh_pool():
+    """Stop the sizing process (at exit, without waiting for a mesh in progress)."""
+    global _MESH_POOL
+    pool, _MESH_POOL = _MESH_POOL, None
+    if pool is None:
+        return
+    for pr in list(getattr(pool, "_processes", {}).values()):
+        try:
+            pr.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    pool.shutdown(wait=False, cancel_futures=True)

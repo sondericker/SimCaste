@@ -172,7 +172,7 @@ def test_wizard_passive_radiator_alignment_front_and_back():
         rads = [i for i in insts if i["driver_id"] == c.pr_id]
         assert len(rads) == 2
         net = wizard.describe(params)["net_volume"]
-        assert net == pytest.approx(c.volume, rel=0.01)
+        assert c.volume * 0.99 <= net <= c.volume * 1.12      # bigger only where the drivers need the room
         m = wd.pr_mass_for(c, lib.get(c.pr_id))
         assert all(i["added_mass"] == pytest.approx(m) for i in rads)
         assert all(i["axis"][2] == (1.0 if face == "front" else -1.0) for i in rads)
@@ -232,7 +232,7 @@ def test_wizard_passive_box_runs_in_the_instant_engine():
 
 
 def test_wizard_dialog_builds_a_passive_radiator_design():
-    """The wizard's Passive radiator card: the Tune step offers radiator, count and panel, the preview shows the
+    """The wizard's Passive radiator card: step 2 offers radiator, count and each one's panel, the preview shows the
     radiator's excursion, and the built design has radiator instances carrying the add-on mass."""
     import sys
     from PySide6.QtWidgets import QApplication, QComboBox
@@ -241,14 +241,16 @@ def test_wizard_dialog_builds_a_passive_radiator_design():
     dlg = DesignWizard(units="in")
     app.processEvents()
     dlg._pick_type("passive"); app.processEvents()
+    dlg._goto(1); app.processEvents()
+    dlg._select_default_driver(); app.processEvents()
+    for k in ("R1", "R2"):                                       # step 2: each radiator's panel
+        cb = dlg._face_combos[k]
+        cb.setCurrentIndex(cb.findData("back")); app.processEvents()
     dlg._goto(2); app.processEvents()
     assert dlg.pages.currentIndex() == 2 and dlg.c.kind == "passive" and dlg.c.pr_id
     assert dlg.drv.kind != "passive"
-    combos = [w for w in dlg.findChildren(QComboBox) if w.count() == 2 and w.itemText(1) == "Back panel"]
-    assert combos
+    assert dlg.c.faces.get("R1") == "back" and dlg.c.n_pr == 2
     assert dlg.pred.get("pr_x_mm") is not None and np.nanmax(dlg.pred["pr_x_mm"]) > 0
-    combos[0].setCurrentIndex(1); app.processEvents()
-    assert dlg.c.pr_face == "back"
     dlg._goto(3); app.processEvents()
     dlg._goto(4); app.processEvents()
     rads = [i for i in dlg.insts if DriverLibrary().get(i["driver_id"]).kind == "passive"]

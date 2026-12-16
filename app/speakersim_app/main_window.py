@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDockWidget, QFileDialog, QLabel, QMai
                                QSizePolicy, QStackedWidget, QToolButton, QWidget)
 
 from speakersim.project import Project, ProjectDocument, example_ported_sub
+from speakersim.project.io import safe_filename
 
 from . import __version__, theme
 from .brand_ui import AboutDialog, WelcomePage
@@ -28,6 +29,16 @@ from .viewport import Viewport
 log = logging.getLogger("speakersim.app")
 MAX_RECENT = 8
 LAYOUT_VERSION = 4  # bump when docks change so stale saved layouts are ignored
+
+
+
+def _is_example(path) -> bool:
+    """True for a file inside the shipped examples folder (read-only for the user)."""
+    from .panels.examples_gallery import EXAMPLES_DIR
+    try:
+        return Path(path).resolve().is_relative_to(EXAMPLES_DIR.resolve())
+    except (OSError, ValueError):
+        return False
 
 
 class MainWindow(QMainWindow):
@@ -69,6 +80,7 @@ class MainWindow(QMainWindow):
         self.analysis.session.projectEdited.connect(self._mark_dirty)
         self.analysis.driveChanged.connect(lambda *_: self.viewport.field.invalidate_drive())
         self.analysis.runAction.connect(lambda act, rid: self._run_action(act, rid))
+        self.analysis.deepAnalysis.connect(lambda k: self.tolerance_study() if k == "tolerance" else self.large_signal())
         self.analysis.editCrossover.connect(lambda: self.set_mode("crossover"))
         from .simulate_page import SimulatePage
         self.simulate = SimulatePage()
@@ -1066,13 +1078,16 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Could not open project", f"{path}\n\n{e}")
             return
-        self.settings.setValue("lastDir", str(Path(path).parent))
-        self._add_recent(path)
+        if _is_example(path):
+            doc.path = None     # a shipped example is never overwritten: Save asks for a new location
+        else:
+            self.settings.setValue("lastDir", str(Path(path).parent))
+            self._add_recent(path)
         self._set_document(doc)
         log.info("opened %s", path)
 
     def save(self) -> bool:
-        if self.doc.path is None:
+        if self.doc.path is None or _is_example(self.doc.path):
             return self.save_as()
         try:
             self.doc.save()
@@ -1086,10 +1101,20 @@ class MainWindow(QMainWindow):
         return True
 
     def save_as(self) -> bool:
-        start = str(self.doc.path or Path(self.settings.value("lastDir", str(Path.home()))) / f"{self.doc.project.name}.ssim")
-        path, _ = QFileDialog.getSaveFileName(self, "Save project", start, "SimCaste project (*.ssim)")
-        if not path:
-            return False
+        folder = Path(self.settings.value("lastDir", str(Path.home())))
+        if _is_example(folder / "x.ssim"):
+            folder = Path.home()
+        here = self.doc.path if self.doc.path and not _is_example(self.doc.path) else None
+        start = str(here or folder / f"{safe_filename(self.doc.project.name)}.ssim")
+        while True:
+            path, _ = QFileDialog.getSaveFileName(self, "Save project", start, "SimCaste project (*.ssim)")
+            if not path:
+                return False
+            if not _is_example(path):
+                break
+            QMessageBox.information(self, "Choose another folder", "The example projects that come with SimCaste "
+                                    "can't be overwritten. Save your copy somewhere else, e.g. in Documents.")
+            start = str(Path.home() / Path(path).name)
         self.doc.path = Path(path)
         self.settings.setValue("lastDir", str(Path(path).parent))
         return self.save()
@@ -1449,7 +1474,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "No results", "Run a simulation first.")
             return
         run_id = self.analysis.session.primary or p.runs[-1].id
-        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{p.name} report.pdf")
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{safe_filename(p.name)} report.pdf")
         path, _ = QFileDialog.getSaveFileName(self, "Export design report", start, "PDF (*.pdf)")
         if not path:
             return
@@ -1543,7 +1568,7 @@ class MainWindow(QMainWindow):
         if why:
             QMessageBox.information(self, "CEA-2034 export", why)
             return
-        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{p.name} CEA-2034.csv")
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{safe_filename(p.name)} CEA-2034.csv")
         path, _ = QFileDialog.getSaveFileName(self, "Export CEA-2034 curves", start, "CSV (*.csv)")
         if not path:
             return
@@ -1597,7 +1622,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Build plans", why)
             return
         p = self.doc.project
-        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{p.name} build plans.pdf")
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{safe_filename(p.name)} build plans.pdf")
         path, _ = QFileDialog.getSaveFileName(self, "Export build plans", start, "PDF (*.pdf)")
         if not path:
             return

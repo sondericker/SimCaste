@@ -115,6 +115,7 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                             "edit_driver"))
         except (KeyError, ValueError) as e:
             out.append(("warn", f"{d.label}: the horn can't be used ({e}).", "edit_driver"))
+    out += _horn_overlaps(p, lib)
     for d in p.drivers:                       # slotted covers: chamber over the cone, plate clear of it
         if not getattr(d, "cover", None):
             continue
@@ -184,3 +185,46 @@ def _cone_items(p: Project, lib) -> list:
 
 def blocking(items) -> bool:
     return any(l == "error" for l, _, _ in items)
+
+
+def _horn_overlaps(p, lib) -> list:
+    """A horn's body (its mouth and flange) sits on the baffle: when it reaches over another driver it covers that
+    driver's cone, which then has no air to push (the transient solver stops). Said plainly, before the run."""
+    import numpy as np
+    from ..geometry import horn as hornmod
+    from ..geometry.wizard_design import seal_radius
+    out = []
+    for d in p.drivers:
+        if not getattr(d, "horn", None) or getattr(d, "mount", "wall") == "behind":
+            continue
+        try:
+            h = hornmod.from_record(d.horn)
+        except (KeyError, ValueError, TypeError):
+            continue
+        c0, ax = np.asarray(d.center, float), np.asarray(d.axis, float)
+        ax = ax / (np.linalg.norm(ax) or 1.0)
+        ew, eh, _a = hornmod.local_frame(ax, float(getattr(h, "rotation", 0.0) or 0.0))
+        for o in p.drivers:
+            if o is d:
+                continue
+            oa = np.asarray(o.axis, float)
+            oa = oa / (np.linalg.norm(oa) or 1.0)
+            v = np.asarray(o.center, float) - c0
+            if float(np.dot(oa, ax)) < 0.9 or abs(float(np.dot(v, ax))) > 0.05:
+                continue                                  # not on the same panel
+            try:
+                r = seal_radius(lib.get(o.driver_id))
+            except KeyError:
+                continue
+            x, y = abs(float(np.dot(v, ew))), abs(float(np.dot(v, eh)))
+            if hornmod.is_rect(h):
+                X, Y = h.outer
+                dx, dy = max(x - X, 0.0), max(y - Y, 0.0)
+                hit = dx * dx + dy * dy < r * r
+            else:
+                hit = np.hypot(x, y) < hornmod.outer_radius(h) + r
+            if hit:
+                out.append(("error", f"{d.label}'s horn covers {o.label}: the horn's mouth and flange reach over "
+                                     f"it on the baffle, so {o.label} would have no air in front of it. Make the "
+                                     f"horn smaller or move the drivers further apart.", "edit_driver"))
+    return out

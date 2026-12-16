@@ -50,6 +50,8 @@ class AnalysisWorkspace(QWidget):
     driveChanged = Signal()
     editCrossover = Signal()          # the Levels panel's "Edit filters & crossover in Design"
     runAction = Signal(str, str)      # (rename | delete, run id): the main window asks and updates the project
+    deepAnalysis = Signal(str)        # "tolerance" | "large_signal": open that study on the shown run
+    DEEP = True                       # the "Deeper analysis" buttons under the graph list
     SESSION = AnalysisSession
     PRESETS = PRESETS
     LAYOUT = None                     # [(category, [graph ids])]; None = the simulation catalogue
@@ -84,6 +86,18 @@ class AnalysisWorkspace(QWidget):
         hint = QLabel("Click a graph to show it in the selected panel.")
         hint.setObjectName("dim"); hint.setWordWrap(True)
         lv.addWidget(hint)
+        if self.DEEP:
+            from ..explain import tag
+            lv.addWidget(_section("Deeper analysis"))
+            for key, txt, tip, help_key in (
+                    ("tolerance", "Driver tolerance study…", "How much real drivers vary the response",
+                     "act:tolerance"),
+                    ("large_signal", "Large-signal behaviour…", "Distortion and compression at high level",
+                     "act:large_signal")):
+                b = QPushButton(txt); b.setToolTip(tip); b.setAutoDefault(False)
+                b.clicked.connect(lambda _=False, k=key: self.deepAnalysis.emit(k))
+                tag(b, help_key)
+                lv.addWidget(b)
         split.addWidget(left)
 
         # ---------------- centre: layout bar + grid of panels
@@ -133,6 +147,7 @@ class AnalysisWorkspace(QWidget):
         for txt, v in (("Off", 0.0), ("1/48 octave", 1 / 48), ("1/24 octave", 1 / 24), ("1/12 octave", 1 / 12),
                        ("1/6 octave", 1 / 6), ("1/3 octave", 1 / 3), ("1/2 octave", 0.5), ("1 octave", 1.0)):
             self.smooth.addItem(txt, v)
+        self.smooth.setCurrentIndex(3)       # 1/12 octave, as the view starts
         self.smooth.currentIndexChanged.connect(lambda: self.session.set_view(smoothing_oct=self.smooth.currentData()))
         form.addRow("Smoothing", self.smooth)
         self.norm = QComboBox()

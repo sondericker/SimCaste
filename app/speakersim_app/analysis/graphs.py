@@ -204,9 +204,10 @@ def g_spin(ds, o):
           Curve("Early reflections", f, D["early_reflections"], 3, 1.6, db=True, main=False),
           Curve(f"Sound power ({D['sound_power_method']})", f, D["sound_power"], 4, 1.6, db=True, main=False),
           Curve("Predicted in-room", f, D["pir"], 5, 1.6, "dash", db=True, main=False),
-          Curve("SP DI", f, D["sp_di"], 2, 1.4, right=True, main=False),
-          Curve("ER DI", f, D["er_di"], 6, 1.4, "dash", right=True, main=False)]
-    return XY(cs, "SPL", "dB", ylabel_right="DI (dB)", yrange_right=(-3, 30), note="CTA-2034-A spinorama")
+          Curve("Sound power DI (right axis)", f, D["sp_di"], 2, 1.4, right=True, main=False),
+          Curve("Early reflections DI (right axis)", f, D["er_di"], 6, 1.4, "dash", right=True, main=False)]
+    return XY(cs, "Level", "dB", ylabel_right="Directivity index (dB)", yrange_right=(-3, 30),
+              note="CTA-2034-A spinorama: levels on the left axis, the two DI curves on the right axis")
 
 
 def g_er(ds, o):
@@ -420,12 +421,9 @@ def g_maxspl(ds, o):
     L = ds.A["limits"]
     if not L:
         raise LookupError("no limits")
-    names = {"excursion": "Excursion (Xmax)", "thermal": "Thermal (rated power)", "port_velocity": "Port air velocity",
-             "radiator_excursion": "Passive radiator excursion (Xmax)"}
-    cs = [Curve("Max SPL", _f(ds), L["spl_max"], 0, 3.0, db=True, fill=True)]
-    for i, (k, v) in enumerate(L["spl_max_by_limit"].items()):
-        cs.append(Curve(names.get(k, k), _f(ds), v, i + 1, 1.3, "dash", db=True, main=False))
-    return XY(cs, "Max SPL", "dB", note="Largest drive before the first limit is reached (1 m, free field)")
+    # one curve: the level each limit allows is on the "Max input voltage" graph (in volts, where it belongs)
+    return XY([Curve("Max SPL", _f(ds), L["spl_max"], 0, 3.0, db=True, fill=True)], "Max SPL", "dB",
+              note="Largest drive before the first limit is reached (1 m, free field)")
 
 
 def g_vmax(ds, o):

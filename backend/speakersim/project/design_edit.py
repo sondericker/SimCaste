@@ -23,11 +23,18 @@ def _role(lib, driver_id) -> str:
         return "low"
 
 
+def _is_radiator(lib, driver_id) -> bool:
+    try:
+        return lib.get(driver_id).kind == "passive"
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def wizard_crossover(c, insts, lib) -> dict | None:
     """The crossover a new wizard design starts with (None for a single driver): a Low channel for the woofers
     and, in a 2-way, a High channel, with the wizard's crossover settings."""
     two = wd.is_two_way(c)
-    woofers = [i for i in insts if _role(lib, i.driver_id) == "low"]
+    woofers = [i for i in insts if _role(lib, i.driver_id) == "low" and not _is_radiator(lib, i.driver_id)]
     tweets = [i for i in insts if _role(lib, i.driver_id) == "high"]
     if not (two or len(woofers) > 1):
         return None
@@ -51,6 +58,8 @@ def apply_wizard_edit(p, result: dict, lib) -> list[str]:
     p.enclosure.wizard_choice = result["choice"]
     if result.get("name"):
         p.name = result["name"]
+    if result.get("damping"):          # step 4: walls, lining, stuffing
+        p.sweep.damping = dict(result["damping"])
     # ---- drivers: reuse the old instances by role, in order
     pools = {"low": [], "high": []}
     for o in p.drivers:
@@ -103,7 +112,7 @@ def _sync_crossover(p, old_c, c, lib) -> list[str]:
     # drivers not in any channel join the channel of their role
     assigned = {d for ch in chans for d in ch.get("drivers", [])}
     for inst in p.drivers:
-        if inst.id in assigned:
+        if inst.id in assigned or _is_radiator(lib, inst.driver_id):   # radiators: no electrical channel
             continue
         role = _role(lib, inst.driver_id)
         group = highs if role == "high" else lows

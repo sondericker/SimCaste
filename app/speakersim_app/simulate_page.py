@@ -142,15 +142,10 @@ class _MeshSizer(QThread):
 
     def run(self):
         try:
-            from speakersim.project.pipeline import build_mesh, resolve_drivers
-            pl, _ = resolve_drivers(self.doc.project)
-            mesh = build_mesh(self.doc, pl)
-            # the air volume, for extrapolating to other frequencies (estimate.extrapolate_ndofs)
-            wall = mesh.walls()
-            P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
-            self.air_volume = max(4.19 * mesh.domain_radius ** 3 - float(np.prod(P.max(0) - P.min(0))), 1e-3)
-            self.extent = [float(x) for x in (P.max(0) - P.min(0))]
-            self.done.emit(self.key, est.mesh_ndofs(mesh, self.doc.project.sweep.order), "")
+            # built in a worker process: netgen holds the GIL while meshing, which would freeze the window
+            from speakersim.project.jobs import measure_mesh
+            nd, self.air_volume, self.extent = measure_mesh(self.doc)   # air volume: for extrapolating later
+            self.done.emit(self.key, nd, "")
         except Exception as e:  # noqa: BLE001
             self.done.emit(self.key, None, str(e))
 
@@ -417,6 +412,7 @@ class SimulatePage(QScrollArea):
         st = _eng.settings(p)
         cut = float(getattr(s, "fem_fmax", 0) or 0)
         preset = st["preset"] if (cut > 0 or st["preset"] == "instant") else "all3d"
+        self._limit_solvers(_eng.has_device(p))
         self.solver.setCurrentIndex(max(self.solver.findData(preset), 0))
         self.f_min.setValue(s.f_min)
         self.f_max.setValue(s.f_max)
@@ -453,6 +449,12 @@ class SimulatePage(QScrollArea):
         s.f_min = float(self.f_min.value())
         s.f_max = float(self.f_max.value())
         preset = self.solver.currentData() or "fast"
+        from speakersim.project.engines import has_device
+        if has_device(p) and preset not in ("fdtd", "all3d"):   # (greyed out; e.g. a waveguide added later)
+            preset = "fdtd"
+            self.solver.blockSignals(True)
+            self.solver.setCurrentIndex(max(self.solver.findData(preset), 0))
+            self.solver.blockSignals(False)
         # the fast solver must start above the start (at or above the stop, everything simply runs in 3D)
         lo = s.f_min * 1.25
         if preset not in ("all3d", "instant") and self.cut.value() < lo:
@@ -487,6 +489,19 @@ class SimulatePage(QScrollArea):
         self.changed.emit("sweep")
         self._update_estimate()
         self._debounce.start()
+
+    def _limit_solvers(self, device: bool):
+        """A waveguide, horn, phase plug or slotted cover is only seen by the 3D and transient solvers: the faster
+        choices are greyed out (with the reason) instead of silently running the transient solver."""
+        from PySide6.QtGui import QStandardItemModel
+        m = self.solver.model()
+        if not isinstance(m, QStandardItemModel):
+            return
+        for i in range(self.solver.count()):
+            it = m.item(i)
+            ok = not device or self.solver.itemData(i) in ("fdtd", "all3d")
+            it.setEnabled(ok)
+            it.setToolTip("" if ok else "Not with a waveguide, horn or phase plug fitted: this solver can't see it")
 
     def _sync_solver_ui(self):
         pre = self.solver.currentData()
