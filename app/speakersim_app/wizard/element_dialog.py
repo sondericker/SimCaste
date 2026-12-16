@@ -77,7 +77,7 @@ class ElementDialog(QDialog):
             dev = QWidget(); hd = QHBoxLayout(dev); hd.setContentsMargins(0, 0, 0, 0)
             self.dev_text = QLabel(""); self.dev_text.setObjectName("dim"); self.dev_text.setWordWrap(True)
             self.dev_btn = QPushButton("Change…"); self.dev_btn.setAutoDefault(False)
-            self.dev_btn.setToolTip("Horn, waveguide, slotted horn or phase plug")
+            self.dev_btn.setToolTip("Horn, waveguide, slots or phase plug")
             self.dev_btn.clicked.connect(self._device)
             hd.addWidget(self.dev_text, 1); hd.addWidget(self.dev_btn)
             self.dev_label = QLabel("Loading device")
@@ -180,7 +180,12 @@ class ElementDialog(QDialog):
 
     def _choose(self):
         from ..panels.driver_library import DriverLibraryDialog
-        dlg = DriverLibraryDialog(self, select_id=self.e.get("driver_id"))
+        # open on the kind of driver this element plays (a new element starts on every type)
+        cat = 0 if self.adding else {"tweeter": 5, "radiator": 6}.get(self.e["role"], 0)
+        d0 = self._drv()
+        if cat == 5 and d0 is not None and d0.kind == "compression":
+            cat = 4
+        dlg = DriverLibraryDialog(self, select_id=self.e.get("driver_id"), category=cat)
         if dlg.exec() and dlg.chosen_id:
             from speakersim.drivers import DriverLibrary
             self.lib = DriverLibrary()

@@ -63,7 +63,7 @@ TYPE_TEXT = {
 }
 STEPS = ["Type", "Drivers", "Enclosure", "Review"]
 ROLE_TEXT = {"woofer": "Woofer", "mid": "Midrange", "tweeter": "Tweeter", "radiator": "Radiator", "port": "Port"}
-WAY_COLORS = {"woofer": None, "mid": theme.BRAND_HOVER, "tweeter": theme.BRAND_DEEP}
+TRACE_ORDER = (4, 5, 6, 7, 3, 1)      # series colours for the element curves: bright, away from the pink total
 DEFAULT_WOOFER = "generic-12-woofer"
 
 
@@ -510,6 +510,8 @@ class DesignWizard(QDialog):
         self.p_drv.setMinimumHeight(240)
         tag(self.p_drv, "graph:spl")
         rv.addWidget(self.p_drv, 1)
+        self.drv_traces = self._trace_strip()
+        rv.addWidget(self.drv_traces)
         h.addLayout(rv, 2)
         self.pages.addWidget(w)
 
@@ -763,24 +765,77 @@ class DesignWizard(QDialog):
         except Exception as e:  # noqa: BLE001
             log.info("driver preview: %s", e)
             return
-        self._plot_bands(self.p_drv, pr)
+        self._plot_bands(self.p_drv, pr, strip=self.drv_traces)
 
-    def _plot_bands(self, plot, pr, ref=None, ref_name=None):
+    # ---- one curve per driver, port and radiator, each with a check box under the graph
+    def _trace_strip(self):
+        w = QWidget()
+        g = QGridLayout(w); g.setContentsMargins(4, 2, 4, 0); g.setHorizontalSpacing(14); g.setVerticalSpacing(2)
+        w._keys = None
+        return w
+
+    @staticmethod
+    def _trace_color(i):
+        return pk.series_color(TRACE_ORDER[i % len(TRACE_ORDER)])
+
+    def _trace_uids(self, pr):
+        els = pr.get("spl_elements") or {}
+        return [e["uid"] for e in self.c.elements if e["uid"] in els]
+
+    def _fill_strip(self, strip, uids):
+        names = we.labels(self.c)
+        keys = tuple((u, names.get(u, "")) for u in uids) + (tuple(sorted(self._hidden_traces)),)
+        if strip._keys == keys:
+            return
+        strip._keys = keys
+        g = strip.layout()
+        while g.count():
+            it = g.takeAt(0)
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        items = [("total", "Total", theme.BRAND_RED)] + [(u, names.get(u, "?"), self._trace_color(i))
+                                                         for i, u in enumerate(uids)]
+        for k, (key, name, col) in enumerate(items):
+            cb = QCheckBox(name)
+            cb.setChecked(key not in self._hidden_traces)
+            cb.setStyleSheet(f"QCheckBox {{ color: {col}; font-weight: 600; }}")
+            cb.setToolTip("Show or hide this curve")
+            cb.toggled.connect(lambda on, key=key: self._toggle_trace(key, on))
+            g.addWidget(cb, k // 5, k % 5)
+        strip.setVisible(len(uids) > 1)
+
+    def _toggle_trace(self, key, on):
+        (self._hidden_traces.discard if on else self._hidden_traces.add)(key)
+        for args in list(self._last_bands.values()):
+            self._plot_bands(*args[:4], strip=args[4])
+
+    def _plot_bands(self, plot, pr, ref=None, ref_name=None, strip=None):
         t = theme.current()
+        if not hasattr(self, "_hidden_traces"):
+            self._hidden_traces, self._last_bands = set(), {}
+        self._last_bands[id(plot)] = (plot, pr, ref, ref_name, strip)
         f = pr["f"]
         pi = plot.getPlotItem()
         pi.clear()
         if ref is not None:
             rs = np.interp(np.log(f), np.log(ref["f"]), ref["spl"], left=np.nan, right=np.nan)
             plot.plot(f, rs, pen=pk.pen(color=t.text_dim, width=1.4, style="dash"), name=ref_name, connect="finite")
-        if len(pr.get("spl_bands", {})) > 1:
-            for r, s in pr["spl_bands"].items():
-                col = WAY_COLORS.get(r) or t.text_dim
-                plot.plot(f, s, pen=pk.pen(color=col, width=1.2, style="dash" if r != "woofer" else "solid"),
-                          name=we.ROLE_NAMES[r])
+        uids = self._trace_uids(pr)
+        if strip is not None:
+            self._fill_strip(strip, uids)
+        if len(uids) > 1:
+            names = we.labels(self.c)
+            for i, uid in enumerate(uids):
+                if uid in self._hidden_traces:
+                    continue
+                e = self._el(uid)
+                vent = e is not None and e["role"] in ("port", "radiator")
+                plot.plot(f, pr["spl_elements"][uid], name=names.get(uid, ""),
+                          pen=pk.pen(color=self._trace_color(i), width=1.9, style="dash" if vent else None))
         br = QColor(theme.BRAND_RED)
-        plot.plot(f, pr["spl"], pen=pk.pen(0, 2.6), name="Your design", fillLevel=float(np.nanmin(pr["spl"])) - 30,
-                  brush=pg.mkBrush(br.red(), br.green(), br.blue(), 22))
+        if "total" not in self._hidden_traces:
+            plot.plot(f, pr["spl"], pen=pk.pen(0, 2.6), name="Total",
+                      fillLevel=float(np.nanmin(pr["spl"])) - 30, brush=pg.mkBrush(br.red(), br.green(), br.blue(), 22))
         if pr.get("f3"):
             plot.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
                                          label=f"F3 {pr['f3']:.0f} Hz",
@@ -848,7 +903,12 @@ class DesignWizard(QDialog):
         self.p_v = pk.freq_plot(None, "Air speed (peak)", "m/s")
         self.p_z = pk.freq_plot(None, "|Z|", "Ω")
         self.section = SectionView()
-        for wdg, n, k in ((self.p_spl, "Response", "graph:spl"), (self.p_x, "Cone excursion", "graph:x"),
+        spl_box = QWidget(); sv = QVBoxLayout(spl_box); sv.setContentsMargins(0, 0, 0, 0)
+        sv.addWidget(self.p_spl, 1)
+        self.spl_traces = self._trace_strip()
+        sv.addWidget(self.spl_traces)
+        tag(self.p_spl, "graph:spl")
+        for wdg, n, k in ((spl_box, "Response", "graph:spl"), (self.p_x, "Cone excursion", "graph:x"),
                           (self.p_v, "Port air speed", "graph:port_v"), (self.p_z, "Impedance", "graph:z"),
                           (self.section, "Side cut", "wiz:preview")):
             self.tune_tabs.addTab(wdg, n)
@@ -931,15 +991,8 @@ class DesignWizard(QDialog):
         sig = self._elements_sig()
         if self.before is not None:
             self.rec_pred, self._ref_name = self.before["pred"], "Before this edit"
-        elif sig != self._esig or self.rec_pred is None:
-            try:
-                p, _i, info = we.build(self.c, self.lib)
-                fr = wizard.frame(p)
-                self.rec_pred = we.predict(copy.deepcopy(self.c), self.lib,
-                                           {**info, "outer_w": fr["outer"][0], "inner_w": p["inner"][0]})
-            except Exception:  # noqa: BLE001
-                self.rec_pred = None
-            self._ref_name = "As first sized"
+        else:
+            self.rec_pred, self._ref_name = None, None
         self._esig = sig
         self._cam = None
         self._build_enclosure_controls()
@@ -1315,7 +1368,7 @@ class DesignWizard(QDialog):
 
     def _update_graphs(self, pr):
         t = theme.current()
-        self._plot_bands(self.p_spl, pr, self.rec_pred, getattr(self, "_ref_name", None))
+        self._plot_bands(self.p_spl, pr, self.rec_pred, getattr(self, "_ref_name", None), strip=self.spl_traces)
         f = pr["f"]
         c = self.c
         self.p_x.getPlotItem().clear()
@@ -1432,9 +1485,12 @@ class DesignWizard(QDialog):
                 pts = np.array([c3 + du * sx * (pt["width"] / 2 + 0.004) + dv * sy * (pt["height"] / 2 + 0.004)
                                 for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
                 mesh = pv.PolyData(pts, np.array([4, 0, 1, 2, 3]))
-            act = v.add_mesh(mesh, color=theme.BRAND_HOVER, opacity=0.9)
+            acts = [v.add_mesh(mesh, color=theme.BRAND_HOVER, opacity=0.9)]
+            if pt.get("shape", "round") == "round":      # the opening itself: something to grab in the middle
+                acts.append(v.add_mesh(pv.Disc(center=c3 - 0.001 * n, inner=0.0, outer=pt["radius"] * 0.9,
+                                               normal=n, c_res=48), color=t.bg))
             if e["uid"] in pos:
-                groups[e["uid"]] = (e["face"], outer, [act], tuple(pos[e["uid"]]))
+                groups[e["uid"]] = (e["face"], outer, acts, tuple(pos[e["uid"]]))
         self.drag.set_targets(groups)
         if keep_cam is not None:
             v.camera_position = keep_cam

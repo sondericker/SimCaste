@@ -822,7 +822,7 @@ def _woofer_band(c, lib, f, inner_w, info):
     Zc = (drv.nominal_impedance or drv.Re * 1.25) * kz
     Vp = float(np.sqrt(c.power_w * Zc))
     rp = pv.predict(lc.kind, drv, p1, V=Vp * kv, f=f)
-    return {"p": pw, "Z": r["Z"] * kz, "x_mm": rp["x_peak_mm"], "port_v": rp["port_v_peak"], "voltage": Vp,
+    return {"p": pw, "p_cone": r["p_cone"] * nw, "Z": r["Z"] * kz, "x_mm": rp["x_peak_mm"], "port_v": rp["port_v_peak"], "voltage": Vp,
             "pr_x_mm": rp.get("pr_x_peak_mm"), "params": p, "drv": drv, "n": nw}
 
 
@@ -905,10 +905,24 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
     bw = (info or {}).get("outer_w") or ((inner_w or 0.25) + 2 * c.wall)
     bs = _bs(f, bw)
     bands, Zs = {}, []
+    parts = {}                     # uid -> (way, complex pressure before the filter): one curve per element
     out = {"f": f, "two_way": len(ws) > 1, "ways": ws, "top_only": "woofer" not in ws}
     if "woofer" in ws:
         wb = _woofer_band(c, lib, f, inner_w, info)
         bands["woofer"] = wb["p"] * bs
+        woof = of_role(c, "woofer")
+        cone = wb["p_cone"] * bs
+        for e in woof:
+            parts[e["uid"]] = ("woofer", cone / len(woof))
+        vents = [e for e in c.elements or [] if e["role"] in ("port", "radiator")]
+        if base_kind(c) in LINE_KINDS:          # the line mouth / bandpass port carries the rest
+            vents = vents[:1]
+        if vents:
+            wts = np.array([port_area(e) if e["role"] == "port" else 1.0 for e in vents], float)
+            if not np.all(wts > 0):
+                wts = np.ones(len(vents))
+            for e, wt in zip(vents, wts / wts.sum()):
+                parts[e["uid"]] = ("woofer", (bands["woofer"] - cone) * wt)
         Zs.append(wb["Z"])
         out.update(x_mm=wb["x_mm"], port_v=wb["port_v"] if c.kind in ("ported", "bandpass4", "tl", "paraflex")
                    else None, voltage=wb["voltage"], pr_x_mm=wb["pr_x_mm"], params=wb["params"],
@@ -924,7 +938,9 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
         zinv = np.zeros(len(f))
         for e in of_role(c, role):
             pt, z, d = _hf_driver(e, lib, f)
-            tot += pt * (1.0 if d.kind == "compression" else bs)
+            pt = pt * (1.0 if d.kind == "compression" else bs)
+            parts[e["uid"]] = (role, pt)
+            tot += pt
             zinv += 1.0 / np.maximum(z, 1e-3)
         bands[role] = tot
         Zs.append(1.0 / np.maximum(zinv, 1e-9))
@@ -936,6 +952,11 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
         total += x
         out["spl_bands"][role] = 20 * np.log10(np.abs(x) / 2e-5 + 1e-30)
     out["spl"] = 20 * np.log10(np.abs(total) / 2e-5 + 1e-30)
+    out["spl_elements"] = {}
+    for uid, (role, pe) in parts.items():
+        gdb, pol = g[role]
+        x = pe * filt[role] * 10 ** (gdb / 20) * (1 if pol >= 0 else -1)
+        out["spl_elements"][uid] = 20 * np.log10(np.abs(x) / 2e-5 + 1e-30)
     if "Z" not in out:
         out["Z"] = Zs[0]
         zn = np.median(Zs[0][len(f) // 2:])

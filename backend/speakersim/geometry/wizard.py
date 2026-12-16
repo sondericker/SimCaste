@@ -428,7 +428,9 @@ def _pf_horizontal(p):
              ((t, L["y_panel"], L["zp1"]), (t + w, L["y_panel"] + L["tp"], t + d))]
     boxes += [((t, a, z0), (t + w, b, z1)) for (a, b, z0, z1) in L["shelves"]]
     ltr, htr = _pf_paths(p)
-    ok = L["hc"] >= 0.02 and L["dr"] >= 0.05 and L["y_panel"] + L["tp"] <= t + L["h"] - 0.05
+    # the driver panel must sit below the partition's top edge, or the short line opens into the long one
+    ok = (L["hc"] >= 0.02 and L["dr"] >= 0.05 and L["y_panel"] + L["tp"] <= t + L["h"] - 0.05
+          and L["y_panel"] + L["tp"] <= L["part_top"] - 0.02)
     return dict(boxes=boxes, ltr=ltr, htr=htr, N=L["N"], tp=L["tp"], af=L["af"], hj=L["hj"], lw=L["hc"],
                 zp0=L["zp0"], zp1=L["zp1"], y_panel=L["y_panel"], ok=ok)
 

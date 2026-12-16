@@ -1,9 +1,11 @@
-"""What sits in front of one driver, in one place: a horn, a waveguide or a slotted horn (slot-loading cover) on
-the baffle, and a phase plug picked by name.
+"""What sits in front of one driver, in one place: a horn, a waveguide, a slotted horn (a horn with a slotted
+phase plug in its throat) or a slotted cover (slot loading) on the baffle, and a phase plug picked by name.
 
 The combinations follow what can be built:
 - horn or waveguide + phase plug: the plug sits in front of the cone or dome, the horn's throat over it;
-- slotted horn: its plate and chamber already squeeze the sound into the slots, so it takes no plug and no horn;
+- slotted horn: a horn (rectangular to start with) whose throat holds a phase plug that leaves slots around it,
+  as on pro mid horns; it always has a plug (ring slots unless another is picked);
+- slotted cover: its plate and chamber already squeeze the sound into the slots, so it takes no plug and no horn;
 - phase plug types by driver: cone drivers (woofers, mid-woofers) take a bullet, dust-cap, conformal or ring-slot
   plug; a dome tweeter a centre plug or a ring-slot plug over the dome; a compression driver's plug is inside it:
   the one it was bought with, or a central exit / ring slots at Smith's radii in a driver you design (the compression
@@ -24,8 +26,16 @@ FRONT = [("none", "Nothing in front", "The driver radiates straight from the baf
                           "controls the beam from where its mouth takes over."),
          ("waveguide", "Waveguide", "A shallow constant-directivity waveguide (oblate spheroid, R-OSSE or "
                                     "rectangular): smooth, even coverage with a little gain."),
-         ("slotted", "Slotted horn", "A plate with slots over the cone and a small chamber behind it (slot loading, "
-                                     "as on some pro loudspeakers): the slots act as the throat and the phase plug.")]
+         ("slotted", "Slotted horn", "A horn with a phase plug in its throat, as on pro mid horns: the plug "
+                                     "leaves slots that bring the sound from the whole cone or dome into the horn "
+                                     "in step, then it flares out. Pick the plug below."),
+         ("cover", "Slotted cover", "A flat plate with slots over the cone and a small chamber behind it (slot "
+                                    "loading, as on some pro loudspeakers): no horn, the slots are the outlet.")]
+
+# the slotted phase plug a slotted horn carries, by driver family
+SLOT_PLUG = {"woofer": "rings", "tweeter": "dome_ring"}
+
+HORNS = ("horn", "waveguide", "slotted")     # front choices designed in the horn designer
 
 # a compression driver's own phase plug, by name: (key, name, slots); "builtin" keeps the driver as bought
 CD_PLUGS = [("builtin", "Built in (the driver as bought)", None),
@@ -43,10 +53,10 @@ CD_TEXT = {"builtin": "The phase plug inside the driver you picked: the datashee
 
 
 def horn_family(rec: dict | None) -> str | None:
-    """'horn' or 'waveguide' for a horn record (None: no horn)."""
+    """'horn', 'waveguide' or 'slotted' for a horn record (None: no horn)."""
     if not rec:
         return None
-    if rec.get("family") in ("horn", "waveguide"):     # the family the user picked
+    if rec.get("family") in ("horn", "waveguide", "slotted"):     # the family the user picked
         return rec["family"]
     if rec.get("kind") == "rect" or rec.get("profile") in ("os", "rosse"):
         return "waveguide"
@@ -126,18 +136,22 @@ class LoadingDialog(QDialog):
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         root.addWidget(bb)
 
-        cur = "slotted" if self.rec["cover"] else (horn_family(self.rec["horn"]) or "none")
-        if need_front and cur in ("none", "slotted"):
+        cur = "cover" if self.rec["cover"] else (horn_family(self.rec["horn"]) or "none")
+        if need_front and cur in ("none", "cover"):
             cur = "waveguide"
         self.radios[cur].setChecked(True)
         self._select_plug_item()
         if need_front:
             self.radios["none"].setEnabled(False)
+            self.radios["cover"].setEnabled(False)
+        if self.kind not in SLOT_PLUG:              # a compression driver's slots are inside it
             self.radios["slotted"].setEnabled(False)
+            self.radios["slotted"].setToolTip("Its own phase plug is already slotted: pick Horn")
         self.group.idToggled.connect(lambda *_: self._sync())
         self.plug.currentIndexChanged.connect(self._plug_chosen)
         from ..explain import tag
-        for k, key in (("horn", "device:horn"), ("waveguide", "device:horn"), ("slotted", "device:cover")):
+        for k, key in (("horn", "device:horn"), ("waveguide", "device:horn"), ("slotted", "device:horn"),
+                       ("cover", "device:cover")):
             tag(self.radios[k], key)
         tag(self.plug, "device:phase_plug"); tag(self.plug_btn, "device:phase_plug")
         self._sync()
@@ -179,25 +193,29 @@ class LoadingDialog(QDialog):
         from speakersim.geometry import horn as hornmod, cover as covmod
         from ..panels import plug_text as pt
         f = self.front()
-        if f in ("horn", "waveguide") and horn_family(self.rec["horn"]) not in (f, None):
+        if f in HORNS and horn_family(self.rec["horn"]) not in (f, None):
             self.rec["horn"] = None                 # switching horn <-> waveguide starts a fresh design
+        if f == "slotted":
+            self._ensure_slot_plug()
         txt = "Nothing is fitted."
         try:
-            if f in ("horn", "waveguide"):
+            if f in HORNS:
                 txt = (pt.describe_horn(hornmod.from_record(self.rec["horn"]), self.units) if self.rec["horn"]
                        else f"No {f} designed yet: press Design.")
-            elif f == "slotted":
+            elif f == "cover":
                 txt = (pt.describe_cover(covmod.from_record(self.rec["cover"]), self.units) if self.rec["cover"]
-                       else "No slotted horn designed yet: press Design.")
+                       else "No slotted cover designed yet: press Design.")
         except (ValueError, KeyError):
             txt = "Unreadable: open the designer."
         self.front_sum.setText(txt)
         self.front_btn.setEnabled(f != "none")
-        slotted = f == "slotted"
+        slotted = f == "cover"
         self.plug.setEnabled(not slotted and self.plug.count() > 1)
         key = self.plug.currentData()
         if slotted:
-            self.plug_sum.setText("A slotted horn's plate and slots already do the phase plug's job.")
+            self.plug_sum.setText("A slotted cover's plate and slots already do the phase plug's job.")
+        elif f == "slotted" and key in (None, "none"):
+            self.plug_sum.setText("A slotted horn needs its plug: pick one.")
         elif self.kind == "compression":
             self.plug_sum.setText(CD_TEXT.get(key, ""))
         elif key == "none":
@@ -235,6 +253,26 @@ class LoadingDialog(QDialog):
                 self.rec["device"] = devmod.template(key, g, xmax=float(self.drv.Xmax or 0.0005)).to_record()
         self._sync()
 
+    def _ensure_slot_plug(self):
+        """A slotted horn always carries a plug fitted to this driver (ring slots unless one is already picked)."""
+        want = SLOT_PLUG.get(self.kind)
+        if want is None:
+            return
+        from speakersim.geometry import device as devmod
+        if self.rec["device"]:
+            try:
+                want = devmod.plug_type_of(devmod.from_record(self.rec["device"]), self.kind) or want
+            except ValueError:
+                pass
+        else:
+            g = self._geom()
+            if g is None:
+                return
+            self.rec["device"] = devmod.template(want, g, xmax=float(self.drv.Xmax or 0.0005)).to_record()
+        self.plug.blockSignals(True)
+        self.plug.setCurrentIndex(max(0, self.plug.findData(want)))
+        self.plug.blockSignals(False)
+
     def _inst(self, **over):
         d = dict(label=self.inst.label, driver_id=self.drv.id, center=list(getattr(self.inst, "center", [0, 0, 0])),
                  axis=list(getattr(self.inst, "axis", [0, 0, 1])), horn=self.rec["horn"], device=self.rec["device"],
@@ -248,7 +286,7 @@ class LoadingDialog(QDialog):
 
     def _design_front(self):
         f = self.front()
-        if f in ("horn", "waveguide"):
+        if f in HORNS:
             from .horn_dialog import HornDialog
             dlg = HornDialog(self.drv, self._inst(), self.units, self, f_low=self.f_low, references=self.refs,
                              measurement=self.meas, family=f)
@@ -256,7 +294,7 @@ class LoadingDialog(QDialog):
                 self.rec["horn"] = dict(dlg.result_record(), family=f)
                 if self.rec["horn"] is None and not self.need_front:
                     self.radios["none"].setChecked(True)
-        elif f == "slotted":
+        elif f == "cover":
             from .cover_dialog import CoverDialog
             dlg = CoverDialog(self.drv, self._inst(), self.units, self, references=self.refs, measurement=self.meas)
             if dlg.exec():
@@ -299,11 +337,15 @@ class LoadingDialog(QDialog):
 
     def accept(self):
         f = self.front()
-        if f in ("horn", "waveguide") and not self.rec["horn"]:
+        if f in HORNS and not self.rec["horn"]:
             self._design_front()
             if not self.rec["horn"]:
                 return
-        if f == "slotted" and not self.rec["cover"]:
+        if f == "slotted" and (not self.rec["device"] or self.plug.currentData() == "none"):
+            QMessageBox.warning(self, "Slotted horn", "This driver has no cone or dome shape to fit the slotted "
+                                                      "plug to: pick Horn instead.")
+            return
+        if f == "cover" and not self.rec["cover"]:
             self._design_front()
             if not self.rec["cover"]:
                 return
@@ -311,9 +353,9 @@ class LoadingDialog(QDialog):
 
     def records(self) -> dict:
         f = self.front()
-        plug_on = self.kind in ("woofer", "tweeter") and f != "slotted" and self.plug.currentData() != "none"
-        out = {"horn": self.rec["horn"] if f in ("horn", "waveguide") else None,
-               "cover": self.rec["cover"] if f == "slotted" else None,
+        plug_on = self.kind in ("woofer", "tweeter") and f != "cover" and self.plug.currentData() != "none"
+        out = {"horn": self.rec["horn"] if f in HORNS else None,
+               "cover": self.rec["cover"] if f == "cover" else None,
                "device": self.rec["device"] if plug_on else None}
         if self.new_driver_id:
             out["driver_id"] = self.new_driver_id
@@ -325,10 +367,10 @@ def summary(inst) -> str:
     parts = []
     fam = horn_family(getattr(inst, "horn", None))
     if fam:
-        parts.append(fam.capitalize())
+        parts.append("Slotted horn" if fam == "slotted" else fam.capitalize())
     if getattr(inst, "cover", None):
-        parts.append("Slotted horn")
-    if getattr(inst, "device", None):
+        parts.append("Slotted cover")
+    if getattr(inst, "device", None) and fam != "slotted":
         parts.append("phase plug")
     txt = " + ".join(parts) if parts else "Nothing in front"
     return txt[:1].upper() + txt[1:]

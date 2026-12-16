@@ -572,7 +572,7 @@ Open **Horn, waveguide, slots, phase plug…** (a driver's properties, or the wi
 
 ## What goes together
 A phase plug works on its own or under a **horn or waveguide** (the plug sits in front of the cone, the horn's throat
-over it). A **slotted horn** already does the plug's job with its plate and slots, so it takes no plug and no horn.
+over it). A **slotted cover** already does the plug's job with its plate and slots, so it takes no plug and no horn. A **slotted horn** is a horn with a ring-slot plug built into its throat: the plug comes with it.
 
 ## Why you should care
 Sound from the middle of a cone and from its edge travels different distances to you. At high frequencies those

@@ -34,7 +34,7 @@ Those three are one family here: a box with a port is ported, a box with radiato
 ## What you choose
 - **Driver**: from the library (search, filter, or add your own there).
 - **Plays**: woofer, midrange, tweeter or passive radiator. A compression driver can play the midrange or the treble. It decides which crossover channel the driver joins.
-- **Loading device**: a horn, waveguide, slotted horn or phase plug in front of it (not for radiators). A compression driver always gets a horn or waveguide.
+- **Loading device**: a horn, waveguide, slotted horn (a horn with a slotted phase plug in its throat), slotted cover or phase plug in front of it (not for radiators). A compression driver always gets a horn or waveguide.
 - **Panel**: front, back, left, right, top or bottom.
 - **How many**: several identical ones at once.
 

@@ -114,7 +114,8 @@ class HornDialog(QDialog, PreviewProgress):
         # family: "horn" (exponential, tractrix, conical, own profile) or "waveguide" (oblate spheroid, R-OSSE,
         # rectangular, own profile); None = every profile
         self.family = family
-        self.setWindowTitle(f"{(family or 'horn').capitalize()} · {inst.label}")
+        self.setWindowTitle(f"{ {'slotted': 'Slotted horn'}.get(family, (family or 'horn').capitalize())} · "
+                            f"{inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
         self.geom = driver_cone(drv, inst) if drv.kind == "woofer" else None
         self.a = throat_of(drv, self.geom)
@@ -123,7 +124,9 @@ class HornDialog(QDialog, PreviewProgress):
         self._job = None
         self._bare = None
         start = hornmod.from_record(inst.horn) if getattr(inst, "horn", None) else hornmod.starting_horn(self.a)
-        if family == "horn" and not getattr(inst, "horn", None):
+        if family == "slotted" and not getattr(inst, "horn", None):   # a pro mid horn: rectangular, plug inside
+            start = hornmod.starting_rect_horn(self.a)
+        elif family == "horn" and not getattr(inst, "horn", None):
             import dataclasses
             start = dataclasses.replace(start, profile="exponential")
         self.horn = start
@@ -144,6 +147,7 @@ class HornDialog(QDialog, PreviewProgress):
         self.shape.addItem("Rectangular (own width and height angles)", "rect")
         self.profile = QComboBox()
         keep = {"horn": ("exponential", "tractrix", "conical", "freeform"),
+                "slotted": ("exponential", "tractrix", "conical", "freeform"),
                 "waveguide": ("os", "rosse", "freeform")}.get(family, hornmod.PROFILES)
         for k in hornmod.PROFILES:
             if k in keep:

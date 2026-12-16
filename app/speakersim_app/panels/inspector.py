@@ -547,7 +547,8 @@ class Inspector(QScrollArea):
         QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _device_rows(self, d, form):
-        """What is in front of the driver (horn, waveguide or slotted horn, and a phase plug): one summary per part
+        """What is in front of the driver (horn, waveguide, slotted horn or slotted cover, and a
+        phase plug): one summary per part
         and one designer that only offers the combinations that can be built."""
         try:
             drv = self._lib.get(d.driver_id)
@@ -568,9 +569,9 @@ class Inspector(QScrollArea):
             except ValueError:
                 return f"{what} (unreadable: open the designer)"
         fam = horn_family(getattr(d, "horn", None))
-        self._ro(form, fam.capitalize() if fam else "Horn / waveguide",
+        self._ro(form, {"slotted": "Slotted horn"}.get(fam, fam.capitalize() if fam else "Horn / waveguide"),
                  txt(getattr(d, "horn", None), hornmod, describe_horn, "Horn"))
-        self._ro(form, "Slotted horn", txt(getattr(d, "cover", None), covmod, describe_cover, "Slotted horn"))
+        self._ro(form, "Slotted cover", txt(getattr(d, "cover", None), covmod, describe_cover, "Slotted cover"))
         if drv.kind in ("woofer", "tweeter"):
             self._ro(form, "Phase plug", txt(getattr(d, "device", None), devmod, describe, "Phase plug"))
         b = QPushButton("Horn, waveguide, slots, phase plug…")

@@ -186,6 +186,9 @@ def predict(kind: str, drv: Driver, p: dict, V: float = 2.83, f=FREQS) -> dict:
     else:
         raise ValueError(kind)
     out["spl"] = 20 * np.log10(np.abs(pr) / P_REF + 1e-30)
+    # the cone's own front share (the rest is the port, radiator, line mouth); an enclosed cone has none
+    out["p_cone"] = (np.zeros(len(f), complex) if kind in ("bandpass4", "paraflex")
+                     else 1j * w * RHO0 * drv.Sd * u / (4 * np.pi) * np.exp(-1j * k))
     out["phase"] = np.degrees(np.angle(pr))
     out["Z"] = np.abs(Z)
     out["Zc"] = np.asarray(Z, complex) * np.ones(len(f))

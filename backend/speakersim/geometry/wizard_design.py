@@ -1134,13 +1134,18 @@ def _pf_solve(c: Choice, drv: Driver, N: int, wf: float = 0.9):
             h = max(h_min, h + (Lt_l - info["ltr_length"]) / (N + 1))
     else:
         hc = S / w
-        h = max(hj + N * (hc + t), hj + htr + t + 0.07)
+        # above the driver panel: the partition must still close the short line off from the long one (its top
+        # edge = the bottom of the top rear channel, hc below the ceiling) and the motor needs room
+        above = max(hc + 0.05, _driver_depth(drv) + 0.03, 0.07)
+        h = max(hj + N * (hc + t), hj + htr + t + above)
         d = max(af + t + 0.1, Lt_l / (N + 1))
         for _ in range(14):
             p = _pf_params(w, h, d, af, hj, htr, N, c)
             info = wizard.describe(p)
             htr = max(htr + (Lt_h - info["htr_length"]), 0.05)
-            h = max(hj + N * (hc + t), hj + htr + t + 0.07)
+            hc = (h - hj - N * t) / N
+            above = max(hc + 0.05, _driver_depth(drv) + 0.03, 0.07)
+            h = max(hj + N * (S / w + t), hj + htr + t + above)
             d = max(af + t + 0.1, d + (Lt_l - info["ltr_length"]) / (N + 1))
     p = _pf_params(w, h, d, af, hj, htr, N, c)
     return p, wizard.describe(p)
@@ -1165,7 +1170,7 @@ def _build_paraflex(c: Choice, drv: Driver) -> dict:
             w, h, d = p["inner"]
             score = (abs(np.log((h / d) / hd)) + 0.5 * abs(np.log((w / h) / 0.55))
                      + 12 * abs(np.log(info["fb"] / c.fb)) + 2 * abs(np.log(info["f_quarter"] / c.f_htr))
-                     + (0 if G["ok"] else 10))
+                     + (0 if G["ok"] else 100))
             if best_score is None or score < best_score:
                 best, best_score = p, score
     if best is None:

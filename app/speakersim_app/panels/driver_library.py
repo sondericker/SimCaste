@@ -58,7 +58,7 @@ def _fmt_small(v) -> str:
 
 
 class DriverLibraryDialog(QDialog):
-    def __init__(self, parent=None, select_id=None):
+    def __init__(self, parent=None, select_id=None, category: int = 0):
         super().__init__(parent)
         self.setWindowTitle("Driver library")
         from .. import theme as _th
@@ -233,6 +233,8 @@ class DriverLibraryDialog(QDialog):
         split.setSizes([780, 620])
         self._timer = QTimer(self); self._timer.setSingleShot(True); self._timer.setInterval(200)
         self._timer.timeout.connect(self._validate)
+        if category:
+            self.cat.blockSignals(True); self.cat.setCurrentIndex(int(category)); self.cat.blockSignals(False)
         self._fill(select_id=select_id)
 
     # ------------------------------------------------------------------ list
