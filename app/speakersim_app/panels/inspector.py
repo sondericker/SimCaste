@@ -544,7 +544,8 @@ class Inspector(QScrollArea):
         QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _device_rows(self, d, form):
-        """Loading device in front of the driver (a phase plug): what is fitted, and the designer."""
+        """What is in front of the driver (horn, waveguide or slotted horn, and a phase plug): one summary per part
+        and one designer that only offers the combinations that can be built."""
         try:
             drv = self._lib.get(d.driver_id)
         except KeyError:
@@ -552,28 +553,40 @@ class Inspector(QScrollArea):
         if getattr(d, "mount", "wall") == "behind":
             return
         eb = QLabel("LOADING DEVICE"); eb.setObjectName("eyebrow"); form.addRow(eb)
-        self._horn_rows(d, drv, form)
-        self._cover_rows(d, drv, form)
-        if drv.kind != "woofer":
-            return
-        dev = getattr(d, "device", None)
-        if dev:
-            from speakersim.geometry import device as devmod
+        from speakersim.geometry import horn as hornmod, cover as covmod, device as devmod
+        from .plug_text import describe, describe_cover, describe_horn
+        from ..devices.loading_dialog import horn_family
+
+        def txt(rec, mod, fn, what):
+            if not rec:
+                return "None"
             try:
-                p = devmod.from_record(dev)
-                from .plug_text import describe
-                txt = describe(p, self.doc.project.units)
+                return fn(mod.from_record(rec), self.doc.project.units)
             except ValueError:
-                txt = "Phase plug (unreadable: open the designer)"
-        else:
-            txt = "None"
-        self._ro(form, "Phase plug", txt)
-        b = QPushButton("Design a phase plug…" if not dev else "Edit the phase plug…")
-        b.setToolTip("Add, check and preview a plug in front of the cone")
-        b.clicked.connect(lambda: self._design_plug(d, drv))
+                return f"{what} (unreadable: open the designer)"
+        fam = horn_family(getattr(d, "horn", None))
+        self._ro(form, fam.capitalize() if fam else "Horn / waveguide",
+                 txt(getattr(d, "horn", None), hornmod, describe_horn, "Horn"))
+        self._ro(form, "Slotted horn", txt(getattr(d, "cover", None), covmod, describe_cover, "Slotted horn"))
+        if drv.kind in ("woofer", "tweeter"):
+            self._ro(form, "Phase plug", txt(getattr(d, "device", None), devmod, describe, "Phase plug"))
+        b = QPushButton("Horn, waveguide, slots, phase plug…")
+        b.setToolTip("Choose and design what sits in front of the driver")
+        b.clicked.connect(lambda: self._design_loading(d, drv))
         form.addRow("", b)
         from ..explain import tag
-        tag(eb, "device:phase_plug"); tag(b, "device:phase_plug")
+        tag(eb, "device:horn"); tag(b, "device:horn")
+
+    def _design_loading(self, d, drv):
+        from ..devices.loading_dialog import LoadingDialog
+        from speakersim.project.role import driver_highpass
+        dlg = LoadingDialog(drv, d, self.doc.project.units, self, f_low=driver_highpass(self.doc.project, d),
+                            references=self.doc.project.references, measurement=self.doc.project.measurement,
+                            need_front=drv.kind == "compression")
+        if self._run_device_dialog(dlg):
+            self._set_driver(d, **dlg.records())
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.show_item(self.doc, "driver", d.id))
 
     def _horn_rows(self, d, drv, form):
         hr = getattr(d, "horn", None)

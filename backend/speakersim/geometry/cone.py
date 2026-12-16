@@ -126,6 +126,14 @@ def estimate(Sd: float) -> ConeShape:
                      profile="straight", surround_width=0.18 * a, roll=0.075 * a, vc_radius=vc, source="estimated")
 
 
+
+def estimate_dome(Sd: float) -> ConeShape:
+    """A dome tweeter's moving surface (for placing a phase plug in front of it): almost all dome, a shallow rim and a
+    narrow roll surround (1in: 13 mm radius, ~5 mm high). Always 'estimated'."""
+    a = math.sqrt(Sd / math.pi)
+    return ConeShape(depth=0.02 * a, cap_radius=0.82 * a, cap_height=0.38 * a, cap="dome", profile="straight",
+                     surround_width=0.15 * a, roll=0.05 * a, vc_radius=0.82 * a, source="estimated", material="aluminium")
+
 @dataclass
 class ConeGeometry:
     """A ConeShape resolved for one placement: exact radii (Sd-preserving) and the profile, in the driver's (r, z)."""

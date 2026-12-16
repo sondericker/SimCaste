@@ -5,6 +5,8 @@ Steps: 1 Type · 2 Drivers · 3 Tune (box size and shape, live prediction) · 4 
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import logging
 import os
 
@@ -624,7 +626,9 @@ class DesignWizard(QDialog):
         for wdg in (self.tw_label, self.tw_name):
             wdg.setVisible(multi)
         self.tw_remove.setVisible(tw is not None)
-        self.n_tw.setVisible(tw is not None)
+        self.n_tw.setVisible(multi)
+        self.n_tw.setEnabled(tw is not None)
+        self.n_tw.setToolTip("How many of this tweeter (identical)" if tw else "Pick a tweeter first")
         pas = self.kind == "passive"
         for wdg in (self.pr_label, self.pr_combo, self.n_pr_c):
             wdg.setVisible(pas)
@@ -1076,17 +1080,72 @@ class DesignWizard(QDialog):
             hz.setToolTip("A waveguide narrows and lifts the tweeter")
             hz.currentIndexChanged.connect(lambda i, w=hz: self._set_tweeter_horn(w.itemData(i)))
             hlab = QLabel("Horn / waveguide" if cd else "Tweeter waveguide"); f.addRow(hlab, hz)
-            hd = QPushButton("Edit in the horn designer…"); hd.setAutoDefault(False)
-            hd.setToolTip("Shape the waveguide: profile, size, coverage")
-            hd.clicked.connect(self._horn_designer)
-            f.addRow(QLabel(""), hd)
+            from ..devices.loading_dialog import summary as _ld_sum
+            hd = self._front_row(f, "Tweeter front", _ld_sum(SimpleNamespace(horn=c.tweeter_horn,
+                                                                              cover=c.tweeter_cover,
+                                                                              device=c.tweeter_plug)), "tweeter")
+            from ..explain import tag as _t8; _t8(hd, "device:horn")
             from ..explain import tag as _t6
             _t6(hz, "device:horn"); _t6(hlab, "device:horn")
             from ..explain import tag as _t5
             for wdg, k in ((xt, "wiz:xo_type"), (lab, "wiz:xo_type"), (pol, "wiz:tweeter_polarity"),
                            (match, "wiz:tweeter_level_db")):
                 _t5(wdg, k)
+        if wd.supports_multi(c.kind) and self.drv is not None and self.drv.kind == "woofer":
+            from ..devices.loading_dialog import summary as _ld_sum2
+            wb = self._front_row(f, "Woofer front", _ld_sum2(SimpleNamespace(horn=c.woofer_horn, cover=c.woofer_cover,
+                                                                             device=c.woofer_plug)), "woofer")
+            from ..explain import tag as _t7
+            _t7(wb, "device:phase_plug")
         self._sync_port_rows()
+
+    def _front_row(self, form, label: str, text: str, which: str):
+        """A compact row: what sits in front of the drivers, and a button to change it."""
+        row = QWidget(); hl = QHBoxLayout(row); hl.setContentsMargins(0, 0, 0, 0)
+        lab = QLabel(text); lab.setObjectName("dim"); lab.setWordWrap(True)
+        b = QPushButton("Change…"); b.setAutoDefault(False)
+        b.setToolTip("Horn, waveguide, slotted horn or phase plug")
+        b.clicked.connect(lambda: self._loading_dialog(which))
+        hl.addWidget(lab, 1); hl.addWidget(b)
+        form.addRow(QLabel(label), row)
+        return b
+
+    def _loading_dialog(self, which: str):
+        """Horn / waveguide / slotted horn and phase plug for the tweeters or the woofers (all of them alike)."""
+        from ..devices.loading_dialog import LoadingDialog
+        c = self.c
+        d = self.tw if which == "tweeter" else self.drv
+        if d is None or c is None:
+            return
+        if which == "tweeter":
+            inst = SimpleNamespace(label="Tweeter" if d.kind != "compression" else "Compression driver",
+                                   driver_id=d.id, center=[0, 0, 0], axis=[0, 0, 1], horn=c.tweeter_horn,
+                                   device=c.tweeter_plug, cover=c.tweeter_cover)
+        else:
+            inst = SimpleNamespace(label="Woofer", driver_id=d.id, center=[0, 0, 0], axis=[0, 0, 1],
+                                   horn=c.woofer_horn, device=c.woofer_plug, cover=c.woofer_cover)
+        dlg = LoadingDialog(d, inst, self.units, self, f_low=c.xo_freq if which == "tweeter" else None,
+                            need_front=d.kind == "compression")
+        if not dlg.exec():
+            return
+        r = dlg.records()
+        if which == "tweeter":
+            if r.get("driver_id"):                       # a newly designed compression driver
+                self.lib = DriverLibrary()
+                c.tweeter_id = r["driver_id"]
+                self._tweeter_id = c.tweeter_id
+                self.multi["tweeter"] = c.tweeter_id
+                d = self.lib.get(c.tweeter_id)
+                multi = wd.supports_multi(self.kind)
+                self._sig = (self.kind, self.drv.id) + ((self.multi["n"], self.multi["tweeter"]) if multi else ())
+            c.tweeter_horn, c.tweeter_cover, c.tweeter_plug = r["horn"], r["cover"], r["device"]
+            if c.tweeter_horn is None and d.kind == "compression":
+                c.tweeter_horn = wd.tweeter_horn_preset("rect", d)
+            c.tweeter_level_db = wd.match_tweeter_level(c, self.drv, d)
+        else:
+            c.woofer_horn, c.woofer_plug, c.woofer_cover = r["horn"], r["device"], r["cover"]
+        self._build_tune_controls()
+        self._update_tune()
 
     def _horn_designer(self):
         """The full horn designer on the high-frequency driver's waveguide (profile, mouth, coverage)."""
@@ -1717,11 +1776,19 @@ class DesignWizard(QDialog):
             it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
         self.drv = self.lib.get(c.driver_id) if c.driver_id else self.lib.get(ids[0])
         c.driver_id = self.drv.id
-        if c.tweeter_id:                 # a waveguide edited from the tweeter's properties is the one to keep
-            for d in p.drivers:
-                if d.driver_id == c.tweeter_id:
-                    c.tweeter_horn = dict(d.horn) if d.horn else None
-                    break
+        # what sits in front of the drivers, as edited in their properties, is the one to keep
+        for d in p.drivers:
+            if c.tweeter_id and d.driver_id == c.tweeter_id:
+                c.tweeter_horn = dict(d.horn) if d.horn else None
+                c.tweeter_cover = dict(d.cover) if getattr(d, "cover", None) else None
+                c.tweeter_plug = dict(d.device) if getattr(d, "device", None) else None
+                break
+        for d in p.drivers:
+            if d.driver_id == c.driver_id:
+                c.woofer_horn = dict(d.horn) if d.horn else None
+                c.woofer_cover = dict(d.cover) if getattr(d, "cover", None) else None
+                c.woofer_plug = dict(d.device) if getattr(d, "device", None) else None
+                break
         self.c = c
         multi = wd.supports_multi(self.kind)
         self._tweeter_id = c.tweeter_id if multi else None

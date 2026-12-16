@@ -57,7 +57,11 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
         placements[-1].cone = (None if project.enclosure.kind == "mesh"      # an imported mesh: its own faces
                                else real_cone(project, drv, placements[-1], force=dev is not None or bool(cov)))
         placements[-1].device = dev if placements[-1].cone is not None else None
-        if dev is not None and placements[-1].cone is None:
+        if dev is not None and placements[-1].cone is None and drv.kind == "tweeter" \
+                and project.enclosure.kind != "mesh" and not placements[-1].behind:
+            from ..geometry import front_plug as fpm     # a plug in front of a dome: a front part, like a horn
+            placements[-1].front_plug = fpm.for_driver(drv, dev, placements[-1].seal_radius)
+        elif dev is not None and placements[-1].cone is None:
             log.warning("%s: the loading device needs a cone driver in the wall; it is left out", inst.label)
         if getattr(inst, "horn", None):
             from ..geometry import horn as hornmod

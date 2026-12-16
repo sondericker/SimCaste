@@ -60,6 +60,13 @@ class Choice:
                                                  # OUTER left and bottom edges of the baffle (or back, for "P" on back)
     port_face: str = "front"           # "front" | "back" (round ports)
     tweeter_horn: dict | None = None   # waveguide on the tweeter (geometry/horn.py record, mm); None = flush
+    tweeter_cover: dict | None = None  # slotted horn on the tweeter (geometry/cover.py record); no horn with it
+    tweeter_plug: dict | None = None   # phase plug in front of the dome (geometry/device.py record)
+    # in front of every woofer (sealed / ported / passive): a horn or waveguide, or a slotted horn; a phase plug
+    # (geometry/device.py record) with a horn, a waveguide or nothing, never with a slotted horn
+    woofer_horn: dict | None = None
+    woofer_plug: dict | None = None
+    woofer_cover: dict | None = None
     # sealed box + passive radiator(s) (kind "passive"): which radiator, how many, on which face; fb sets the add-on
     # mass (pr_mass_for), placed on each radiator instance
     pr_id: str | None = None
@@ -608,14 +615,25 @@ def tweeter_horn_key(rec: dict | None, tw: Driver | None) -> str:
     return "custom"
 
 
-def _tweeter_room(c: Choice, tw: Driver) -> float:
-    """Radius the tweeter needs on the baffle: its frame, or its waveguide's block (largest half side)."""
-    r = seal_radius(tw)
-    if c.tweeter_horn:
+def _front_room(r: float, horn: dict | None, cover: dict | None) -> float:
+    """Radius a driver needs on the baffle: its frame, or what stands in front of it (a horn's block, largest half
+    side, or a slotted horn's plate)."""
+    if horn:
         from . import horn as hm
-        h = hm.from_record(c.tweeter_horn)
+        h = hm.from_record(horn)
         r = max(r, max(h.outer) if hm.is_rect(h) else hm.outer_radius(h))
+    if cover:
+        from . import cover as cm
+        r = max(r, cm.outer_radius(cm.from_record(cover)))
     return r
+
+
+def _tweeter_room(c: Choice, tw: Driver) -> float:
+    return _front_room(seal_radius(tw), c.tweeter_horn, getattr(c, "tweeter_cover", None))
+
+
+def _woofer_room(c: Choice, drv: Driver) -> float:
+    return _front_room(seal_radius(drv), getattr(c, "woofer_horn", None), getattr(c, "woofer_cover", None))
 
 
 _GAIN_CACHE: dict = {}
@@ -676,7 +694,7 @@ def all_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float | 
     """[(key, hole radius, label)] of every driver (and the round port) on any face, in the default top-to-bottom
     order of the chosen arrangement."""
     nw = max(1, min(MAX_WOOFERS, int(c.n_woofers))) if supports_multi(c.kind) else 1
-    W = [(f"W{k + 1}", seal_radius(drv), "Woofer" if nw == 1 else f"Woofer {k + 1}") for k in range(nw)]
+    W = [(f"W{k + 1}", _woofer_room(c, drv), "Woofer" if nw == 1 else f"Woofer {k + 1}") for k in range(nw)]
     nt = n_tweeters(c)
     T = ([(f"T{k + 1}", _tweeter_room(c, tw), "Tweeter" if nt == 1 else f"Tweeter {k + 1}") for k in range(nt)]
          if (tw is not None and is_two_way(c)) else [])
@@ -981,8 +999,14 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
         _U, _V, to3d, ax = _face_frame(face, w, h, d, t)
         did = who(key).id
         insts.append({"label": label, "driver_id": did, "center": [float(x) for x in to3d(u, v)], "axis": list(ax)})
-        if key.startswith("T") and c.tweeter_horn:
-            insts[-1]["horn"] = dict(c.tweeter_horn)
+        if key.startswith("T"):
+            for k_, v_ in (("horn", c.tweeter_horn), ("cover", c.tweeter_cover), ("device", c.tweeter_plug)):
+                if v_:
+                    insts[-1][k_] = dict(v_)
+        if key.startswith("W"):
+            for k_, v_ in (("horn", c.woofer_horn), ("device", c.woofer_plug), ("cover", c.woofer_cover)):
+                if v_:
+                    insts[-1][k_] = dict(v_)
         if key.startswith("R"):
             insts[-1]["added_mass"] = float(pr_mass)
     if port_r:

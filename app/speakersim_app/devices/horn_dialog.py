@@ -109,9 +109,12 @@ class HornDialog(QDialog, PreviewProgress):
     """Edit (or add) the horn of one placed driver. result_record(): the horn record, or None = no horn."""
 
     def __init__(self, drv, inst, units: str, parent=None, f_low: float = None, references=None,
-                 measurement=None):
+                 measurement=None, family: str | None = None):
         super().__init__(parent)
-        self.setWindowTitle(f"Horn · {inst.label}")
+        # family: "horn" (exponential, tractrix, conical, own profile) or "waveguide" (oblate spheroid, R-OSSE,
+        # rectangular, own profile); None = every profile
+        self.family = family
+        self.setWindowTitle(f"{(family or 'horn').capitalize()} · {inst.label}")
         self.drv, self.inst, self.units = drv, inst, units
         self.geom = driver_cone(drv, inst) if drv.kind == "woofer" else None
         self.a = throat_of(drv, self.geom)
@@ -120,6 +123,9 @@ class HornDialog(QDialog, PreviewProgress):
         self._job = None
         self._bare = None
         start = hornmod.from_record(inst.horn) if getattr(inst, "horn", None) else hornmod.starting_horn(self.a)
+        if family == "horn" and not getattr(inst, "horn", None):
+            import dataclasses
+            start = dataclasses.replace(start, profile="exponential")
         self.horn = start
 
         root = QVBoxLayout(self)
@@ -135,10 +141,14 @@ class HornDialog(QDialog, PreviewProgress):
         form = QFormLayout(); form.setHorizontalSpacing(12)
         self.shape = QComboBox()
         self.shape.addItem("Round", "round")
-        self.shape.addItem("Rectangular (own width and height angles)", "rect")
+        if family != "horn":
+            self.shape.addItem("Rectangular (own width and height angles)", "rect")
         self.profile = QComboBox()
+        keep = {"horn": ("exponential", "tractrix", "conical", "freeform"),
+                "waveguide": ("os", "rosse", "freeform")}.get(family, hornmod.PROFILES)
         for k in hornmod.PROFILES:
-            self.profile.addItem(PROFILE_TEXT[k], k)
+            if k in keep:
+                self.profile.addItem(PROFILE_TEXT[k], k)
         s, lab, dec = LENGTH[units]
         self._scale = s
 

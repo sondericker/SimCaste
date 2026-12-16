@@ -429,12 +429,62 @@ TEMPLATES = {
 }
 
 
+# Named phase plug types, by the driver they go on: (key, name, what it is). Cone drivers (woofers / mid-woofers)
+# take the four cone families; a dome tweeter a plug held in front of the dome or a conformal ring-slot plug over it.
+# A compression driver's plug is inside it (geometry/cd_design.py: CD_PLUG_TYPES).
+PLUG_TYPES = {
+    "woofer": [
+        ("bullet", "Bullet plug on the pole piece",
+         "The classic mid-woofer plug: a fixed bullet through the open centre of the cone, in place of the dust "
+         "cap. Removes the cavity of the cap and smooths the top of the response."),
+        ("cap", "Dust-cap plug",
+         "A rounded plug held just in front of the dust cap: fills the dip the cap's cavity makes at the top of "
+         "the band without changing the cone."),
+        ("conformal", "Conformal plug",
+         "A plug whose underside follows the cone at a small gap, so the cone drives a thin layer of air that "
+         "leaves at the rim: the start of a cone compression plug."),
+        ("rings", "Ring-slot compression plug",
+         "A conformal plug with annular slots, so every part of the cone reaches an exit after the same short "
+         "path: the plug used in cone mid horns."),
+    ],
+    "tweeter": [
+        ("dome_center", "Centre plug in front of the dome",
+         "A small bullet held in front of the dome's centre (from the faceplate): it blocks the centre's late "
+         "path and widens the top octave."),
+        ("dome_ring", "Ring-slot plug over the dome",
+         "A conformal plug over the dome with a ring slot: a short horn throat for the dome, as on horn-loaded "
+         "dome tweeters."),
+    ],
+}
+
+
+def plug_types(kind: str) -> list:
+    """[(key, name, what)] for a driver kind ('woofer', 'tweeter'); [] when none apply."""
+    return PLUG_TYPES.get(kind, [])
+
+
+def plug_type_of(plug: "PhasePlug", kind: str) -> str | None:
+    """Best guess of which named type a plug is (for showing it)."""
+    if kind == "tweeter":
+        return "dome_ring" if plug.mount == "conformal" else "dome_center"
+    if plug.mount == "pole":
+        return "bullet"
+    if plug.mount == "front":
+        return "cap"
+    return "rings" if plug.slots else "conformal"
+
+
 def template(kind: str, geom, xmax: float = 0.0, compression: float = 2.0) -> PhasePlug:
     """A starting plug of one family for this cone (Xmax: the driver's one-way excursion, m)."""
     a = math.sqrt(geom.Sd / math.pi)
     gap = xmax + 0.0015
     if kind == "bullet":
         return bullet_for(geom, xmax)
+    if kind == "dome_center":         # held in front of the dome's top
+        rb = 0.45 * a
+        return PhasePlug(mount="front", profile="ogive", base_radius=rb, length=1.2 * rb, gap=xmax + 0.001)
+    if kind == "dome_ring":
+        kind = "rings"
     if kind == "cap":
         rb = max(1.15 * geom.r_cap, 0.3 * a)
         return PhasePlug(mount="front", profile="ellipse", base_radius=rb, length=0.6 * rb, gap=xmax + 0.002)
@@ -444,7 +494,7 @@ def template(kind: str, geom, xmax: float = 0.0, compression: float = 2.0) -> Ph
         return p
     if kind != "rings":
         raise ValueError(f"unknown plug template {kind!r}")
-    n = 2 if a < 0.09 else 3
+    n = 1 if a < 0.025 else (2 if a < 0.09 else 3)     # a dome tweeter: one ring
     p.slots = n
     # slot width for the compression asked: exits = slots + the rim ring of the layer
     rr = np.linspace(0.0, rb, 401)

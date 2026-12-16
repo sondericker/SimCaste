@@ -419,6 +419,9 @@ def front_parts(pl):
         out.append((pl.horn, hornmod))
     if getattr(pl, "cover", None) is not None:
         out.append((pl.cover, covmod))
+    if getattr(pl, "front_plug", None) is not None:      # a phase plug in front of a dome tweeter
+        from . import front_plug as fpm
+        out.append((pl.front_plug, fpm))
     return out
 
 

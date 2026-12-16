@@ -557,6 +557,23 @@ mounted on the pole piece (through a cone with an open centre, in place of a dus
 dust cap, or shaped to follow the cone a few millimetres in front of it (**conformal**), usually with ring slots cut
 through it. The cone still moves exactly as before; only the air in front of it is shaped differently.
 
+## The types you can pick by name
+Open **Horn, waveguide, slots, phase plug…** (a driver's properties, or the wizard's Tune step) and choose:
+- **Woofers and mid-woofers (cones):** *Bullet plug on the pole piece* (the classic mid-woofer plug, in place of the
+  dust cap), *Dust-cap plug* (held just in front of the cap), *Conformal plug* (follows the cone at a small gap) and
+  *Ring-slot compression plug* (conformal with annular slots: the plug of cone mid horns). *Fine-tune…* opens the
+  plug designer for the exact shape.
+- **Dome tweeters:** *Centre plug in front of the dome* (a small bullet over the dome's centre) and *Ring-slot plug
+  over the dome* (a short horn throat for the dome). The tweeter itself stays a flat piston in the simulation; the
+  plug is placed over an estimated dome, so treat fine detail above ~15 kHz as approximate.
+- **Compression drivers:** the plug is inside the driver. Keep the one it was bought with, or pick a *central exit*
+  or *one, two or three ring slots at Smith's radii*: the compression driver designer opens with that plug, saves a
+  new driver to your library, and the placement switches to it.
+
+## What goes together
+A phase plug works on its own or under a **horn or waveguide** (the plug sits in front of the cone, the horn's throat
+over it). A **slotted horn** already does the plug's job with its plate and slots, so it takes no plug and no horn.
+
 ## Why you should care
 Sound from the middle of a cone and from its edge travels different distances to you. At high frequencies those
 paths differ by half a wavelength, and the two cancel: the on-axis response gets dips, and the cavity in front of

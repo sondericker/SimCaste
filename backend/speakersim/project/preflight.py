@@ -94,9 +94,19 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
             from ..geometry import device as devmod
             drv = lib.get(d.driver_id)
             dev = devmod.from_record(d.device)
+            if drv.kind == "tweeter":         # a plug in front of the dome: placed by an estimated dome
+                from ..geometry import front_plug as fpm
+                fp = fpm.for_driver(drv, dev, getattr(d, "seal_radius", None))
+                if fp is not None:
+                    for msg in dev.fit(fp.geom, float(drv.Xmax or 0.0005)):
+                        out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+                    out.append(("ok", f"{d.label}: phase plug placed over an estimated dome (the tweeter itself "
+                                      "stays a flat piston).", "edit_driver"))
+                continue
             shape = drv.cone_shape()
             if shape is None or drv.kind != "woofer":
-                out.append(("warn", f"{d.label}: a phase plug needs a cone driver; it is left out.", "edit_driver"))
+                out.append(("warn", f"{d.label}: a phase plug needs a cone or dome driver; it is left out.",
+                            "edit_driver"))
                 continue
             for msg in dev.fit(conemod.resolve(shape, drv.Sd), float(drv.Xmax or 0.0)):
                 out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))

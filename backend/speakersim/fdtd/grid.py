@@ -477,7 +477,7 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
         from ..geometry.cover import front_parts
         for part, mod in front_parts(pl):
             n = _horn_cells(solid, origin, h, pl, lay, part, mod)
-            log_.append(f"driver '{pl.label}': {'slotted cover' if part.kind == 'cover' else 'horn'} as {n} cubes")
+            log_.append(f"driver '{pl.label}': {dict(cover='slotted cover', plug='phase plug').get(getattr(part, 'kind', ''), 'horn')} as {n} cubes")
     out = []
     for pl, (plug, lay) in zip(placements, cones):
         f = _cone_faces(solid, plug, origin, h, pl, lay)

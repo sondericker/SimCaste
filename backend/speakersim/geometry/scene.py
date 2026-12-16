@@ -36,6 +36,7 @@ class DriverPlacement:
     one_sided: bool = False
     behind: bool = False
     device: Optional["object"] = None    # geometry.device.PhasePlug in front of the cone, None = none
+    front_plug: Optional["object"] = None  # geometry.front_plug.FrontPlug: a plug in front of a dome tweeter
     horn: Optional["object"] = None      # geometry.horn.Horn on the baffle in front of the driver
     cover: Optional["object"] = None     # geometry.cover.Cover (slotted cover) on the baffle in front of the driver
     cone: Optional["object"] = None   # geometry.cone.ConeGeometry: real curved cone (None = flat disc)
