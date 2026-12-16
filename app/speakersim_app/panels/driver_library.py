@@ -211,7 +211,8 @@ class DriverLibraryDialog(QDialog):
         bot.addStretch(1)
         self.b_save = QPushButton("Save to my library"); self.b_save.setObjectName("primary")
         self.b_save.clicked.connect(self._save)
-        self.b_use = QPushButton("Use this driver"); self.b_use.clicked.connect(self._use)
+        self.b_use = QPushButton("Use this driver"); self.b_use.setObjectName("primary")
+        self.b_use.clicked.connect(self._use)
         close = QPushButton("Close"); close.clicked.connect(self.reject)
         for b in (self.b_use, close):
             b.setAutoDefault(False)
