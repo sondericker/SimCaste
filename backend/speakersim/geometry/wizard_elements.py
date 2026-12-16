@@ -527,8 +527,11 @@ def _build_box(c, lib):
         mins[iu] = max(mins[iu], sw + 2 * wd.EDGE)
         mins[iv] = max(mins[iv], sh + 2 * wd.EDGE)
     ratios = _ratios(c)
-    s = (max(c.volume, 1e-4) * 1.05 / ratios.prod()) ** (1 / 3)
-    inner = list(ratios * s)
+    if c.fixed_dims and isinstance(c.proportions, (list, tuple)) and len(c.proportions) == 3:
+        inner = [float(x) for x in c.proportions]      # the sizes the user set, exactly (they only grow to fit)
+    else:
+        s = (max(c.volume, 1e-4) * 1.05 / ratios.prod()) ** (1 / 3)
+        inner = list(ratios * s)
     port_len = {e["uid"]: None for e in els if e["role"] == "port"}
     floor = [0.0, 0.0, 0.0]       # sizes a port needed to fit: the volume match never goes back below them
 

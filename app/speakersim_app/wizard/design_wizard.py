@@ -89,6 +89,9 @@ def _dim(text):
     return lab
 
 
+CUSTOM_PROP = "Custom (your width / height / depth)"
+
+
 class ValueSlider(QWidget):
     """Slider + spin box; log or linear; displays in `scale` units (value_si / scale)."""
     valueChanged = Signal(float)
@@ -608,7 +611,7 @@ class DesignWizard(QDialog):
         c.volume = r.volume * k
         c.fb = r.fb
         c.fixed_dims = False
-        c.proportions = r.proportions
+        c.proportions, c.prop_preset = r.proportions, None
         for f_ in ("line_length", "line_area_ratio", "rear_volume", "front_volume", "f_htr", "line_loss", "power_w"):
             setattr(c, f_, getattr(r, f_))
         if bk == "bandpass4":
@@ -1034,12 +1037,16 @@ class DesignWizard(QDialog):
                 lab = QLabel(label); lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
                 f.addRow(lab, sl)
                 tag(sl, "wiz:dims"); tag(lab, "wiz:dims")
-                sl.valueChanged.connect(self._dims_changed)
+                sl.valueChanged.connect(lambda _v, k=key: self._dims_changed(k))
                 self.dim_ctl[key] = sl
             prop = QComboBox(); prop.addItems(list(wd.PROPORTIONS))
-            if isinstance(c.proportions, (list, tuple)):
-                prop.addItem("Custom (your width / height / depth)")
-                prop.setCurrentIndex(prop.count() - 1)
+            self.prop_box = prop
+            prop.addItem(CUSTOM_PROP)
+            prop.setToolTip("Named: one side moves the others. Custom: each stays")
+            if getattr(c, "prop_preset", None) in wd.PROPORTIONS:
+                prop.setCurrentText(c.prop_preset)
+            elif isinstance(c.proportions, (list, tuple)):
+                prop.setCurrentText(CUSTOM_PROP)
             else:
                 prop.setCurrentText(c.proportions)
             prop.currentTextChanged.connect(self._prop_changed)
@@ -1227,13 +1234,33 @@ class DesignWizard(QDialog):
 
     def _prop_changed(self, text):
         if text.startswith("Custom"):
+            self.c.prop_preset = None
             return
         self.c.proportions = text
+        self.c.prop_preset = text
         self.c.fixed_dims = False
         self._debounce.start()
 
-    def _dims_changed(self, *_):
-        outer = tuple(self.dim_ctl[k].value() for k in ("w", "h", "d"))
+    def _dims_changed(self, key="w"):
+        """Custom: the side you set stays exactly, the others don't move. Named proportions: the other two follow
+        so the shape keeps its proportions. Either way the box never goes below what holds every part."""
+        keys = ("w", "h", "d")
+        outer = [self.dim_ctl[k].value() for k in keys]
+        preset = getattr(self.c, "prop_preset", None)
+        if preset is None and isinstance(self.c.proportions, str) and not self.prop_box.currentText() == CUSTOM_PROP:
+            preset = self.c.proportions
+        if preset in wd.PROPORTIONS:
+            r = wd.PROPORTIONS[preset]
+            i = keys.index(key)
+            t = self.c.wall
+            s = (outer[i] - 2 * t) / r[i]
+            outer = [r[j] * s + 2 * t if j != i else outer[i] for j in range(3)]
+        try:
+            we.set_outer_dims(self.c, tuple(outer), self.lib)
+        except Exception as e:  # noqa: BLE001
+            self.checks.setText(f"<span style='color:{theme.current().error}'>{e}</span>")
+            return
+        self.c.prop_preset = preset if preset in wd.PROPORTIONS else None
         try:
             we.set_outer_dims(self.c, outer, self.lib)
         except Exception as e:  # noqa: BLE001

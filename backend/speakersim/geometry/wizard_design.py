@@ -41,6 +41,7 @@ class Choice:
     pf_orientation: str = "down"  # para-flex: driver fires "down" (mouth at the bottom) | "up" (mouth at the top)
     proportions: str | list = "Golden ratio (0.62 : 1 : 0.62²)"   # a preset name, or [w, h, d] inner ratios
     fixed_dims: bool = False       # the user set width / height / depth: never reshape the box automatically
+    prop_preset: str | None = None  # named proportions kept while the user sizes the box by one side (None: custom)
     wall: float = 0.019
     power_w: float = 100.0
     checks: list = field(default_factory=list)
