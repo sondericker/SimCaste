@@ -17,7 +17,11 @@ Profiles r(z), throat radius a0, mouth radius am, length L:
 - "freeform":     the user's own profile: (z, r) points from throat to mouth (a CSV from CAD), in `points`.
 
 The body is a block: the profile inside, a cylinder of radius am + rim outside, a flat front ring of width `rim`
-(rounded by `roundover` if > 0, a quarter circle at the mouth). Records are in mm (keys ending _mm).
+(rounded by `roundover` if > 0, a quarter circle at the mouth). With `shell` > 0 it is a horn-shaped shell instead:
+the outside follows the inside at that wall thickness (the envelope of circles of radius `shell` rolled along the
+inner wall, so the thickness is measured square to the wall), with a front flange `rim` wide and `shell` thick when
+the rim reaches beyond the wall. R-OSSE and folded-back free-form walls keep the block. Records are in mm (keys
+ending _mm).
 """
 from __future__ import annotations
 
@@ -29,7 +33,25 @@ import numpy as np
 
 C_AIR = 343.0
 PROFILES = ("os", "exponential", "tractrix", "conical", "rosse", "freeform")
-_MM = ("throat_radius", "mouth_radius", "length", "rim", "roundover")
+_MM = ("throat_radius", "mouth_radius", "length", "rim", "roundover", "shell")
+SHELL_RANGE = (0.001, 0.03)          # wall thickness of a shaped horn (m)
+
+
+def offset_envelope(zs, fs, t: float, zq):
+    """Outside of a wall f(z) (samples zs, fs) at distance t square to it, at the depths zq: the upper envelope of
+    circles of radius t centred on the wall (no self-crossing where the wall bends faster than 1 / t)."""
+    zs = np.asarray(zs, float); fs = np.asarray(fs, float); zq = np.atleast_1d(np.asarray(zq, float))
+    d = zq[:, None] - zs[None, :]
+    with np.errstate(invalid="ignore"):
+        v = fs[None, :] + np.sqrt(np.maximum(t * t - d * d, 0.0))
+    v = np.where(np.abs(d) <= t, v, -np.inf)
+    return np.max(v, axis=1)
+
+
+def _check_shell(shell: float):
+    if shell and not (SHELL_RANGE[0] - 1e-12 <= shell <= SHELL_RANGE[1] + 1e-12):
+        raise ValueError(f"the horn's wall must be {SHELL_RANGE[0] * 1000:.0f} to {SHELL_RANGE[1] * 1000:.0f} mm "
+                         "thick")
 # the paper's worked example (an approximation of the "ST260" waveguide): R = 130 mm, r0 = 12.7 mm
 ROSSE_DEFAULTS = {"a": 39.0, "a0": 7.5, "k": 1.8, "r": 0.3, "b": 0.3, "m": 0.8, "q": 3.7}
 
@@ -85,6 +107,7 @@ class Horn:
     roundover: float = 0.0             # mouth roundover radius (<= rim)
     rosse: dict | None = None          # R-OSSE parameters other than R and r0 (angles in degrees)
     points: list | None = None         # free-form profile [(z, r)] in m, throat -> mouth
+    shell: float = 0.0                 # wall thickness of a horn-shaped body (0: a block)
 
     def __post_init__(self):
         if self.profile == "rosse":
@@ -140,6 +163,34 @@ class Horn:
             raise ValueError("the horn needs a positive length")
         if self.rim < 0 or not (0 <= self.roundover <= max(self.rim, 0.0) + 1e-12):
             raise ValueError("the roundover can't be larger than the rim")
+        _check_shell(self.shell)
+
+    @property
+    def shaped(self) -> bool:
+        """A horn-shaped shell (not a block): a wall thickness is set and the wall doesn't roll back."""
+        return self.shell > 0 and self.profile != "rosse" and not (self.profile == "freeform" and self.folds_back)
+
+    def shell_outer(self, n: int = 41):
+        """A shaped horn's outside [(r, z)] from the front face (r_front, L) down to the baffle (r, 0), with the
+        flange step when the rim reaches beyond the wall."""
+        corners, wall = self.shell_parts(n)
+        return corners + wall
+
+    def shell_parts(self, n: int = 41):
+        """(corners, wall): the front face / flange corners (straight lines between them) and the smooth outside
+        wall from the front down to the baffle; corners[-1] -> wall[0] is a straight line too."""
+        L, am, t = self.depth, self.mouth_radius, self.shell
+        prof = np.asarray(self.inner(max(4 * n, 161)), float)
+        env = lambda z: offset_envelope(prof[:, 1], prof[:, 0], t, z)        # noqa: E731
+        r_front = max(am + max(self.rim, 0.0), float(env(L)[0]))
+        z_top = L
+        corners = []
+        if r_front > float(env(L)[0]) + 1e-4:            # a flange: front face, down its thickness, then in
+            z_top = max(L - t, 0.0)
+            corners = [(r_front, L), (r_front, z_top)]
+        zq = np.sort(z_top * np.sin(np.linspace(0, np.pi / 2, n)))[::-1]       # denser near the front
+        wall = [(float(a), float(b)) for a, b in zip(env(zq), zq)]
+        return corners, wall
 
     # ---------------------------------------------------------------- shape
     def _rosse(self, t=None):
@@ -262,8 +313,11 @@ class Horn:
             for t in np.linspace(0, 1, 11)[1:]:
                 q = (1 - t) ** 2 * A + 2 * (1 - t) * t * corner + t * t * C
                 pts.append((float(q[0]), float(q[1])))
-        R_out = am + max(self.rim, 1e-3)
-        pts += [(R_out, L), (R_out, 0.0)]
+        if self.shaped:
+            pts += self.shell_outer(n)
+        else:
+            R_out = am + max(self.rim, 1e-3)
+            pts += [(R_out, L), (R_out, 0.0)]
         a = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
         return pts if a > 0 else pts[::-1]
 
@@ -279,7 +333,7 @@ class Horn:
         return out
 
 
-_RECT_MM = ("throat_radius", "mouth_width", "mouth_height", "length", "rim", "vane", "vane_start")
+_RECT_MM = ("throat_radius", "mouth_width", "mouth_height", "length", "rim", "vane", "vane_start", "shell")
 MAX_CELLS = 8
 
 
@@ -309,6 +363,7 @@ class RectHorn:
     cells_h: int = 1
     vane: float = 0.003
     vane_start: float = 0.0
+    shell: float = 0.0                 # wall thickness of a horn-shaped body (0: a block)
 
     profile = "os"
     roundover = 0.0
@@ -343,6 +398,7 @@ class RectHorn:
             raise ValueError("the flange can't be negative")
         if not (2.0 <= self.squareness <= 20.0):
             raise ValueError("the mouth squareness must be between 2 (oval) and 20 (rectangle)")
+        _check_shell(self.shell)
         if not (1 <= self.cells_w <= MAX_CELLS and 1 <= self.cells_h <= MAX_CELLS):
             raise ValueError(f"cells across and up must be 1 to {MAX_CELLS}")
         if self.multicell:
@@ -404,10 +460,7 @@ class RectHorn:
     def section(self, z: float, m: int = 72) -> np.ndarray:
         """(m, 2) points (x, y) round the opening at z, counter-clockwise."""
         w, h = (float(v) for v in self.half_widths(z))
-        n = float(self.exponent(z))
-        t = np.linspace(0.0, 2 * np.pi, m, endpoint=False)
-        c, s = np.cos(t), np.sin(t)
-        return np.c_[w * np.sign(c) * np.abs(c) ** (2 / n), h * np.sign(s) * np.abs(s) ** (2 / n)]
+        return superellipse(w, h, float(self.exponent(z)), m)
 
     def area(self, z) -> float:
         from scipy.special import gamma
@@ -429,8 +482,41 @@ class RectHorn:
         return 0.0
 
     @property
+    def shaped(self) -> bool:
+        return self.shell > 0
+
+    def outer_half_widths(self, z):
+        """A shaped horn's outside (half width, half height) at z: each plane's wall offset by the thickness."""
+        zs = np.linspace(0.0, self.length, 241)
+        w, h = self.half_widths(zs)
+        zq = np.clip(np.asarray(z, float), 0.0, self.length)
+        shp = np.shape(zq)
+        zf = np.ravel(zq)
+        return (offset_envelope(zs, w, self.shell, zf).reshape(shp),
+                offset_envelope(zs, h, self.shell, zf).reshape(shp))
+
+    def flange(self) -> tuple[float, float, float] | None:
+        """(half width, half height, thickness) of a shaped horn's front flange; None if the rim doesn't reach
+        beyond the wall."""
+        if not self.shaped:
+            return None
+        wo, ho = (float(v) for v in self.outer_half_widths(self.length))
+        X, Y = self.mouth_width / 2 + self.rim, self.mouth_height / 2 + self.rim
+        if X <= wo + 1e-4 and Y <= ho + 1e-4:
+            return None
+        return max(X, wo), max(Y, ho), min(self.shell, self.length)
+
+    def outer_section(self, z: float, m: int = 72) -> np.ndarray:
+        w, h = (float(v) for v in self.outer_half_widths(z))
+        return superellipse(w, h, float(self.exponent(z)), m)
+
+    @property
     def outer(self) -> tuple[float, float]:
-        """Half width and half height of the block."""
+        """Half width and half height of the block (a shaped horn: of its front, the widest part)."""
+        if self.shaped:
+            wo, ho = (float(v) for v in self.outer_half_widths(self.length))
+            fl = self.flange()
+            return (max(wo, fl[0]), max(ho, fl[1])) if fl else (wo, ho)
         r = max(self.rim, 1e-3)
         return self.mouth_width / 2 + r, self.mouth_height / 2 + r
 
@@ -441,6 +527,15 @@ class RectHorn:
         w, h = self.half_widths(z)
         n = self.exponent(z)
         inside_box = (z >= 0) & (z <= self.length) & (np.abs(x) <= X) & (np.abs(y) <= Y)
+        if self.shaped:
+            wo, ho = self.outer_half_widths(z)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                body = (np.abs(x) / wo) ** n + (np.abs(y) / ho) ** n <= 1.0
+                fl = self.flange()
+                if fl is not None:
+                    nL = float(self.exponent(self.length))
+                    body |= (z >= self.length - fl[2]) & ((np.abs(x) / fl[0]) ** nL + (np.abs(y) / fl[1]) ** nL <= 1.0)
+            inside_box = inside_box & body
         with np.errstate(divide="ignore", invalid="ignore"):
             opening = (np.abs(x) / w) ** n + (np.abs(y) / h) ** n <= 1.0
         solid = inside_box & ~opening
@@ -453,6 +548,13 @@ class RectHorn:
 
     def fit(self, radiating_radius: float) -> list[str]:
         return Horn.fit(self, radiating_radius)
+
+
+def superellipse(w: float, h: float, n: float, m: int = 72) -> np.ndarray:
+    """(m, 2) points round |x / w|^n + |y / h|^n = 1, counter-clockwise."""
+    t = np.linspace(0.0, 2 * np.pi, m, endpoint=False)
+    c, s = np.cos(t), np.sin(t)
+    return np.c_[w * np.sign(c) * np.abs(c) ** (2 / n), h * np.sign(s) * np.abs(s) ** (2 / n)]
 
 
 def from_record(d: dict | None):
@@ -589,6 +691,8 @@ def outer_radius(horn) -> float:
     """Radius of a circle round the body seen along the axis."""
     if is_rect(horn):
         return float(math.hypot(*horn.outer))
+    if horn.shaped:
+        return float(max(r for r, _ in horn.shell_outer(11)))
     return horn.mouth_radius + max(horn.rim, 1e-3)
 
 
@@ -613,6 +717,9 @@ def contains_world(horn, P, front_center, axis, cell: float = 0.0) -> np.ndarray
     """True where the points P (..., 3) are inside the horn's body placed at the driver's frame plane. cell: grid
     spacing when rasterising (vanes are kept at least one cube thick)."""
     d = np.asarray(P, float) - np.asarray(front_center, float)
+    if cell > 0 and getattr(horn, "shaped", False) and horn.shell < 1.5 * cell:
+        import dataclasses
+        horn = dataclasses.replace(horn, shell=1.5 * cell)         # no leaks through a wall thinner than the grid
     if is_rect(horn):
         ew, eh, a = local_frame(axis, horn.rotation)
         mh = (0.0, 0.0)
@@ -685,12 +792,32 @@ def _loft_manifold(rings):
     return tool
 
 
+def _outer_rings(horn: RectHorn, m: int, k: int):
+    """A shaped rectangular horn's outside: sections baffle -> mouth."""
+    L = horn.length
+    zs = L * (1 - np.cos(np.linspace(0, np.pi / 2, k)))
+    return [(float(z), horn.outer_section(float(z), m)) for z in zs]
+
+
+def _flange_rings(horn: RectHorn, m: int):
+    X, Y, t = horn.flange()
+    n = float(horn.exponent(horn.length))
+    xy = superellipse(X, Y, n, m)
+    return [(horn.length - t, xy), (horn.length, xy)]
+
+
 def rect_mesh_local(horn: RectHorn, m: int = 96, k: int = 24, eps: float = 1e-3):
-    """The body as a closed manifold in local coordinates (manifold3d): block minus the loft, plus the vanes."""
+    """The body as a closed manifold in local coordinates (manifold3d): block (or the horn-shaped outside) minus the
+    loft, plus the vanes."""
     import manifold3d as mf
     tool = _loft_manifold(_rect_rings(horn, m, k, eps))
     X, Y = horn.outer
-    block = mf.Manifold.cube([2 * X, 2 * Y, horn.length]).translate([-X, -Y, 0.0])
+    if horn.shaped:
+        block = _loft_manifold(_outer_rings(horn, m, k))
+        if horn.flange() is not None:
+            block = block + _loft_manifold(_flange_rings(horn, m))
+    else:
+        block = mf.Manifold.cube([2 * X, 2 * Y, horn.length]).translate([-X, -Y, 0.0])
     body = block - tool
     for d, u in horn.vanes():
         body = body + (_loft_manifold(_vane_rings(horn, d, u, eps=eps)) ^ block)
@@ -731,6 +858,15 @@ def write_stl(horn, path, units_scale: float = 1000.0):
     return str(path)
 
 
+def write_step(horn, path):
+    """The body as a STEP solid in millimetres (throat at the origin, axis +Z), for CAD."""
+    s = occ_solid(horn, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    import netgen.occ as occ
+    s = s.Scale(occ.Pnt(0, 0, 0), 1000.0)
+    s.WriteStep(str(path))
+    return str(path)
+
+
 def extent(horn, front_center, axis):
     """(lo, hi) corners of a box around the horn placed at the driver's frame plane."""
     c = np.asarray(front_center, float)
@@ -766,9 +902,17 @@ def _occ_rect(horn: RectHorn, front_center, axis):
         wires.append(occ.Wire(occ.SplineInterpolation([P(x, y, z) for x, y in xy], periodic=True)))
     tool = occ.ThruSections(wires, True)
     X, Y = horn.outer
-    rect = [(-X, -Y), (X, -Y), (X, Y), (-X, Y)]
-    box = occ.ThruSections([occ.Wire([occ.Segment(P(*rect[i], z), P(*rect[(i + 1) % 4], z)) for i in range(4)]) for z in
-                            (0.0, horn.length)], True)
+    if horn.shaped:
+        box = occ.ThruSections([occ.Wire(occ.SplineInterpolation([P(x, y, z) for x, y in xy], periodic=True))
+                                for z, xy in _outer_rings(horn, RECT_OCC[0], RECT_OCC[1])], True)
+        if horn.flange() is not None:
+            box = box + occ.ThruSections([occ.Wire(occ.SplineInterpolation([P(x, y, z) for x, y in xy],
+                                                                            periodic=True))
+                                          for z, xy in _flange_rings(horn, RECT_OCC[0])], True)
+    else:
+        rect = [(-X, -Y), (X, -Y), (X, Y), (-X, Y)]
+        box = occ.ThruSections([occ.Wire([occ.Segment(P(*rect[i], z), P(*rect[(i + 1) % 4], z)) for i in range(4)])
+                                for z in (0.0, horn.length)], True)
     s = box - tool
     for d, u in horn.vanes():
         vw = [occ.Wire([occ.Segment(P(*xy[i], z), P(*xy[(i + 1) % 4], z)) for i in range(4)])
@@ -797,7 +941,8 @@ def _smooth_section(horn, n: int = 41):
                             for s in np.linspace(0, 1, 11)[1:]]
     if len(prof) < 3 or abs(prof[0][1]) > 1e-9:
         return None
-    return prof, [(float(r), float(z)) for r, z in rnd], am + max(horn.rim, 1e-3), L
+    outer = horn.shell_parts() if horn.shaped else None
+    return prof, [(float(r), float(z)) for r, z in rnd], am + max(horn.rim, 1e-3), L, outer
 
 
 def occ_solid(horn, front_center, axis):
@@ -816,14 +961,21 @@ def occ_solid(horn, front_center, axis):
     else:
         # the flare as one spline: one smooth face instead of dozens of narrow conical bands (netgen's surface mesher
         # can give up on those bands, and how it fails depends on where the horn sits)
-        prof, rnd, R_out, L = sec
+        prof, rnd, R_out, L, outer = sec
         wp.MoveTo(*prof[0])
         wp.Spline([occ.gp_Pnt2d(*q) for q in prof[1:]], name="wall")
         if len(rnd) > 1:
             wp.Spline([occ.gp_Pnt2d(*q) for q in rnd[1:]], name="wall")
-        if abs(R_out - wp.cur_loc.x) > 1e-6:
-            wp.LineTo(R_out, L, name="wall")
-        wp.LineTo(R_out, 0.0, name="wall")
+        if outer is not None:            # horn-shaped: front face, the flange step, then the outside as one spline
+            corners, wall = outer
+            for q in corners + wall[:1]:
+                if math.hypot(q[0] - wp.cur_loc.x, q[1] - wp.cur_loc.y) > 1e-7:
+                    wp.LineTo(*q, name="wall")
+            wp.Spline([occ.gp_Pnt2d(*q) for q in wall[1:]], name="wall")
+        else:
+            if abs(R_out - wp.cur_loc.x) > 1e-6:
+                wp.LineTo(R_out, L, name="wall")
+            wp.LineTo(R_out, 0.0, name="wall")
     wp.Close(name="wall")
     s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
     if s.mass < 0:

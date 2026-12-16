@@ -478,3 +478,36 @@ def test_horn_dialog_mid_horn_row():
     dlg = HornDialog(cd, DriverInstance(label="T", driver_id=cd.id, center=[0, 0, 0], axis=[0, 0, 1]), "mm")
     assert dlg.mid_row.isHidden()
     dlg.done(0)
+
+
+@pytest.mark.parametrize("shape", ["round", "rect"])
+def test_horn_shaped_body_meshes_exports_and_round_trips(shape, tmp_path):
+    """A horn-shaped body (shell): the outside follows the flare at the wall thickness, much less solid than the
+    block; it round-trips its record, meshes on the OCC route, keeps a wall in the FDTD grid and exports STEP/STL."""
+    from speakersim.project import pipeline as pp
+    doc = _sealed_with_horn()
+    p = doc.project
+    p.mesh.f_max = 400.0
+    pls, drv = pp.resolve_drivers(p)
+    a = drv[0].piston_radius
+    h = (hm.starting_horn(a, 90.0) if shape == "round" else hm.starting_rect_horn(a, 90.0, 50.0))
+    h.shell = 0.004
+    rec = h.to_record()
+    assert hm.from_record(rec).shell == pytest.approx(0.004)
+    block = hm.from_record({**rec, "shell_mm": 0.0})
+    v_shell = hm.occ_solid(h, (0, 0, 0), (0, 0, 1)).mass
+    v_block = hm.occ_solid(block, (0, 0, 0), (0, 0, 1)).mass
+    assert 0 < v_shell < 0.6 * v_block
+    # the wall: solid just outside the inner wall half-way down, air well outside it
+    z = 0.5 * h.depth
+    r_in = float(h.radius_at(z)) if shape == "round" else float(h.half_widths(z)[0])
+    P = np.array([[r_in + 0.002, 0, z], [r_in + 0.02, 0, z]])
+    assert list(hm.contains_world(h, P, (0, 0, 0), (0, 0, 1))) == [True, False]
+    assert hm.contains_world(h, P[:1] + [[0.003, 0, 0]], (0, 0, 0), (0, 0, 1), cell=0.006)[0]   # >= 1.5 cubes
+    p.drivers[0].horn = rec
+    pls, _ = pp.resolve_drivers(p)
+    m = pp.build_mesh(doc, pls)
+    assert m.tag_area("wall") > 0
+    hm.write_step(h, tmp_path / "h.step")
+    hm.write_stl(h, tmp_path / "h.stl")
+    assert (tmp_path / "h.step").stat().st_size > 1000 and (tmp_path / "h.stl").stat().st_size > 1000

@@ -41,12 +41,31 @@ def throat_of(drv, geom) -> float:
     return float(geom.r_sur) + 0.001 if geom is not None else float(drv.piston_radius)   # clear of the surround
 
 
+DEFAULT_SHELL = 0.004            # wall of a new horn-shaped body (m)
+
+
+def _fill_polygon(pi, P, sign=1):
+    """A closed outline (n, 2) filled in the brand's deep colour with a pink edge (a horn-shaped body's half)."""
+    from PySide6.QtGui import QPainterPath, QPolygonF
+    from PySide6.QtCore import QPointF
+    from PySide6.QtWidgets import QGraphicsPathItem
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(float(x), float(y)) for x, y in P]))
+    path.closeSubpath()
+    item = QGraphicsPathItem(path)
+    item.setBrush(pg.mkBrush(theme.BRAND_DEEP))
+    pen = pg.mkPen(theme.BRAND_RED, width=2)
+    pen.setCosmetic(True)
+    item.setPen(pen)
+    pi.addItem(item)
+
+
 def plane_horns(horn):
     """A rectangular waveguide's two planes as round OS waveguides with the same throat, depth and flange:
     (horizontal = across the width, vertical)."""
     w, h = (float(v) for v in horn.half_widths(horn.length))
     return tuple(hornmod.Horn(profile="os", throat_radius=horn.throat_radius, mouth_radius=m, length=horn.length,
-                              rim=horn.rim) for m in (w, h))
+                              rim=horn.rim, shell=horn.shell) for m in (w, h))
 
 
 def preview(horn, geom, a, bare=None, f_min=None, progress=None, cancel=None):
@@ -129,6 +148,9 @@ class HornDialog(QDialog, PreviewProgress):
         elif family == "horn" and not getattr(inst, "horn", None):
             import dataclasses
             start = dataclasses.replace(start, profile="exponential")
+        if not getattr(inst, "horn", None) and not getattr(start, "shell", 0):
+            import dataclasses
+            start = dataclasses.replace(start, shell=DEFAULT_SHELL)   # a new horn: horn-shaped, printable
         self.horn = start
 
         root = QVBoxLayout(self)
@@ -183,6 +205,12 @@ class HornDialog(QDialog, PreviewProgress):
         self.length = spin(start.length, 0.005, 1.5)
         self.rim = spin(start.rim, 0.0, 0.1)
         self.round = spin(start.roundover, 0.0, 0.1)
+        self.body = QComboBox()
+        self.body.addItem("Horn-shaped (the outside follows the flare)", "shell")
+        self.body.addItem("Block (solid, flat sides)", "block")
+        self.body.setToolTip("Shape of the horn's outside")
+        self.shell = spin(DEFAULT_SHELL, hornmod.SHELL_RANGE[0], hornmod.SHELL_RANGE[1])
+        self.shell.setToolTip("Wall thickness, square to the flare")
         self.coverage = QDoubleSpinBox(); self.coverage.setRange(30, 150); self.coverage.setSuffix("°")
         self.coverage.setDecimals(0); self.coverage.setValue(90); self.coverage.setKeyboardTracking(False)
         self.coverage_v = QDoubleSpinBox(); self.coverage_v.setRange(20, 150); self.coverage_v.setSuffix("°")
@@ -204,6 +232,8 @@ class HornDialog(QDialog, PreviewProgress):
         form.addRow(self.length_label, self.length)
         form.addRow("Flange around the mouth", self.rim)
         form.addRow("Mouth roundover", self.round)
+        form.addRow("Body", self.body)
+        form.addRow("Wall thickness", self.shell)
         # R-OSSE: the paper's shape parameters (R = half the mouth diameter, r0 = half the throat diameter)
         self.rosse_box = QWidget(); rg = QFormLayout(self.rosse_box); rg.setContentsMargins(0, 0, 0, 0)
         self.rosse_spins = {}
@@ -279,6 +309,13 @@ class HornDialog(QDialog, PreviewProgress):
         self.run_btn.clicked.connect(self._preview_clicked)
         self.status = QLabel(""); self.status.setObjectName("dim")
         row.addWidget(self.run_btn); row.addStretch(1)
+        self.stl_btn = QPushButton("Export STL…")
+        self.stl_btn.setToolTip("The horn body for a 3D printer (mm)")
+        self.stl_btn.clicked.connect(lambda: self._export("stl"))
+        self.step_btn = QPushButton("Export STEP…")
+        self.step_btn.setToolTip("The horn body as a CAD solid (mm)")
+        self.step_btn.clicked.connect(lambda: self._export("step"))
+        row.addWidget(self.stl_btn); row.addWidget(self.step_btn)
         rv.addLayout(row)
         self.status.setWordWrap(True)
         rv.addWidget(self.status)
@@ -304,14 +341,15 @@ class HornDialog(QDialog, PreviewProgress):
         self.profile.currentIndexChanged.connect(self._edited)
         self.shape.currentIndexChanged.connect(self._shape_changed)
         self.turn.currentIndexChanged.connect(self._edited)
-        for w in (self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w, self.mouth_h,
+        self.body.currentIndexChanged.connect(self._edited)
+        for w in (self.shell, self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w, self.mouth_h,
                   self.square, self.cells_w, self.cells_h, self.vane, self.vane_start, self.f_low,
                   *self.rosse_spins.values()):
             w.valueChanged.connect(self._edited)
         from ..explain import tag
         for w in (intro, self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round,
                   self.mouth_w, self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane,
-                  self.vane_start, self.run_btn, self.graph, self.mid_kind, self.f_low, *self.rosse_spins.values(),
+                  self.vane_start, self.run_btn, self.graph, self.body, self.shell, self.stl_btn, self.step_btn, self.mid_kind, self.f_low, *self.rosse_spins.values(),
                   self.ff_load, self.ff_units, self.ff_save):
             tag(w, "device:horn")
         self.resize(1080, 720)
@@ -319,7 +357,8 @@ class HornDialog(QDialog, PreviewProgress):
 
     # ---------------------------------------------------------------- values
     def _widgets(self):
-        return (self.shape, self.profile, self.throat, self.mouth, self.length, self.rim, self.round, self.mouth_w,
+        return (self.body, self.shell, self.shape, self.profile, self.throat, self.mouth, self.length, self.rim,
+                self.round, self.mouth_w,
                 self.mouth_h, self.square, self.turn, self.cells_w, self.cells_h, self.vane, self.vane_start,
                 *self.rosse_spins.values())
 
@@ -341,12 +380,20 @@ class HornDialog(QDialog, PreviewProgress):
         for w in (self.throat, self.mouth):
             w.setEnabled(prof != "freeform")
         self.by.setVisible(rect); self.coverage_v.setVisible(rect)
+        can = rect or prof != "rosse"          # R-OSSE rolls back to the baffle: always a block
+        self.body.setEnabled(can)
+        self.form.setRowVisible(self.shell, can and self.body.currentData() == "shell")
 
     def _load(self, h):
         for w in self._widgets():
             w.blockSignals(True)
         rect = hornmod.is_rect(h)
         self.shape.setCurrentIndex(1 if rect else 0)
+        if getattr(h, "shell", 0) > 0:
+            self.body.setCurrentIndex(0)
+            self.shell.setValue(h.shell / self._scale)
+        else:
+            self.body.setCurrentIndex(1)
         self.throat.setValue(2 * h.throat_radius / self._scale)
         self.length.setValue(h.depth / self._scale)
         self.rim.setValue(h.rim / self._scale)
@@ -371,7 +418,16 @@ class HornDialog(QDialog, PreviewProgress):
         self._show_rows()
         self._edited()
 
+    def _shell_value(self) -> float:
+        return self.shell.value() * self._scale if self.body.currentData() == "shell" else 0.0
+
     def _read(self):
+        h = self._read_shape()
+        if self.body.isEnabled():
+            h.shell = self._shell_value()
+        return h
+
+    def _read_shape(self):
         s = self._scale
         rim = self.rim.value() * s
         if self._rect():
@@ -424,12 +480,17 @@ class HornDialog(QDialog, PreviewProgress):
             h.vane, h.vane_start = self.vane.value() * self._scale, self.vane_start.value() * self._scale
             if h.multicell and h.vane_start > 0.9 * h.length:
                 h.vane_start = 0.25 * h.length
+            h.shell = self._shell_value()
             self._load(h)
         else:
-            self._load(hornmod.starting_horn(self.a, float(self.coverage.value())))
+            h = hornmod.starting_horn(self.a, float(self.coverage.value()))
+            h.shell = self._shell_value()
+            self._load(h)
 
     def _mid(self):
         h = hornmod.mid_horn(self.mid_kind.currentData(), self.a, float(self.f_low.value()))
+        if h.profile != "rosse":
+            h.shell = self._shell_value()
         self.shape.blockSignals(True); self.shape.setCurrentIndex(0); self.shape.blockSignals(False)
         self._load(h)
 
@@ -492,6 +553,25 @@ class HornDialog(QDialog, PreviewProgress):
             self.pview.clear()
             self.status.setText("Changed: preview again to see the effect.")
 
+    def _export(self, kind: str):
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        if self.horn is None:
+            return
+        ext = {"stl": ("STL for 3D printing (*.stl)", ".stl"), "step": ("STEP solid (*.step *.stp)", ".step")}[kind]
+        path, _ = QFileDialog.getSaveFileName(self, "Export the horn", "horn" + ext[1], ext[0])
+        if not path:
+            return
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            (hornmod.write_stl if kind == "stl" else hornmod.write_step)(self.horn, path)
+        except Exception as e:  # noqa: BLE001
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Export the horn", f"Could not write the file: {e}")
+            return
+        QApplication.restoreOverrideCursor()
+        self.status.setText(f"Saved {path} (millimetres, throat at the origin, axis +Z).")
+
     def _remove(self):
         self._removed = True
         self.accept()
@@ -519,15 +599,20 @@ class HornDialog(QDialog, PreviewProgress):
                 pi.plot(sign * front[:, 0] / s, front[:, 1] / s, pen=pg.mkPen(t.text, width=2))
             else:
                 pi.plot([0, sign * self.a / s], [0, 0], pen=pg.mkPen(t.text, width=3))
+            if rect and h.shaped:
+                ph, _R = planes[sign]
+                _P = np.array(ph.polygon()); _fill_polygon(pi, np.c_[sign * _P[:, 0], _P[:, 1]] / s, sign)
             if rect:
                 ph, R = planes[sign]
                 P = np.array(ph.inner())
                 P = np.vstack([P, [(R, h.length), (R, 0.0)]])
                 poly = np.vstack([P, P[:1]])
-                pi.plot(sign * poly[:, 0] / s, poly[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=2))
-                pi.addItem(pg.FillBetweenItem(pg.PlotCurveItem(sign * P[:-2, 0] / s, P[:-2, 1] / s),
-                                              pg.PlotCurveItem(sign * np.full(len(P) - 2, R) / s, P[:-2, 1] / s),
-                                              brush=pg.mkBrush(theme.BRAND_DEEP)))
+                if not h.shaped:
+                    pi.plot(sign * poly[:, 0] / s, poly[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=2))
+                if not h.shaped:
+                    pi.addItem(pg.FillBetweenItem(pg.PlotCurveItem(sign * P[:-2, 0] / s, P[:-2, 1] / s),
+                                                  pg.PlotCurveItem(sign * np.full(len(P) - 2, R) / s, P[:-2, 1] / s),
+                                                  brush=pg.mkBrush(theme.BRAND_DEEP)))
                 zz = np.linspace(h.vane_start, h.length, 30)
                 hw_, hh_ = h.half_widths(zz)
                 for d, u in h.vanes():                        # the vanes of this plane (one side shown)
@@ -541,6 +626,9 @@ class HornDialog(QDialog, PreviewProgress):
                 pi.addItem(lab)
                 continue
             P = np.array(h.polygon())
+            if h.shaped:
+                _fill_polygon(pi, np.c_[sign * P[:, 0], P[:, 1]] / s, sign)
+                continue
             poly = np.vstack([P, P[:1]])
             pi.plot(sign * poly[:, 0] / s, poly[:, 1] / s, pen=pg.mkPen(theme.BRAND_RED, width=2),
                     fillLevel=None)

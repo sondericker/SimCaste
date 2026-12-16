@@ -700,6 +700,17 @@ radius* from the throat to the mouth (mm or inches; commas, semicolons or spaces
 profile may fold back like an R-OSSE. **Save as CSV…** writes any round profile the same way, so you can take an
 R-OSSE to CAD or back.
 
+**Body: horn-shaped or block.** *Horn-shaped* (the default for a new horn) makes the outside follow the flare at
+the **Wall thickness** you set, measured square to the wall, like a printed or moulded horn; the flange is a ring
+that thick at the mouth. *Block* is a solid with flat sides (a horn turned or milled out of a block of wood). The
+outside matters little to the sound in front, but a shell leaves air around the horn on the baffle, and every
+solver uses the shape you pick. R-OSSE waveguides roll back to the baffle, so they are always a block. The
+transient solver draws a wall thinner than 1.5 of its cubes that thick, so no sound leaks through it.
+
+**Export STL… / Export STEP…** write the horn's body in millimetres with the throat at the origin and the axis
+along +Z: the STL for a 3D printer's slicer, the STEP as an exact solid for CAD (to add mounting tabs, screw
+holes or a driver flange). The vanes of a multi-cell horn are included.
+
 ## Watch out for
 - A sharp mouth edge diffracts: a roundover or a flange smooths the response.
 - A throat narrower than the driver covers part of it; a much wider one leaves a step that reflects sound.

@@ -732,7 +732,7 @@ def horn_gain(rec: dict, a: float, f) -> np.ndarray:
         if hm.is_rect(h):
             w, hh = (float(v) for v in h.half_widths(h.length))
             planes = [hm.Horn(profile="os", throat_radius=h.throat_radius, mouth_radius=m, length=h.length,
-                              rim=h.rim) for m in (w, hh)]
+                              rim=h.rim, shell=h.shell) for m in (w, hh)]
         else:
             planes = [h]
         g = [axisym.sweep(axisym.horn_in_baffle(ph, a=a), GAIN_F, angles_deg=(0.0,)).H[:, 0, 0] / bare
