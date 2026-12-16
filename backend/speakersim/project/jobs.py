@@ -142,6 +142,12 @@ def crash_message(code, last: str, crash_file: Path | None = None) -> tuple[str,
         gpu = "nvmath" in trace or "cudss" in trace.lower() or "gpu" in last.lower() or "hybrid" in last.lower()
         lib = "the NVIDIA GPU solver library" if gpu else "a solver library"
         err = f"Windows error 0x{u:08X}" if u > 0xFF else f"exit code {code}"
+        if "meshing" in last.lower() or "build_air_mesh" in trace or "GenerateMesh" in trace:
+            msg = (f"The simulation stopped: the 3D FEM mesher crashed ({err}) while meshing the air around the "
+                   f"cabinet.{where} This is usually a shape it can't mesh (thin slivers where parts meet, or "
+                   "parts that just touch), not memory. Move the part named in the design checks a little, or "
+                   "change the 3D FEM mesh setting, and run it again.")
+            return msg, trace
         msg = (f"The simulation stopped: {lib} crashed ({err}), almost always because the computer "
                f"ran out of memory.{where} Lower the 3D FEM limit or choose a coarser 3D FEM mesh on the Simulate page, close "
                "other apps, and run it again.")

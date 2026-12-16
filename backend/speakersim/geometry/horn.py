@@ -769,17 +769,51 @@ def _occ_rect(horn: RectHorn, front_center, axis):
     return s
 
 
+def _smooth_section(horn, n: int = 41):
+    """(profile, roundover, outer radius, depth) of a round horn's half-section for a spline body; None where the
+    polygon must be used (R-OSSE / free-form walls that end on their own)."""
+    if horn.profile in ("rosse", "freeform") and (horn.folds_back or horn.profile == "rosse"):
+        return None
+    L, am = horn.depth, horn.mouth_radius
+    ro = min(horn.roundover, horn.rim)
+    prof = [(float(r), float(z)) for r, z in horn.inner(n)]
+    rnd = []
+    if ro > 0:
+        corner = np.array([am, L])
+        while len(prof) > 2 and np.hypot(*(np.array(prof[-1]) - corner)) < ro:
+            prof.pop()
+        A, C = np.array(prof[-1]), np.array([am + ro, L])
+        rnd = [tuple(A)] + [tuple((1 - s) ** 2 * A + 2 * (1 - s) * s * corner + s * s * C)
+                            for s in np.linspace(0, 1, 11)[1:]]
+    if len(prof) < 3 or abs(prof[0][1]) > 1e-9:
+        return None
+    return prof, [(float(r), float(z)) for r, z in rnd], am + max(horn.rim, 1e-3), L
+
+
 def occ_solid(horn, front_center, axis):
     """The horn body as an OpenCASCADE solid at the placement (faces 'wall')."""
     import netgen.occ as occ
     from .cone import _place
     if is_rect(horn):
         return _occ_rect(horn, front_center, axis)
-    pts = horn.polygon()
     wp = occ.WorkPlane()
-    wp.MoveTo(*pts[0])
-    for q in pts[1:]:
-        wp.LineTo(*q, name="wall")
+    sec = _smooth_section(horn)
+    if sec is None:
+        pts = horn.polygon()
+        wp.MoveTo(*pts[0])
+        for q in pts[1:]:
+            wp.LineTo(*q, name="wall")
+    else:
+        # the flare as one spline: one smooth face instead of dozens of narrow conical bands (netgen's surface mesher
+        # can give up on those bands, and how it fails depends on where the horn sits)
+        prof, rnd, R_out, L = sec
+        wp.MoveTo(*prof[0])
+        wp.Spline([occ.gp_Pnt2d(*q) for q in prof[1:]], name="wall")
+        if len(rnd) > 1:
+            wp.Spline([occ.gp_Pnt2d(*q) for q in rnd[1:]], name="wall")
+        if abs(R_out - wp.cur_loc.x) > 1e-6:
+            wp.LineTo(R_out, L, name="wall")
+        wp.LineTo(R_out, 0.0, name="wall")
     wp.Close(name="wall")
     s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
     if s.mass < 0:
