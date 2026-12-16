@@ -1043,12 +1043,8 @@ class DesignWizard(QDialog):
             self.prop_box = prop
             prop.addItem(CUSTOM_PROP)
             prop.setToolTip("Named: one side moves the others. Custom: each stays")
-            if getattr(c, "prop_preset", None) in wd.PROPORTIONS:
-                prop.setCurrentText(c.prop_preset)
-            elif isinstance(c.proportions, (list, tuple)):
-                prop.setCurrentText(CUSTOM_PROP)
-            else:
-                prop.setCurrentText(c.proportions)
+            # Custom unless a named shape was picked: each side is set on its own
+            prop.setCurrentText(c.prop_preset if getattr(c, "prop_preset", None) in wd.PROPORTIONS else CUSTOM_PROP)
             prop.currentTextChanged.connect(self._prop_changed)
             f.addRow("Proportions", prop)
             tag(prop, "wiz:proportions")
@@ -1252,8 +1248,6 @@ class DesignWizard(QDialog):
         keys = ("w", "h", "d")
         outer = [self.dim_ctl[k].value() for k in keys]
         preset = getattr(self.c, "prop_preset", None)
-        if preset is None and isinstance(self.c.proportions, str) and not self.prop_box.currentText() == CUSTOM_PROP:
-            preset = self.c.proportions
         if preset in wd.PROPORTIONS:
             r = wd.PROPORTIONS[preset]
             i = keys.index(key)
