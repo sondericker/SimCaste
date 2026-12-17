@@ -57,7 +57,7 @@ _t("param:Mmd_g", "Mmd: diaphragm mass",
    "The moving mass without the air that moves along with the cone.",
    "SimCaste adds the air load itself, so this is the 'pure' moving mass.", "")
 _t("param:Cms_mm_per_N", "Cms: compliance",
-   "How easy the suspension is to push: millimetres of travel for each newton of push. It's the opposite of stiffness.",
+   "How easy the suspension is to push: millimeters of travel for each newton of push. It's the opposite of stiffness.",
    "Softer suspension (bigger Cms) means lower Fs and bigger Vas.", "0.05-2 mm/N.")
 _t("param:Bl_Tm", "Bl: motor strength",
    "How strongly the magnet pushes the coil for each amp of current. Think of it as the engine size.",

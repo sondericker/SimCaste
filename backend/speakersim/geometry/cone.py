@@ -1,7 +1,7 @@
 """Real cone shapes: the moving surface of a cone driver as a curved, rigidly moving surface.
 
 The default driver model is a flat disc of area Sd in its mounting hole (scene.DriverPlacement). That is fine for
-boxes, but a phase plug sits inside the cone's cavity, a few millimetres from the cone and dust cap, so the cavity,
+boxes, but a phase plug sits inside the cone's cavity, a few millimeters from the cone and dust cap, so the cavity,
 path lengths and front-chamber volume must be real. This module turns a driver's cone description (or an estimate
 from its size, always labeled as such) into:
 
@@ -74,7 +74,7 @@ class ConeShape:
     flex_source: str = ""       # "" physics only | "datasheet" | "measurement": what the flex was calibrated to
     flex_note: str = ""         # the curve it was calibrated to, and the fit's error
 
-    # JSON records keep millimetres, like the rest of the driver library
+    # JSON records keep millimeters, like the rest of the driver library
     _MM = ("depth", "cap_radius", "cap_height", "surround_width", "roll", "vc_radius")
 
     def to_record(self) -> dict:

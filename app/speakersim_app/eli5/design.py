@@ -428,7 +428,7 @@ The deepest bass gain (up to +18 dB), which is why subwoofers in corners sound s
 # ------------------------------------------------------------------ setup checklist
 for key, tip, text in (
     ("setup:enclosure", "The box geometry: from the wizard or an imported STEP, IGES or STL model, with units and orientation.",
-     "## What it is\nThe first setup step: the enclosure the simulation will use. Wizard boxes are exact parametric geometry. Imported CAD needs the right units and orientation so that UP is up and FRONT faces the listener.\n\n## Why you should care\nWrong units make the box 25 times too big or small (inches vs millimetres), which moves every resonance. Wrong orientation makes 'on-axis' point at the ceiling. Use Units & orientation… to check."),
+     "## What it is\nThe first setup step: the enclosure the simulation will use. Wizard boxes are exact parametric geometry. Imported CAD needs the right units and orientation so that UP is up and FRONT faces the listener.\n\n## Why you should care\nWrong units make the box 25 times too big or small (inches vs millimeters), which moves every resonance. Wrong orientation makes 'on-axis' point at the ceiling. Use Units & orientation… to check."),
     ("setup:drivers", "Mount each driver by clicking the panel it sits on. Clicking inside a cut-out centers it there.",
      "## What it is\nThe drivers placed in the enclosure, each with a model from the library, a position and a direction.\n\n## Why you should care\nPosition matters acoustically: a driver's place along a quarter-wave line suppresses or excites line modes; its place on the baffle changes diffraction. In imported models with existing cut-outs, clicking inside the hole snaps the driver exactly into it."),
     ("setup:axis", "Which direction is 'straight ahead' (the pink arrow). All on-axis and polar graphs use it.",
@@ -559,7 +559,7 @@ add("device:phase_plug", "A fixed solid in front of the cone that smooths its hi
 ## What it is
 A phase plug is a solid shape, often a bullet, that sits in front of a cone driver and does not move. It is
 mounted on the pole piece (through a cone with an open center, in place of a dust cap), held just in front of the
-dust cap, or shaped to follow the cone a few millimetres in front of it (**conformal**), usually with ring slots cut
+dust cap, or shaped to follow the cone a few millimeters in front of it (**conformal**), usually with ring slots cut
 through it. The cone still moves exactly as before; only the air in front of it is shaped differently.
 
 ## The types you can pick by name
@@ -613,6 +613,10 @@ Select a driver, scroll to **Loading device** in its properties and press **Desi
 The full 3D run uses the plug exactly as drawn. Above the 3D FEM range the transient solver takes over whatever
 solver you picked (the faster ones would not see the plug), with cubes small enough for the plug's narrowest gap. A plug turns on the real cone shape
 for that driver, because the cone's shape decides what the plug does.
+
+**Export STL… / Export STEP…** write the plug in millimeters, base down at z = 0 with the axis along +Z: the STL
+for a 3D printer's slicer, the STEP as an exact solid for CAD (to add a threaded hole for the pole, or a mounting
+spider). A plug with ring slots comes out as separate rings: add spokes or bridges to hold them together.
 
 ## Watch out for
 - A driver without measured cone sizes in the library gets a shape estimated from Sd. The preview still shows the
@@ -712,7 +716,7 @@ outside matters little to the sound in front, but a shell leaves air around the 
 solver uses the shape you pick. R-OSSE waveguides roll back to the baffle, so they are always a block. The
 transient solver draws a wall thinner than 1.5 of its cubes that thick, so no sound leaks through it.
 
-**Export STL… / Export STEP…** write the horn's body in millimetres with the throat at the origin and the axis
+**Export STL… / Export STEP…** write the horn's body in millimeters with the throat at the origin and the axis
 along +Z: the STL for a 3D printer's slicer, the STEP as an exact solid for CAD (to add mounting tabs, screw
 holes or a driver flange). The vanes of a multi-cell horn are included.
 
@@ -724,7 +728,7 @@ holes or a driver flange). The vanes of a multi-cell horn are included.
 related("device:horn", "device:phase_plug", "act:plans", "guide:devices")
 add("device:cover", "A plate with slots a little in front of the driver: slot loading.", """
 ## What it is
-A slotted cover is a plate held a few millimetres in front of a driver by a spacer ring. The sound has to leave
+A slotted cover is a plate held a few millimeters in front of a driver by a spacer ring. The sound has to leave
 through the plate's openings: parallel slots, ring slots, radial slots or one central hole. The thin layer of air
 between the driver and the plate is the **chamber**. Slot-loaded woofers, compact PA boxes and many "acoustic
 lens" covers work this way.
@@ -752,14 +756,15 @@ from the bare driver; a measured curve you added on the SPL graph ([[graph:spl]]
 the real shape; above the 3D FEM range the transient solver takes over (the faster solvers would not see the cover),
 with cubes small enough for the slots.
 
-A driver takes a horn or a slotted cover, not both. **Export build plans** ([[act:plans]]) adds the cover's
-drawing, a 1:1 template of the plate and an STL for a 3D printer.
+A driver takes a horn or a slotted cover, not both. **Export STL… / Export STEP…** in the designer write the cover
+in millimeters, baffle side at z = 0 with the axis along +Z, for a 3D printer or CAD. **Export build plans**
+([[act:plans]]) adds the cover's drawing, a 1:1 template of the plate and an STL too.
 
 ## Watch out for
 - The chamber must clear the cone, the surround and the dust cap at full excursion: give it at least Xmax plus a
-  few millimetres.
+  few millimeters.
 - Ring slots need bridges to hold the rings; the 3D run and the STL include them, the quick preview leaves them out.
-- Very narrow slots (a few millimetres) add friction losses the 3D solvers only roughly include.
+- Very narrow slots (a few millimeters) add friction losses the 3D solvers only roughly include.
 """)
 related("device:cover", "device:horn", "device:phase_plug", "act:plans", "guide:devices")
 related("mesh:real_cones", "device:phase_plug")

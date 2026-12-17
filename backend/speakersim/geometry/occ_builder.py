@@ -23,7 +23,7 @@ CAD_SUFFIXES = (".step", ".stp", ".iges", ".igs")
 
 
 def _read_occ(path):
-    """The file's shape. OpenCASCADE converts both formats to millimetres from the units stored in the file.
+    """The file's shape. OpenCASCADE converts both formats to millimeters from the units stored in the file.
     netgen recognises IGES only by the ".iges" ending, so a ".igs" file is read through a temporary copy."""
     occ = _occ()
     from pathlib import Path

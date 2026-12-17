@@ -333,7 +333,7 @@ def surface_mesh(cover: Cover, front_center, axis, segments: int = 120):
 
 
 def write_stl(cover: Cover, path, units_scale: float = 1000.0):
-    """The cover as a binary STL in millimetres (baffle side at z = 0, axis +Z), for a 3D printer or CAM."""
+    """The cover as a binary STL in millimeters (baffle side at z = 0, axis +Z), for a 3D printer or CAM."""
     import struct
     V, F = surface_mesh(cover, (0, 0, 0), (0, 0, 1), 240)
     V = V * units_scale
@@ -346,6 +346,15 @@ def write_stl(cover: Cover, path, units_scale: float = 1000.0):
         rec = np.zeros(len(F), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
         rec["n"], rec["v"] = nrm, np.stack([a, b, c], 1)
         fh.write(rec.tobytes())
+    return str(path)
+
+
+def write_step(cover: Cover, path):
+    """The cover as a STEP solid in millimeters (baffle side at z = 0, axis +Z), for CAD."""
+    import netgen.occ as occ
+    s = occ_solid(cover, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    s = s.Scale(occ.Pnt(0, 0, 0), 1000.0)
+    s.WriteStep(str(path))
     return str(path)
 
 

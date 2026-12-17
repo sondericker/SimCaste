@@ -263,7 +263,7 @@ Set the drive level, filters and placement you care about before exporting. The 
 """, ("graph:dashboard", "view:graph_menu", "item:run")),
     ("act:orient", """
 ## Why it matters
-- **Units**: a model drawn in inches but read as millimetres is 25.4 times too small, and every resonance moves by the same factor.
+- **Units**: a model drawn in inches but read as millimeters is 25.4 times too small, and every resonance moves by the same factor.
 - **Orientation**: SimCaste needs to know which way is UP (for the floor and placement) and which way is FRONT (for the listening axis).
 
 ## How to check
@@ -333,11 +333,11 @@ Plain butt joints: the **sides** are full height and depth; **top and bottom** f
 The driver cut-out comes from the driver's datasheet when the library has it. If not, the plan uses the cone diameter and says so in **Check before cutting**: measure your driver first.
 
 ## Units
-The plans use the units chosen in the status bar: inches to the nearest 1/16" (with millimetres in the cut list) on US Letter paper, or millimetres on A4.
+The plans use the units chosen in the status bar: inches to the nearest 1/16" (with millimeters in the cut list) on US Letter paper, or millimeters on A4.
 
 ## Horns
 Every driver with a horn ([[device:horn]]) adds three things, for wizard boxes and imported CAD alike:
-- **Section**: the horn cut through its axis with the throat, mouth, outside diameter and depth, and a table of the inside diameter every few millimetres.
+- **Section**: the horn cut through its axis with the throat, mouth, outside diameter and depth, and a table of the inside diameter every few millimeters.
 - **Disc stack**: rings cut from boards (3/4" or 18 mm), glued from the baffle up. Each ring's hole is listed at its back face (small) and front face (large): cut the small hole, then shape the bevel to the line.
 - **Template 1:1**: the half section at true size, spread over as many sheets as it needs. Print at **100 %**, check the scale bar, trim the sheets on their frames and butt them together; the labeled crosses check the alignment. Use it to check a turned horn or to make a router or lathe gauge.
 

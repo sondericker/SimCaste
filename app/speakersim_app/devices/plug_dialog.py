@@ -201,6 +201,9 @@ class PlugDialog(QDialog, PreviewProgress):
         self.run_btn.clicked.connect(self._preview_clicked)
         self.status = QLabel(""); self.status.setObjectName("dim"); self.status.setWordWrap(True)
         row.addWidget(self.run_btn); row.addStretch(1)
+        from .export_part import export_buttons
+        self.stl_btn, self.step_btn = export_buttons("The plug", self._export_stl, self._export_step)
+        row.addWidget(self.stl_btn); row.addWidget(self.step_btn)
         rv.addLayout(row)
         rv.addWidget(self.status)
         self.graph = plotkit.freq_plot("Bare driver vs with the plug", "Level", "dB")
@@ -313,6 +316,22 @@ class PlugDialog(QDialog, PreviewProgress):
         if self._job is None and self.graph.getPlotItem().listDataItems():
             self.pview.clear()
             self.status.setText("Changed: preview again to see the effect.")
+
+    def _export_stl(self):
+        self._export("stl")
+
+    def _export_step(self):
+        self._export("step")
+
+    def _export(self, kind):
+        from .export_part import export_file
+        note = "millimeters, base at z = 0, axis +Z"
+        if self.plug.mount == "conformal" and self.plug.slots:
+            note += "; the slots cut it into separate rings: add spokes or bridges to hold them"
+        geom, plug = self.geom, self.plug
+        export_file(self, kind, "the phase plug", "phase_plug",
+                    lambda k, p: (devmod.write_stl if k == "stl" else devmod.write_step)(plug, geom, p),
+                    self.status, note)
 
     def _remove(self):
         self._removed = True

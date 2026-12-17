@@ -258,7 +258,7 @@ It is the honest measure of what a box design gains. A para-flex or horn can mul
 
 add("graph:x", "How far the cone travels (peak mm) at the chosen drive. Compare with the Xmax line.", """
 ## What it is
-The peak excursion of the cone, in millimetres one way, at each frequency for the current drive level.
+The peak excursion of the cone, in millimeters one way, at each frequency for the current drive level.
 
 ## How to read it
 - Sealed boxes: excursion rises steadily toward low frequencies and flattens below fc.

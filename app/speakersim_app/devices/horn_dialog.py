@@ -312,10 +312,10 @@ class HornDialog(QDialog, PreviewProgress):
         row.addWidget(self.run_btn); row.addStretch(1)
         self.stl_btn = QPushButton("Export STL…")
         self.stl_btn.setToolTip("The horn body for a 3D printer (mm)")
-        self.stl_btn.clicked.connect(lambda: self._export("stl"))
+        self.stl_btn.clicked.connect(self._export_stl)
         self.step_btn = QPushButton("Export STEP…")
         self.step_btn.setToolTip("The horn body as a CAD solid (mm)")
-        self.step_btn.clicked.connect(lambda: self._export("step"))
+        self.step_btn.clicked.connect(self._export_step)
         row.addWidget(self.stl_btn); row.addWidget(self.step_btn)
         rv.addLayout(row)
         self.status.setWordWrap(True)
@@ -554,6 +554,12 @@ class HornDialog(QDialog, PreviewProgress):
             self.pview.clear()
             self.status.setText("Changed: preview again to see the effect.")
 
+    def _export_stl(self):          # bound methods, not lambdas holding self (see export_part.py)
+        self._export("stl")
+
+    def _export_step(self):
+        self._export("step")
+
     def _export(self, kind: str):
         from PySide6.QtWidgets import QFileDialog, QMessageBox
         if self.horn is None:
@@ -571,7 +577,7 @@ class HornDialog(QDialog, PreviewProgress):
             QMessageBox.warning(self, "Export the horn", f"Could not write the file: {e}")
             return
         QApplication.restoreOverrideCursor()
-        self.status.setText(f"Saved {path} (millimetres, throat at the origin, axis +Z).")
+        self.status.setText(f"Saved {path} (millimeters, throat at the origin, axis +Z).")
 
     def _remove(self):
         self._removed = True

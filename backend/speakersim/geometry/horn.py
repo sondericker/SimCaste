@@ -842,7 +842,7 @@ def surface_mesh(horn, front_center, axis, segments: int = 120):
 
 
 def write_stl(horn, path, units_scale: float = 1000.0):
-    """The body as a binary STL in millimetres (throat at the origin, axis +Z), for a 3D printer or CAM."""
+    """The body as a binary STL in millimeters (throat at the origin, axis +Z), for a 3D printer or CAM."""
     import struct
     V, F = surface_mesh(horn, (0, 0, 0), (0, 0, 1), 240)
     V = V * units_scale
@@ -859,7 +859,7 @@ def write_stl(horn, path, units_scale: float = 1000.0):
 
 
 def write_step(horn, path):
-    """The body as a STEP solid in millimetres (throat at the origin, axis +Z), for CAD."""
+    """The body as a STEP solid in millimeters (throat at the origin, axis +Z), for CAD."""
     s = occ_solid(horn, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
     import netgen.occ as occ
     s = s.Scale(occ.Pnt(0, 0, 0), 1000.0)

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, 
 from .. import theme
 from ..units import LENGTH
 
-MM = 1000.0          # scene units are millimetres
+MM = 1000.0          # scene units are millimeters
 GAP, EDGE = 0.015, 0.012
 
 

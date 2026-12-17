@@ -326,7 +326,7 @@ def rect_page(pdf, size, project, horn, name, units, page_no):
         y -= 0.024
     notes = ["The opening at each depth is a rounded rectangle |x/w|^n + |y/h|^n = 1 (n = 2: an oval; larger n: "
              "squarer corners), round at the throat.",
-             "Not a turned shape: 3D print it or cut it on a CNC from the STL saved next to this PDF (millimetres, "
+             "Not a turned shape: 3D print it or cut it on a CNC from the STL saved next to this PDF (millimeters, "
              "throat at the origin, axis +Z, width along X).",
              "The CSV next to the PDF gives width, height and n every 1 mm."]
     if abs(horn.rotation) >= 45:

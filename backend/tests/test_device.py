@@ -397,3 +397,18 @@ def test_preview_progress_and_stop():
     assert dlg._job is None and dlg.run_btn.text() == "Preview the response" and "Stopped" in dlg.status.text()
     app.processEvents()
     dlg.done(0)
+
+
+@pytest.mark.parametrize("kind", ["bullet", "cap", "conformal", "rings"])
+def test_plug_exports_stl_and_step(tmp_path, kind):
+    """Export STL / STEP: a watertight body with the plug's volume, base at z = 0, axis +Z (millimeters)."""
+    import netgen.occ as occ
+    import trimesh
+    g = cone.resolve(cone.estimate(SD), SD)
+    plug = device.template(kind, g, 0.004)
+    vol = device.solid_volume(g, plug) * 1e9                  # mm^3
+    t = trimesh.load(device.write_stl(plug, g, tmp_path / "p.stl"))
+    assert t.is_watertight and t.volume == pytest.approx(vol, rel=0.01)
+    assert t.bounds[0][2] == pytest.approx(0.0, abs=1e-3) and t.bounds[1][2] > 1.0
+    s = occ.OCCGeometry(device.write_step(plug, g, tmp_path / "p.step")).shape
+    assert s.mass == pytest.approx(vol, rel=0.01)

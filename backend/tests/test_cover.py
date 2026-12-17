@@ -271,3 +271,15 @@ def test_cover_dialog_edits_and_previews():
     gain = 20 * np.log10(np.abs(hc[:, 0]) / np.abs(hb[:, 0]))
     k = int(np.argmin(np.abs(f - c.resonance())))
     assert gain[k] > 2.0 and abs(gain[0]) < 0.5
+
+
+def test_cover_exports_step(tmp_path):
+    """Export STEP: the same solid as the STL (millimeters, baffle side at z = 0)."""
+    import netgen.occ as occ
+    import trimesh
+    c = cv.starting_cover(0.07, "parallel")
+    t = trimesh.load(cv.write_stl(c, tmp_path / "c.stl"))
+    s = occ.OCCGeometry(cv.write_step(c, tmp_path / "c.step")).shape
+    assert s.mass == pytest.approx(abs(t.volume), rel=0.01)
+    bb = s.bounding_box
+    assert bb[0].z == pytest.approx(0.0, abs=1e-3) and bb[1].z == pytest.approx(c.depth * 1000, rel=1e-3)

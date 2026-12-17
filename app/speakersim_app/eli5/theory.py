@@ -357,7 +357,7 @@ add("guide:devices", "How SimCaste simulates phase plugs, horns, slotted covers 
 ## In plain words
 Most box simulators treat a driver's cone as a flat, stiff disc. That is fine for bass, but it falls apart as soon
 as something sits right in front of the cone: a phase plug, a horn, a slotted cover, or the thin chamber of a
-compression driver. Those parts work at high frequencies, in gaps a millimetre wide, on a cone that is no longer
+compression driver. Those parts work at high frequencies, in gaps a millimeter wide, on a cone that is no longer
 stiff. So SimCaste models the real thing: the real cone shape, the cone bending, the friction in narrow gaps, and
 the exact shape of every device, and then checks the result against exact solutions and real measurements.
 
@@ -391,7 +391,7 @@ Plugs, round horns, covers and compression chambers are round, so they can be so
 (an "axisymmetric" solver) in seconds instead of minutes. That is what the device dialogs' previews use.
 - **Exact outside air.** The sound leaving the model is handled with an exact boundary (spherical harmonics), so
   the model doesn't need a big air ball and has no reflections from its edge.
-- **Losses in narrow gaps.** Slots and chambers under about a millimetre wide lose energy to air friction and heat.
+- **Losses in narrow gaps.** Slots and chambers under about a millimeter wide lose energy to air friction and heat.
   They are modeled with the exact narrow-slit equations, and the walls of wider passages get boundary-layer losses.
 - **Checked against exact answers:**
   - a piston in a baffle: load and level within 0.2 % up to k a = 7;
@@ -433,7 +433,7 @@ A device is part of the geometry in every solver, not a correction added afterwa
 - **Build plans:** a disc-stack cut list, 1:1 templates and an STL of every horn ([[act:plans]]).
 
 ## 7. Slotted covers
-- **What they are:** a plate a few millimetres in front of the cone, with parallel, ring or radial slots or one
+- **What they are:** a plate a few millimeters in front of the cone, with parallel, ring or radial slots or one
   central hole ([[device:cover]]).
 - **One shape for every solver.** The 3D FEM, the transient solver and the STL route all use the same 2D outline,
   so their volumes agree within 1 %.
@@ -498,7 +498,7 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Bl": ("Force factor: the magnet's push per amp of coil current, in tesla-meters.", "param:Bl_Tm"),
     "Boundary-layer losses": ("Energy lost to friction and heat exchange in the thin layer of air next to walls. Important in long narrow lines.", "sweep:losses"),
     "Butterworth": ("A filter or alignment with the flattest possible passband. For a sealed box it means Qtc = 0.707.", "drive:hp"),
-    "Cms": ("Compliance of the suspension: how many millimetres the cone moves per newton of force.", "param:Cms_mm_per_N"),
+    "Cms": ("Compliance of the suspension: how many millimeters the cone moves per newton of force.", "param:Cms_mm_per_N"),
     "Compression": ("Air squeezed to higher pressure. In the 3D field it is shown pink (blue is rarefaction, or suction).", "graph:field"),
     "Contribution": ("The share of the total sound coming from one source (a cone, a port or a line mouth).", "view:contrib"),
     "Crossover": ("Filters that split the signal so each driver plays only its own frequency range.", "drive:hp"),
@@ -514,7 +514,7 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "Element": ("One small piece of the mesh (a tetrahedron in SimCaste).", "guide:fem"),
     "ER": ("Early reflections: the sound that bounces once off the floor, ceiling and walls before reaching you.", "graph:er"),
     "ETC": ("Energy-time curve: the envelope of the impulse response in dB, which shows when energy arrives.", "graph:etc"),
-    "Excursion": ("How far the cone moves from rest, in millimetres (peak).", "graph:x"),
+    "Excursion": ("How far the cone moves from rest, in millimeters (peak).", "graph:x"),
     "F3, F6, F10": ("The frequencies where the bass is 3, 6 or 10 dB below the passband level.", "metric:f3"),
     "Far field": ("Far enough from the speaker that the sound falls by 6 dB per doubling of distance and the pattern no longer changes with distance.", "guide:theory"),
     "Fb": ("Box tuning frequency: the resonance of the port or vent air mass with the box air.", "wiz:fb"),

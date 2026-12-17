@@ -289,6 +289,48 @@ def occ_solid(plug: PhasePlug, geom, front_center, axis):
     return _place(s, occ, np.asarray(front_center, float), np.asarray(axis, float))
 
 
+def _base_z(plug: PhasePlug, geom) -> float:
+    """The plug's lowest z (its base) in the driver's frame."""
+    return min(q[1] for P in plug.polygons(geom) for q in P)
+
+
+def manifold_body(plug: PhasePlug, geom, front_center, axis, segments: int = 120):
+    """The plug as a manifold3d solid at the placement (all its rings when slots cut it)."""
+    from .cone import manifold_revolve
+    body = None
+    for P in plug.polygons(geom):
+        part = manifold_revolve(P, front_center, axis, segments)
+        body = part if body is None else body + part
+    return body
+
+
+def write_stl(plug: PhasePlug, geom, path, units_scale: float = 1000.0):
+    """The plug as a binary STL in millimeters (base at z = 0, axis +Z), for a 3D printer or a lathe drawing."""
+    import struct
+    mesh = manifold_body(plug, geom, (0.0, 0.0, -_base_z(plug, geom)), (0.0, 0.0, 1.0), 240).to_mesh()
+    V = np.asarray(mesh.vert_properties)[:, :3] * units_scale
+    F = np.asarray(mesh.tri_verts, np.int64)
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    nrm = np.cross(b - a, c - a)
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-30)
+    with open(path, "wb") as fh:
+        fh.write(b"SimCaste phase plug (mm)".ljust(80, b" "))
+        fh.write(struct.pack("<I", len(F)))
+        rec = np.zeros(len(F), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+        rec["n"], rec["v"] = nrm, np.stack([a, b, c], 1)
+        fh.write(rec.tobytes())
+    return str(path)
+
+
+def write_step(plug: PhasePlug, geom, path):
+    """The plug as a STEP solid in millimeters (base at z = 0, axis +Z), for CAD."""
+    import netgen.occ as occ
+    s = occ_solid(plug, geom, (0.0, 0.0, -_base_z(plug, geom)), (0.0, 0.0, 1.0))
+    s = s.Scale(occ.Pnt(0, 0, 0), 1000.0)
+    s.WriteStep(str(path))
+    return str(path)
+
+
 # -------------------------------------------------------------------- design read-outs
 C_AIR = 343.0
 

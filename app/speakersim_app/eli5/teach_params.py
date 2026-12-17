@@ -212,7 +212,7 @@ deep("param:nominal_diameter_mm", """
 The size the driver is sold as: "10-inch", "12-inch", "6.5-inch". It is the outer size of the frame, not the size of the moving cone.
 
 ## What it is
-The nominal frame diameter in millimetres (or inches in the inch UI). A 12-inch woofer is about 300-310 mm across the frame.
+The nominal frame diameter in millimeters (or inches in the inch UI). A 12-inch woofer is about 300-310 mm across the frame.
 
 ## How it relates
 - The cone's **effective** area [[param:Sd_cm2|Sd]] is what actually moves air. A 12-inch woofer has Sd around 480-530 cm², equivalent to a piston about 25 cm in diameter.
@@ -232,7 +232,7 @@ deep("param:cutout_diameter_mm", """
 The size of the hole you cut in the baffle to mount the driver.
 
 ## What it is
-The baffle cut-out diameter from the datasheet, in millimetres, for front mounting.
+The baffle cut-out diameter from the datasheet, in millimeters, for front mounting.
 
 ## Where you'll see it in SimCaste
 - **Build plans** ([[act:plans]]): the driver hole on the panel drawings is cut to exactly this diameter. If it is missing, the plans fall back to the cone diameter and warn you to measure the driver first, so fill it in from the datasheet.
@@ -251,7 +251,7 @@ deep("param:mounting_depth_mm", """
 How far the driver sticks into the box behind the baffle: from the mounting flange to the back of the magnet.
 
 ## What it is
-The depth from the front mounting surface to the rearmost point, in millimetres.
+The depth from the front mounting surface to the rearmost point, in millimeters.
 
 ## Where you'll see it in SimCaste
 A stored datasheet value in the Driver library, for planning your build. SimCaste does **not** check it against your box: the simulation models the driver as a piston on the baffle, so check the clearance yourself, especially in folded designs where an inner wall sits close behind the driver.
@@ -283,7 +283,7 @@ deep("param:throat_diameter_mm", """
 Compression drivers (the motors behind horns) don't have an open cone. Their sound comes out of a small round hole, the **throat**. This is its diameter.
 
 ## What it is
-The exit diameter of the compression driver, in millimetres. Common sizes are 25 mm (1"), 36 mm (1.4") and 51 mm (2").
+The exit diameter of the compression driver, in millimeters. Common sizes are 25 mm (1"), 36 mm (1.4") and 51 mm (2").
 
 ## Where you'll see it in SimCaste
 SimCaste models a compression driver as a pressure source at its throat. The throat must match the horn or waveguide it is placed on, or there will be a step that causes reflections.

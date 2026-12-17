@@ -16,7 +16,7 @@ NEW = [
     ("view:phase_ref", "Phase reference", "Whether the phase and group delay graphs include the sound's travel time to the listening point."),
     ("view:graph_select", "Graph type", "Choose which graph this tile shows. Every graph has its own help page."),
     ("view:graph_menu", "Graph menu (···)", "Export, copy and housekeeping for one graph: PNG, CSV, FRD/ZMA, clear markers, reset zoom."),
-    ("view:units", "Units", "The length units SimCaste shows: inches, millimetres or centimetres."),
+    ("view:units", "Units", "The length units SimCaste shows: inches, millimeters or centimetres."),
     ("drive:enabled", "Driver enabled", "Switch a driver on or off in the analysis, instantly, without re-simulating."),
     ("field:cut", "Cut position", "Where the section plane slices through the box."),
     ("field:run", "Field run", "Which simulation run's pressure field is shown in the 3D view."),

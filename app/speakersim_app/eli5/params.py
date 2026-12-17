@@ -262,7 +262,7 @@ If only Mms is given, SimCaste estimates Mmd by subtracting the air load. If bot
 
 add("param:Cms_mm_per_N", "Suspension softness: mm of travel per newton. Soft suspension = high Cms = low Fs and big Vas.", """
 ## What it is
-Cms (compliance) is how soft the suspension is: how many millimetres the cone moves for each newton of steady push. It is the inverse of stiffness. The surround and spider set it.
+Cms (compliance) is how soft the suspension is: how many millimeters the cone moves for each newton of steady push. It is the inverse of stiffness. The surround and spider set it.
 
 ## How it relates to the other parameters
 - Fs = 1 / (2π·√(Mms·Cms)): a softer suspension lowers resonance.
