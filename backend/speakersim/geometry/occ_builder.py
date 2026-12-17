@@ -176,14 +176,25 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
                 f.name = "wall" if pl.one_sided else f"cone_back_{i}"
                 f.maxh = max(settings.h_min, settings.h_cone_factor * pl.radius)
 
-    geo = occ.OCCGeometry(air)
     extra = {}
     if any(getattr(getattr(pl, "horn", None), "kind", "") == "rect" for pl in placements):
         # the rectangular horn's lofted spline walls: netgen's default curvature refinement (2) doubles the mesh for
         # no gain at acoustic sizes (wall area within 0.02 %, horn effect within 0.1 dB); 1 keeps a few elements
         # per bend
         extra["curvaturesafety"] = 1.0
-    ngmesh = geo.GenerateMesh(maxh=settings.h_max, grading=settings.grading, **extra)
+    # netgen now and then gives up on one exact geometry ("boundary mesh is overlapping": spline walls of a horn
+    # meeting the box's edges at an awkward size) and meshes it with slightly different cells
+    tries = [(settings.h_max, extra), (settings.h_max, {}), (0.85 * settings.h_max, extra), (0.7 * settings.h_max, {})]
+    for k, (hmax, ex) in enumerate(tries):
+        try:
+            geo = occ.OCCGeometry(air)
+            ngmesh = geo.GenerateMesh(maxh=hmax, grading=settings.grading, **ex)
+            break
+        except Exception as err:            # netgen's NgException
+            if k == len(tries) - 1:
+                raise
+            import logging
+            logging.getLogger(__name__).warning("netgen failed (%s); meshing again with other cell sizes", err)
     mesh = from_netgen(ngmesh, domain.center, domain.radius,
                        info={"route": "occ", "h_max": settings.h_max},
                        curved=bool(getattr(settings, "curved", False) or shaped))

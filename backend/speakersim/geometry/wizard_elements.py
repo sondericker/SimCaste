@@ -253,8 +253,10 @@ def _pod_size(e, drv) -> tuple[float, float]:
     return s, depth
 
 
-def _half(e: dict, lib) -> tuple[float, float, bool]:
-    """(half size across, half size up, round?) an element takes on its panel (holes, horns, plates, chambers)."""
+def _half(e: dict, lib, horn: bool = True) -> tuple[float, float, bool]:
+    """(half size across, half size up, round?) an element takes on its panel (holes, horns, plates, chambers).
+    horn=False: what it needs on the wood itself. A horn stands in front of the panel and may reach past its
+    edges, so it never makes the box bigger; it only keeps other parts on the panel out of its way."""
     if e["role"] == "port":
         tw = wizard.PORT_TUBE_WALL
         if e.get("shape", "round") == "slot":
@@ -263,7 +265,7 @@ def _half(e: dict, lib) -> tuple[float, float, bool]:
         r = e["diameter"] / 2 + tw
         return r, r, True
     d = _drv(lib, e)
-    r = wd._front_room(wd.seal_radius(d), e.get("horn"), e.get("cover"))
+    r = wd._front_room(wd.seal_radius(d), e.get("horn") if horn else None, e.get("cover"))
     if has_chamber(e):
         s, _dp = _pod_size(e, d)
         h = max(r, s / 2 + wizard.POD_WALL)
@@ -316,20 +318,46 @@ def _row_w(row):
     return sum(2 * it[1] for it in row) + wd.GAP * (len(row) - 1)
 
 
-def _stack(items, arrangement):
+def _spare(it, mount, k):
+    """How far an element's front (a horn) may reach past the panel's edge along u (k=0) or v (k=1)."""
+    if not mount or it[0]["uid"] not in mount:
+        return 0.0
+    return max(0.0, it[1 + k] - mount[it[0]["uid"]][k])
+
+
+def _row_spare_v(row, mount):
+    return min(_spare(it, mount, 1) for it in row)
+
+
+def _stack(items, arrangement, mount=None):
+    """(width, height) the elements need on a panel. mount: uid -> (half u, half v) on the wood; what stands in
+    front beyond that (a horn) may reach past the edges of the panel, never past another element."""
     rows = _rows(items, arrangement)
-    return (max((_row_w(r) for r in rows), default=0.0),
-            sum(_row_h(r) for r in rows) + wd.GAP * max(len(rows) - 1, 0))
+    if not rows:
+        return 0.0, 0.0
+    w = max(_row_w(r) - _spare(r[0], mount, 0) - _spare(r[-1], mount, 0) for r in rows)
+    h = sum(_row_h(r) for r in rows) + wd.GAP * (len(rows) - 1)
+    h -= _row_spare_v(rows[0], mount) + (_row_spare_v(rows[-1], mount) if len(rows) > 1 else
+                                         _row_spare_v(rows[0], mount))
+    return w, h
 
 
-def _default_positions(items, U, V, t, arrangement):
+def _share(need, a, b):
+    """The part of an overhang `need` taken on the side that may reach out by a (the other by b)."""
+    return need * a / (a + b) if a + b > 1e-12 else need / 2
+
+
+def _default_positions(items, U, V, t, arrangement, mount=None):
     free_lo, free_hi = t + wd.EDGE, V - t - wd.EDGE
     rows = _rows(items, arrangement)
     n = len(rows)
     room = free_hi - free_lo - sum(_row_h(r) for r in rows)
     gap = max(wd.GAP, room / (n + 1)) if n > 1 else 0.0
-    margin = max(0.0, (room - gap * (n - 1)) / 2)
-    y = free_hi - margin
+    left = room - gap * (n - 1)
+    if left < 0 and rows:            # horns reach past the top / bottom edge
+        y = free_hi + _share(-left, _row_spare_v(rows[0], mount), _row_spare_v(rows[-1], mount))
+    else:
+        y = free_hi - max(0.0, left / 2)
     pos = {}
     for rw in rows:
         h = _row_h(rw)
@@ -338,9 +366,13 @@ def _default_positions(items, U, V, t, arrangement):
             pos[rw[0][0]["uid"]] = [U / 2, yc]
         else:
             lo_, hi_ = t + wd.EDGE, U - t - wd.EDGE
-            spare = max(0.0, hi_ - lo_ - _row_w(rw))
-            g = wd.GAP + spare / (len(rw) + 1)
-            x = lo_ + spare / (len(rw) + 1)
+            spare = hi_ - lo_ - _row_w(rw)
+            if spare < 0:            # horns reach past the side edges
+                g = wd.GAP
+                x = lo_ - _share(-spare, _spare(rw[0], mount, 0), _spare(rw[-1], mount, 0))
+            else:
+                g = wd.GAP + spare / (len(rw) + 1)
+                x = lo_ + spare / (len(rw) + 1)
             for e, hu, _hv, _r in rw:
                 pos[e["uid"]] = [x + hu, yc]
                 x += 2 * hu + g
@@ -356,12 +388,14 @@ def _overlap2d(a, pa, b, pb, gap) -> bool:
     return dx < hua + hub + gap - 1e-6 and dy < hva + hvb + gap - 1e-6
 
 
-def _panel_problems(items, pos, U, V, t, names, face, obstacles=()):
+def _panel_problems(items, pos, U, V, t, names, face, obstacles=(), mount=None):
     out = []
     pre = "" if face == "front" else f"{wd.FACE_NAMES[face]} panel: "
     for it in items:
         e, hu, hv, _r = it
         x, y = pos[e["uid"]]
+        if mount and e["uid"] in mount:          # a horn may reach past the edge; the driver's hole may not
+            hu, hv = mount[e["uid"]]
         nm = names.get(e["uid"], ROLE_NAMES[e["role"]])
         if x - hu < t + wd.EDGE - 1e-6 or x + hu > U - t - wd.EDGE + 1e-6 or \
                 y - hv < t + wd.EDGE - 1e-6 or y + hv > V - t - wd.EDGE + 1e-6:
@@ -524,13 +558,14 @@ def _build_box(c, lib):
     if not els:
         raise ValueError("the design has no drivers")
     items = {e["uid"]: (e,) + _half(e, lib) for e in els}
+    mount = {e["uid"]: _half(e, lib, horn=False)[:2] for e in els}
     by_face = {}
     for e in els:
         by_face.setdefault(e["face"], []).append(items[e["uid"]])
     mins = [0.06, 0.06, 0.06]
     for face, its in by_face.items():
         iu, iv = wd.FACE_AXES[face]
-        sw, sh = _stack(its, c.arrangement)
+        sw, sh = _stack(its, c.arrangement, mount)
         mins[iu] = max(mins[iu], sw + 2 * wd.EDGE)
         mins[iv] = max(mins[iv], sh + 2 * wd.EDGE)
     ratios = _ratios(c)
@@ -562,7 +597,7 @@ def _build_box(c, lib):
         positions = {}
         for face, its in by_face.items():
             U, V, _f, _a = wd._face_frame(face, *inner, t)
-            pos = _default_positions(its, U, V, t, c.arrangement)
+            pos = _default_positions(its, U, V, t, c.arrangement, mount)
             for e, *_r in its:
                 if e.get("pos") is not None:
                     pos[e["uid"]] = [float(e["pos"][0]), float(e["pos"][1])]
@@ -618,7 +653,7 @@ def _build_box(c, lib):
         def clash(uv, e=e, others=others):
             b = _body(e, uv, inner, t, lib, port_len.get(e["uid"]))
             return any(_boxes_overlap(b, o) for o in others)
-        uv = _free_spot(items[e["uid"]], placed, U, V, t, clash)
+        uv = _free_spot(items[e["uid"]], placed, U, V, t, clash, mount)
         if not clash(uv):
             positions[e["uid"]] = uv
             moved = True
@@ -629,7 +664,7 @@ def _build_box(c, lib):
     probs = []
     for face, its in by_face.items():
         U, V, _f, _a = wd._face_frame(face, w, h, d, t)
-        probs += _panel_problems(its, positions, U, V, t, names, face)
+        probs += _panel_problems(its, positions, U, V, t, names, face, mount=mount)
     # bodies inside the box must not run into each other (magnets, chambers, port tubes on different panels)
     bodies = [(e, _body(e, positions[e["uid"]], inner, t, lib, port_len.get(e["uid"]))) for e in els]
     for i in range(len(bodies)):
@@ -718,6 +753,7 @@ def _build_line(c, lib):
                 obstacles.setdefault(face, []).append(("main driver", (({"uid": "_m"}, r, r, True), (cc[iu], cc[iv]))))
     positions, probs = {}, []
     by_face = {}
+    mount = {e["uid"]: _half(e, lib, horn=False)[:2] for e in extras}
     for e in extras:
         by_face.setdefault(e["face"], []).append((e,) + _half(e, lib))
     boxes = wizard.internal_boxes(p)
@@ -732,10 +768,10 @@ def _build_line(c, lib):
                 def clash(uv, e=e):
                     b = _body(e, uv, inner, t, lib)
                     return any(_boxes_overlap(b, (blo, bhi)) for blo, bhi in boxes)
-                uv = _free_spot(it, placed, U, V, t, clash)
+                uv = _free_spot(it, placed, U, V, t, clash, mount)
             positions[e["uid"]] = uv
             placed.append((names[e["uid"]], (it, uv)))
-        probs += _panel_problems(its, positions, U, V, t, names, face, obstacles.get(face, []))
+        probs += _panel_problems(its, positions, U, V, t, names, face, obstacles.get(face, []), mount)
     for e in extras:
         b = _body(e, positions[e["uid"]], inner, t, lib)
         if any(_boxes_overlap(b, (blo, bhi)) for blo, bhi in boxes):
@@ -754,10 +790,12 @@ def _build_line(c, lib):
     return p, insts, _clean(info)
 
 
-def _free_spot(it, placed, U, V, t, clash=None):
+def _free_spot(it, placed, U, V, t, clash=None, mount=None):
     """A place for an element on a panel clear of what is already there (and, with clash, of the enclosure's inner
     panels): from the top down, centre out. A spot clear on the panel but not inside is the fallback."""
     e, hu, hv, _r = it
+    if mount and e["uid"] in mount:              # its edges: the wood it needs (a horn may reach past the panel)
+        hu, hv = mount[e["uid"]]
     fallback = None
     xs = [U / 2] + [U / 2 + s * k * 0.01 for k in range(1, int(U / 0.01)) for s in (-1, 1)]
     y = V - t - wd.EDGE - hv

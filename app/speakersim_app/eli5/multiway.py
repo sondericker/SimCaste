@@ -249,7 +249,9 @@ Moving **Enclosure size** instead scales all three dimensions together, keeping 
 - The model updates when you let go of a slider, not while you drag it.
 
 ## Limits
-The box can't be smaller than everything in it needs: drivers, ports, mid chambers. Ask for less and the value
+The box can't be smaller than everything in it needs: drivers, ports, mid chambers. A horn or waveguide in front
+of a driver doesn't count: it may reach past the panel's edges (a big horn on a small box), it only keeps other
+parts on the same panel out of its way. Ask for less and the value
 pops up to the smallest size that fits; the sliders stop there. Adding a port or a driver that doesn't fit grows the
 box automatically (along the side the port or driver needs), so a design never fails because an element is too big
 for the box.

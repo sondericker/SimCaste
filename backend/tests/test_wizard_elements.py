@@ -173,3 +173,24 @@ def test_mid_open_to_the_main_box():
     assert any("shares the main box" in m for m in msgs)
     assert we.has_chamber(we.new_element("mid", MID)) and not we.has_chamber({"role": "mid", "own_chamber": False})
     assert we.has_chamber({"role": "mid"})                      # older designs: a chamber
+
+
+def test_a_big_horn_does_not_set_the_box_size():
+    """A horn stands in front of the panel: the smallest box follows the driver, the horn may reach past the edges."""
+    tw = _ids("tweeter")[0]
+    h = dict(wd.tweeter_horn_preset("rect", LIB.get(tw)), mouth_width_mm=203.2, mouth_height_mm=127.0,
+             length_mm=254.0)
+    c = we.template("sealed", LIB.get(W), LIB)
+    c.elements = [we.new_element("tweeter", tw, horn=h)]
+    we.recommend_crossover(c, LIB)
+    mins = we.min_outer(c, LIB)
+    assert max(mins[:2]) < 0.15                       # the 8 x 5 in mouth would need about 0.22 m
+    we.set_outer_dims(c, mins, LIB)
+    _p, _i, info = _build(c)
+    assert info["driver_fits"] and not info["layout_problems"]
+    # a second driver on the same panel still keeps clear of the horn's mouth
+    c.elements.append(we.new_element("woofer", "generic-6.5-mid"))
+    c.fixed_dims = False
+    _p, _i, info = _build(c)
+    assert not info["layout_problems"]
+    assert info["min_inner"][1] > 0.127
