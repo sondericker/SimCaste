@@ -970,6 +970,12 @@ cone-plug contact (checked, not simulated).
   Qt Multimedia, LGPL): one preloaded player per version so A/B switching keeps the position, waveform with a
   playhead, volume. Settings ▸ Audio picks the output and plays a test tone; it also replaces a leftover
   `self.audio.save()` from the removed Measure workspace that made Settings ▸ OK fail.
+- 2026-12-16: **Midrange: own chamber or open to the box** (user). Element key `own_chamber` (missing = True, so
+  older designs keep their pod); `wizard_elements.has_chamber(e)` decides the pod, its footprint and depth, the
+  params' `chambers`, and the preview's back volume (open: the box's net volume). Add/Edit driver has a
+  **Chamber** choice for cone mids; the Enclosure step an **Own sealed chamber** box. An open mid in a box with
+  woofers, ports or radiators gets a check warning (bass pressure moves its cone). 1D box model: woofer-mid coupling
+  0 with the pod, |Za12| about 6.7 at 60 Hz without, as it should.
 
 ---
 

@@ -11,7 +11,7 @@ NEW = [
     ("wiz:ways", "Ways", "How many frequency bands the speaker splits the sound into: woofers, midranges and tweeters each play one."),
     ("wiz:port_length", "Port length", "How long each port is. Tuned ports share the length that tunes the box; a set length stays as you give it."),
     ("wiz:radiator_fb", "Radiator tuning", "The tuning of one passive radiator: it sets the mass added to its cone."),
-    ("wiz:mid_chamber", "Midrange chamber", "The small sealed box every midrange gets inside the cabinet, so the woofer's pressure can't move its cone."),
+    ("wiz:mid_chamber", "Midrange chamber", "The small sealed box a midrange gets inside the cabinet (by default), so the woofer's pressure can't move its cone."),
     ("wiz:placement", "Placement", "Where each driver and port sits on its panel: drag it in 3D, type its position, or let the wizard place it."),
     ("wiz:drag", "Drag to place", "Press on a driver or port in the 3D view and drag it across its panel; drag anywhere else to turn the view."),
 ]
@@ -103,7 +103,14 @@ Radiators share the box. Tuning them differently spreads their resonances, which
 """),
     "wiz:mid_chamber": ("The sealed box behind a midrange.", """
 ## Why
-A midrange shares the cabinet with the woofer. Without a wall around its back, the woofer's pressure inside the box would push the midrange cone, and the midrange's back wave would leak out through the ports. Every midrange is therefore built with its own small **sealed chamber** inside the cabinet, behind the driver.
+A midrange shares the cabinet with the woofer. Without a wall around its back, the woofer's pressure inside the box would push the midrange cone, and the midrange's back wave would leak out through the ports. So by default every midrange is built with its own small **sealed chamber** inside the cabinet, behind the driver.
+
+## Or open to the main box
+Pick **Chamber: Open to the main box** when you add or edit the midrange (or untick **Own sealed chamber** on the
+Enclosure step) and it simply sits in the cabinet like a woofer, its back working into the same air. That saves the
+chamber's room and suits a full-range driver in a small box, or a mid in a box of its own design. The checks then
+remind you that the woofers' bass (and the port's) moves the mid's cone too: more excursion and intermodulation,
+which the 3D and 1D solvers include. The quick prediction treats the mid as if it had the whole box to itself.
 
 ## Its size
 **Automatic** sizes it for a Qtc of about 0.7 from the driver's data (clamped between about 0.6 and 15 litres). Untick it to set the volume yourself: bigger is lower and softer, smaller is tighter with a higher resonance.

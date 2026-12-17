@@ -74,6 +74,14 @@ class ElementDialog(QDialog):
             self.role.currentIndexChanged.connect(self._role_changed)
             self.form.addRow("Plays", self.role)
             tag(self.role, "wiz:roles")
+            self.mount = QComboBox()
+            self.mount.addItem("In its own sealed chamber (recommended)", True)
+            self.mount.addItem("Open to the main box (no chamber)", False)
+            self.mount.setToolTip("A chamber keeps the woofers' bass off the mid's cone")
+            self.mount.currentIndexChanged.connect(self._mount_changed)
+            self.mount_label = QLabel("Chamber")
+            self.form.addRow(self.mount_label, self.mount)
+            tag(self.mount, "wiz:mid_chamber")
             dev = QWidget(); hd = QHBoxLayout(dev); hd.setContentsMargins(0, 0, 0, 0)
             self.dev_text = QLabel(""); self.dev_text.setObjectName("dim"); self.dev_text.setWordWrap(True)
             self.dev_btn = QPushButton("Change…"); self.dev_btn.setAutoDefault(False)
@@ -142,7 +150,7 @@ class ElementDialog(QDialog):
         self.role.blockSignals(True)
         self.role.clear()
         for r in allowed:
-            self.role.addItem({"mid": "Midrange (own sealed chamber)", "radiator": "Passive radiator (tunes the box)"}
+            self.role.addItem({"mid": "Midrange", "radiator": "Passive radiator (tunes the box)"}
                               .get(r, we.ROLE_NAMES[r]), r)
         if self.e["role"] not in allowed and allowed:
             self.e["role"] = allowed[0]
@@ -150,6 +158,12 @@ class ElementDialog(QDialog):
         self.role.setEnabled(len(allowed) > 1 and not self.e.get("locked"))
         self.role.blockSignals(False)
         rad = self.e["role"] == "radiator"
+        cone_mid = self.e["role"] == "mid" and d is not None and d.kind not in ("tweeter", "compression")
+        self.mount.setVisible(cone_mid)
+        self.mount_label.setVisible(cone_mid)
+        self.mount.blockSignals(True)
+        self.mount.setCurrentIndex(0 if we.has_chamber(self.e) or self.e["role"] != "mid" else 1)
+        self.mount.blockSignals(False)
         self.dev_label.setVisible(not rad)
         self.dev_text.parentWidget().setVisible(not rad)
         from ..devices.loading_dialog import summary
@@ -168,6 +182,10 @@ class ElementDialog(QDialog):
         self.note.setText(msg)
         self.note.setTextFormat(Qt.RichText)
 
+    def _mount_changed(self, *_):
+        self.e["own_chamber"] = bool(self.mount.currentData())
+        self._sync()
+
     def _role_changed(self, *_):
         r = self.role.currentData()
         if r:
@@ -175,6 +193,8 @@ class ElementDialog(QDialog):
             if r == "radiator":
                 self.e.update(horn=None, cover=None, device=None)
             self.e.setdefault("chamber", None)
+            if r == "mid":
+                self.e.setdefault("own_chamber", True)
             self.e.setdefault("fb", None)
         self._sync()
 

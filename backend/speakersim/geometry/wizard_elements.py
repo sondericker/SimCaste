@@ -6,7 +6,8 @@ A wizard design is a list of elements (``Choice.elements``), every one a plain d
      "locked" (part of the enclosure type: can't be removed or moved), "horn" / "cover" / "device" (loading
      devices, drivers only), "pos": [u, v] | None (its place on the panel, outer coordinates; None = automatic),
      ports: "shape" "round" | "slot", "diameter", "slot_w", "slot_h", "rot90", "length" (None = tuned),
-     radiators: "fb" (its own tuning, None = the box tuning), mids: "chamber" (m^3, None = automatic)}
+     radiators: "fb" (its own tuning, None = the box tuning), mids: "chamber" (m^3, None = automatic) and
+     "own_chamber" (False: the mid opens into the main box like a woofer; missing = True)}
 
 Woofers, mids and tweeters are the ways of the speaker (1, 2 or 3 way; each way may have any number of drivers of
 any model, each with its own loading device). Radiators and ports tune the box. Every midrange gets its own sealed
@@ -56,6 +57,7 @@ def new_element(role: str, driver_id: str | None = None, face: str = "front", **
         e["fb"] = None
     if role == "mid":
         e["chamber"] = None
+        e["own_chamber"] = True
     e.update(kw)
     return e
 
@@ -224,6 +226,11 @@ def port_area(e: dict) -> float:
 
 
 # ------------------------------------------------------------------ sizes of the elements
+def has_chamber(e: dict) -> bool:
+    """A midrange in its own sealed chamber (the default); False: it shares the main box with the woofers."""
+    return e.get("role") == "mid" and e.get("own_chamber", True) is not False
+
+
 def mid_chamber_volume(e: dict, drv: Driver) -> float:
     """A midrange's sealed chamber (m^3): the user's, or one that gives the mid a Qtc of about 0.7."""
     if e.get("chamber"):
@@ -257,7 +264,7 @@ def _half(e: dict, lib) -> tuple[float, float, bool]:
         return r, r, True
     d = _drv(lib, e)
     r = wd._front_room(wd.seal_radius(d), e.get("horn"), e.get("cover"))
-    if e["role"] == "mid":
+    if has_chamber(e):
         s, _dp = _pod_size(e, d)
         h = max(r, s / 2 + wizard.POD_WALL)
         return h, h, h <= r + 1e-9
@@ -269,7 +276,7 @@ def _depth(e: dict, lib, port_len=None, t=0.019) -> float:
     if e["role"] == "port":
         return max((port_len or 0.0) - t, 0.0) + 0.02
     d = _drv(lib, e)
-    if e["role"] == "mid":
+    if has_chamber(e):
         return _pod_size(e, d)[1] + wizard.POD_WALL
     return wd._driver_depth(d)
 
@@ -400,7 +407,7 @@ def _body(e, pos_uv, inner, t, lib, port_len=None):
     if e["role"] == "port":
         hu, hv, _r = _half(e, lib)
         hu_, hv_ = hu, hv
-    elif e["role"] == "mid":
+    elif has_chamber(e):
         s, _dp = _pod_size(e, _drv(lib, e))
         hu_ = hv_ = s / 2 + wizard.POD_WALL
     else:
@@ -474,7 +481,7 @@ def _assemble(c, lib, inner, t, positions, ptype="sealed", base=None):
         p.pop("ports", None)
         p.pop("ports_fb", None)
     ch = [_chamber(e, e["face"], positions[e["uid"]], inner, t, lib, names[e["uid"]])
-          for e in c.elements if e["role"] == "mid" and e["uid"] in positions]
+          for e in c.elements if has_chamber(e) and e["uid"] in positions]
     if ch:
         p["chambers"] = ch
     else:
@@ -736,7 +743,7 @@ def _build_line(c, lib):
                          "another spot or another panel.")
     if extras:
         ch = [_chamber(e, e["face"], positions[e["uid"]], inner, t, lib, names[e["uid"]])
-              for e in extras if e["role"] == "mid"]
+              for e in extras if has_chamber(e)]
         if ch:
             p["chambers"] = ch
         insts = insts + _instances(c, lib, inner, t, positions, info.get("net_volume", c.volume))
@@ -844,13 +851,15 @@ def _woofer_band(c, lib, f, inner_w, info):
             "pr_x_mm": rp.get("pr_x_peak_mm"), "params": p, "drv": drv, "n": nw}
 
 
-def _hf_driver(e, lib, f, V=2.83):
+def _hf_driver(e, lib, f, V=2.83, box_volume=None):
     """(complex pressure, |Z|) of one tweeter or mid at 2.83 V on its own (its horn's gain included)."""
     d = _drv(lib, e)
     if d.kind == "compression":
         rt, pt = wd._cd_preview(d, f)
         return pt, np.abs(rt["Z"]), d
-    vol = mid_chamber_volume(e, d) if e["role"] == "mid" else 1.0
+    vol = mid_chamber_volume(e, d) if has_chamber(e) else 1.0
+    if e["role"] == "mid" and not has_chamber(e):
+        vol = float(box_volume) if box_volume else 1.0     # its back works into the main box
     if e["role"] == "mid" and d.kind == "tweeter":
         vol = 1.0
     rt = pv.predict("sealed", d, {"volume": vol}, V=V, f=f)
@@ -955,7 +964,7 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
         tot = np.zeros(len(f), complex)
         zinv = np.zeros(len(f))
         for e in of_role(c, role):
-            pt, z, d = _hf_driver(e, lib, f)
+            pt, z, d = _hf_driver(e, lib, f, box_volume=(info or {}).get("net_volume") or c.volume)
             pt = pt * (1.0 if d.kind == "compression" else bs)
             parts[e["uid"]] = (role, pt)
             tot += pt
@@ -1146,8 +1155,17 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
                             f"{nv * 1e3:.1f} L of air ({why})."))
     for e in of_role(c, "mid"):
         d = _drv(lib, e)
-        out.append(("ok", f"{names[e['uid']]} has its own sealed chamber of "
-                          f"{mid_chamber_volume(e, d) * 1e3:.1f} L."))
+        if has_chamber(e):
+            out.append(("ok", f"{names[e['uid']]} has its own sealed chamber of "
+                              f"{mid_chamber_volume(e, d) * 1e3:.1f} L."))
+        elif of_role(c, "woofer") or of_role(c, "port") or of_role(c, "radiator"):
+            src = " and ".join(w for w, r in (("woofers'", "woofer"), ("port's", "port"), ("radiators'", "radiator"))
+                               if of_role(c, r))
+            out.append(("warn", f"{names[e['uid']]} shares the main box: the {src} bass pressure moves its cone "
+                                "too, which adds excursion and intermodulation. Its own chamber (Tuning tab, or "
+                                "Edit on the Drivers step) keeps the bass out."))
+        else:
+            out.append(("ok", f"{names[e['uid']]} works into the main box."))
     return out
 
 

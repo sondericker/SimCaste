@@ -1142,6 +1142,14 @@ class DesignWizard(QDialog):
             any_ = True
             d = self.lib.get(e["driver_id"])
             f.addRow(QLabel(f"<b>{names[e['uid']]}</b> chamber"))
+            if d.kind not in ("tweeter", "compression"):
+                own = QCheckBox("Own sealed chamber")
+                own.setChecked(we.has_chamber(e))
+                own.setToolTip("Off: the mid opens into the main box")
+                tag(own, "wiz:mid_chamber")
+                f.addRow(own)
+            else:
+                own = None
             row = QWidget(); hl = QHBoxLayout(row); hl.setContentsMargins(0, 0, 0, 0)
             auto = QCheckBox("Automatic"); auto.setChecked(e.get("chamber") is None)
             auto.setToolTip("Sized for a Qtc of about 0.7")
@@ -1152,6 +1160,15 @@ class DesignWizard(QDialog):
             sl.valueChanged.connect(lambda v, e=e: self._el_set(e, "chamber", v))
             hl.addWidget(auto); hl.addWidget(sl, 1)
             lab = QLabel("Volume"); f.addRow(lab, row)
+            if own is not None:
+                def _own(on, e=e, w=(row, lab)):
+                    e["own_chamber"] = bool(on)
+                    for x in w:
+                        x.setVisible(on)
+                    self._debounce.start()
+                own.toggled.connect(_own)
+                for x in (row, lab):
+                    x.setVisible(we.has_chamber(e))
             for w_ in (auto, sl, lab):
                 tag(w_, "wiz:mid_chamber")
         if not any_:

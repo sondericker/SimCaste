@@ -148,3 +148,28 @@ def test_small_sealed_box_grows_to_fit_an_added_port():
     we.set_outer_dims(c, [0.05, 0.05, 0.05], lib)
     _p, _i, info = we.build(c, lib)
     assert info["ports_fit"] == [True] and not info["layout_problems"]
+
+
+def test_mid_open_to_the_main_box():
+    """A midrange can skip its own chamber: no pod in the params, the box keeps the pod's air, the mid's prediction
+    uses the box, and the checks say the woofers' bass reaches its cone."""
+    def make(own):
+        c = we.template("sealed", LIB.get(W), LIB)
+        c.elements.append(we.new_element("mid", MID, own_chamber=own))
+        we.recommend_crossover(c, LIB)
+        return c
+    c1, c0 = make(True), make(False)
+    p1, i1, f1 = _build(c1)
+    p0, i0, f0 = _build(c0)
+    assert len(p1.get("chambers") or []) == 1 and not p0.get("chambers")
+    assert sum(1 for i in i0 if i["driver_id"] == MID) == 1
+    assert f0["net_volume"] == pytest.approx(c0.volume, rel=0.05)          # no pod to make room for
+    pr0 = we.predict(c0, LIB, f0)
+    pr1 = we.predict(c1, LIB, f1)
+    m0 = pr0["spl_elements"]
+    assert m0 and all(np.all(np.isfinite(np.abs(v[1]) if isinstance(v, tuple) else np.abs(v))) for v in m0.values())
+    assert not np.allclose(np.abs(pr0["spl_bands"]["mid"]), np.abs(pr1["spl_bands"]["mid"]))
+    msgs = [m for _lv, m in we.checks(c0, LIB, pr0, f0)]
+    assert any("shares the main box" in m for m in msgs)
+    assert we.has_chamber(we.new_element("mid", MID)) and not we.has_chamber({"role": "mid", "own_chamber": False})
+    assert we.has_chamber({"role": "mid"})                      # older designs: a chamber
