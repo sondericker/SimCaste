@@ -1,0 +1,224 @@
+{
+ "date": "2026-12-17",
+ "label": "pre-speed",
+ "machine": {
+  "node": "MSI",
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cores": 24,
+  "python": "3.12.10",
+  "os": "Windows-11-10.0.26300-SP0",
+  "gpu": "NVIDIA GeForce RTX 4070 Ti",
+  "commit": "401ed78"
+ },
+ "cases": {
+  "sealed": [
+   {
+    "run_s": 10.43,
+    "results": {
+     "z[Woofer]": {
+      "peak_hz": 100.37,
+      "peak_ohm": 46.212
+     },
+     "spl_on_axis_db": {
+      "30": 67.696,
+      "50": 76.255,
+      "100": 85.95,
+      "200": 90.739,
+      "400": 95.011
+     }
+    },
+    "size": {
+     "ndofs": 21855,
+     "fem_freqs": 46,
+     "analytic_freqs": 11,
+     "tets": 13022,
+     "nodes": 3335
+    },
+    "timings": {
+     "fem_freqs": 46,
+     "analytic_freqs": 11,
+     "setup_s": 1.5577871799468994,
+     "lu_s": 47.02706718444819,
+     "farfield_s": 5.9379518032073975,
+     "total_s": 7.268638372421265,
+     "ndofs": 21855,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 367,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 0.0,
+     "bem_fmax": 0.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 10.422580003738403
+    },
+    "wall_s": 11.0,
+    "peak_mb": 1148.3
+   }
+  ],
+  "ported": [
+   {
+    "run_s": 42.03,
+    "results": {
+     "z[Woofer]": {
+      "peak_hz": 70.69,
+      "peak_ohm": 50.368,
+      "min_hz": 38.68
+     },
+     "spl_on_axis_db": {
+      "30": 78.798,
+      "50": 87.018,
+      "100": 89.696,
+      "200": 93.904
+     }
+    },
+    "size": {
+     "ndofs": 45264,
+     "fem_freqs": 50,
+     "analytic_freqs": 0,
+     "tets": 27822,
+     "nodes": 6760
+    },
+    "timings": {
+     "fem_freqs": 50,
+     "analytic_freqs": 0,
+     "setup_s": 3.2147228717803955,
+     "lu_s": 177.55314826965338,
+     "farfield_s": 11.894383907318115,
+     "total_s": 25.30016326904297,
+     "ndofs": 45264,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 459,
+     "refined_fem": 9,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 42.02348327636719
+    },
+    "wall_s": 42.61,
+    "peak_mb": 2803.5
+   }
+  ],
+  "paraflex": [
+   {
+    "run_s": 12.34,
+    "results": {
+     "z[Woofer]": {
+      "peak_hz": 70.98,
+      "peak_ohm": 48.762,
+      "min_hz": 40.55
+     },
+     "spl_on_axis_db": {
+      "30": 77.525,
+      "50": 87.074,
+      "100": 96.169,
+      "200": 81.232,
+      "400": 87.919
+     }
+    },
+    "size": {
+     "ndofs": 14048,
+     "fem_freqs": 63,
+     "analytic_freqs": 15,
+     "tets": 8222,
+     "nodes": 2179
+    },
+    "timings": {
+     "fem_freqs": 63,
+     "analytic_freqs": 15,
+     "setup_s": 0.3165287971496582,
+     "lu_s": 23.162034988403338,
+     "farfield_s": 6.543276786804199,
+     "total_s": 4.986548185348511,
+     "ndofs": 14048,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 501,
+     "refined_fem": 24,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 500.0,
+     "bem_fmax": 0.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 12.34115481376648
+    },
+    "wall_s": 12.95,
+    "peak_mb": 583.8
+   }
+  ],
+  "twoway_bem": [
+   {
+    "run_s": 123.48,
+    "results": {
+     "z[Tweeter]": {
+      "peak_hz": 283.94,
+      "peak_ohm": 4.604
+     },
+     "z[Woofer]": {
+      "peak_hz": 71.21,
+      "peak_ohm": 17.873,
+      "min_hz": 38.88
+     },
+     "spl_on_axis_db": {
+      "30": 73.905,
+      "50": 83.324,
+      "100": 86.086,
+      "200": 87.723,
+      "400": 90.539,
+      "1000": 90.474,
+      "3000": 85.082,
+      "8000": 85.429,
+      "15000": 82.938
+     }
+    },
+    "size": {
+     "ndofs": 63399,
+     "fem_freqs": 48,
+     "analytic_freqs": 77,
+     "tets": 41137,
+     "nodes": 9088
+    },
+    "timings": {
+     "fem_freqs": 48,
+     "analytic_freqs": 77,
+     "setup_s": 4.415364980697632,
+     "lu_s": 414.791442632675,
+     "farfield_s": 13.291645765304565,
+     "total_s": 74.47252821922302,
+     "ndofs": 63399,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 727,
+     "refined_fem": 9,
+     "bem_elements": 472,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 2000.0,
+     "bem_fmax": 800.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 123.46955156326294
+    },
+    "wall_s": 124.08,
+    "peak_mb": 5131.6
+   }
+  ]
+ },
+ "calibration_s": 2.461
+}

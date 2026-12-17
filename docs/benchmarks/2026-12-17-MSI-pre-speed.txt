@@ -1,0 +1,12 @@
+SimCaste benchmark 2026-12-17  commit 401ed78  pre-speed
+MSI  24 cores  GPU: NVIDIA GeForce RTX 4070 Ti  Python 3.12.10  calibration workload 2.461 s
+
+case            wall s   spread   peak MB  size / key results
+sealed            11.0     0.0%      1148  ndofs=21855, fem_freqs=46, analytic_freqs=11, tets=13022, nodes=3335
+                                           z[Woofer].peak_hz=100.37, z[Woofer].peak_ohm=46.212, spl_on_axis_db.100=85.95
+ported            42.6     0.0%      2804  ndofs=45264, fem_freqs=50, analytic_freqs=0, tets=27822, nodes=6760
+                                           z[Woofer].peak_hz=70.69, z[Woofer].peak_ohm=50.368, z[Woofer].min_hz=38.68, spl_on_axis_db.100=89.696
+paraflex          12.9     0.0%       584  ndofs=14048, fem_freqs=63, analytic_freqs=15, tets=8222, nodes=2179
+                                           z[Woofer].peak_hz=70.98, z[Woofer].peak_ohm=48.762, z[Woofer].min_hz=40.55, spl_on_axis_db.100=96.169
+twoway_bem       124.1     0.0%      5132  ndofs=63399, fem_freqs=48, analytic_freqs=77, tets=41137, nodes=9088
+                                           z[Tweeter].peak_hz=283.94, z[Tweeter].peak_ohm=4.604, z[Woofer].peak_hz=71.21, z[Woofer].peak_ohm=17.873, z[Woofer].min_hz=38.88, spl_on_axis_db.100=86.086, spl_on_axis_db.1000=90.474

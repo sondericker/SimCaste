@@ -199,7 +199,47 @@ class FEMModel:
         return self.basis.nodal_dofs[0]
 
     # ------------------------------------------------------------ solve
+    def affine(self):
+        """The system as a short sum system(f) = sum_q theta_q(f) A_q of fixed sparse matrices: [(A_q, theta_q)], or
+        None when a term isn't of that form (the PML). The exact boundary's low-rank part is separate (lowrank).
+        Used by the reduced-basis sweep (fem/reduced.py); system() is built from it, so the two never differ."""
+        if self.pml is not None:
+            return None
+        R = float(self.mesh.domain_radius)
+
+        def w_(f):
+            return 2 * np.pi * f
+        terms = []
+        for mat, K, M in self.regions:
+            if mat is None:
+                terms.append((K, lambda f: 1.0 / RHO0))
+                terms.append((M, lambda f: -(w_(f) ** 2) / (RHO0 * C0 ** 2)))
+            else:
+                terms.append((K, lambda f, mat=mat: 1.0 / complex(mat.rho_k(f)[0])))
+                terms.append((M, lambda f, mat=mat: -(w_(f) ** 2) / complex(mat.rho_k(f)[1])))
+        terms.append((self.B_outer, lambda f: (1j * w_(f) / C0 + 1.0 / R) / RHO0))
+        if self.boundary_losses:
+            terms.append((self.S_wall, lambda f: boundary_layer_coeffs(w_(f))[0]))
+            terms.append((self.M_wall, lambda f: boundary_layer_coeffs(w_(f))[1]))
+        if self.lining is not None:
+            from ..materials.damping import wall_admittance
+            lin = self.lining
+            terms.append((self.M_lining, lambda f: 1j * w_(f) * complex(wall_admittance(lin[0], lin[1], f))))
+        if self.cabinet_beta:
+            beta = self.cabinet_beta
+            terms.append((self.M_cab, lambda f: 1j * w_(f) * beta / (RHO0 * C0)))
+        for B in self.B_throat.values():
+            terms.append((B, lambda f: 1j * w_(f) / C0 / RHO0))
+        return terms
+
     def system(self, f: float):
+        terms = self.affine()
+        if terms is not None:
+            A = None
+            for Aq, th in terms:
+                t = Aq * th(f)
+                A = t if A is None else A + t
+            return A.tocsc()
         w = 2 * np.pi * f
         k = w / C0
         A = None
@@ -401,13 +441,19 @@ def boundary_layer_terms(S_T, M_G, w):
 
     For a duct this reproduces Kirchhoff's attenuation
     alpha = P/(2 S c) sqrt(w nu / 2) (1 + (gamma-1)/sqrt(Pr))."""
+    a, b = boundary_layer_coeffs(w)
+    return S_T * a + M_G * b
+
+
+def boundary_layer_coeffs(w):
+    """The two coefficients of boundary_layer_terms: (on the tangential stiffness, on the wall mass)."""
     from ..constants import ETA, GAMMA, PRANDTL
     nu = ETA / RHO0
     dv = np.sqrt(2 * nu / w)
     dt = dv / np.sqrt(PRANDTL)
     k = w / C0
     c = 1j * (1 + 1j) / 2 / RHO0
-    return S_T * (c * dv) + M_G * (c * (GAMMA - 1) * dt * k ** 2)
+    return c * dv, c * (GAMMA - 1) * dt * k ** 2
 
 
 def _asm_tangential_stiff(fb):
