@@ -108,7 +108,7 @@ SOLVERS = {
               "The full 3D FEM simulation over the whole range. Exact, but very slow and memory-hungry at high "
               "frequencies; best for subwoofers and short ranges."),
     "fdtd": ("Transient", "slow, the whole cabinet to the top", "3D FEM + transient solver",
-             "3D in the bass, then the transient solver for the whole cabinet up to Stop: box resonances, ports, "
+             "3D FEM in the bass, then the transient solver (3D too) for the whole cabinet up to Stop: box resonances, ports, "
              "slots, diffraction and damping, plus 3D pictures and the Sound in motion movie. Minutes on an NVIDIA "
              "GPU or an Apple Silicon Mac's GPU, much longer on a CPU alone."),
     "detail": ("Full detail", "medium", "3D FEM + 1D network + BEM + piston",

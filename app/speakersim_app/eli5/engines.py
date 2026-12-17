@@ -22,16 +22,16 @@ for key, title, plain, why in (
 add("panel:solvers", "Six solver configurations, from the slowest and most complete to the fastest.", """
 A loudspeaker simulation has two jobs: what the air does **inside** the box (ports, lines, chambers, standing
 waves, damping) and how the sound gets **outside** to you (radiation, diffraction, directivity). No single method is
-best at every frequency, so each configuration uses the full [[eng:fem|3D simulation]] up to the **3D FEM limit** and a
+best at every frequency, so each configuration uses the full [[eng:fem|3D FEM simulation]] up to the **3D FEM limit** and a
 faster method above it, blended where they meet. You only pick the configuration; SimCaste sets the rest.
 
 ## The six configurations (slowest to fastest)
 - **All 3D FEM**: 3D FEM everywhere. The most exact, very slow at high frequencies. Good for subwoofers.
-- **Transient**: 3D in the bass, then the [[eng:fdtd|transient solver]] for the whole cabinet up to Stop: box resonances, ports, slots, diffraction and damping, plus 3D pictures and the [[graph:movie|Sound in motion]] movie. Minutes on a GPU (NVIDIA, or an Apple Silicon Mac's), much longer on a CPU alone.
-- **Full detail**: 3D, then the [[eng:line|1D network]] inside the box and [[eng:bem|BEM radiation]] from the cabinet shape.
-- **Ports & lines**: 3D, then the 1D network for ports and lines plus the [[eng:piston|baffled piston]].
-- **Fast**: 3D, then the baffled piston. The everyday choice.
-- **Instant**: no 3D: the 1D network and the baffled piston. A second or two.
+- **Transient**: 3D FEM in the bass, then the [[eng:fdtd|transient solver]] (a 3D time-domain model, so it sees horns, plugs and covers) for the whole cabinet up to Stop: box resonances, ports, slots, diffraction and damping, plus 3D pictures and the [[graph:movie|Sound in motion]] movie. Minutes on a GPU (NVIDIA, or an Apple Silicon Mac's), much longer on a CPU alone.
+- **Full detail**: 3D FEM, then the [[eng:line|1D network]] inside the box and [[eng:bem|BEM radiation]] from the cabinet shape.
+- **Ports & lines**: 3D FEM, then the 1D network for ports and lines plus the [[eng:piston|baffled piston]].
+- **Fast**: 3D FEM, then the baffled piston. The everyday choice.
+- **Instant**: no 3D FEM: the 1D network and the baffled piston. A second or two.
 
 Under the drop-down, the dots show the speed (more pink = faster) and the lines below say which method covers which
 frequencies for this design. **More options** has the 3D FEM solver's details (outside air, wall losses, snapshots, box

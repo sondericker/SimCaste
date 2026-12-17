@@ -242,8 +242,17 @@ Sometimes the box has to fit a space: a shelf, a car trunk, under a desk. Set th
 
 Moving **Enclosure size** instead scales all three dimensions together, keeping their proportions.
 
+## How the sides behave
+- With **Proportions: Custom** (the default) each side is your own: set the width and only the width changes, and it
+  stays exactly where you put it.
+- With a named shape (square, golden ratio, ...) the shape is kept: set one side and the other two follow it.
+- The model updates when you let go of a slider, not while you drag it.
+
 ## Limits
-The box can't be smaller than the drivers (and port) need: if you ask for less, the sliders show the size it really has to be. Once you set dimensions yourself, SimCaste never reshapes the box automatically (for example to make a long port fit); the checks tell you if the port no longer fits. Choosing a **Proportions** preset on the Shape & size step hands control back to automatic sizing.
+The box can't be smaller than everything in it needs: drivers, ports, mid chambers. Ask for less and the value
+pops up to the smallest size that fits; the sliders stop there. Adding a port or a driver that doesn't fit grows the
+box automatically (along the side the port or driver needs), so a design never fails because an element is too big
+for the box.
 
 Available for sealed and ported enclosures; lines, para-flex and bandpass boxes are sized from their acoustic paths.
 """)

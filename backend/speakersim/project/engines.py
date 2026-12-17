@@ -41,13 +41,13 @@ PRESETS = {
     "instant": ("Instant (1D network / baffled piston)", "No 3D at all: the box, ports and lines as a 1D network and "
                 "each cone as a piston on its baffle. Seconds, like the classic box calculators but with standing "
                 "waves", True, False),
-    "fast": ("Fast (3D FEM / baffled piston)", "Recommended: the 3D simulation, then each cone as a piston on its "
+    "fast": ("Fast (3D FEM / baffled piston)", "Recommended: the 3D FEM simulation, then each cone as a piston on its "
                                                       "baffle", False, False),
-    "lines": ("Ports & lines (3D FEM / 1D duct network / baffled piston)", "3D, then the 1D box & line model for ports and lines, plus the baffled piston",
+    "lines": ("Ports & lines (3D FEM / 1D duct network / baffled piston)", "3D FEM, then the 1D box & line model for ports and lines, plus the baffled piston",
               True, False),
-    "detail": ("Full detail (3D FEM / 1D duct network / BEM / baffled piston)", "3D, then the 1D box & line model and BEM radiation from the real cabinet shape "
+    "detail": ("Full detail (3D FEM / 1D duct network / BEM / baffled piston)", "3D FEM, then the 1D box & line model and BEM radiation from the real cabinet shape "
                "(slower)", True, True),
-    "fdtd": ("Transient (3D FEM / FDTD to the top)", "3D in the bass, then the time-domain solver (NVIDIA GPU, or all CPU cores) for the "
+    "fdtd": ("Transient (3D FEM / FDTD to the top)", "3D FEM in the bass, then the time-domain solver (3D too) (NVIDIA GPU, or all CPU cores) for the "
              "whole cabinet up to the top: box resonances, ports, slots and diffraction included", False, False),
     "all3d": ("All 3D FEM (over the full band)", "The full 3D FEM simulation over the whole range: the most exact, much slower at high "
               "frequencies", False, False),

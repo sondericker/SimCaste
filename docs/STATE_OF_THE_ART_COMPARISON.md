@@ -4,6 +4,23 @@
 documentation, papers and developer posts on the web, and against SimCaste as of commit afd3fcf (branch
 loading-devices).*
 
+> **Updates since this comparison (as of 2026-12-16).** The text below is kept as written on that date. Since then,
+> from the ranked list:
+> - **Done (improvement plan phases 1, 2 and 5):** passive radiators; VituixCAD FRD/ZMA polar sets, CEA-2034 CSV
+>   and WAV impulse export (D4 part); R-OSSE waveguides; IGES import; volume mesh import (gmsh, VTK, NASTRAN, UNV);
+>   Monte Carlo tolerance study; Hornresp cross-check in the tests; SOFA (AES69) and CLF2 text balloon export; the
+>   large-signal driver model (C1: Bl(x), Kms(x), Le(x), thermal, port compression, stepped sine, IMD, max SPL,
+>   pink-noise heating) with **in-app auralisation** (A/B listening between linear, everything and each effect
+>   alone, the SIM-AUR idea); band-stop cavities on lines; active DSP blocks with biquad export; the transient
+>   solver on the Apple GPU (Metal).
+> - **Horns (§5.4):** horn-shaped shell bodies (the outside follows the flare at a set wall thickness) besides
+>   solid blocks, and **STEP export** of horns next to STL, so a horn goes straight to a 3D printer or to CAD.
+> - **Design:** the wizard builds multi-way speakers from an element list (any number of drivers with their own
+>   loading devices, radiators and ports, mid chambers, per-way crossover, drag in 3D).
+> - **Still open** from the list: speed (DECISION D5, Phase 3: model order reduction, FEM-BEM), shell FEM of the
+>   cone / diaphragm (C2), optimisation, nonlinear propagation, Klippel SCN cone-motion import, SPICE netlists (large-signal curves import as CSV or polynomials).
+> The tables below still show the old ✖ marks for the items above.
+
 ---
 
 ## 1. Summary

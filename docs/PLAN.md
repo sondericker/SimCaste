@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-14 (release 0.4.0) |
+| **Last updated** | 2026-12-16 (0.4.0 testing: wizard redesign, horn shells and STL / STEP export, large-signal listening) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -30,15 +30,15 @@
 
 | Area | State |
 |---|---|
-| Design | Wizard (Type, Drivers, Enclosure, Review; any number of drivers, passive radiators and ports as one element list, each driver with its own loading device; mids in their own sealed chamber; per-way crossover; drag elements in 3D) for sealed, ported (round / slot, any panel), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import (also a card on the New design page) with **mesh check and surface rebuild** for SketchUp-style STLs and orientation; driver placement with move / rotate about X, Y, Z, click-a-panel (firing out of it or through it from behind), seat-on-wall, fit check, drivers at any angle in STL models; view cube; section bar (cut open along X/Y/Z with a slider, flip, see-through); driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
-| Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **six solver configurations** in one drop-down, slowest to fastest (All 3D / Transient / Full detail / Ports & lines / Fast / Instant) on a simple Simulation setup card (Start, 3D limit, Stop, points per octave, 3D mesh, Full range, Suggested); 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); **transient solver** (FDTD, whole cabinet to 18 kHz on 2 mm cubes; GPU or compiled CPU kernels; porous damping; resonance continuation, dispersion warp, smart seam; 3D fields and time movie); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
+| Design | Wizard (Type, Drivers, Enclosure, Review; any number of drivers, passive radiators and ports as one element list, each driver with its own loading device; mids in their own sealed chamber; per-way crossover; drag elements in 3D; the box always grows to fit every element and its sliders stop at that minimum; width / height / depth stick exactly (proportions default to Custom, a named shape scales the other sides); sliders update the model on release; predicted response with a check box per driver, port and radiator) for sealed, ported (round / slot, any panel), transmission line, 4th-order bandpass, para-flex (three topologies); the wizard is also the editor (change driver / box sizes); STEP / STL import (also a card on the New design page) with **mesh check and surface rebuild** for SketchUp-style STLs and orientation; driver placement with move / rotate about X, Y, Z, click-a-panel (firing out of it or through it from behind), seat-on-wall, fit check, drivers at any angle in STL models; view cube; section bar (cut open along X/Y/Z with a slider, flip, see-through); driver library; multi-way with baffle layout; crossover editor (active and passive); room placement; **box damping** (lining, poly-fill) |
+| Simulate | 3D Helmholtz FEM (P2) with coupled drivers and wall losses; **exact spherical-harmonic outer boundary** (default), absorbing sphere or PML; **six solver configurations** in one drop-down, slowest to fastest (All 3D FEM / Transient / Full detail / Ports & lines / Fast / Instant; "3D" reads "3D FEM" everywhere since 2026-12-16, the transient solver being 3D too) on a simple Simulation setup card (Start, 3D FEM limit, Stop, points per octave, 3D mesh, Full range, Suggested); 1D duct network, BEM radiation and baffled piston above the hand-over; **box resonances** (eigenmodes); **transient solver** (FDTD, whole cabinet to 18 kHz on 2 mm cubes; GPU or compiled CPU kernels; porous damping; resonance continuation, dispersion warp, smart seam; 3D fields and time movie); NVIDIA GPU factorisation (cuDSS); worker process, live console, run-time / memory estimate with "calculating…", > 15 min warning; parameter sweeps |
 | Analysis | 43 graph types (role-filtered; new: acoustic load on the cone) incl. Box resonances (3D), animated 3D pressure field, balloon, 3D landscapes; cursors, markers, A/B, peaks, band stats; overlays and differences; live drive and crossover; hiding a trace hides it everywhere; key-metrics cards reflow |
-| Loading devices (milestone in progress) | Phase plugs, horns and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
+| Loading devices (milestone in progress) | Phase plugs, horns (round profiles, rectangular, multi-cell; **horn-shaped shell or solid block** body; **Export STL… / STEP…** in the horn designer), slotted horns (horn + phase plug) and slotted covers on a placed driver (2D r-z previews, 3D and transient runs, build plans); real cone shapes with a flex / break-up model and surround resonance, fitted to measurements at several angles (measurement setup with near-field splice); voice coil fitted to a ZMA; **compression driver designer** (flat or dome diaphragm, Smith slots, solved two-port saved as a library entry marked as a simulated design). Details and findings in the milestone section below |
 | Exchange & DSP (Phase 5, 2026-12-14) | Active DSP blocks per crossover way (EQ, shelves, Linkwitz transform, all-pass, BW / LR / Bessel any order, FIR) with biquad export (generic / miniDSP, 48 / 96 kHz, within 0.05 dB); SOFA (AES69 FreeFieldDirectivityTF) and CLF2 text balloon export; volume mesh import (gmsh, VTK, NASTRAN, UNV) with a group-to-role mapping dialog |
-| Large signal (Phase 2, 2026-12-14) | Analysis ▸ Large-signal behaviour: stepped sine (THD, H2-H5, DC offset, peak excursion), compression vs level, max SPL at a THD limit, two-tone IMD, multitone, pink-noise heating, WAV auralisation, all from a stored run (no new solve); Bl(x), Kms(x), Le(x) and heating per driver (import CSV / polynomials, or ESTIMATED shapes); port compression (port K presets); band-stop cavities on TL / para-flex lines (wizard, 3D, 1D, build plans); CLI `largesignal` |
+| Large signal (Phase 2, 2026-12-14) | Analysis ▸ Large-signal behaviour: stepped sine (THD, H2-H5, DC offset, peak excursion), compression vs level, max SPL at a THD limit, two-tone IMD, multitone, pink-noise heating, WAV auralisation, all from a stored run (no new solve); Bl(x), Kms(x), Le(x) and heating per driver (import CSV / polynomials, or ESTIMATED shapes); port compression (port K presets); band-stop cavities on TL / para-flex lines (wizard, 3D, 1D, build plans); CLI `largesignal`. Progress names the stage and the n-of-N frequency / level, with a bar and the time left; WAV results play in the window (one button per version, A/B keeps the position); Settings ▸ Audio picks the output |
 | Help | Illustrated Help Center (F1 / ELI5), theory, how FEM works, glossary, welcome tour |
 | Packaging | Windows installer (Inno Setup, optional GPU component) built by `tools/build_windows.ps1`; macOS .dmg by `tools/build_macos.sh` |
-| Tests | 448 tests (quick `-m "not slow"`: 423, ~10 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
+| Tests | 468 tests (quick `-m "not slow"`: 443, ~10 min); sealed fc 106.3 Hz and ported fb 37.7 Hz match the analytic models; benchmarks in `docs/benchmarks/` (`tools/bench.py`) |
 
 **Solver accuracy (2026-12-02, against full-3D or exact references)**
 
@@ -934,6 +934,42 @@ cone-plug contact (checked, not simulated).
   own closed ducts), damping zones and the run-time estimate. Old designs open converted (instance ids kept).
   GUI: `wizard/design_wizard.py` rewritten, `element_dialog.py` (Add driver / Add port), `drag3d.py`; help topics
   in `eli5/wizard_elements.py`. Sealed 106.3 Hz / ported 37.7 Hz unchanged.
+- 2026-12-16: **Wizard fixes from testing.** Slotted *horn* (a horn with a phase plug inside, the pro mid-horn
+  look) is its own front choice, separate from the slotted *cover*; the predicted response has a check box per
+  element (cone and vents split by `p_cone`); ports can be dragged in 3D (filled grab disc); "As first sized"
+  removed. Para-flex: the driver panel must sit below the top of the high-tuned resonator partition (16 of 41
+  default designs had it above; all 41 fixed, tunings unchanged).
+- 2026-12-16: **"3D" renamed "3D FEM"** in the UI and messages (user: two solvers are 3D, the transient one too).
+  Ports always fit: a sealed box + tweeter + port could fail ("port doesn't fit"); `_build_box` now grows the axis a
+  port needs with floors (no volume flip-flop) and the Enclosure sliders stop at the minimum. Sliders update the
+  model on release only (`setTracking(False)`). Driver library: "Use this driver" is the pink primary button.
+- 2026-12-16: **Box sizes stick** (user): with Custom proportions (now the default) width, height and depth are
+  set one by one and kept exactly (`fixed_dims`); a named proportion (square, golden, ...) scales the other sides
+  from the one you set; a value too small to fit the elements pops to the minimum.
+- 2026-12-16: **Horn meshing crash** (user file with 3 x 12" + 3 tweeters on exponential horns failed with a
+  Windows error; faster solvers greyed out, as designed for horns): netgen gave up on narrow conical bands of the
+  polygon-revolved horn, depending on where the horn sat, then crashed (0xC0000005, reported as "out of memory").
+  Round horns are now revolved from one spline flare (`horn._smooth_section`); `jobs.crash_message` names a mesher
+  crash as a shape problem. The design meshes (66k tets).
+- 2026-12-16: **Horn edits kept**: re-opening a design in the wizard takes each element's horn / cover / plug from
+  the project's drivers (the wizard's stored copy was older after Design-panel edits). The horn designer moves the
+  vane start deeper when more cells are asked for (6 x 2 on a 1" throat fell back silently to the last valid 4 x 1)
+  and OK is off while the design shows an error.
+- 2026-12-16: **Horn-shaped body + STL / STEP export** (user: "not a box on the front of the speaker"; print it).
+  `shell` (wall thickness, 1-30 mm; 0 = the old block) on round and rectangular horns: the outside is the envelope
+  of circles of radius `shell` rolled along the inner wall (thickness square to the wall, no self-crossing), with a
+  front flange `rim` wide and `shell` thick. Used by the section drawing, the 2D preview (`polygon()`), the 3D FEM
+  solid (OCC spline / loft), the display mesh (manifold3d) and the FDTD grid (walls thinner than 1.5 cubes drawn
+  1.5 cubes thick). R-OSSE and folded free-form walls stay blocks. New horns start horn-shaped at 4 mm; saved horns
+  keep their block. `horn.write_step` (OCC `WriteStep`, mm) next to `write_stl`; buttons in the horn designer.
+- 2026-12-16: **Large-signal progress and listening** (user: no idea what it was doing or how long). Every analysis
+  reports its stage (reading the run, port model, fitting the load or loading the cached fit, compiling the kernel)
+  and its n-of-N item (level, frequency, upper tone, settling window, seconds of noise, WAV version) through
+  `progress(fraction, message)` (one-argument callbacks still work); the dialog shows a progress bar and the time
+  left from the pace since the main work began. WAV results open as an in-app player (`analysis/wav_player.py`,
+  Qt Multimedia, LGPL): one preloaded player per version so A/B switching keeps the position, waveform with a
+  playhead, volume. Settings ▸ Audio picks the output and plays a test tone; it also replaces a leftover
+  `self.audio.save()` from the removed Measure workspace that made Settings ▸ OK fail.
 
 ---
 

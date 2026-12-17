@@ -13,14 +13,19 @@ Windows and macOS · design wizard · full 3D acoustic simulation · deep analys
 
 SimCaste takes a loudspeaker from idea to a design ready to build:
 
-1. **Design**: a visual wizard builds sealed, ported (round or slot), transmission-line, 4th-order bandpass and
-   para-flex enclosures around a driver from the library, with instant predictions while you drag the sliders, plus
-   passive radiators and band-stop cavities on lines. Or import your own cabinet from CAD (STEP, IGES, STL) or a
+1. **Design**: a visual wizard (Type, Drivers, Enclosure, Review) builds sealed, ported (round or slot),
+   transmission-line, 4th-order bandpass and para-flex enclosures. Drivers, passive radiators and ports are one list:
+   add as many as you like, each on its own panel with its own horn, waveguide, slotted horn or cover; mids get their
+   own sealed chamber, the crossover is suggested per way, and you drag elements into place in 3D. The box always
+   grows to fit everything; width, height and depth stay exactly where you set them. Instant predictions (per driver,
+   port and radiator) update when you let go of a slider. Band-stop cavities on lines. Or import your own cabinet from CAD (STEP, IGES, STL) or a
    volume mesh from another mesher (gmsh, VTK, NASTRAN, UNV). Messy STLs from SketchUp and similar are checked and
    rebuilt into a clean, closed surface automatically. Place drivers in 3D at any angle (click a panel, move, rotate,
    seat in a wall, fire through slots, cut the box open to see inside), add a tweeter and a crossover (passive, or
    active with DSP blocks and biquad export), line the walls, stuff the line. Loading devices: phase plugs, horns
-   (OS, R-OSSE, tractrix, ...), slotted covers, real cone shapes with break-up, and a compression driver designer.
+   (OS, R-OSSE, tractrix, exponential, conical, rectangular and multi-cell), slotted horns, slotted covers, real cone
+   shapes with break-up, and a compression driver designer. Horns are horn-shaped shells (the outside follows the
+   flare at a wall thickness you set) or solid blocks, and export as **STL for 3D printing** or **STEP** for CAD.
 2. **Simulation**: the air inside and around the cabinet is solved in 3D with the finite element method, coupled to
    each driver's Thiele-Small model. Ports, folded lines, box resonances, baffle diffraction, room boundaries and
    directivity all come out of the physics.
@@ -28,7 +33,8 @@ SimCaste takes a loudspeaker from idea to a design ready to build:
    waterfall, impulse, box resonances, animated 3D pressure fields), cursors, markers, comparisons between runs, and
    live drive and crossover changes without re-simulating. **Large-signal behaviour** from a stored run (no new
    solve): distortion (THD, H2-H5, IMD), compression vs level, max SPL at a THD limit, port compression, coil
-   heating under pink noise and a WAV auralisation, from Bl(x), Kms(x), Le(x) curves (imported, or estimated and
+   heating under pink noise, and **listening**: a music clip through the model, played in the app with A/B switching
+   between the clean and the distorted speaker (and each effect alone), from Bl(x), Kms(x), Le(x) curves (imported, or estimated and
    labelled so). Tolerance studies (Monte Carlo) and exports for other tools: VituixCAD FRD/ZMA, CEA-2034 CSV, WAV
    impulses, SOFA and CLF2 text balloons, PDF reports and build plans with a cut list.
 
@@ -37,13 +43,14 @@ Center, from "what is a decibel" to how the solvers work.
 
 ## Solvers
 
-The full 3D simulation is exact but its cost grows steeply with frequency, so you pick a configuration and the
-frequency where faster solvers take over (the **3D limit**). The Simulation workspace offers six configurations in one
+The full 3D FEM simulation is exact but its cost grows steeply with frequency, so you pick a configuration and the
+frequency where faster solvers take over (the **3D FEM limit**). The transient solver is 3D too (a time-domain
+model of the whole cabinet), so it sees horns, plugs and covers; designs with those use it above the 3D FEM limit. The Simulation workspace offers six configurations in one
 drop-down, slowest and most complete first:
 
 | Configuration | Up to the hand-over | Above it |
 |---|---|---|
-| **All 3D** (3D FEM over the full band) | 3D FEM everywhere | |
+| **All 3D FEM** (over the full band) | 3D FEM everywhere | |
 | **Transient** (3D FEM / FDTD to the top) | 3D FEM | time-domain FDTD of the whole cabinet (box resonances, ports, slots, diffraction, damping); NVIDIA GPU, or compiled multi-core CPU kernels (every Mac) |
 | **Full detail** (3D FEM / 1D duct network / BEM / baffled piston) | 3D FEM | 1D network + boundary-element radiation from the real cabinet shape |
 | **Ports & lines** (3D FEM / 1D duct network / baffled piston) | 3D FEM | 1D duct network inside the box (ports, lines, standing waves) + piston |
@@ -104,7 +111,7 @@ and an Inno Setup installer in `dist\installer\`.
 
 ```bash
 .venv\Scripts\python -m pytest -q                    # everything (slow 3D checks included: an hour or more)
-.venv\Scripts\python -m pytest -q -m "not slow"      # quick (~10 min)
+.venv\Scripts\python -m pytest -q -m "not slow"      # quick (443 of 468 tests, ~10 min)
 .venv\Scripts\python backend\tests\validate_sealed_box.py out\   # validation plots
 .venv\Scripts\python backend\tests\validate_ported_box.py out\
 ```
@@ -125,7 +132,8 @@ and an Inno Setup installer in `dist\installer\`.
 
 ## Licensing
 
-SimCaste uses permissive or LGPL dependencies only (scikit-fem, NumPy/SciPy, netgen, PySide6, VTK/PyVista,
+SimCaste uses permissive or LGPL dependencies only (scikit-fem, NumPy/SciPy, netgen, PySide6 incl. Qt Multimedia
+for the listening player, VTK/PyVista,
 pyqtgraph, trimesh, matplotlib and others; see `LICENSE-THIRD-PARTY.txt`). GPL packages are deliberately avoided.
 The optional GPU component redistributes NVIDIA's CUDA runtime, cuBLAS, nvJitLink and cuDSS under NVIDIA's
 redistribution terms; it installs into its own folder and SimCaste runs without it.

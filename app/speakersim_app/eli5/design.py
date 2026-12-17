@@ -240,6 +240,11 @@ The width : height : depth ratio of the box.
 
 ## Why it matters
 Parallel inner walls create standing waves at frequencies where a dimension is half a wavelength. If two dimensions are equal those modes stack up; ratios like the golden ratio spread them. For subwoofers used below about 100 Hz it matters little; for full-range and mid-bass boxes it matters more. Proportions also change the baffle width (diffraction and baffle step).
+
+## Custom or a named shape
+**Custom** (the default) lets you set width, height and depth one by one; each stays where you put it. Pick a named
+shape and the box takes that ratio: from then on, changing one side scales the other two with it. Picking Custom
+again keeps the box as it is and frees the sides.
 """)
 
 add("wiz:wall", "Panel thickness. Thicker = stiffer, quieter cabinet but less inner volume for the same outside.", """

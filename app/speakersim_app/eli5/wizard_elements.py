@@ -29,6 +29,12 @@ Some enclosure types need certain parts: a transmission line, para-flex or bandp
 
 ## Sealed, ported or passive radiator
 Those three are one family here: a box with a port is ported, a box with radiators is a passive-radiator box, a box with neither is sealed. Add or remove ports and radiators and the type follows.
+
+## The predicted response
+The graph beside the list shows the **Total** and one curve per element, each in its own colour: what each driver's
+cone, each port and each radiator contributes. Untick an element's check box above the graph to hide its curve (the
+Total stays the sum of everything); tick **Total** off to look at the parts alone. Where a port and the cone are
+out of phase, their curves can each be louder than the Total: that is the port taking over from the cone.
 """),
     "wiz:add_driver": ("Add any driver from the library, in any role, on any panel.", """
 ## What you choose
@@ -119,7 +125,7 @@ Parts too close to an edge, overlapping on a panel, or running into each other i
 """),
     "wiz:drag": ("Drag drivers and ports in the 3D view.", """
 ## How
-Press on a driver (its pink ring, cone, dome or horn) or a port opening, hold, and move the mouse: it slides across its own panel. Let go and the box is rebuilt with it there. Press anywhere else to turn the view as usual; the wheel zooms.
+Press on a driver (its pink ring, cone, dome or horn) or a port opening (a round port has a filled disc to grab), hold, and move the mouse: it slides across its own panel. Let go and the box is rebuilt with it there. Press anywhere else to turn the view as usual; the wheel zooms.
 
 ## What happens next
 The position is checked like a typed one: too close to an edge, overlapping another part, or running into something inside the box is shown in the checks. The prediction updates, and the baffle step follows the box.
