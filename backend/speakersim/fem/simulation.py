@@ -192,8 +192,13 @@ def frequency_clusters(freqs, span_oct=CLUSTER_OCTAVES):
 def release_reduced(model) -> None:
     """Free the reduced groups kept on the model by run_sweep(method="reduced") (their factorisations)."""
     for g in model.__dict__.pop("_rb_keep", []):
-        if hasattr(g["lu"], "free"):
-            g["lu"].free()
+        _free(g["lus"])
+
+
+def _free(lus):
+    for lu in lus:
+        if hasattr(lu, "free"):
+            lu.free()
 
 
 def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(), progress=None,
@@ -252,13 +257,29 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             tf = time.time() - t1
         return tf
 
+    # the systems to solve: the model itself, or its mirror-symmetry parts (fem/symmetry.py), whose fields add up
+    from . import symmetry
+    parts = symmetry.parts(model, float(all_f[0]), float(all_f[-1]))
+    subs = parts or [model]
+    nmax = max(m.ndofs for m in subs)
+
+    def total(Ys):
+        return sum(m.lift(Y) for m, Y in zip(subs, Ys)) if parts else Ys[0]
+
+    def each(fn, par=1):
+        """fn(part index) for every part, in parallel threads when there are some to spare."""
+        if par > 1 and len(subs) > 1 and not gpu and nmax <= FEMModel.CPU_PARALLEL_MAX:
+            with ThreadPoolExecutor(max_workers=min(par, len(subs))) as ex3:
+                return list(ex3.map(fn, range(len(subs))))
+        return [fn(i) for i in range(len(subs))]
+
     workers = workers or default_workers()
     gpu = getattr(model, "backend", "cpu") == "gpu"
     if gpu:
         # one GPU does all factorisations (they take turns); a few CPU threads keep it busy with
         # GMRES and far-field work without holding many factors in GPU memory at once
-        workers = min(workers, 4 if model.ndofs <= 250_000 else 1)  # big systems: one factor in GPU memory at a time
-    elif model.ndofs > 150_000:
+        workers = min(workers, 4 if nmax <= 250_000 else 1)  # big systems: one factor in GPU memory at a time
+    elif nmax > 150_000:
         workers = 1   # each live CPU factorisation of a big mesh takes many GB of RAM
     if method == "auto":
         # reduced-basis groups (fem/reduced.py) by default; SIMCASTE_SWEEP=cluster / direct picks a plain method
@@ -282,78 +303,91 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
             reuse.append((inside, g))
             rest = [f for f in rest if not (g["lo"] <= f <= g["hi"])]
     clusters = (frequency_clusters(rest) if method == "cluster" else [[float(f)] for f in rest]) if rest else []
-    keep_ok = reduced_on and not gpu and model.ndofs <= REDUCED_KEEP_MAX
+    keep_ok = reduced_on and not gpu and nmax <= REDUCED_KEEP_MAX
     stats = {"factorisations": 0, "gmres_iterations": 0}
     done = [0]
+
+    def solve_direct(f):
+        got = each(lambda i: subs[i].solve_unit_fields(f), workers_inner)
+        stats["factorisations"] += len(subs)
+        return total([Y for Y, _tl in got]), sum(tl for _Y, tl in got)
+
     def task(cluster, g=None):
         out = []
         if g is not None:
-            return reduced_task(cluster, g["lu"], g["fc"], 0.0, g["basis"])
+            return reduced_task(cluster, g["lus"], g["fc"], 0.0, g["bases"])
         if len(cluster) == 1:
-            P, tl = model.solve_unit_fields(cluster[0])
-            stats["factorisations"] += 1
+            P, tl = solve_direct(cluster[0])
             out.append((cluster[0], tl, post(cluster[0], P)))
             return out
         t0 = time.time()
         fc = float(np.exp(np.mean(np.log(cluster))))
-        lu = model.factor(fc)
-        stats["factorisations"] += 1
+        lus = each(lambda i: subs[i].factor(fc), workers_inner)
+        stats["factorisations"] += len(subs)
         tl0 = time.time() - t0
-        where = "GPU" if "GpuLU" in (type(lu).__name__, type(getattr(lu, "inner", None)).__name__) else "CPU"
+        where = "GPU" if "GpuLU" in (type(lus[0]).__name__, type(getattr(lus[0], "inner", None)).__name__) else "CPU"
         log.info("factorised at %.1f Hz on the %s in %.2f s; solving %d frequencies %.1f-%.1f Hz",
                  fc, where, tl0, len(cluster), cluster[0], cluster[-1])
+        from . import reduced
+        if reduced_on and all(reduced.applicable(m, len(cluster)) for m in subs):
+            return reduced_task(cluster, lus, fc, tl0, None)
         its = {}
-        full = make_full(lu, its)
+        full = [make_full(i, lus[i]) for i in range(len(subs))]
 
         def member(f):
-            P, tl, _it = full(f)
-            return f, tl + tl0 / len(cluster), post(f, P)
+            got = [fn(f) for fn in full]
+            its[f] = sum(it for _Y, _tl, it in got)
+            return f, sum(tl for _Y, tl, _it in got) + tl0 / len(cluster), post(f, total([g_[0] for g_ in got]))
         # the members share the factorisation and run in parallel (the sparse solves release the GIL)
         inner = max(1, min(len(cluster), workers_inner))
-        from . import reduced
-        if reduced_on and reduced.applicable(model, len(cluster)):
-            return reduced_task(cluster, lu, fc, tl0, None)
         if inner > 1:
             with ThreadPoolExecutor(max_workers=inner) as ex2:
                 out = list(ex2.map(member, cluster))
         else:
             out = [member(f) for f in cluster]
-        if hasattr(lu, "free"):
-            lu.free()
+        _free(lus)
         log.info("group %.1f-%.1f Hz done: GMRES %s iterations", cluster[0], cluster[-1],
                  "/".join(str(its[f]) for f in cluster))
         return out
 
-    def make_full(lu, its):
+    def make_full(i, lu):
+        m = subs[i]
+
         def full(f):
-            P, tl, it = model.solve_unit_fields_precond(f, lu)
-            if it > REFACTOR_ITERS * max(1, len(model.sources)):   # too far from the factorisation: its own one
-                P, tl2 = model.solve_unit_fields(f)
+            P, tl, it = m.solve_unit_fields_precond(f, lu)
+            if it > REFACTOR_ITERS * max(1, len(m.sources)):   # too far from the factorisation: its own one
+                P, tl2 = m.solve_unit_fields(f)
                 stats["factorisations"] += 1
                 tl += tl2
             stats["gmres_iterations"] += it
-            its[f] = it
             return P, tl, it
         return full
 
-    def reduced_task(cluster, lu, fc, tl0, basis):
+    def reduced_task(cluster, lus, fc, tl0, bases):
         from . import reduced
+        t1 = time.time()
         inner = max(1, min(len(cluster), workers_inner))
-        fields, st = reduced.solve_group(model, cluster, lu, fc, make_full(lu, {}), workers=inner, basis=basis)
-        stats["full_solves"] = stats.get("full_solves", 0) + st["snapshots"]
-        stats["reduced_solves"] = stats.get("reduced_solves", 0) + len(cluster) - st["snapshots"]
-        per = (st["seconds"] + tl0) / len(cluster)
+        got = each(lambda i: reduced.solve_group(subs[i], cluster, lus[i], fc, make_full(i, lus[i]), workers=inner,
+                                                 basis=bases[i] if bases else None), workers_inner)
+        snap = max(st["snapshots"] for _Y, st in got)
+        stats["full_solves"] = stats.get("full_solves", 0) + snap
+        stats["reduced_solves"] = stats.get("reduced_solves", 0) + len(cluster) - snap
+        per = (time.time() - t1 + tl0) / len(cluster)
+
+        def finish(f):
+            return post(f, total([fields[f] for fields, _st in got]))
         if inner > 1:     # the far field of every member, in parallel like the plain path
             with ThreadPoolExecutor(max_workers=inner) as ex2:
-                tfs = list(ex2.map(lambda f: post(f, fields[f]), cluster))
+                tfs = list(ex2.map(finish, cluster))
         else:
-            tfs = [post(f, fields[f]) for f in cluster]
-        if basis is None:
+            tfs = [finish(f) for f in cluster]
+        if bases is None:
             if keep_ok:     # kept for later sweeps of this model (released by release_reduced)
                 model.__dict__.setdefault("_rb_keep", []).append(
-                    {"lo": cluster[0], "hi": cluster[-1], "fc": fc, "lu": lu, "basis": st["basis_obj"]})
-            elif hasattr(lu, "free"):
-                lu.free()
+                    {"lo": cluster[0], "hi": cluster[-1], "fc": fc, "lus": lus,
+                     "bases": [st["basis_obj"] for _Y, st in got]})
+            else:
+                _free(lus)
         return [(f, per, tf) for f, tf in zip(cluster, tfs)]
 
     workers_outer = max(1, min(workers, len(clusters) + len(reuse)))
@@ -383,6 +417,8 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     timings = {"setup_s": model.setup_time, "lu_s": t_lu, "farfield_s": t_ff, "total_s": time.time() - t0,
                "ndofs": int(model.ndofs), "workers": workers, "method": method,
                "backend": getattr(model, "backend", "cpu"), **stats}
+    if parts:
+        timings["symmetry"] = [int(m.ndofs) for m in subs]
     if reduced_on:
         timings["method"] = "reduced"
     log.info("sweep finished in %.1f s (%d factorisations, %d GMRES iterations)", timings["total_s"],

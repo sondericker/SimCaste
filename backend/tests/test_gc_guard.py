@@ -15,6 +15,10 @@ sys.path[:0] = [{app!r}, {backend!r}]
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
 guard = {guard}
+if not guard and sys.platform == "darwin":       # this one is meant to crash: no crash dialog on the user's screen
+    import ctypes
+    lib = ctypes.CDLL(None)
+    lib.task_set_exception_ports(ctypes.c_uint.in_dll(lib, "mach_task_self_").value, 1 << 1 | 1 << 10, 0, 1, 0)
 if guard:
     from speakersim_app import gc_guard
     gc_guard.install(app)

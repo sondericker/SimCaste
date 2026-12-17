@@ -1,13 +1,17 @@
 """Simulation planning: suggested settings, the frequency plan (3D vs analytic) and run-time / memory estimates.
 
-The 3D sweep factorises the system once per frequency group (fem.simulation.CLUSTER_OCTAVES wide) and solves every
-member with a few preconditioned GMRES iterations, so its time is
+The 3D sweep factorises the system once per frequency group (fem.simulation.CLUSTER_OCTAVES wide) and gets the
+members from preconditioned solves: a few per frequency, or about GROUP_SOLVES per group when the group is big enough
+for a reduced model (fem/reduced.py). Its time is
 
-    groups x t_factor(N) / parallel  +  frequencies x iterations x t_solve(N) x sources / threads
+    groups x t_factor(N) / parallel  +  solves x t_solve(N) x sources / threads
+
+summed over the mirror-symmetry parts (fem/symmetry.py), each with its own smaller N,
 
 calibrated on measured runs (12-thread desktop CPU, SuperLU in symmetric mode, P2 elements): one factorisation of
 30 000 unknowns takes ~28 s and grows about as N^2; one preconditioned solve ~0.045 s, ~N^1.25. The boundary-element
-radiation engine costs ~3.4 s (N / 5120)^2 to assemble plus ~1.9 s (N / 5120)^3 to solve per frequency. Projects
+radiation engine splits a box into eight systems and costs about 2 s a frequency at 11 000 elements, 24 s at 41 000
+(bem_seconds). Projects
 scatter about 2x either way, so the estimate is shown as a range, and `speed` (measured / predicted from the user's
 own finished runs) corrects it for the machine.
 """
@@ -22,6 +26,7 @@ T_SOLVE_REF = 0.045        # s, one preconditioned GMRES iteration (one source) 
 N_REF = 30000.0
 EXP_FACTOR, EXP_SOLVE = 2.0, 1.25
 ITERS_PER_FREQ = 14        # typical GMRES iterations per frequency
+GROUP_SOLVES = 40          # solves that build one group's reduced model, whatever its number of frequencies
 GROUP_OCTAVES = 1.5        # = fem.simulation.CLUSTER_OCTAVES
 T_ANALYTIC = 0.004         # s per analytic frequency (all sources)
 T_SETUP = 4.0              # geometry + mesh + assembly, s
@@ -121,29 +126,42 @@ def n_groups(f_lo, f_hi) -> int:
     return max(1, int(np.ceil(np.log2(max(f_hi, f_lo * 1.0001) / f_lo) / GROUP_OCTAVES)))
 
 
-def fem_seconds(ndofs, n_fem, groups=None, nsrc=1, iters=None, lowrank=0) -> float:
-    """Machine-independent model of the 3D sweep (s at speed 1): factorisations + preconditioned solves."""
+def split_sizes(ndofs, mirror=None, pairs=None) -> list:
+    """Unknowns of every system solved for a mesh with these mirror planes (mesh.info "mirror" / "mirror_pairs"):
+    half per plane, twice over when a plane has a mirrored pair of drivers (even and odd parts)."""
+    n = len(mirror or [])
+    if not n:
+        return [float(ndofs)]
+    return [1.03 * ndofs / 2 ** n] * 2 ** sum(bool(x) for x in (pairs or []))
+
+
+def fem_seconds(ndofs, n_fem, groups=None, nsrc=1, iters=None, lowrank=0, sizes=None) -> float:
+    """Machine-independent model of the 3D sweep (s at speed 1): factorisations + preconditioned solves.
+    sizes: the unknowns of each symmetry part (split_sizes), instead of one system of ndofs."""
+    if sizes:
+        return float(sum(fem_seconds(n, n_fem, groups, nsrc, iters, lowrank / 2) for n in sizes))
     g = groups if groups is not None else max(1, round(n_fem / 14))
     par = min(g, 3)
     t = np.ceil(g / par) * t_factor(ndofs) * (1.0 + 0.12 * (par - 1))       # concurrent factorisations share memory
     t += g * lowrank * t_solve(ndofs)                                      # exact boundary: its low-rank block
-    its = iters if iters is not None else n_fem * ITERS_PER_FREQ * max(1, nsrc)
+    its = iters if iters is not None else min(n_fem * ITERS_PER_FREQ, g * GROUP_SOLVES) * max(1, nsrc)
     t += its * t_solve(ndofs) * 2.0 / 4.0 * (2 if lowrank else 1)          # 4 threads; Woodbury doubles a solve
     return float(t)
 
 
-def bem_seconds(freqs, box_area, max_elements=3200) -> float:
+def bem_seconds(freqs, box_area, max_elements=20000) -> float:
     t = 0.0
     for f in freqs:
         h = C0 / (7.0 * f)
         n = min(max_elements, 2 * box_area / h ** 2)
-        t += 0.3 + 3.4 * (n / 5120) ** 2 + 1.9 * (n / 5120) ** 3
+        x = n / 1e4
+        t += 0.1 + x + 0.35 * x ** 2 + 0.2 * x ** 3
     return t
 
 
-def seconds(ndofs, n_fem, n_analytic=0, speed=1.0, groups=None, nsrc=1, lowrank=0, extra=0.0):
+def seconds(ndofs, n_fem, n_analytic=0, speed=1.0, groups=None, nsrc=1, lowrank=0, extra=0.0, sizes=None):
     """(estimate, low, high) in seconds. extra: engine time already in seconds at speed 1 (BEM, eigenmodes)."""
-    t = (T_SETUP + fem_seconds(ndofs, n_fem, groups, nsrc, lowrank=lowrank) + n_analytic * T_ANALYTIC + extra) * speed
+    t = (T_SETUP + fem_seconds(ndofs, n_fem, groups, nsrc, lowrank=lowrank, sizes=sizes) + n_analytic * T_ANALYTIC + extra) * speed
     return t, t / 2.0, t * 2.0
 
 
