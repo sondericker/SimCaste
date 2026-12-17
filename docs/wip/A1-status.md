@@ -33,8 +33,7 @@ The full suite (slow tests included) has no recorded result on this branch: it w
 work stopped. Run it first next time, with `-v` to a file so its progress shows. After the mesh trimming only
 `test_symmetry.py` was run by itself (8 passed).
 
-Still open: a child process started by the suite (`python -c`) crashed at 11:30 while destroying Qt objects (SIGSEGV in
-`QObject::~QObject`). That is a third source of crash dialogs, not covered by the fixes above.
+`test_gc_guard.py` crashes a child process on purpose; on a Mac it now does so without a crash dialog.
 
 ## Next steps
 1. A1: the fine-mesh check on the ported sub; `tools/bench.py` with
