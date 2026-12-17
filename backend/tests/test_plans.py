@@ -75,7 +75,7 @@ def test_plans_pdf_renders(tmp_path, example):
     assert Path(out).stat().st_size > 20_000
     cl = build_cutlist_for(doc)
     pages = len(list((tmp_path / "png").glob("page_*.png")))
-    inner = any(b.role == "internal" for b in cl.boards)
+    inner = any(b.role in ("internal", "chamber") for b in cl.boards)
     assert pages == 3 + (1 if inner else 0) + len(cl.groups)
 
 
@@ -145,3 +145,46 @@ def test_rect_horn_plans(tmp_path):
     assert rows[-1, 1] * 2 == pytest.approx(h.mouth_width * 1000, rel=1e-4) and rows[-1, 3] == pytest.approx(6.0)
     m = trimesh.load(tmp_path / "r horn 1.stl")
     assert m.is_watertight and abs(m.volume) == pytest.approx(rect_mesh_local(h).volume() * 1e9, rel=0.01)
+
+
+def test_wizard_mid_chamber_and_ports_in_the_plans(tmp_path):
+    """A wizard design's midrange chamber is five boards around its air box, and its general ports (front, back,
+    slot) get their holes, tubes and duct cut-out; the drawings render."""
+    from types import SimpleNamespace
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry import wizard, wizard_elements as we
+    from speakersim.geometry.cutlist import build_cutlist, wall_volume_check
+    import speakersim.post.plans as plans
+    lib = DriverLibrary()
+    c = we.template("ported", lib.get("generic-12-woofer"), lib)
+    c.elements.append(we.new_element("mid", "generic-6.5-mid"))
+    c.elements.append(we.new_element("port", diameter=0.05, face="back"))
+    c.elements.append(we.new_element("port", shape="slot", slot_w=0.15, slot_h=0.03, face="front"))
+    we.sync(c, lib)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        p, insts, _ = we.build(c, lib)
+    assert p.get("chambers") and p.get("ports")
+    cl = build_cutlist(p, [(i, lib.get(i["driver_id"])) for i in insts])
+    pod = [b for b in cl.boards if b.role == "chamber"]
+    assert len(pod) == 5
+    (olo, ohi), (ilo, ihi) = wizard.pod_boxes(p["chambers"][0])
+    # the five boards fill the pod's shell exactly (outer box minus air box)
+    assert sum(float(np.prod(b.hi - b.lo)) for b in pod) == pytest.approx(
+        float(np.prod(np.array(ohi) - olo) - np.prod(np.array(ihi) - ilo)), rel=1e-9)
+    assert abs(wall_volume_check(p, cl)) < 1e-9
+    front = next(b for b in cl.boards if b.role == "front")
+    back = next(b for b in cl.boards if b.role == "back")
+    assert any(h.what == "port tube" for h in back.holes)
+    assert any(x.what == "slot port" for x in front.cutouts)
+    assert len(cl.tubes) == sum(1 for pt in p["ports"] if pt.get("shape", "round") == "round")
+    doc = SimpleNamespace(project=SimpleNamespace(name="t", enclosure=SimpleNamespace(kind="wizard", params=p),
+                                                  drivers=[], units="in", runs=[]))
+    orig = plans.build_cutlist_for
+    plans.build_cutlist_for = lambda doc, lib=None: cl
+    try:
+        out = plans.write_plans(doc, tmp_path / "plans.pdf", units="in", png_dir=tmp_path / "png")
+    finally:
+        plans.build_cutlist_for = orig
+    assert Path(out).stat().st_size > 20_000
+    assert len(list((tmp_path / "png").glob("page_*.png"))) == 3 + 1 + len(cl.groups)

@@ -155,7 +155,7 @@ def _draw_3d(ax, cl, explode=0.0, labels=False, units="mm"):
     items = []
     for b in cl.boards:
         off = np.zeros(3)
-        if explode and b.role != "internal":
+        if explode and b.role not in ("internal", "chamber"):
             c = (b.lo + b.hi) / 2
             sgn = np.sign(c[b.taxis] - centre[b.taxis]) or 1
             off[b.taxis] = sgn * explode * cl.outer[b.taxis] * 0.55
@@ -163,7 +163,7 @@ def _draw_3d(ax, cl, explode=0.0, labels=False, units="mm"):
     def order(it):
         b_, lo_, hi_, _ = it
         c = (lo_ + hi_) / 2
-        if b_.role == "internal":
+        if b_.role in ("internal", "chamber"):
             layer = 1
         else:   # outer walls facing away from the viewer go behind everything, those facing it in front
             outward = np.sign(c[b_.taxis] - centre[b_.taxis]) * CAM[b_.taxis]
@@ -172,7 +172,7 @@ def _draw_3d(ax, cl, explode=0.0, labels=False, units="mm"):
     items.sort(key=order)
     xs, ys = [], []
     for b, lo, hi, off in items:
-        fc = WOOD if b.role != "internal" else "#d8c7a6"
+        fc = WOOD if b.role not in ("internal", "chamber") else "#d8c7a6"
         for axis in range(3):
             for side in (0, 1):
                 n = np.zeros(3); n[axis] = 1 if side else -1
@@ -219,8 +219,10 @@ def _side_section(ax, cl, letters=True):
     for b in cl.boards:
         if b.taxis == 0:
             continue
-        _rect(ax, b.lo[2], b.lo[1], b.hi[2], b.hi[1], fc=WOOD if b.role != "internal" else "#d8c7a6",
-              hatch="////" if b.role != "internal" else None, lw=0.6)
+        if b.role == "chamber" and not (b.lo[0] - 1e-9 <= xm <= b.hi[0] + 1e-9):
+            continue                                   # a chamber off the middle is not in this cut
+        _rect(ax, b.lo[2], b.lo[1], b.hi[2], b.hi[1], fc=WOOD if b.role not in ("internal", "chamber") else "#d8c7a6",
+              hatch="////" if b.role not in ("internal", "chamber") else None, lw=0.6)
         ua, va, fu, fv = b.axes
         for h in b.holes:   # holes crossed by the cut appear as gaps in the panel
             if b.taxis == 2:
@@ -232,18 +234,28 @@ def _side_section(ax, cl, letters=True):
             elif b.taxis == 1:
                 zc = (b.hi[2] - h.v) if fv else (b.lo[2] + h.v)
                 _rect(ax, zc - h.d / 2, b.lo[1] - 1e-4, zc + h.d / 2, b.hi[1] + 1e-4, fc="white", ec="none", z=5)
-        if letters and b.role == "internal":
+        if letters and b.role in ("internal", "chamber"):
             ax.text((b.lo[2] + b.hi[2]) / 2, (b.lo[1] + b.hi[1]) / 2, b.letter, fontsize=7.5, fontweight="bold",
                     color="white", ha="center", va="center", zorder=9,
                     bbox=dict(fc=BRAND, ec="none", pad=0.2, boxstyle="round"))
     for tb in cl.tubes:
-        front = next(b for b in cl.boards if b.role == "front")
-        h = next(h for h in front.holes if h.what == "port tube")
-        yc = front.lo[1] + h.v
+        if tb.center is None or tb.axis is None:
+            continue
+        c, n = np.asarray(tb.center, float), np.asarray(tb.axis, float)
+        a = int(np.argmax(np.abs(n)))
+        if a == 0:
+            continue                                   # through a side: seen end-on, not in this cut
         ri, ro = tb.inner_d / 2, tb.outer_d / 2
-        for y0, y1 in ((yc + ri, yc + ro), (yc - ro, yc - ri)):
-            _rect(ax, D - tb.length, y0, D, y1, fc="#9a9aa2", ec=LINE, lw=0.4, z=6)
-        ax.text(D - tb.length / 2, yc, "port tube", fontsize=6.5, color=DIM, ha="center", va="center", zorder=7)
+        z_in = c[a] - np.sign(n[a]) * tb.length       # the inner end
+        lo_a, hi_a = sorted((c[a], z_in))
+        if a == 2:                                     # front or back: runs left-right in the drawing
+            for y0, y1 in ((c[1] + ri, c[1] + ro), (c[1] - ro, c[1] - ri)):
+                _rect(ax, lo_a, y0, hi_a, y1, fc="#9a9aa2", ec=LINE, lw=0.4, z=6)
+            ax.text((lo_a + hi_a) / 2, c[1], "port tube", fontsize=6.5, color=DIM, ha="center", va="center",
+                    zorder=7)
+        else:                                          # top or bottom: runs up-down
+            for z0, z1 in ((c[2] + ri, c[2] + ro), (c[2] - ro, c[2] - ri)):
+                _rect(ax, z0, lo_a, z1, hi_a, fc="#9a9aa2", ec=LINE, lw=0.4, z=6)
 
 
 # ------------------------------------------------------------------ pages
@@ -338,6 +350,8 @@ def _assembled(pdf, size, project, cl, units, page_no):
         _rect(ax, t, t, W - t, front.lo[1], fc="#3a3a40", ec=LINE, lw=0.6)
     if front.hi[1] < H - t - 1e-4:
         _rect(ax, t, front.hi[1], W - t, H - t, fc="#3a3a40", ec=LINE, lw=0.6)
+    for c in front.cutouts:                 # slot ports and other openings in the baffle (see its panel page)
+        _rect(ax, fu0 + c.u0, fv0 + c.v0, fu0 + c.u1, fv0 + c.v1, fc=CUT, ec=LINE, lw=0.9, z=4)
     for i, h in enumerate(sorted(front.holes, key=lambda h: h.v)):
         cx, cy = fu0 + h.u, fv0 + h.v
         _hole(ax, cx, cy, h.d)
@@ -379,7 +393,7 @@ def _assembled(pdf, size, project, cl, units, page_no):
 
 def _internal_layout(pdf, size, project, cl, units, page_no):
     import matplotlib.pyplot as plt
-    inner = [b for b in cl.boards if b.role == "internal"]
+    inner = [b for b in cl.boards if b.role in ("internal", "chamber")]
     if not inner:
         return page_no
     W, H, D = cl.outer
@@ -402,20 +416,25 @@ def _internal_layout(pdf, size, project, cl, units, page_no):
     for b in sorted(inner, key=lambda b: (b.letter, -b.lo[1])):
         bottom = b.lo[1] - t
         back = b.lo[2] - t
-        lie = {1: "flat", 2: "upright, facing front", 0: "upright, front to back"}[b.taxis]
-        rows.append([b.letter, b.name, lie, fmt_len(bottom, units), fmt_len(back, units)])
-    tab = ax2.table(cellText=rows, colLabels=["Part", "Name", "Lies", "Bottom edge above\ninside of bottom",
-                                              "Back edge from\ninside of back"],
-                    loc="upper left", cellLoc="left", colLoc="left", colWidths=[0.07, 0.27, 0.2, 0.23, 0.23])
-    tab.auto_set_font_size(False); tab.set_fontsize(7.5); tab.scale(1, 2.1)
+        lie = {1: "flat", 2: "upright, faces front", 0: "upright, front-back"}[b.taxis]
+        left = b.lo[0] - t
+        rows.append([b.letter, b.name, lie, fmt_len(bottom, units), fmt_len(back, units), fmt_len(left, units)])
+    tab = ax2.table(cellText=rows, colLabels=["Part", "Name", "Lies", "Bottom edge\nabove bottom",
+                                              "Back edge\nfrom back", "Left edge\nfrom left side"],
+                    loc="upper left", cellLoc="left", colLoc="left", colWidths=[0.06, 0.31, 0.18, 0.17, 0.12, 0.16])
+    tab.auto_set_font_size(False); tab.set_fontsize(6.8 if len(rows[0]) > 5 else 7.5); tab.scale(1, 2.1)
     for (r, c), cell in tab.get_celld().items():
         cell.set_edgecolor("#d6d6da")
         if r == 0:
             cell.set_text_props(fontweight="bold", color="white"); cell.set_facecolor(INK)
         elif c == 0:
             cell.set_text_props(fontweight="bold", color=BRAND)
-    fig.text(0.5, 0.1, "Every internal panel spans the full inside width, side to side. Numbers on the drawing: "
-             "height of each panel's bottom edge above the inside of the bottom.", fontsize=8, color=INK, wrap=True)
+    note = ("Numbers on the drawing: height of each panel's bottom edge above the inside of the bottom. "
+            "Internal panels span the full inside width, side to side.")
+    if any(b.role == "chamber" for b in inner):
+        note += (" A midrange chamber is a closed box of five parts glued airtight to the inside of the panel the "
+                 "midrange sits in; the table gives each part's position.")
+    fig.text(0.5, 0.1, note, fontsize=8, color=INK, wrap=True)
     pdf.savefig(fig)
     plt.close(fig)
     return page_no + 1
@@ -496,7 +515,7 @@ def _panel_page(pdf, size, project, cl, units, page_no, letter, g, qty, name):
     lines += b.notes
     if b.holes:
         lines.append("Driver screw holes are not shown: mark them from the real driver.")
-    if b.role == "internal":
+    if b.role in ("internal", "chamber"):
         lines.append("Position: see the Internal layout page.")
     import textwrap
     y = 0.98

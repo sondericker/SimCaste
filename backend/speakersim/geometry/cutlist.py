@@ -48,7 +48,7 @@ class Board:
     taxis: int              # thickness axis (0 x, 1 y, 2 z)
     holes: list = field(default_factory=list)
     cutouts: list = field(default_factory=list)
-    role: str = "internal"  # side | topbottom | front | back | internal
+    role: str = "internal"  # side | topbottom | front | back | internal | chamber | cavity
     letter: str = ""
     notes: list = field(default_factory=list)
 
@@ -94,6 +94,8 @@ class PortTube:
     outer_d: float
     length: float
     board: str        # which part it passes through
+    center: tuple | None = None   # middle of its opening on the outside face (world), for the drawings
+    axis: tuple | None = None     # outward direction
 
 
 @dataclass
@@ -162,6 +164,17 @@ def _name_internal(board, kind):
             return "Driver panel"
         return {1: "Shelf", 2: "Partition", 0: "Divider"}[board.taxis]
     return board.name
+
+
+def _outer_board(boards, axis, W, H, D):
+    """The outer wall a port with this outward axis goes through."""
+    a = int(np.argmax(np.abs(axis)))
+    pos = axis[a] > 0
+    if a == 2:
+        return next(b for b in boards if b.role == ("front" if pos else "back"))
+    if a == 1:
+        return next(b for b in boards if b.role == "topbottom" and (b.lo[1] > H / 2) == pos)
+    return next(b for b in boards if b.role == "side" and (b.lo[0] > W / 2) == pos)
 
 
 def build_cutlist(params: dict, drivers: list) -> CutList:
@@ -243,7 +256,69 @@ def build_cutlist(params: dict, drivers: list) -> CutList:
         host.holes.append(Hole(u, v, od, "port tube",
                                f"for a tube of {2 * r * 1e3:.0f} mm inside / {od * 1e3:.0f} mm outside diameter"
                                + (" (position seen from the front of the box)" if rear else "")))
-        tubes.append(PortTube(2 * r, od, L, host.name))
+        tubes.append(PortTube(2 * r, od, L, host.name, (port["x"], port["y"], 0.0 if rear else D),
+                              (0.0, 0.0, -1.0 if rear else 1.0)))
+
+    # general ports (the design wizard's element list): a hole or slot in their panel, a tube or duct behind it
+    if p.get("ports"):
+        lens = wizard.describe(p)["port_lengths"]
+        s = wizard.PORT_TUBE_WALL
+        for k, (pt, ln) in enumerate(zip(p["ports"], lens)):
+            name = pt.get("name") or f"Port {k + 1}"
+            host = _outer_board(boards, pt["axis"], W, H, D)
+            c = np.array(pt["center"], float)
+            if not np.isfinite(ln):
+                warnings.append(f"{name}: no length tunes the box; it is left out of the plan.")
+                continue
+            if pt.get("shape", "round") == "round":
+                r = pt["radius"]
+                od = 2 * (r + s)
+                u, v = host.to_uv(c)
+                host.holes.append(Hole(u, v, od, "port tube",
+                                       f"{name}: tube {2 * r * 1e3:.0f} mm inside / {od * 1e3:.0f} mm outside"))
+                tubes.append(PortTube(2 * r, od, float(ln), host.name, tuple(c), tuple(pt["axis"])))
+            else:
+                a, ua, va = wizard._gp_axes(pt)
+                hu, hv = wizard._gp_halves(pt)
+                lo, hi = c.copy(), c.copy()
+                lo[ua], hi[ua] = c[ua] - hu - s, c[ua] + hu + s
+                lo[va], hi[va] = c[va] - hv - s, c[va] + hv + s
+                u0, v0 = host.to_uv(lo)
+                u1, v1 = host.to_uv(hi)
+                host.cutouts.append(Cutout(min(u0, u1), min(v0, v1), max(u0, u1), max(v0, v1), "slot port"))
+                host.notes.append(f"{name}: slot duct {2 * hu * 1e3:.0f} × {2 * hv * 1e3:.0f} mm inside, "
+                                  f"{float(ln) * 1e3:.0f} mm long, walls {s * 1e3:.0f} mm; the cut-out is its "
+                                  f"outside size.")
+
+    # midrange chambers: a closed box of five boards behind the midrange; the sixth side is the cabinet panel
+    for i, ch in enumerate(p.get("chambers") or []):
+        (olo, ohi), (ilo, ihi) = wizard.pod_boxes(ch)
+        olo, ohi, ilo, ihi = (np.array(x, float) for x in (olo, ohi, ilo, ihi))
+        ax, side = int(ch["open"][0]), int(ch["open"][1])
+        u_, v_ = [j for j in range(3) if j != ax]
+        lab = ch.get("name") or f"Chamber {i + 1}"
+        if len(p.get("chambers")) > 1 and not ch.get("name"):
+            lab = f"Midrange chamber {i + 1}"
+
+        def bx(lo_ax, hi_ax, lo_u, hi_u, lo_v, hi_v):
+            lo, hi = np.zeros(3), np.zeros(3)
+            lo[ax], hi[ax] = lo_ax, hi_ax
+            lo[u_], hi[u_] = lo_u, hi_u
+            lo[v_], hi[v_] = lo_v, hi_v
+            return lo, hi
+        back = (olo[ax], ilo[ax]) if side > 0 else (ihi[ax], ohi[ax])     # the closed end, across the whole pod
+        run = (ilo[ax], ohi[ax]) if side > 0 else (olo[ax], ihi[ax])      # the four walls, from it to the panel
+        names = {0: "side", 1: "top / bottom", 2: "front / back"}
+        pod = [Board(f"{lab}: back", *bx(*back, olo[u_], ohi[u_], olo[v_], ohi[v_]), ax, role="chamber"),
+               Board(f"{lab}: {names[u_]}", *bx(*run, olo[u_], ilo[u_], olo[v_], ohi[v_]), u_, role="chamber"),
+               Board(f"{lab}: {names[u_]}", *bx(*run, ihi[u_], ohi[u_], olo[v_], ohi[v_]), u_, role="chamber"),
+               Board(f"{lab}: {names[v_]}", *bx(*run, ilo[u_], ihi[u_], olo[v_], ilo[v_]), v_, role="chamber"),
+               Board(f"{lab}: {names[v_]}", *bx(*run, ilo[u_], ihi[u_], ihi[v_], ohi[v_]), v_, role="chamber")]
+        vol = float(np.prod(ihi - ilo))
+        for b in pod:
+            b.notes.append(f"{lab}: glued to the inside of the panel the midrange sits in, airtight; "
+                           f"{vol * 1e3:.2f} L ({vol / 0.0283168466:.3f} ft³) inside.")
+        boards += pod
 
     # band-stop cavities (geometry/cavity.py): a closed pod of five boards on a side, a neck through the side wall
     from . import cavity
@@ -287,7 +362,7 @@ def build_cutlist(params: dict, drivers: list) -> CutList:
         if b.role == "internal":
             b.name = _name_internal(b, kind)
     # group identical boards; order: outer walls first (front, back, sides, top/bottom), then internal
-    order = {"front": 0, "back": 1, "side": 2, "topbottom": 3, "internal": 4, "cavity": 5}
+    order = {"front": 0, "back": 1, "side": 2, "topbottom": 3, "internal": 4, "chamber": 5, "cavity": 6}
     groups: list = []
     for b in sorted(boards, key=lambda b: (order[b.role], -b.size[0] * b.size[1])):
         for g in groups:
@@ -314,5 +389,5 @@ def wall_volume_check(params: dict, cl: CutList) -> float:
     w, h, d = params["inner"]
     walls = W * H * D - w * h * d
     inner = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role == "internal")
-    shells = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role not in ("internal", "cavity"))
+    shells = sum(float(np.prod(b.hi - b.lo)) for b in cl.boards if b.role not in ("internal", "cavity", "chamber"))
     return shells + inner - (walls - cl.removed + inner)
