@@ -247,7 +247,7 @@ def table(g, cut: Cut) -> dict:
     v[face[q]] over q in indptr[t]..indptr[t+1], face = component * ncells + cell (the face at the low side of that
     cell). Each row undoes the main kernel's divergence of its cube and puts in its group's finite-volume flux (a
     linked small cube's row gives it its master's new pressure). Groups with a porous cube or a cube near the PML
-    are left to the main update; faces to porous cubes count whole."""
+    are left to the main update; faces to such cubes count whole."""
     import scipy.sparse as sp
     shape = g.shape
     N = int(np.prod(shape))
@@ -266,9 +266,16 @@ def table(g, cut: Cut) -> dict:
     newpos[old] = np.arange(len(old))
     idx, alpha, phi, same, mrow = idx[old], alpha[old], phi[old], same[old], newpos[mrow[old]]
     m = len(idx)
+    # a neighbour left to the main update (porous, or its group was dropped above) sees a whole face, so this side
+    # counts it whole too; that adds open area, so the groups' volumes are raised again where the time step needs it
+    S = np.zeros(m)
     for k in range(3):
         for j, sg in ((2 * k, -1), (2 * k + 1, 1)):
-            alpha[:, j] = np.where(mat[idx + sg * st[k]] >= 2, 1.0, alpha[:, j])
+            nb = idx + sg * st[k]
+            q = np.minimum(np.searchsorted(idx, nb), max(m - 1, 0))
+            alpha[:, j] = np.where((mat[nb] != 1) & (idx[q] != nb), 1.0, alpha[:, j])
+            np.add.at(S, mrow, np.where((mat[nb] != 1) & ~same[:, j], alpha[:, j], 0.0))
+    phi = np.maximum(phi, S[mrow] / S_MAX)
     # faces: (k, lo) = k N + c, (k, hi) = k N + c + e_k; flux sign: + for lo, - for hi (p -= kappa div)
     face = np.stack([k * N + idx + (st[k] if hi else 0) for k in range(3) for hi in (0, 1)], 1)    # (m, 6)
     sgn = np.tile([1.0, -1.0], 3)

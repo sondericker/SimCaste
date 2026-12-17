@@ -74,7 +74,7 @@ def test_grid_aligned_walls_have_no_cut_cells():
 
 
 def test_cut_fractions_and_time_step_bound():
-    """A sphere's cut cells: the air volume is the sphere's to 1 % (the staircase is further off), and every cube or
+    """A sphere's cut cells: the air volume is the sphere's to 0.2 % (the staircase: 0.8 %), and every cube or
     linked group keeps sum(alpha) / Phi <= 6 over its outer faces to other air (the uniform grid's time step)."""
     a, h = 0.1, 0.01
     g, _ = _sphere(a, h)
@@ -83,9 +83,9 @@ def test_cut_fractions_and_time_step_bound():
     grp = c["group"]
     gphi = dict(zip(grp.tolist(), c["phi"].tolist()))
     air = (~g.solid).sum() - len(c["idx"]) + sum(gphi.values())
-    assert air * h ** 3 == pytest.approx(4 / 3 * np.pi * a ** 3, rel=0.01)
+    assert air * h ** 3 == pytest.approx(4 / 3 * np.pi * a ** 3, rel=0.002)
     g0, _ = _sphere(a, h, conformal=False)
-    assert abs((~g0.solid).sum() * h ** 3 / (4 / 3 * np.pi * a ** 3) - 1) > 0.01
+    assert abs((~g0.solid).sum() * h ** 3 / (4 / 3 * np.pi * a ** 3) - 1) > 0.005
     assert c["linked"] > 0
     st = np.array([g.shape[1] * g.shape[2], g.shape[2], 1])
     S = {m: 0.0 for m in gphi}
@@ -97,6 +97,37 @@ def test_cut_fractions_and_time_step_bound():
                 S[m] += v
     assert all(S[m] <= 6 * gphi[m] + 1e-5 for m in S)
     assert min(gphi.values()) >= cf.PHI_MIN * 0.999
+
+
+def test_time_step_bound_next_to_porous_cubes():
+    """Lining or fill next to cut cells: their shared faces count whole, and every group still keeps
+    sum(alpha) / Phi <= 6; both sides of every face between air cubes agree on its open area."""
+    a, h = 0.1, 0.01
+    g0, ctr = _sphere(a, h, conformal=False)
+    orc = lambda P: np.linalg.norm(P - ctr, axis=-1) > a   # noqa: E731
+    cut = cf.fractions(orc, g0.solid, g0.origin, h, margin=6)
+    X = g0.centers(np.array(np.unravel_index(np.arange(g0.ncells), g0.shape)).T)
+    for normal in ([1, 0, 0], [1, 0.6, -0.3]):
+        mat = (g0.solid.reshape(-1)).astype(np.uint8)
+        mat[(mat == 0) & ((X - ctr) @ np.array(normal) > 0.02)] = 2
+        g0.mat = mat.reshape(g0.shape)
+        c = cf.table(g0, cut)
+        st = np.array([g0.shape[1] * g0.shape[2], g0.shape[2], 1])
+        row = {int(i): t for t, i in enumerate(c["idx"])}
+        S, porous = {}, 0
+        for k in range(3):
+            for j, sgn in ((2 * k, -1), (2 * k + 1, 1)):
+                for t, i in enumerate(c["idx"]):
+                    nb = int(i + sgn * st[k])
+                    if mat[nb] == 1 or c["same"][t, j]:
+                        continue
+                    al = c["alpha"][t, j]
+                    porous += mat[nb] == 2
+                    assert al == pytest.approx(c["alpha"][row[nb], j ^ 1] if nb in row else 1.0)
+                    S[int(c["group"][t])] = S.get(int(c["group"][t]), 0.0) + al
+        phi = dict(zip(c["group"].tolist(), c["phi"].tolist()))
+        assert porous > 10
+        assert all(S[m] <= 6 * phi[m] + 1e-4 for m in S)
 
 
 @pytest.mark.parametrize("gpu", [False, True])
