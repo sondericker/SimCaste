@@ -23,6 +23,8 @@ _P = {
     "chart": '<path d="M4 20V4M4 20h16"/><path d="M6 16l4-6 4 3 5-8"/>',
     "import": '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v4h16v-4"/>',
     "wizard": '<path d="M4 20L16 8"/><path d="M15 3v3M19 5l-2 2M21 9h-3"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "unlock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',
 }
 
 

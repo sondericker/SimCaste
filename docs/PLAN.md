@@ -1024,6 +1024,14 @@ cone-plug contact (checked, not simulated).
   show what the box gives (`ValueSlider.set_range`); the checks say when a request is out of reach. Vertical
   folds can leave a gap between two fold counts (the slider snaps to the nearest). Help `wiz:pf_size`.
   The wizard's placeholder-driver note now explains what a placeholder is (user asked why "not a real product").
+- 2026-12-17: **Para-flex locks** (user: "5 variables … lock several and adjust the others within available
+  ranges"). The "Box size" switch is replaced by a lock button on Width, Height, Depth, Low and High tuning
+  (`Choice.pf_locks`, default both tunings: the tunings size the box, as before). A side the user moves is held
+  for that solve; held sides stay, the free ones (`Choice.pf_free_dims`) scale together by the factor nearest 1
+  that keeps the tunings (`wd._pf_scaled`: grid + golden section over `_pf_fixed`, ~0.25 s); all three held: the
+  inside alone moves. Unlocked tunings show what the box gives; a locked one out of reach is flagged in the
+  checks. Tuning sliders are limited to the reachable range (capped to the sliders' ends); side sliders are not
+  range-limited yet (the open question in the "locks for every box type" item). Reset unlocks the sides.
 
 ---
 

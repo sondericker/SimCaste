@@ -264,4 +264,25 @@ def test_paraflex_fixed_size_tunes_smoothly(fold):
     c.fb = hi * 2                                   # out of reach: the nearest end, and the check says so
     _, _, i = _build(c)
     assert i["fb"] == pytest.approx(hi, rel=0.01)
-    assert any("This box reaches low tunings" in m for _k, m in we.checks(c, LIB, we.predict(c, LIB, i), i))
+    assert any("low tuning is locked" in m for _k, m in we.checks(c, LIB, we.predict(c, LIB, i), i))
+
+
+def test_paraflex_locks_scale_free_sides():
+    """Held sides stay; the free sides scale together to keep the tunings (para-flex locks)."""
+    c = we.template("paraflex", LIB.get(W), LIB)
+    p0, _, i0 = _build(c)
+    inner = list(p0["inner"])
+    c.fixed_dims, c.proportions, c.pf_free_dims = True, [inner[0] * 1.3, inner[1], inner[2]], ["h", "d"]
+    p, _, i = _build(c)
+    assert p["inner"][0] == pytest.approx(inner[0] * 1.3)
+    assert p["inner"][1] / p["inner"][2] == pytest.approx(inner[1] / inner[2], rel=1e-6)   # scaled together
+    assert i["fb"] == pytest.approx(i0["fb"], rel=0.02) and i["f_quarter"] == pytest.approx(i0["f_quarter"], rel=0.02)
+    c.proportions, c.pf_free_dims, c.fb = inner, ["d"], 45.0      # width and height held: the depth follows
+    p, _, i = _build(c)
+    assert p["inner"][:2] == pytest.approx(inner[:2]) and p["inner"][2] < inner[2]
+    assert i["fb"] == pytest.approx(45.0, rel=0.02)
+    lo, hi = i["pf_range"]["fb"]
+    assert 12 <= lo < 45 <= hi <= 200
+    c.pf_locks, c.fb = ["fb", "f_htr"], 300.0                      # a locked tuning out of reach is flagged
+    _, _, i = _build(c)
+    assert any("locked" in m for _k, m in we.checks(c, LIB, we.predict(c, LIB, i), i))

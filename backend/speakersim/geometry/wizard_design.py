@@ -39,6 +39,11 @@ class Choice:
     f_htr: float = 90.0  # para-flex: short (high tuned) line
     pf_fold: str = "horizontal"  # para-flex: "horizontal" shelves | "vertical" serpentine
     pf_orientation: str = "down"  # para-flex: driver fires "down" (mouth at the bottom) | "up" (mouth at the top)
+    # para-flex locks: what the wizard keeps when something else changes ("w", "h", "d" outside sides, "fb" low and
+    # "f_htr" high tuning). With a side held (fixed_dims + inner [w, h, d] in proportions) the sides in
+    # pf_free_dims scale together to keep the tunings; none free: the inside alone is rearranged (_pf_fixed).
+    pf_locks: list = field(default_factory=lambda: ["fb", "f_htr"])
+    pf_free_dims: list = field(default_factory=list)
     proportions: str | list = "Golden ratio (0.62 : 1 : 0.62²)"   # a preset name, or [w, h, d] inner ratios
     fixed_dims: bool = False       # the user set width / height / depth: never reshape the box automatically
     prop_preset: str | None = None  # named proportions kept while the user sizes the box by one side (None: custom)
@@ -613,9 +618,10 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
                 for key, got, what in (("fb", info["fb"], "low"), ("f_htr", info["f_quarter"], "high")):
                     lo, hi = rng[key]
                     want = getattr(c, key)
-                    if abs(got / want - 1) > 0.03:
-                        out.append(("warn", f"This box reaches {what} tunings of {lo:.0f} to {hi:.0f} Hz, not "
-                                            f"{want:.0f} Hz: it gives {got:.0f} Hz. Change its size for more."))
+                    if key in (c.pf_locks or []) and abs(got / want - 1) > 0.03:
+                        out.append(("warn", f"The {what} tuning is locked at {want:.0f} Hz but this box reaches "
+                                            f"{lo:.0f} to {hi:.0f} Hz: it gives {got:.0f} Hz. Unlock a side "
+                                            "or change the size."))
             elif abs(info["fb"] / c.fb - 1) > 0.08:
                 out.append(("warn", f"The box can only reach a long-line tuning of {info['fb']:.0f} Hz "
                                     f"(target {c.fb:.0f} Hz). Try another fold style or more folds."))
@@ -1296,6 +1302,52 @@ def _pf_fixed(c: Choice, drv: Driver, size, cands):
     return p, {"fb": tuple(float(v) for v in fb_rng), "f_htr": (float(min(fq)), float(max(fq)))}
 
 
+def _pf_scaled(c: Choice, drv: Driver, size, free, cands):
+    """Some sides held, the sides in `free` scale together (one factor, their ratio kept): the factor nearest 1 that
+    brings both tunings where they are asked for. (params, the tunings reachable over the factors tried)."""
+    idx = {"w": 0, "h": 1, "d": 2}
+
+    def at(k):
+        sz = list(size)
+        for f in free:
+            sz[idx[f]] *= k
+        try:
+            p, rng = _pf_fixed(c, drv, sz, cands)
+        except ValueError:
+            return None
+        i = wizard.describe(p)
+        err = 12 * abs(np.log(i["fb"] / c.fb)) + 2 * abs(np.log(i["f_quarter"] / c.f_htr))
+        return err + 0.4 * abs(np.log(k)), p, rng
+
+    ks = np.unique(np.concatenate([np.geomspace(0.35, 1.0, 16), np.geomspace(1.0, 3.0, 14)]))
+    res = [(k, at(k)) for k in ks]
+    ok = [(k, r) for k, r in res if r is not None]
+    if not ok:
+        raise ValueError("this box is too small for a para-flex with this driver: make it larger")
+    j = min(range(len(ok)), key=lambda n: ok[n][1][0])
+    best = ok[j][1]
+    a, b = ok[max(j - 1, 0)][0], ok[min(j + 1, len(ok) - 1)][0]
+    g = (np.sqrt(5) - 1) / 2
+    for _ in range(14):                          # golden section between the neighbours of the best factor
+        if b - a < 1e-3:
+            break
+        x1, x2 = b - g * (b - a), a + g * (b - a)
+        r1, r2 = at(x1), at(x2)
+        s1 = r1[0] if r1 else np.inf
+        s2 = r2[0] if r2 else np.inf
+        for r in (r1, r2):
+            if r is not None and r[0] < best[0]:
+                best = r
+        if s1 <= s2:
+            b = x2
+        else:
+            a = x1
+    rngs = [r[2] for _k, r in ok]
+    lim = {"fb": (12.0, 200.0), "f_htr": (30.0, 600.0)}        # the sliders' own ends
+    return best[1], {key: (max(min(x[key][0] for x in rngs), lim[key][0]),
+                           min(max(x[key][1] for x in rngs), lim[key][1])) for key in ("fb", "f_htr")}
+
+
 def _build_paraflex(c: Choice, drv: Driver):
     """Search fold count (or use the user's) and cabinet width for a well-proportioned box
     that hits both tunings, then return (exact params, None). With a size set by the user (pf_fixed_size) the box
@@ -1306,6 +1358,9 @@ def _build_paraflex(c: Choice, drv: Driver):
         cands = [1, 3, 5, 7]
     size = pf_fixed_size(c)
     if size is not None:
+        free = [k for k in ("w", "h", "d") if k in (c.pf_free_dims or [])]
+        if free:
+            return _pf_scaled(c, drv, size, free, cands)
         return _pf_fixed(c, drv, size, cands)
     best, best_score = None, None
     hd = 1.2 if c.pf_fold == "vertical" else 1.1  # preferred height / depth

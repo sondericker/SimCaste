@@ -14,7 +14,7 @@ NEW = [
     ("wiz:radiator_fb", "Radiator tuning", "The tuning of one passive radiator: it sets the mass added to its cone."),
     ("wiz:mid_chamber", "Midrange chamber", "The small sealed box a midrange gets inside the cabinet (by default), so the woofer's pressure can't move its cone."),
     ("wiz:placement", "Placement", "Where each driver and port sits on its panel: drag it in 3D, type its position, or let the wizard place it."),
-    ("wiz:pf_size", "Para-flex box size", "Let the two tunings size a para-flex box, or set its width, height and depth yourself and see what tunings that box gives."),
+    ("wiz:pf_size", "Para-flex size and locks", "Width, height, depth and the two tunings, each with a lock: what you lock stays, the rest follows."),
     ("wiz:drag", "Drag to place", "Press on a driver or port in the 3D view and drag it across its panel; drag anywhere else to turn the view."),
 ]
 for key, title, plain in NEW:
@@ -157,23 +157,26 @@ The position is checked like a typed one: too close to an edge, overlapping anot
 ## Tips
 Turn the view to see the side, top or back panels before dragging the parts on them. To put a part on another panel, change its panel on the Placement tab (or on the Drivers step). **Auto** on the Placement tab gives a part back to the wizard's layout.
 """),
-    "wiz:pf_size": ("Size a para-flex box by its tunings, or set the size yourself.", """
-## Set by the tunings
-The wizard works out the box from what you ask for: the **Low tuning** sets the long line's length, the **High tuning** the short line's, the **Line area** how wide the lines are. The outside size is whatever those lines need once they are folded.
+    "wiz:pf_size": ("Lock what matters; the wizard fits the rest.", """
+## Five values, five locks
+A para-flex box has five values: **Width**, **Height**, **Depth**, **Low tuning** and **High tuning**. Each has a lock button beside its slider. A **locked** value stays put when something else changes; an **unlocked** one may change. You can still move a locked slider yourself.
 
-## Set by me
-Pick **Set by me** and **Width**, **Height** and **Depth** sliders appear, starting at the box you have now. The box keeps that outside size and the wizard rearranges the inside to suit the tunings:
-- **Low tuning** sets the long line. The wizard uses the fewest **folds** that can reach it. Then it makes the front column (the one the driver fires into) deeper to shorten the folds; with vertical folds it opens the gaps at the dividers' ends instead. Watch the panels move in 3D and in the side cut.
-- **High tuning** moves the driver panel up or down the front column.
-- **Line area** sets how wide the channels and the mouth are.
+A new design starts with both tunings locked and the sides unlocked: the tunings size the box.
+
+## What moves when you change something
+- **A side you move** is held at that size. The other unlocked sides grow or shrink together, keeping their shape, so the tunings stay where they are.
+- **A tuning you move** changes the inside first. The fewest **folds** that reach it are used. The front column (the one the driver fires into) gets deeper to shorten the folds; with vertical folds the gaps at the dividers' ends open instead. The high tuning moves the driver panel. If that isn't enough, the unlocked sides change size.
+- **All three sides locked:** the box keeps its size and only the inside changes.
 
 ## What the box can reach
-In this mode both tuning sliders only go as far as this box allows. The ends of each slider are the lowest and highest tuning the inside can be arranged for, so whatever you pick is what you get. The size panel shows the real **Long line** and **Short line** lengths and tunings.
+With a side locked, the tuning sliders only go as far as the box allows. An unlocked tuning shows the value the box really gives. A locked tuning that the box can't reach is flagged in the checks: unlock a side or change the size. The size panel shows the real **Long line** and **Short line**.
 
-With vertical folds there can be a jump between two fold counts. Tunings in between need a different box size, so the slider snaps to the nearest one the box can give.
+## Examples
+- Lock **Width** and **Height** (it has to fit a shelf) and move the low tuning: only the depth changes.
+- Lock all three sides and move the tunings to see what that box can do.
+- Lock the **Depth** and both tunings, and move the **Width**: the height follows.
 
-## Exploring a size
-Hold the size and move the tunings and line area to see what that box can do. A deeper or taller box holds a longer line, so its low tuning can go lower. If the box is too small for the driver and its lines, the checks say so: make it larger.
+With vertical folds there can be a jump between two fold counts. Tunings in between need a different size, so the slider snaps to the nearest one. **Reset the box to the recommendation** unlocks the sides again.
 """),
 }
 for key, (tip, body) in PAGES.items():

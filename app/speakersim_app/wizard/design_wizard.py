@@ -20,13 +20,15 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter,
-                               QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from speakersim.drivers import DriverLibrary
 from speakersim.geometry import wizard, wizard_design as wd, wizard_elements as we
 from speakersim.project import DriverInstance, EnclosureSpec, Project
 
 from .. import theme
+from ..theme.icons import icon
 from ..analysis import plotkit as pk
 from ..explain import tag
 from ..units import LENGTH, fmt_hz, fmt_len, fmt_vol, plural, vol_unit
@@ -310,6 +312,7 @@ class DesignWizard(QDialog):
         self.rec_pred = None
         self.before = None
         self._wsig = None          # woofer model / count the box values were recommended for
+        self._pf_moved = None      # the para-flex side the user just moved (held for the next solve)
         self._esig = None          # element set the reference curve was made for
         self._cam = None
         self.project = None
@@ -632,6 +635,7 @@ class DesignWizard(QDialog):
         c.volume = r.volume * k
         c.fb = r.fb
         c.fixed_dims = False
+        c.pf_locks, c.pf_free_dims = ["fb", "f_htr"], []
         c.proportions, c.prop_preset = r.proportions, None
         for f_ in ("line_length", "line_area_ratio", "rear_volume", "front_volume", "f_htr", "line_loss", "power_w"):
             setattr(c, f_, getattr(r, f_))
@@ -1091,25 +1095,21 @@ class DesignWizard(QDialog):
                          max(c.front_volume * 10, 0.6), c.front_volume, f" {vl}", vs, "Ported chamber volume", dec=vd)
             self._slider(f, "fb", "Tuning", 20, 200, c.fb, " Hz", 1, "Port tuning frequency")
         if bk == "paraflex":
-            fixed = wd.pf_fixed_size(c) is not None
-            size = QComboBox(); size.addItems(["Set by the tunings", "Set by me (width, height, depth)"])
-            size.setCurrentIndex(1 if fixed else 0)
-            size.setToolTip("Let the tunings size the box, or set its size")
-            size.currentIndexChanged.connect(self._pf_size_mode)
-            f.addRow("Box size", size); tag(size, "wiz:pf_size")
-            if fixed:
-                for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
-                    sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if u == "in" else 1)
-                    lab = QLabel(label); lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
-                    f.addRow(lab, sl)
-                    tag(sl, "wiz:pf_size"); tag(lab, "wiz:pf_size")
-                    sl.valueChanged.connect(self._pf_dims_changed)
-                    self.dim_ctl[key] = sl
-            reach = "Limited to what this box can reach"
-            self.ctl["fb"] = self._slider(f, "fb", "Low tuning", 12, 200, c.fb, " Hz", 1,
-                                          reach if fixed else "Long line (LTR) tuning")
-            self.ctl["f_htr"] = self._slider(f, "f_htr", "High tuning", 30, 600, c.f_htr, " Hz", 1,
-                                             reach if fixed else "Short line (HTR) tuning", dec=0)
+            # five values, each with a lock: locked ones stay, the others follow (wiz:pf_size)
+            for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
+                sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if u == "in" else 1)
+                sl.setProperty("pf_key", key)
+                sl.valueChanged.connect(self._pf_dim_moved)
+                self._pf_row(f, label, sl, key, "Outside dimension", "wiz:pf_size")
+                self.dim_ctl[key] = sl
+            for key, label, lo, hi, val, tip, dec in (
+                    ("fb", "Low tuning", 12, 200, c.fb, "Long line (LTR) tuning", 1),
+                    ("f_htr", "High tuning", 30, 600, c.f_htr, "Short line (HTR) tuning", 0)):
+                sl = ValueSlider(lo, hi, val, " Hz", 1, decimals=dec)
+                sl.setProperty("pf_key", key)
+                sl.valueChanged.connect(self._pf_tuning_moved)
+                self._pf_row(f, label, sl, key, tip, f"wiz:{key}")
+                self.ctl[key] = sl
             self._slider(f, "line_area_ratio", "Line area", 0.8, 3.0, c.line_area_ratio, " × cone", 1,
                          "Line width vs cone area", log_=False, dec=2)
         if bk in ("tl", "paraflex"):
@@ -1307,31 +1307,67 @@ class DesignWizard(QDialog):
         self.c.fixed_dims = False
         self._debounce.start()
 
-    def _pf_size_mode(self, i):
-        """Para-flex box size: set by the tunings (0) or by the user (1, starting from the box as it is now)."""
-        c = self.c
-        if i == 1:
-            try:
-                outer = we.outer_dims(c, self.lib)
-            except Exception:  # noqa: BLE001
-                return
-            c.proportions = [max(x - 2 * c.wall, 0.05) for x in outer]
-            c.fixed_dims = True
-        else:
-            c.fixed_dims = False
-            c.proportions = wd.Choice().proportions
-        QTimer.singleShot(0, self._pf_rebuild)    # the combo that called this is part of the form being rebuilt
+    def _pf_row(self, form, label, sl, key, tip, topic):
+        """A para-flex slider row with its lock button."""
+        lab = QLabel(label); lab.setToolTip(tip); sl.setToolTip(tip)
+        lock = QToolButton(); lock.setCheckable(True); lock.setAutoRaise(True)
+        lock.setProperty("pf_key", key)
+        lock.setChecked(key in (self.c.pf_locks or []))
+        lock.setToolTip("Locked: the wizard keeps this value")
+        lock.setIconSize(QSize(18, 18))
+        self._pf_lock_icon(lock)
+        lock.toggled.connect(self._pf_lock_toggled)
+        row = QWidget(); h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
+        h.addWidget(sl, 1); h.addWidget(lock)
+        form.addRow(lab, row)
+        for w_ in (lab, sl, lock):
+            tag(w_, topic)
+        tag(lock, "wiz:pf_size")
 
-    def _pf_rebuild(self):
-        self._build_box_controls()
-        self._refresh_enclosure()
+    def _pf_lock_icon(self, b):
+        on = b.isChecked()
+        b.setIcon(icon("lock" if on else "unlock", theme.BRAND_RED if on else theme.current().text_dim, 18))
 
-    def _pf_dims_changed(self, *_):
-        """A para-flex of exactly this outside size: the lines are fitted inside it."""
-        t = self.c.wall
-        self.c.proportions = [max(self.dim_ctl[k].value() - 2 * t, 0.05) for k in ("w", "h", "d")]
-        self.c.fixed_dims = True
+    def _pf_lock_toggled(self, on):
+        b = self.sender()
+        key = b.property("pf_key")
+        self.c.pf_locks = [k for k in (self.c.pf_locks or []) if k != key] + ([key] if on else [])
+        self._pf_lock_icon(b)
         self._debounce.start()
+
+    def _pf_dim_moved(self, v):
+        """A para-flex side moved: it is held at this size for the next solve; unlocked sides follow."""
+        key = self.sender().property("pf_key")
+        c, t = self.c, self.c.wall
+        if self.params and self.params.get("type") == "paraflex":
+            inner = [float(x) for x in self.params["inner"]]
+        else:
+            inner = [max(self.dim_ctl[k].value() - 2 * t, 0.05) for k in ("w", "h", "d")]
+        inner["whd".index(key)] = max(v - 2 * t, 0.05)
+        c.proportions, c.fixed_dims = inner, True
+        self._pf_moved = key
+        self._debounce.start()
+
+    def _pf_tuning_moved(self, v):
+        self._set(self.sender().property("pf_key"), v)
+
+    def _pf_prepare(self):
+        """Before a para-flex solve: which sides are held (locked, or just moved) and which may scale."""
+        c = self.c
+        locks = set(c.pf_locks or [])
+        moved, self._pf_moved = self._pf_moved, None
+        held = {k for k in ("w", "h", "d") if k in locks} | ({moved} if moved else set())
+        cur = self.params if self.params and self.params.get("type") == "paraflex" else None
+        if moved is None:
+            if not (c.fixed_dims or held):
+                return                               # never sized: the tunings size the box
+            if cur is not None:
+                c.proportions = [float(x) for x in cur["inner"]]
+            elif not (isinstance(c.proportions, (list, tuple)) and len(c.proportions) == 3):
+                c.fixed_dims = False
+                return
+        c.fixed_dims = True
+        c.pf_free_dims = [k for k in ("w", "h", "d") if k not in held]
 
     def _dims_changed(self, key="w"):
         """Custom: the side you set stays exactly, the others don't move. Named proportions: the other two follow
@@ -1413,6 +1449,8 @@ class DesignWizard(QDialog):
     def _refresh_enclosure(self):
         if self.c is None:
             return
+        if we.base_kind(self.c) == "paraflex":
+            self._pf_prepare()
         t = theme.current()
         try:
             self.params, self.insts, self.info = we.build(self.c, self.lib)
@@ -1447,16 +1485,20 @@ class DesignWizard(QDialog):
         for k, v in zip(("w", "h", "d"), fr["outer"]):
             if k in getattr(self, "dim_ctl", {}):
                 self.dim_ctl[k].set_value(v)
-        rng = info.get("pf_range")
-        if rng and wd.pf_fixed_size(self.c) is not None:
-            # a box of the user's size: the tuning sliders span what it can reach and show what it gives
-            for key, got in (("fb", info.get("fb")), ("f_htr", info.get("f_quarter"))):
+        if p.get("type") == "paraflex":
+            # a sized box: the tuning sliders span what it can reach; unlocked tunings show what it gives
+            rng = info.get("pf_range") if wd.pf_fixed_size(self.c) is not None else None
+            if rng:
+                self.c.proportions = [float(x) for x in p["inner"]]
+            for key, got, full in (("fb", info.get("fb"), (12, 200)), ("f_htr", info.get("f_quarter"), (30, 600))):
                 sl = getattr(self, "ctl", {}).get(key)
-                if sl is None or got is None or not np.isfinite(got):
+                if sl is None:
                     continue
-                sl.set_range(*rng[key])
-                sl.set_value(got)
-                setattr(self.c, key, float(got))
+                sl.set_range(*(rng[key] if rng else full))
+                if rng and key not in (self.c.pf_locks or []) and got is not None and np.isfinite(got):
+                    setattr(self.c, key, float(got))
+                if not rng or key not in (self.c.pf_locks or []):
+                    sl.set_value(getattr(self.c, key))
         if "volume" in getattr(self, "ctl", {}) and abs(self.ctl["volume"].value() - self.c.volume) > 1e-6:
             self.ctl["volume"].set_value(self.c.volume)
         L = dict(zip(info.get("port_uids", []), info.get("port_lengths", [])))
