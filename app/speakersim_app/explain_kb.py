@@ -466,7 +466,7 @@ def brief(key: str) -> str:
 _t("act:wizard", "New design wizard", "A step-by-step guide that designs an enclosure for you: pick an enclosure type and a driver, "
    "move a few sliders while watching the predicted sound, and it sizes everything.", "The easiest way to start.", "")
 _t("act:edit_design", "Edit design", "Reopens the design wizard on this design to change its drivers, box, port or "
-   "crossover (Ctrl+Shift+E).", "Shows every number before and after, then keeps your crossover parts and settings.",
+   "crossover.", "Shows every number before and after, then keeps your crossover parts and settings.",
    "")
 _t("act:new", "New project", "Starts an empty project.", "", "")
 _t("act:open", "Open project", "Opens a saved SimCaste project (.ssim file) with its designs and results.", "", "")
@@ -481,12 +481,12 @@ _t("act:add_driver", "Add driver", "Choose a driver model, then click the panel 
 _t("act:cancel", "Stop simulation", "Stops a simulation that is running. Nothing is saved from that run.", "", "")
 
 SHORT.update({
-    "act:wizard": "Design an enclosure step by step", "act:new": "Start an empty project (Ctrl+N)",
-    "act:open": "Open a .ssim project (Ctrl+O)", "act:save": "Save design + results (Ctrl+S)",
-    "act:iso": "3/4 view (key 0)", "act:front": "Look at the baffle (key 1)", "act:top": "Look from above (key 7)",
-    "act:side": "Look from the side (key 3)", "act:fit": "Zoom to fit (F)", "act:xray": "See through the enclosure (X)",
-    "act:section": "Cut the enclosure in half (C)", "act:add_driver": "Mount a driver on a panel (D)",
-    "act:run": "Start the 3D simulation (F5)", "act:cancel": "Stop the simulation (Shift+F5)",
+    "act:wizard": "Design an enclosure step by step", "act:new": "Start an empty project",
+    "act:open": "Open a .ssim project", "act:save": "Save design + results",
+    "act:iso": "3/4 view", "act:front": "Look at the baffle", "act:top": "Look from above",
+    "act:side": "Look from the side", "act:fit": "Zoom to fit", "act:xray": "See through the enclosure",
+    "act:section": "Cut the enclosure in half", "act:add_driver": "Mount a driver on a panel",
+    "act:run": "Start the 3D simulation", "act:cancel": "Stop the simulation",
     "act:design": "Build and set up the speaker", "act:analysis": "Explore the simulation results",
     "act:explain": "Explain what you picked (F1)",
     "place:free": "No walls nearby (4π)", "place:floor": "Floor reflection: about +6 dB bass",

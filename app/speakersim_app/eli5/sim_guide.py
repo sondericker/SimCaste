@@ -127,12 +127,12 @@ add("act:analysis", "Analysis: the analysis of the finished runs (graphs, compar
 Results is part of the Simulate workspace: the **Results** button at the top of Simulate, or **Analyze** on a run in
 the Runs list. See [[sim:results]].
 """)
-add("act:simulate", "The Simulate workspace: set up and run the simulation, then analyze the runs (Ctrl+3).", """
+add("act:simulate", "The Simulate workspace: set up and run the simulation, then analyze the runs.", """
 ## What it is
 Everything after the design: the frequencies and mesh, the size estimate, Run (on the CPU or the GPU), the live
 console, the list of runs and Analysis. See [[panel:simulate]].
 """)
-add("act:crossover", "The crossover editor: in Design, select Crossover in the project tree (Ctrl+2).", """
+add("act:crossover", "The crossover editor: in Design, select Crossover in the project tree.", """
 ## Where it is now
 The crossover is part of the design, like the enclosure and the drivers: select **Filters & crossover** in the project tree on
 the left of the Design workspace and its editor opens in the main area (where the 3D model is). Setup's

@@ -124,6 +124,8 @@ class ImportDialog(QDialog):
         # ---------------- right: preview
         from pyvistaqt import QtInteractor
         self.view = QtInteractor(self, auto_update=False)
+        from ..nokeys import no_keys
+        no_keys(self.view)  # no hidden VTK keys
         t = theme.current()
         self.view.set_background(t.view_bottom, top=t.view_top)
         from ..viewport.lighting import studio_lighting

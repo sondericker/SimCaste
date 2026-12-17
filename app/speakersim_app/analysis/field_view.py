@@ -40,6 +40,8 @@ class _Base(QWidget):
         self.bar.setSpacing(6)
         lay.addLayout(self.bar)
         self.plotter = QtInteractor(self, auto_update=False)
+        from ..nokeys import no_keys
+        no_keys(self.plotter)  # no hidden VTK keys
         from ..viewport.lighting import studio_lighting
         studio_lighting(self.plotter)
         row = QHBoxLayout(); row.setSpacing(0); row.setContentsMargins(0, 0, 0, 0)

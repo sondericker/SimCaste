@@ -23,7 +23,7 @@ TYPES = {
 for key, (concept, example, ex) in TYPES.items():
     img(key, concept, ("concept_enclosures", "The five box families as SimCaste builds them, side by side."), example)
     more(key, f"""
-> **Try this:** open **File ▸ Example projects…** (Ctrl+E) and load the "{ex}" project. It has a finished simulation, so you can explore its graphs and 3D pressure field at once, then change it and run again.
+> **Try this:** open **File ▸ Example projects…** and load the "{ex}" project. It has a finished simulation, so you can explore its graphs and 3D pressure field at once, then change it and run again.
 """)
     related(key, "guide:enclosures", "act:wizard", "act:examples", *[k for k in TYPES if k != key])
 
@@ -37,7 +37,7 @@ Opens the **Help Center** (this window) on the thing you picked: a field, a grap
 - **F1** explains whatever has keyboard focus, or what's under the mouse.
 - **Hover** over anything for a short one-line hint (a tooltip).
 - **Help ▸ Help Center** opens the start page, with the theory pages and the glossary.
-- **Shift+F1** opens the quick-start guide; **Help ▸ Welcome tour** replays the tour.
+- **Help ▸ Quick start guide** opens the quick-start guide; **Help ▸ Welcome tour** replays the tour.
 """)
 related("act:explain", "guide:start", "guide:glossary", "guide:quickstart")
 
@@ -173,7 +173,7 @@ See and edit all probes: port and line-mouth discs (air speed), interior points 
 """, ("setup:probes", "act:port_probe", "act:point_probe", "act:line_probe")),
     ("item:mesh", """
 ## What you can do
-Mesh settings are on the [[panel:simulate|Simulation page]]: [[mesh:quality]] (the top frequency follows the 3D FEM range automatically). **Design ▸ Preview mesh** (M) shows the mesh in 3D.
+Mesh settings are on the [[panel:simulate|Simulation page]]: [[mesh:quality]] (the top frequency follows the 3D FEM range automatically). **Design ▸ Preview mesh** shows the mesh in 3D.
 """, ("mesh:quality", "mesh:f_max", "act:preview_mesh", "guide:fem")),
     ("item:sweep", """
 ## What you can do
@@ -199,14 +199,14 @@ Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. 
 
 @img concept_pipeline | The stages of a run.
 """, ("guide:theory", "setup:preflight", "act:cancel", "panel:simulate", "sim:progress")),
-    ("act:xray", "## Tip\nCombine with the side view (key 3) to see folded lines from the side.", ("act:section", "act:side", "panel:viewport")),
+    ("act:xray", "## Tip\nCombine with the side view to see folded lines from the side.", ("act:section", "act:side", "panel:viewport")),
     ("act:section", "## Tip\nUse it before placing interior probes or tracing a line, so you can click on the inside walls.", ("act:xray", "act:point_probe", "act:line_probe")),
     ("act:design", "## Also here\nThe Setup checklist, Project tree, Properties and, after a run, the animated pressure field.", ("act:analysis", "panel:viewport", "setup:enclosure")),
     ("act:analysis", "## New here?\nRead [[guide:reading]] for a tour of the graphs.", ("act:design", "panel:analysis", "guide:reading")),
     ("act:new", "## Then\nUse the [[act:wizard|design wizard]] or [[act:import|import CAD]] to create the enclosure.", ("act:wizard", "act:import", "act:open")),
-    ("act:open", "## Tip\nRecently used projects are under **File ▸ Open recent**. Example projects are under **File ▸ Example projects…** (Ctrl+E).", ("act:save", "act:examples")),
+    ("act:open", "## Tip\nRecently used projects are under **File ▸ Open recent**. Example projects are under **File ▸ Example projects…**.", ("act:save", "act:examples")),
     ("act:save", "## Tip\nRuns are saved inside the project, so a project with many runs can get large. Delete runs you no longer need.", ("act:open", "item:run")),
-    ("act:iso", "## Other views\n[[act:front]] (1) · [[act:side]] (3) · [[act:top]] (7) · [[act:fit]] (F)", ("act:front", "act:side", "act:top", "panel:viewport")),
+    ("act:iso", "## Other views\n[[act:front]] · [[act:side]] · [[act:top]] · [[act:fit]]", ("act:front", "act:side", "act:top", "panel:viewport")),
     ("act:front", "## Tip\nThe best view for checking driver and port positions on the baffle.", ("act:iso", "act:side", "act:top")),
     ("act:top", "## Tip\nUseful for checking that drivers and probes are centered left-right.", ("act:iso", "act:front", "act:side")),
     ("act:side", "## Tip\nThe pressure field's side section is seen best from here.", ("act:section", "field:mode", "act:iso")),
@@ -221,7 +221,7 @@ for key, body, rel in (
     ("act:port_probe", """
 ## How to use it
 1. Press **Mark a port opening** in the Setup tab (Ports & probes).
-2. Click on the rim or inside of a port or line mouth in the 3D view. Use [[act:section|Section]] (C) if it is hidden.
+2. Click on the rim or inside of a port or line mouth in the 3D view. Use [[act:section|Section]] if it is hidden.
 3. SimCaste places a disc probe a little inside the opening, where the air flows evenly.
 
 ## What you get
@@ -232,7 +232,7 @@ Wizard designs add port probes automatically. Imported CAD needs one per opening
 """, ("setup:probes", "graph:port_v", "act:point_probe", "act:line_probe")),
     ("act:point_probe", """
 ## How to use it
-1. Turn on [[act:section|Section]] (C) so you can see inside.
+1. Turn on [[act:section|Section]] so you can see inside.
 2. Press **Interior probe**, then click on an inside wall. The probe sits about 5 cm into the air from that spot.
 
 ## What you get
@@ -245,7 +245,7 @@ The [[graph:interior|Interior pressure]] graph: the SPL at that point inside the
 """, ("setup:probes", "graph:interior", "act:section")),
     ("act:line_probe", """
 ## How to use it
-1. Turn on [[act:section|Section]] (C) and choose the side view (3).
+1. Turn on [[act:section|Section]] and choose the side view.
 2. Press **Trace a line…** and click points along the channel, from the closed end to the mouth. Each click snaps to the middle of the channel, and the path is drawn live.
 3. Press **Finish line** or Enter.
 
@@ -267,7 +267,7 @@ Set the drive level, filters and placement you care about before exporting. The 
 - **Orientation**: SimCaste needs to know which way is UP (for the floor and placement) and which way is FRONT (for the listening axis).
 
 ## How to check
-After setting them, look at the Properties of the enclosure: are the outside sizes what you designed? Does the front view (key 1) show the baffle?
+After setting them, look at the Properties of the enclosure: are the outside sizes what you designed? Does the front view show the baffle?
 """, ("act:import", "setup:enclosure", "view:units")),
     ("act:preview_mesh", """
 ## What to look for
@@ -305,7 +305,7 @@ if "act:plans" not in _T:
     _tt("act:plans", "Export build plans",
         "A PDF a carpenter can build from: a cut list, dimensioned drawings of the finished box, an exploded view, "
         "and one dimensioned drawing for every panel you have to cut.", "", "")
-add("act:plans", "PDF to build it: cut list, dimensioned enclosure and exploded drawings, one drawing per panel (Ctrl+Shift+B).", """
+add("act:plans", "PDF to build it: cut list, dimensioned enclosure and exploded drawings, one drawing per panel.", """
 ## In plain words
 Design it, simulate it, analyze it, then **build it**. File ▸ **Export build plans (PDF)…** turns your design into drawings a carpenter can cut from.
 

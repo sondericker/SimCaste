@@ -69,7 +69,7 @@ On the left: where the responses come from, the template, the amplifier and tool
 ## Where it fits
 Design builds the enclosure and places the drivers, **Crossover** shares the range between them, Simulate runs the 3D physics, Analyze explores the results. You can come back to the crossover editor any time: after a simulation it can use the 3D results. See [[guide:crossover]].
 """),
-    "act:crossover": ("Opens the crossover editor (Design: select Crossover in the project tree) (Ctrl+2).", """
+    "act:crossover": ("Opens the crossover editor (Design: select Crossover in the project tree).", """
 ## What it does
 Switches to the crossover editor, where you design the filters between the drivers and see the whole speaker's response. See [[panel:crossover]].
 """),

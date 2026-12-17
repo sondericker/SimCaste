@@ -900,6 +900,8 @@ class DesignWizard(QDialog):
         box3d = QWidget(); b3 = QVBoxLayout(box3d); b3.setContentsMargins(0, 0, 0, 0)
         b3.addWidget(_dim("3D · drag a driver or port to move it on its panel · drag elsewhere to orbit"))
         self.view3d = QtInteractor(box3d, auto_update=False)
+        from ..nokeys import no_keys
+        no_keys(self.view3d)  # no hidden VTK keys
         self.view3d.set_background(theme.current().view_bottom, top=theme.current().view_top)
         from ..viewport.lighting import studio_lighting
         studio_lighting(self.view3d)

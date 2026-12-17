@@ -413,7 +413,7 @@ The number of elements per **wavelength** at the highest frequency ([[mesh:f_max
 ## How to check it is fine enough
 Run once at Standard and once at Fine. If the curves agree (within a fraction of a dB, peaks within about 1%), Standard was enough. If peaks shift, keep the finer setting.
 
-> **Try this:** press **Preview mesh** (key M). You'll see the elements, their count and the estimated solve time. Changing the quality and previewing again shows the cost.
+> **Try this:** press **Preview mesh**. You'll see the elements, their count and the estimated solve time. Changing the quality and previewing again shows the cost.
 
 ## Watch out for
 Solve time grows quickly: roughly double the element count per step up in quality, and much more if you raise f max at the same time.
@@ -516,7 +516,7 @@ deep("sweep:param", """
 "What if it were a bit longer?" A parameter sweep answers that for you: it simulates the same design several times, changing one value step by step, and shows all the results overlaid.
 
 ## How to use it
-1. Open **Simulation ▸ Parameter sweep…** (Ctrl+Shift+P), or the **Parameter sweep…** button on the Simulation page.
+1. Open **Simulation ▸ Parameter sweep…**, or the **Parameter sweep…** button on the Simulation page.
 2. Pick a value to vary: a line length, box depth, port tuning, wall distance or driver position.
 3. Set **From**, **To** and the number of [[sweep:steps|Steps]].
 4. The dialog checks which steps fit geometrically and estimates the total time.

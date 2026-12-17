@@ -30,7 +30,7 @@ When a run finishes, SimCaste opens it in **Analyze**.
 """)
 related("panel:simulate", "sim:estimate", "sim:progress", "sweep:range", "sweep:fem_fmax", "act:run")
 
-add("act:simulate", "The Simulation page: set the frequencies and run the simulation (Ctrl+3).", """
+add("act:simulate", "The Simulation page: set the frequencies and run the simulation.", """
 ## What it does
 Switches to the [[panel:simulate|Simulation page]]: the frequency settings, the size and estimated time of the run, and the **Run** button with live progress.
 

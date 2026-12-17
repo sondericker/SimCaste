@@ -1,4 +1,4 @@
-"""In-app quick-start guide and keyboard shortcuts."""
+"""In-app quick-start guide."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QTextBrowser, QVBoxLayout
@@ -32,7 +32,7 @@ record pressure inside.</li>
 
 <h3 style="color:{accent}">3 · Simulate</h3>
 <p>Click <b>Simulation</b> at the top right. Set the frequency range and 3D FEM limit (or press <b>Suggested</b>), pick a
-<b>Solver</b> (Fast is the everyday choice), check the estimated size and time, and press <b>Run simulation</b> (F5). The progress bar and the console show
+<b>Solver</b> (Fast is the everyday choice), check the estimated size and time, and press <b>Run simulation</b>. The progress bar and the console show
 what the solver is doing; when it finishes, the <b>Analysis</b> workspace opens on the new run. Its <b>Runs</b> list (top left) shows, compares,
 renames and deletes runs. For
 speakers with more than one driver, set up the crossover first: select <b>Filters &amp; crossover</b> in the project tree (Design).</p>
@@ -53,15 +53,6 @@ no new solve.</li>
 <p>Click it (a field, a graph, a panel, a button) and press <b>F1</b>, or click the <b>Explain</b> button in the top bar.
 The button flashes when the thing you picked has an explanation.</p>
 
-<h3 style="color:{accent}">Keyboard</h3>
-<table cellspacing="6">
-<tr><td><b>Ctrl+Shift+N</b></td><td>New design wizard</td><td><b>F5</b></td><td>Run simulation</td></tr>
-<tr><td><b>Ctrl+I</b></td><td>Import CAD</td><td><b>D</b></td><td>Add driver</td></tr>
-<tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>Undo / redo</td><td><b>M</b></td><td>Preview mesh</td></tr>
-<tr><td><b>0 1 3 7</b></td><td>Iso / front / side / top view</td><td><b>X / C</b></td><td>X-ray / section</td></tr>
-<tr><td><b>Ctrl+L</b></td><td>Driver library</td><td><b>Esc</b></td><td>Cancel picking</td></tr>
-<tr><td><b>F1</b></td><td>Explain what you selected</td><td><b>Shift+F1</b></td><td>This guide</td></tr>
-</table>
 """
 
 

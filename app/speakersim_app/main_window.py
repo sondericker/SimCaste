@@ -208,29 +208,29 @@ class MainWindow(QMainWindow):
     def _build_actions(self):
         A = self._act
         self.a_new = A("&New project", lambda: self.new_document(), "Ctrl+N", "new")
-        self.a_example = A("Example projects…", self.examples_gallery, "Ctrl+E", "box",
+        self.a_example = A("Example projects…", self.examples_gallery, None, "box",
                            tip="Ready-to-explore designs with results and 3D models")
-        self.a_wizard = A("New design &wizard…", self.design_wizard, "Ctrl+Shift+N", "wizard",
+        self.a_wizard = A("New design &wizard…", self.design_wizard, None, "wizard",
                           tip="New design, step by step")
         self.a_open = A("&Open…", self.open_dialog, "Ctrl+O", "open")
         self.a_save = A("&Save", self.save, "Ctrl+S", "save")
         self.a_save_as = A("Save &as…", self.save_as, "Ctrl+Shift+S")
         self.a_quit = A("E&xit", self.close, "Ctrl+Q")
-        self.a_run = A("Run simulation", self.run_simulation, "F5", "run", tip="Run the simulation (F5)")
-        self.a_cancel = A("Cancel", self.cancel_simulation, "Shift+F5", "stop", tip="Stop")
+        self.a_run = A("Run simulation", self.run_simulation, None, "run", tip="Run the simulation")
+        self.a_cancel = A("Cancel", self.cancel_simulation, None, "stop", tip="Stop")
         self.a_cancel.setEnabled(False)
-        self.a_iso = A("Isometric", lambda: self.viewport.view_iso(), "0", "iso", tip="Isometric view")
-        self.a_front = A("Front", lambda: self.viewport.view_front(), "1", "front", tip="Front view")
-        self.a_top = A("Top", lambda: self.viewport.view_top(), "7", "top", tip="Top view")
-        self.a_side = A("Side", lambda: self.viewport.view_side(), "3", "side", tip="Side view")
-        self.a_fit = A("Fit to window", lambda: self.viewport.fit(), "F", "fit", tip="Fit to window")
-        self.a_xray = A("X-ray", lambda on: self.viewport.set_xray(on, self.doc), "X", "xray", checkable=True,
+        self.a_iso = A("Isometric", lambda: self.viewport.view_iso(), None, "iso", tip="Isometric view")
+        self.a_front = A("Front", lambda: self.viewport.view_front(), None, "front", tip="Front view")
+        self.a_top = A("Top", lambda: self.viewport.view_top(), None, "top", tip="Top view")
+        self.a_side = A("Side", lambda: self.viewport.view_side(), None, "side", tip="Side view")
+        self.a_fit = A("Fit to window", lambda: self.viewport.fit(), None, "fit", tip="Fit to window")
+        self.a_xray = A("X-ray", lambda on: self.viewport.set_xray(on, self.doc), None, "xray", checkable=True,
                         tip="See-through enclosure")
-        self.a_clip = A("Section", lambda on: self.viewport.set_clip(on, self.doc), "C", "clip", checkable=True,
+        self.a_clip = A("Section", lambda on: self.viewport.set_clip(on, self.doc), None, "clip", checkable=True,
                         tip="Cut-away view")
         self.a_reset_layout = A("Reset window layout", self._reset_layout)
         self.a_about = A(f"About {PRODUCT}", self._about)
-        self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
+        self.a_guide = A("Quick start guide", self._guide)
         self.a_help = A("Help Center…", lambda: self.help_center("guide:start"))
         self.a_theory = A("Theory of operation", lambda: self.help_center("guide:theory"))
         self.a_fem = A("How the FEM simulation works", lambda: self.help_center("guide:fem"))
@@ -238,9 +238,9 @@ class MainWindow(QMainWindow):
         self.a_xo_help = A("How crossovers work", lambda: self.help_center("guide:crossover"))
         self.a_graphs_help = A("How to read the graphs", lambda: self.help_center("guide:reading"))
         self.a_tour = A("Welcome tour", lambda: self.show_tour(force=True))
-        self.a_plans = A("Export &build plans (PDF)…", self.export_plans, "Ctrl+Shift+B",
+        self.a_plans = A("Export &build plans (PDF)…", self.export_plans, None,
                          tip="Dimensioned drawings and a cut list for building the box")
-        self.a_report = A("Export design &report (PDF)…", self.export_report, "Ctrl+R",
+        self.a_report = A("Export design &report (PDF)…", self.export_report, None,
                           tip="PDF report of the selected run")
         self.a_vcad = A("Driver responses for &VituixCAD…", self.export_vituixcad,
                         tip="Polar FRD + ZMA files per driver")
@@ -250,11 +250,11 @@ class MainWindow(QMainWindow):
                         tip="Complex directivity for room-acoustics tools")
         self.a_clf = A("&CLF balloon (text)…", lambda: self.export_directivity("clf"),
                        tip="5° balloon in 1/3 octaves, CLF2 text")
-        self.a_import = A("&Import enclosure (STEP / IGES / STL)…", self.import_cad, "Ctrl+I", "import",
+        self.a_import = A("&Import enclosure (STEP / IGES / STL)…", self.import_cad, None, "import",
                           tip="Import a STEP, IGES or STL enclosure")
         self.a_import_mesh = A("Import volume &mesh (gmsh / VTK / NASTRAN / UNV)…", self.import_mesh,
                                tip="Tetrahedral air mesh from another mesher")
-        self.a_add_driver = A("Add driver", self.add_driver, "D", "driver",
+        self.a_add_driver = A("Add driver", self.add_driver, None, "driver",
                               tip="Add a driver")
         self.a_undo = A("&Undo", self.undo, "Ctrl+Z")
         self.a_redo = A("&Redo", self.redo, "Ctrl+Y")
@@ -262,13 +262,13 @@ class MainWindow(QMainWindow):
         self.a_axis_drv = A("Set on-axis from a driver…", self.axis_from_driver)
         self.a_port = A("Mark a port opening", lambda: self._start_pick("port"))
         self.a_point = A("Add interior probe", lambda: self._start_pick("point"))
-        self.a_mesh = A("Preview mesh", self.preview_mesh, "M")
-        self.a_sweep = A("Parameter sweep…", self.parameter_sweep, "Ctrl+Shift+P")
+        self.a_mesh = A("Preview mesh", self.preview_mesh)
+        self.a_sweep = A("Parameter sweep…", self.parameter_sweep)
         self.a_tol = A("Driver &tolerance study…", self.tolerance_study,
                        tip="How sample-to-sample driver spread moves the results")
         self.a_ls = A("&Large-signal behavior…", self.large_signal,
                       tip="Distortion, compression and heating at high level")
-        self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
+        self.a_drivers = A("Driver &library…", self.driver_library, None, "driver",
                            tip="Driver library")
 
     def _build_menus(self):
@@ -294,7 +294,7 @@ class MainWindow(QMainWindow):
         self.a_prefs.setMenuRole(QAction.PreferencesRole)   # macOS: SimCaste ▸ Settings…
         m.addAction(self.a_prefs)
         m = mb.addMenu("&Design")
-        self.a_edit_design = self._act("&Edit design (wizard)…", lambda: self.edit_design("tune"), "Ctrl+Shift+E")  # Ctrl+E is Example projects
+        self.a_edit_design = self._act("&Edit design (wizard)…", lambda: self.edit_design("tune"))
         m.addAction(self.a_edit_design)
         m.addSeparator()
         m.addActions([self.a_add_driver, self.a_axis_drv, self.a_axis_pick, self.a_port, self.a_point])
@@ -303,17 +303,17 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Drivers")
         m.addAction(self.a_add_driver)
         m.addAction(self.a_drivers)
-        self.a_xopage = self._act("Crossover designer", lambda: self.set_mode("crossover"), "Ctrl+2")
+        self.a_xopage = self._act("Crossover designer", lambda: self.set_mode("crossover"))
         m.addSeparator()
         m.addAction(self.a_xopage)
         m = mb.addMenu("&Simulation")
-        self.a_simpage = self._act("Simulation settings && progress", lambda: self.set_mode("simulate"), "Ctrl+3")
+        self.a_simpage = self._act("Simulation settings && progress", lambda: self.set_mode("simulate"))
         m.addAction(self.a_simpage)
         m.addSeparator()
         m.addActions([self.a_run, self.a_cancel])
         m.addAction(self.a_sweep)
         m = mb.addMenu("&Analysis")
-        self.a_anpage = self._act("Analysis (graphs && runs)", lambda: self.set_mode("analysis"), "Ctrl+4")
+        self.a_anpage = self._act("Analysis (graphs && runs)", lambda: self.set_mode("analysis"))
         m.addAction(self.a_anpage)
         m.addSeparator()
         m.addAction(self.a_tol)

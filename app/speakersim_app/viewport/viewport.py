@@ -111,6 +111,8 @@ class Viewport(QWidget):
         self.placement_bar.setVisible(False)
         lay.addWidget(self.placement_bar)
         self.plotter = QtInteractor(self, auto_update=False)
+        from ..nokeys import no_keys
+        no_keys(self.plotter)  # no hidden VTK keys
         row = QHBoxLayout(); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0)
         row.addWidget(self.plotter.interactor, 1)
         from .colorbar import ColorRangeBar

@@ -21,7 +21,7 @@ for key, title, plain in (
     if key not in T:
         _t(key, title, plain, "", "")
 
-add("act:wizard", "Guided new design: pick an enclosure type and driver, tune with live curves, SimCaste sizes it (Ctrl+Shift+N).", """
+add("act:wizard", "Guided new design: pick an enclosure type and driver, tune with live curves, SimCaste sizes it.", """
 ## What it does
 Opens the design wizard: six steps from box type to a finished, simulation-ready project (Type, Drivers, Tune the box, Material & damping, Driver layout, Review). Every step shows predictions (response, excursion, port speed, impedance) and plain-language checks.
 
@@ -48,17 +48,17 @@ is written into the filters (filters you tuned on the Crossover page are kept ot
 
 Earlier simulation runs stay for comparison but show the old design: run the simulation again to see the change.
 """)
-add("act:new", "Start an empty project (Ctrl+N). You then import CAD or use the wizard.", "## What it does\nCreates a blank project. Unsaved changes in the current one prompt you first.")
-add("act:open", "Open a saved .ssim project with all its designs and results (Ctrl+O).", "## What it does\nOpens a SimCaste project file. The .ssim contains the design, any imported CAD and every simulation run, so it is self-contained and can be shared.")
-add("act:save", "Save the design, imported CAD and all simulation results in one .ssim file (Ctrl+S).", "## What it does\nWrites the project file. Results are stored compactly (drive-independent transfer data), so analysis and crossover changes stay instant after reopening.")
-add("act:iso", "Three-quarter view from the front right, above (key 0).", "## What it does\nTurns the camera to a classic product view. Drag to orbit, scroll to zoom, right-drag to pan.")
-add("act:front", "Look straight at the front baffle (key 1).", "## What it does\nFront view, looking along the listening axis toward the speaker.")
-add("act:top", "Look down from above (key 7). Good for checking driver and port positions.", "## What it does\nTop view.")
-add("act:side", "Side view (key 3). Best for seeing folds, lines and the pressure field sections.", "## What it does\nSide view; combine with Section (C) to see the inside of folded designs.")
-add("act:fit", "Zoom so the whole speaker fills the view (F).", "## What it does\nResets the zoom to fit everything in the scene.")
-add("act:xray", "See-through cabinet (X): shows internal panels, lines and drivers.", "## What it does\nMakes the enclosure translucent so internal structure is visible. Picking still hits the outer surface; use Section to click inside walls.")
-add("act:section", "Cut the enclosure in half (C) so you can see and click the inside.", "## What it does\nClips the model with a vertical plane through the middle. Needed for clicking inside walls (interior probes, tracing lines).")
-add("act:add_driver", "Choose a driver model, then click the panel it mounts on (D). Snaps into existing cut-outs.", """
+add("act:new", "Start an empty project. You then import CAD or use the wizard.", "## What it does\nCreates a blank project. Unsaved changes in the current one prompt you first.")
+add("act:open", "Open a saved .ssim project with all its designs and results.", "## What it does\nOpens a SimCaste project file. The .ssim contains the design, any imported CAD and every simulation run, so it is self-contained and can be shared.")
+add("act:save", "Save the design, imported CAD and all simulation results in one .ssim file.", "## What it does\nWrites the project file. Results are stored compactly (drive-independent transfer data), so analysis and crossover changes stay instant after reopening.")
+add("act:iso", "Three-quarter view from the front right, above.", "## What it does\nTurns the camera to a classic product view. Drag to orbit, scroll to zoom, right-drag to pan.")
+add("act:front", "Look straight at the front baffle.", "## What it does\nFront view, looking along the listening axis toward the speaker.")
+add("act:top", "Look down from above. Good for checking driver and port positions.", "## What it does\nTop view.")
+add("act:side", "Side view. Best for seeing folds, lines and the pressure field sections.", "## What it does\nSide view; combine with Section to see the inside of folded designs.")
+add("act:fit", "Zoom so the whole speaker fills the view.", "## What it does\nResets the zoom to fit everything in the scene.")
+add("act:xray", "See-through cabinet: shows internal panels, lines and drivers.", "## What it does\nMakes the enclosure translucent so internal structure is visible. Picking still hits the outer surface; use Section to click inside walls.")
+add("act:section", "Cut the enclosure in half so you can see and click the inside.", "## What it does\nClips the model with a vertical plane through the middle. Needed for clicking inside walls (interior probes, tracing lines).")
+add("act:add_driver", "Choose a driver model, then click the panel it mounts on. Snaps into existing cut-outs.", """
 ## What it does
 Asks for a driver from the library, then waits for a click on a panel in the 3D view. The driver is mounted flush with that panel, facing outward.
 
@@ -66,20 +66,20 @@ Asks for a driver from the library, then waits for a click on a panel in the 3D 
 - Clicking inside an existing hole of an imported model centers the driver exactly in it.
 - Select the driver in the Project tree afterwards to move it numerically, change the model or flip it.
 """)
-add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; results open in Results.", """
+add("act:run", "Mesh and solve the design in 3D. Runs in the background; results open in Results.", """
 ## What it does
 Builds the mesh, solves the coupled driver and air model at every frequency, and stores the results as a run in the project.
 
 ## What to expect
 Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress and the solver console show on the Simulation page. When finished, Analysis opens and the Show pressure bar becomes available in Design.
 """)
-add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the canceled run is kept.")
+add("act:cancel", "Stop the running simulation. Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the canceled run is kept.")
 add("act:explain", "Explains whatever you last clicked or focused (F1). Flashes when an explanation exists.", """
 ## What it does
 Opens the help page for the thing you picked: a field, a graph, a button, a panel. Hover gives a one-line hint; this card gives the full story.
 
 ## Tips
-F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Shift+F1 opens the quick-start guide; Help ▸ Welcome tour replays the tour.
+F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Help ▸ Quick start guide opens the quick-start guide; Help ▸ Welcome tour replays the tour.
 """)
 add("act:design", "Design workspace: the 3D model, setup checklist and properties.", "## What it is\nWhere you build and set up the speaker, and watch the pressure field after a run.")
 add("act:analysis", "Analysis: 35+ graphs, comparison and live drive/crossover changes.", "## What it is\nWhere results live. Graph tiles, presets, comparisons between runs, markers and the drive panel are all here.")

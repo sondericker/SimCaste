@@ -141,7 +141,7 @@ A wave must be drawn by enough points to look like a wave. The rule is a minimum
 
 @img concept_wavelength | Short waves (high frequency) need small elements; long bass waves are easy.
 
-> **Try this:** press **Preview mesh** (key M) in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Choose a finer 3D FEM mesh on the Simulation page and watch both grow.
+> **Try this:** press **Preview mesh** in the Setup tab. You will see the tetrahedra, their count and an estimate of the solve time. Choose a finer 3D FEM mesh on the Simulation page and watch both grow.
 
 ## What the FEM gives you
 - The full 3D pressure inside and outside the box (see [[graph:field]]).

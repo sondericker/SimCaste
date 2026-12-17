@@ -136,7 +136,7 @@ related("graph:load", "graph:x", "graph:spl", "graph:z", "setup:role")
 # ---------------------------------------------------------------- the three workspaces
 add("panel:analysis", "Analysis: the graphs of your runs, comparisons, and the runs themselves (rename, delete).", """
 ## What it is
-The third workspace, after Design and Simulation (Ctrl+4). Every finished run opens here.
+The third workspace, after Design and Simulation. Every finished run opens here.
 
 ## On the left
 - **Runs**: click a run to show it. Tick other runs to overlay them on it, so you can see what a change did
@@ -152,7 +152,7 @@ markers.
 related("panel:analysis", "sim:runs", "sim:results", "setup:role", "view:compare")
 add("sim:results", "The Analysis workspace: graphs, comparisons, live drive and crossover, and the runs.", """
 ## Where it is
-The **Analysis** button at the top right (Ctrl+4), or **Open in Analysis** on the Simulation page. It opens on
+The **Analysis** button at the top right, or **Open in Analysis** on the Simulation page. It opens on
 every finished run by itself. See [[panel:analysis]].
 """)
 add("sim:runs", "Every finished simulation, listed in Analysis: show, compare, rename or delete it there.", """
@@ -172,11 +172,11 @@ The Simulation page shows the latest run with a button that opens it in Analysis
 
 > Good habit: rename runs as you go. "Run 7" means nothing next week; "HTR 20 cm, Fine" does.
 """)
-add("act:analysis", "Analysis: graphs of the finished runs, comparisons, renaming and deleting runs (Ctrl+4).", """
+add("act:analysis", "Analysis: graphs of the finished runs, comparisons, renaming and deleting runs.", """
 ## What it is
 The third workspace. See [[panel:analysis]].
 """)
-add("act:simulate", "The Simulation workspace: frequencies, mesh, solver and Run, with the live console (Ctrl+3).", """
+add("act:simulate", "The Simulation workspace: frequencies, mesh, solver and Run, with the live console.", """
 ## What it is
 Everything needed to run a simulation: the frequencies and mesh, the size and time estimate, Run (on the CPU or
 the GPU) and the live console. Finished runs open in [[panel:analysis|Analysis]]. See [[panel:simulate]].
