@@ -57,10 +57,24 @@ POLYESTER_DENSITY = 1380.0  # kg/m^3
 FIBRE_RADIUS = 12.5e-6      # m (6 denier polyester)
 
 WALLS = {
-    # key: (label, normalised admittance beta = alpha / 8)
+    # key: (label, normalised admittance beta = alpha / 8). alpha: the share of the sound hitting a wall that the
+    # cabinet loses (panel flex, leaks at joints and gaskets, the board's own damping). The panel materials assume
+    # 3/4 in (18-19 mm) boards with ordinary bracing; their values are estimates scaled from MDF by each board's
+    # weight, stiffness and internal damping (heavier, stiffer boards flex less; voids and loose plies leak more),
+    # not measurements.
     "rigid": ("Rigid (ideal, no losses)", 0.0),
-    "solid": ("Thick, well braced", 0.015 / 8),
-    "typical": ("Typical MDF or plywood", 0.03 / 8),
+    "solid": ("Thick, well braced (any board)", 0.015 / 8),
+    "typical": ("MDF (typical)", 0.03 / 8),
+    "hdf": ("HDF / hardboard", 0.025 / 8),
+    "birch_ply": ("Baltic birch plywood (void-free)", 0.025 / 8),
+    "poplar_ply": ("Poplar plywood (poplar core)", 0.035 / 8),
+    "hardwood_ply": ("Hardwood plywood (oak, maple, walnut face)", 0.03 / 8),
+    "marine_ply": ("Marine plywood (okoume / meranti)", 0.03 / 8),
+    "softwood_ply": ("Softwood plywood (pine / fir sheathing)", 0.04 / 8),
+    "poplar": ("Solid poplar (glued-up boards)", 0.03 / 8),
+    "hardwood": ("Solid hardwood (oak, maple, walnut)", 0.025 / 8),
+    "particle": ("Particleboard / chipboard", 0.035 / 8),
+    "osb": ("OSB (oriented strand board)", 0.045 / 8),
     "light": ("Thin or unbraced panels", 0.06 / 8),
 }
 

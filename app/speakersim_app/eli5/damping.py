@@ -61,8 +61,8 @@ and turns into a tiny amount of heat. SimCaste offers the two classic treatments
 """)
 related("damp:panel", "damp:walls", "damp:lining", "damp:fill", "damp:extent", "guide:enclosures")
 
-add("damp:walls", "How lossy the cabinet's panels are: rigid, thick and braced, typical MDF / plywood, or thin. "
-                  "Used by every solver.", """
+add("damp:walls", "How lossy the cabinet's panels are: rigid, braced, the board you build from (MDF, plywood, "
+                  "poplar...) or thin.", """
 ## Why it matters
 With perfectly rigid, airtight walls the only thing that damps an empty box's standing waves is the air rubbing
 along the walls, which is tiny: a 16 L box rings at its first standing wave (about 700 Hz) with a Q of about 600,
@@ -72,9 +72,27 @@ the joints and the driver gasket leak a little, and the wood absorbs a little of
 ## The choices
 - **Rigid (ideal, no losses)**: the textbook box; only the air's own wall losses. Useful to see every resonance at
   its sharpest.
-- **Thick, well braced**: heavy, braced panels (about 1.5 % of the sound hitting a wall is absorbed).
-- **Typical MDF or plywood** (default): about 3 %. The 16 L box above rings with a Q of about 90 at 700 Hz.
+- **Thick, well braced (any board)**: heavy, braced panels (about 1.5 % of the sound hitting a wall is absorbed).
+- **MDF (typical)** (default): about 3 %. The 16 L box above rings with a Q of about 90 at 700 Hz.
 - **Thin or unbraced panels**: about 6 %.
+
+## The board you build from
+The other choices are common cabinet boards, each assumed 3/4 in (18-19 mm) thick with ordinary bracing:
+- **HDF / hardboard**: about 2.5 %. Denser and stiffer than MDF.
+- **Baltic birch plywood (void-free)**: about 2.5 %. All-birch plies, no voids: stiff and well sealed.
+- **Hardwood plywood (oak, maple, walnut face)**: about 3 %. Like MDF; the core varies.
+- **Marine plywood (okoume / meranti)**: about 3 %. Void-free but lighter than birch.
+- **Poplar plywood (poplar core)**: about 3.5 %. Light and less stiff: the panels move more.
+- **Softwood plywood (pine / fir sheathing)**: about 4 %. Core voids and rough faces leak a little.
+- **Solid poplar (glued-up boards)**: about 3 %. Light, fairly stiff along the grain.
+- **Solid hardwood (oak, maple, walnut)**: about 2.5 %. Heavy and stiff.
+- **Particleboard / chipboard**: about 3.5 %. Heavy but weak: the panels flex.
+- **OSB (oriented strand board)**: about 4.5 %. Voids and strands leak and buzz.
+
+These are estimates scaled from MDF by each board's weight, stiffness and internal damping, not measurements: the
+real loss depends more on thickness, bracing and how well the joints are glued and sealed than on the board. A
+thinner board or a big unbraced panel moves towards **Thin or unbraced panels**; heavy bracing towards **Thick,
+well braced**.
 
 ## How SimCaste simulates it
 Each inside wall (not lined walls, not ports) absorbs that small share of the sound hitting it, in the 3D
