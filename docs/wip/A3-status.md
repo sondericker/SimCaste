@@ -1,4 +1,18 @@
-# A3 BEM-at-scale prototype: hand-off (2026-12-17, stopped part-way)
+# A3 BEM at scale: status (2026-12-17)
+
+## Update 2026-12-17, evening: B connected to imported cabinets
+- `engines.outside(doc, placements)` works out the cabinet's outline (`geometry/outer.describe`) in the mesh-measuring
+  worker (`jobs._measure_mesh`) and at the start of `engines.extend`; `plan()` offers BEM for imports when it is known
+  and suitable, else gives the reason. The surfaces are built before the loop; a failure falls back to the piston.
+- Cap for surfaces without mirror planes: `bem.max_elements_fast()` (130 kB an element of 40 % of the RAM; measured
+  peak 97 kB an element: 2.2 GB at 23,060, 4.6 GB at 47,038). Time on the M2: 0.6 s at 1,886 elements, 2.4 s at
+  5,592, 5.5 s at 11,562 (dense 25.9 s), 12.2 s at 23,060, 28.4 s at 47,038; within 0.004 dB of dense.
+- Imported wedge cabinet (sloped top, 5" woofer, 3D to 300 Hz) against the all-3D FEM: all angles rms 0.3-0.9 dB to
+  690 Hz (piston 2-7 dB), worst angle 0.9-1.8 dB (piston 6-23 dB). With the BEM top at 1.4 kHz: level 1.1 dB low at
+  767 Hz, 2.6 dB low at 1.2 kHz at every angle (piston 4.3 dB low on axis). Not explained: suspected the cone in its
+  18 mm deep cut-out, which the flat-disc sources above the 3D range don't have. To look at in bug testing.
+- Ports of imported cabinets are closed above the 3D range (help page eng:bem says so).
+- Not done: PyInstaller freeze check of bem_fast (Numba) in the built app.
 
 ## Update 2026-12-17, later: D6 decided (own BEM: C, then B)
 - C: `bem.max_elements()` from the RAM (done). B: `fem/bem_fast.py`, picked by `bem.solve_surface` (done; checked to

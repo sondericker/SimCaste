@@ -119,7 +119,8 @@ def main(argv=None):
             w.runner.failed.connect(lambda *_: QTimer.singleShot(500, grab))
             QTimer.singleShot(800, w.run_simulation)
         else:
-            QTimer.singleShot(2500, grab)
+            # developer aid: wait longer, e.g. for the mesh to be measured on the Simulation page
+            QTimer.singleShot(int(os.environ.get("SIMCASTE_SHOT_DELAY", 2500)), grab)
     elif a.run:
         QTimer.singleShot(500, w.run_simulation)
     elif not a.help_topic:

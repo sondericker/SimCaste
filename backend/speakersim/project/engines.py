@@ -129,6 +129,48 @@ def _wizard(project):
     return enc.params if (enc.kind == "wizard" and enc.params) else None
 
 
+def _outside_key(project) -> str:
+    import json
+    from dataclasses import asdict
+    return json.dumps([asdict(project.enclosure), [(d.driver_id, list(d.center), list(d.axis)) for d in project.drivers]],
+                      sort_keys=True, default=str)
+
+
+def set_outside(project, desc) -> None:
+    """Remember what outside(doc) found on the project object (never saved), for plan()."""
+    if desc is not None:
+        project.__dict__["_outside"] = (_outside_key(project), desc)
+
+
+def known_outside(project):
+    """The imported cabinet's outside (geometry/outer.describe), or None when it hasn't been worked out for this
+    model and these driver positions."""
+    got = project.__dict__.get("_outside")
+    return got[1] if got and got[0] == _outside_key(project) else None
+
+
+def outside(doc, placements) -> dict:
+    """Work out (once) the outside of an imported cabinet for the BEM. Loads the model: not for the GUI thread."""
+    p = doc.project
+    got = known_outside(p)
+    if got is None:
+        from ..geometry import outer
+        from .pipeline import enclosure_geometry
+        try:
+            kind, geo = enclosure_geometry(doc, None, cut_holes=False)
+            if kind == "occ":
+                import trimesh
+
+                from ..geometry.tessellate import tessellate_occ
+                t = tessellate_occ(geo)
+                geo = trimesh.Trimesh(t.points, t.tris, process=True)
+            got = outer.describe(geo, placements) if kind != "none" else {"reason": "there is no enclosure yet"}
+        except Exception as e:  # noqa: BLE001 - BEM is optional: the run goes on without it
+            got = {"reason": f"the cabinet's model couldn't be read ({type(e).__name__}: {e})"}
+        set_outside(p, got)
+    return got
+
+
 def exterior(project) -> str:
     """The outside-air treatment actually used. "auto" is the exact boundary: on every example it needs 25-45 %
     fewer unknowns than the absorbing sphere, with better accuracy."""
@@ -173,13 +215,22 @@ def plan(project, lib=None, extent=None) -> dict:
     out["line"] = line
     # BEM radiation
     bem = {"available": False, "on": False, "fmax": 0.0, "cap": 0.0, "reason": ""}
-    if not p:
-        bem["reason"] = "needs a design-wizard enclosure (the cabinet's outside shape must be known)"
+    found = None if p else known_outside(project)
+    if not p and found is None:
+        bem["reason"] = "the cabinet's outside shape hasn't been checked yet"
+    elif not p and "reason" in found:
+        bem["reason"] = found["reason"]
     else:
         from ..fem import bem as B
-        from ..geometry import wizard
-        fr = wizard.frame(p)
-        cap = B.max_freq([0, 0, 0], fr["outer"])
+        if p:
+            from ..geometry import wizard
+            o = wizard.frame(p)["outer"]
+            bem["area"], bem["box"] = 2 * (o[0] * o[1] + o[1] * o[2] + o[0] * o[2]), True
+            cap = B.max_freq([0, 0, 0], o)
+        else:
+            from ..geometry.outer import PER_CELL
+            bem["area"], bem["box"] = found["area"], False
+            cap = B.max_freq_area(found["area"], B.max_elements_fast(), PER_CELL)
         kinds = _driver_kinds(project, lib)
         if "compression" in kinds:
             bem["reason"] = "not available with compression drivers"
@@ -313,6 +364,10 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     from ..constants import C0
     from ..fem.analytic import hf_transfer, radiation_impedance, throat_pt
     from ..fem.simulation import SweepResult, image_points
+    if doc is not None and not _wizard(project) and settings(project)["bem"]["on"]:
+        found = outside(doc, placements)
+        if "reason" in found:
+            log.warning("no BEM radiation for this cabinet: %s; the baffled piston takes its place", found["reason"])
     pl_ = plan(project)
     cut = pl_["cut"]
     lo, hi = cut / BLEND, cut * BLEND
@@ -384,6 +439,19 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     else:
         f_an_loop = f_an
     loop_index = {f: i for i, f in enumerate(f_an)}
+
+    def band_of(f):                     # half-octave bands share a surface mesh
+        return int(np.floor(2 * np.log2(f / 50.0)))
+    if bem["on"] and bem["available"]:
+        from ..fem import bem as B
+        from ..geometry.outer import OuterError
+        try:
+            for band in sorted({band_of(f) for f in f_an_loop if _weight(f, bem["fmax"]) > 0}):
+                top_h = min(50.0 * 2 ** ((band + 1) / 2), bem["fmax"] * BLEND)
+                surfaces[band] = _bem_surface(project, placements, exposed, net, B.mesh_size(top_h))
+        except OuterError as e:         # never lose a finished 3D sweep over it
+            log.warning("no BEM radiation for this cabinet: %s; the baffled piston takes its place", e)
+            bem["on"], n_bem, surfaces = False, 0, {}
     for f in f_an_loop:
         i = loop_index[f]
         wl = (1.0 if line["forced"] else _weight(f, line["fmax"])) if net is not None else 0.0
@@ -407,13 +475,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
                 Zfront[r_, r_] -= Zr[j, i]          # front only here; the back is added below
         # radiation: BEM
         if wb > 0:
-            from ..fem import bem as B
-            band = int(np.floor(2 * np.log2(f / 50.0)))           # half-octave bands
-            if band not in surfaces:
-                f_band_top = 50.0 * 2 ** ((band + 1) / 2)
-                surfaces[band] = _bem_surface(project, placements, exposed, net, B.mesh_size(min(f_band_top,
-                                                                                                bem["fmax"] * BLEND)))
-            s, patches = surfaces[band]
+            s, patches = surfaces[band_of(f)]
             vn = np.zeros((s.N, ns), complex)
             for j in range(ns):
                 for kp, ptc in enumerate(patches):
@@ -674,8 +736,14 @@ def field_freqs(f_lo: float, f_hi: float, per_octave: float = 2.0) -> list:
 def _bem_surface(project, placements, exposed, net, h):
     """The cabinet's outside surface for the BEM at cell size h, with the cone fronts and openings as patches."""
     from ..fem import bem as B
-    from ..geometry import wizard
     p = _wizard(project)
+    if not p:                              # an imported cabinet: its convex outline, the drivers in its panels
+        from ..geometry import outer
+        hull = outer.hull_of(known_outside(project))
+        patches = [{**outer.driver_patch(hull, pl.front_center, pl.axis, pl.radius), "src": j, "open": None}
+                   for j, pl in enumerate(placements) if exposed[j]]
+        return outer.bem_surface(hull, h, patches), patches
+    from ..geometry import wizard
     fr = wizard.frame(p)
     patches = []
     for j, pl in enumerate(placements):

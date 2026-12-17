@@ -75,3 +75,25 @@ def bem_surface(hull, h, patches):
     if m.volume < 0:
         F = F[:, ::-1]
     return B.assign_patches(B.Surface(V, F, -np.ones(len(F), int)), h, patches)
+
+
+PER_CELL = 2.3          # triangles per h x h that remesh_panels makes
+
+
+def describe(model, placements) -> dict:
+    """What the BEM needs to know of an imported cabinet: {"V", "F", "area"} of its outside with every driver in one
+    of its panels, or {"reason"} why it can't be used. Plain lists, so it can cross a process boundary."""
+    try:
+        hull = outer_hull(model)
+        for pl in placements:
+            driver_patch(hull, pl.front_center, pl.axis, pl.radius)
+    except OuterError as e:
+        return {"reason": str(e)}
+    except Exception as e:  # noqa: BLE001 - a model too broken to have an outline
+        return {"reason": f"the cabinet's outline couldn't be found ({type(e).__name__})"}
+    return {"V": np.asarray(hull.vertices).tolist(), "F": np.asarray(hull.faces).tolist(), "area": float(hull.area)}
+
+
+def hull_of(desc):
+    import trimesh
+    return trimesh.Trimesh(np.array(desc["V"], float), np.array(desc["F"], int), process=False)

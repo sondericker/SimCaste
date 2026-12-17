@@ -149,8 +149,12 @@ def fem_seconds(ndofs, n_fem, groups=None, nsrc=1, iters=None, lowrank=0, sizes=
     return float(t)
 
 
-def bem_seconds(freqs, box_area, cap=None) -> float:
+def bem_seconds(freqs, box_area, cap=None, box=True) -> float:
+    """box=False: a cabinet outline without mirror planes, solved with compressed matrices (fem/bem_fast.py; M2,
+    2026-12-17: 5.5 s at 11,600 elements, 28 s at 47,000)."""
     from ..fem.bem import max_elements
+    if not box:
+        return float(sum(0.2 + 4.7 * (2.3 * box_area * (7.0 * f / C0) ** 2 / 1e4) ** 1.15 for f in freqs))
     cap = cap or max_elements()
     t = 0.0
     for f in freqs:

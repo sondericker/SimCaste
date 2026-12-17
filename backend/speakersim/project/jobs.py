@@ -268,7 +268,7 @@ _MESH_POOL = None
 
 
 def _measure_mesh(workdir: str, project_json: str):
-    from . import estimate
+    from . import engines, estimate
     from .pipeline import build_mesh, resolve_drivers
     import numpy as np
     doc = ProjectDocument.__new__(ProjectDocument)
@@ -282,11 +282,13 @@ def _measure_mesh(workdir: str, project_json: str):
     air = max(4.19 * mesh.domain_radius ** 3 - float(np.prod(P.max(0) - P.min(0))), 1e-3)
     n = estimate.mesh_ndofs(mesh, doc.project.sweep.order)
     return (n, air, [float(x) for x in (P.max(0) - P.min(0))],
-            estimate.split_sizes(n, mesh.info.get("mirror"), mesh.info.get("mirror_pairs")))
+            estimate.split_sizes(n, mesh.info.get("mirror"), mesh.info.get("mirror_pairs")),
+            None if doc.project.enclosure.kind == "wizard" else engines.outside(doc, pl))
 
 
 def measure_mesh(doc):
-    """(unknowns, air volume m^3, cabinet extent [m], unknowns of each symmetry part) of the project's mesh, built in
+    """(unknowns, air volume m^3, cabinet extent [m], unknowns of each symmetry part, an imported
+    cabinet's outside for the BEM (engines.outside; None for wizard designs)) of the project's mesh, built in
     a worker process (blocks the calling thread, not the GUI; call it from a background thread)."""
     global _MESH_POOL
     import atexit

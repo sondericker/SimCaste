@@ -85,6 +85,13 @@ of the physics.
 The baffled piston knows only the front baffle's outline. BEM sees the whole box: side and back panels, depth, the
 real position of a rear port. It matters most for narrow or deep cabinets, rear ports and directivity.
 
+## Imported cabinets
+BEM also works for an imported model (STEP, IGES, STL or a volume mesh) when its outside is a simple convex shape:
+boxes, wedges, sloped or bevelled sides. SimCaste checks this while it measures the mesh, and says so if a step, a
+horn, a handle or feet stand out, or if a driver isn't mounted in an outside panel. Ports of imported cabinets are
+closed above the 3D FEM range, with BEM as with the baffled piston: only wizard designs have the 1D box & line model
+that knows what comes out of a port there.
+
 ## Cost and limit
 The surface is divided into small triangles, about 7 per wavelength, so the work grows quickly with frequency. Each
 cabinet therefore has a top frequency (shown under the Solver drop-down); above it the baffled piston takes over. Expect a few

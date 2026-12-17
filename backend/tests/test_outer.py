@@ -60,3 +60,37 @@ def test_hull_surface_radiates_like_the_box_surface():
         vn = (s.patch == 0)[:, None] * s.scale[0] + 0j
         lev.append(20 * np.log10(np.abs(B.field(s, f, B.solve_surface(s, f, vn), vn, pts)[:, 0])))
     assert np.abs(lev[0] - lev[1]).max() < 0.2, lev
+
+
+def _import_project(tmp_path):
+    from speakersim.project.io import ProjectDocument
+    from speakersim.project.model import EnclosureSpec
+    m, c, r = _cabinet(0.25)
+    doc = ProjectDocument()
+    f = tmp_path / "wedge.stl"
+    m.export(f)
+    doc.project.enclosure = EnclosureSpec(kind="stl", asset=doc.add_asset(f), units="m", recenter=False)
+    return doc, c, r
+
+
+def test_the_plan_offers_bem_for_an_imported_convex_cabinet(tmp_path):
+    from types import SimpleNamespace
+
+    from speakersim.project import engines, estimate
+    doc, c, r = _import_project(tmp_path)
+    p = doc.project
+    p.sweep.f_max, p.sweep.fem_fmax = 2000.0, 300.0
+    p.sweep.engines = {"preset": "detail"}
+    pl = SimpleNamespace(front_center=c, axis=np.array([0, 0, 1.0]), radius=r)
+    assert "hasn't been checked" in engines.plan(p)["bem"]["reason"]
+    got = engines.outside(doc, [pl])
+    assert "reason" not in got, got
+    b = engines.plan(p)["bem"]
+    assert b["available"] and b["on"] and b["cap"] > 2000
+    assert b["area"] == pytest.approx(outer.hull_of(got).area)
+    assert estimate.bem_seconds([1000.0], b["area"], box=b["box"]) > 0
+    p.enclosure.recenter = True                              # another geometry: the old answer no longer counts
+    assert not engines.plan(p)["bem"]["available"]
+    engines.set_outside(p, {"reason": "a step stands out"})
+    assert engines.plan(p)["bem"]["reason"] == "a step stands out"
+    doc.close()

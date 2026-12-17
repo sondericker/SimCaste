@@ -146,7 +146,7 @@ class _MeshSizer(QThread):
             # built in a worker process: netgen holds the GIL while meshing, which would freeze the window
             from speakersim.project.jobs import measure_mesh
             # air volume: for extrapolating later; sizes: the mirror-symmetry parts the solver will solve
-            nd, self.air_volume, self.extent, self.sizes = measure_mesh(self.doc)
+            nd, self.air_volume, self.extent, self.sizes, self.outside = measure_mesh(self.doc)
             self.done.emit(self.key, nd, "")
         except Exception as e:  # noqa: BLE001
             self.done.emit(self.key, None, str(e))
@@ -170,6 +170,7 @@ class SimulatePage(QScrollArea):
         self._running = False
         self._ndofs = {}            # mesh key -> unknowns
         self._parts = {}            # mesh key -> unknowns of each mirror-symmetry part
+        self._outside = {}          # geometry key -> an imported cabinet's outside for the BEM (engines.outside)
         self._sizer = None
         self._pending_key = None
         self._t0 = None
@@ -607,6 +608,8 @@ class SimulatePage(QScrollArea):
         if ln["forced"] and not (self.solver.currentData() in ("lines", "detail")):
             out.append("The 1D box model always runs above the 3D FEM range for this design (the driver is inside "
                        "the box).")
+        if not bm["available"] and self.solver.currentData() == "detail":
+            out.append(f"No BEM radiation: {bm['reason']}.")
         if self.modes_cb.isChecked():
             out.append(f"Box resonances up to {hz(eng['modes']['fmax'])}.")
         return "<br>".join(rows + out)
@@ -615,6 +618,7 @@ class SimulatePage(QScrollArea):
         from speakersim.drivers import DriverLibrary
         from speakersim.project import engines
         self._lib = self._lib or DriverLibrary()
+        engines.set_outside(self.doc.project, self._outside.get(self._geo_key()))
         return engines.plan(self.doc.project, self._lib, extent=self._extent.get(self._geo_key()))
 
     def _sync_mesh(self):
@@ -698,6 +702,9 @@ class SimulatePage(QScrollArea):
     def _measured(self, key, ndofs, err):
         self._ndofs[key] = ndofs if ndofs else (None, err)
         self._parts[key] = getattr(self.sender(), "sizes", None)
+        out = getattr(self.sender(), "outside", None)
+        if out is not None:
+            self._outside[repr(json.loads(key)[0])] = out
         if ndofs and self.doc is not None:
             try:
                 import json as _j
@@ -796,11 +803,8 @@ class SimulatePage(QScrollArea):
             speed = machine_speed(backend)
             extra = 0.0
             if pl["hybrid"] and eng["bem"]["available"] and eng["bem"]["on"]:
-                from speakersim.geometry import wizard as _wz
-                o = _wz.frame(p.enclosure.params)["outer"]
-                area = 2 * (o[0] * o[1] + o[1] * o[2] + o[0] * o[2])
                 fb = [f for f in pl["freqs"] if pl["fem_top"] / 1.12 <= f <= eng["bem"]["fmax"] * 1.12]
-                extra += est.bem_seconds(fb, area)
+                extra += est.bem_seconds(fb, eng["bem"]["area"], box=eng["bem"]["box"])
             if eng["modes"]["on"]:
                 from speakersim.fem.modes import targets as _tg
                 nt = len(_tg(max(s.f_min, 10.0), min(eng["modes"]["fmax"], pl["fem_top"])))

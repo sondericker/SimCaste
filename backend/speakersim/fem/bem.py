@@ -33,6 +33,7 @@ ELEMS_PER_WAVELENGTH = 7.0
 MIN_CAP, MAX_CAP, NO_RAM_CAP = 3200, 80000, 20000    # limits of max_elements(); the last when the RAM is unknown
 RAM_SHARE = 0.4          # share of the computer's RAM one solve may use
 FAST_MIN = 2000          # elements above which a surface without mirror planes uses the H-matrix (bem_fast.py)
+FAST_BYTES = 1.3e5        # bytes per element the H-matrix solver may need
 WORK_BYTES = 1.3e9       # the threads' blocks of rows while the matrices are filled (measured at 41,000 elements)
 
 # Dunavant degree-5 rule on the reference triangle (barycentric coordinates, weights summing to 1)
@@ -415,6 +416,17 @@ def max_elements(ram_bytes: float | None = None) -> int:
     return int(min(max(n, MIN_CAP), MAX_CAP))
 
 
+def max_elements_fast() -> int:
+    """Most elements for a surface without mirror planes (bem_fast.py): a whole process peaked
+    at 97 kB an element with 47,000 (M2, 2026-12-17), the rest is reserve. Without Numba, what the dense solver can hold."""
+    from importlib.util import find_spec
+    n = max_elements()
+    if find_spec("numba") is None:
+        return int(n / 2 ** 1.5)
+    ram = _RAM.get("total", 0.0)
+    return int(min(MAX_CAP, max(RAM_SHARE * ram / FAST_BYTES, MIN_CAP))) if ram > 0 else NO_RAM_CAP
+
+
 _RAM: dict = {}
 
 
@@ -423,6 +435,10 @@ def max_freq(lo, hi, cap: int | None = None) -> float:
     cap = cap or max_elements()
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
     d = hi - lo
-    area = 2 * (d[0] * d[1] + d[1] * d[2] + d[0] * d[2])
-    h = np.sqrt(2 * area / cap) * 1.05
+    return max_freq_area(2 * (d[0] * d[1] + d[1] * d[2] + d[0] * d[2]), cap)
+
+
+def max_freq_area(area: float, cap: int, per_cell: float = 2.0) -> float:
+    """The same for a surface of this area with per_cell triangles per h x h (a box: 2)."""
+    h = np.sqrt(per_cell * area / cap) * 1.05
     return float(mesh_size(1.0) / h)
