@@ -30,7 +30,7 @@ from ..constants import C0, RHO0
 
 log = logging.getLogger("speakersim.bem")
 ELEMS_PER_WAVELENGTH = 7.0
-MAX_ELEMENTS = 3200
+MAX_ELEMENTS = 20000     # a box splits into eight systems of N / 8 (solve_surface): ~15 s a frequency on a laptop
 
 # Dunavant degree-5 rule on the reference triangle (barycentric coordinates, weights summing to 1)
 _A1, _B1 = 0.059715871789770, 0.470142064105115

@@ -38,9 +38,9 @@ def _hz(lo, hi, dec=0, step=None):
 
 
 def _speed_key(backend: str) -> str:
-    # v2: the sweep strategy changed (2026-12-02: few factorisations + preconditioned solves), so speeds learned
-    # under the old model are not reused
-    return "sim/speed2_gpu" if backend == "gpu" else "sim/speed2"
+    # v3: the sweep changed (2026-12-17: reduced-order groups and mirror symmetry), so speeds learned under the old
+    # model are not reused
+    return "sim/speed3_gpu" if backend == "gpu" else "sim/speed3"
 
 
 def machine_speed(backend: str = "cpu") -> float:
@@ -87,8 +87,9 @@ def learn_speed(timings: dict) -> None:
         fem_wall = float(timings.get("total_s") or 0)        # the 3D sweep itself (engines and modes excluded)
         if fem_wall <= 0:
             return
-        pred = est.fem_seconds(nd, nf, groups=int(timings.get("factorisations") or 0) or None,
-                               iters=int(timings.get("gmres_iterations") or 0) or None,
+        sizes = timings.get("symmetry") or None
+        pred = est.fem_seconds(nd, nf, groups=(int(timings.get("factorisations") or 0) // len(sizes or [1])) or None,
+                               sizes=sizes,
                                lowrank=121 if timings.get("exterior") == "dtn" else 0)
         ratio = min(max(fem_wall / max(pred, 0.5), 0.02), 10.0)
         backend = timings.get("backend", "cpu")
@@ -144,7 +145,8 @@ class _MeshSizer(QThread):
         try:
             # built in a worker process: netgen holds the GIL while meshing, which would freeze the window
             from speakersim.project.jobs import measure_mesh
-            nd, self.air_volume, self.extent = measure_mesh(self.doc)   # air volume: for extrapolating later
+            # air volume: for extrapolating later; sizes: the mirror-symmetry parts the solver will solve
+            nd, self.air_volume, self.extent, self.sizes = measure_mesh(self.doc)
             self.done.emit(self.key, nd, "")
         except Exception as e:  # noqa: BLE001
             self.done.emit(self.key, None, str(e))
@@ -167,6 +169,7 @@ class SimulatePage(QScrollArea):
         self._loading = False
         self._running = False
         self._ndofs = {}            # mesh key -> unknowns
+        self._parts = {}            # mesh key -> unknowns of each mirror-symmetry part
         self._sizer = None
         self._pending_key = None
         self._t0 = None
@@ -694,6 +697,7 @@ class SimulatePage(QScrollArea):
 
     def _measured(self, key, ndofs, err):
         self._ndofs[key] = ndofs if ndofs else (None, err)
+        self._parts[key] = getattr(self.sender(), "sizes", None)
         if ndofs and self.doc is not None:
             try:
                 import json as _j
@@ -769,7 +773,12 @@ class SimulatePage(QScrollArea):
         got = self._ndofs.get(self._mesh_key()) if self.doc else None
         if isinstance(got, int):
             nd = got
-            self.e_mesh.setText(f"<b>{nd:,}</b> unknowns · {cells}")
+            sizes = self._parts.get(self._mesh_key())
+            sym = ""
+            if sizes and max(sizes) < 0.9 * nd:
+                sym = (" · symmetric, so the solver needs only " + ("two sets of " if len(sizes) == 2 else "")
+                       + f"{round(max(sizes), -2):,.0f}")
+            self.e_mesh.setText(f"<b>{nd:,}</b> unknowns{sym} · {cells}")
         elif isinstance(got, tuple) and got[0] == "approx":
             nd = got[1]
             self.e_mesh.setText(f"about <b>{nd:,}</b> unknowns (estimated: too big to mesh just to count) · "
@@ -780,6 +789,7 @@ class SimulatePage(QScrollArea):
         else:
             nd = None
             self.e_mesh.setText(f"measuring… · {cells}")
+        sizes = self._parts.get(self._mesh_key()) if isinstance(got, int) else None
         if nd:
             from .panels.preferences import solver_choice
             backend = solver_choice()
@@ -802,7 +812,7 @@ class SimulatePage(QScrollArea):
             if pl["hybrid"] and fd.get("on") and fd.get("estimate"):
                 extra += fd["estimate"]["seconds"] / max(speed, 1e-6)
             e, lo, hi = est.seconds(nd, pl["n_fem"], pl["n_analytic"], speed, groups=pl["groups"], nsrc=nsrc,
-                                    lowrank=121 if eng["fem"]["exterior"] == "dtn" else 0, extra=extra)
+                                    lowrank=121 if eng["fem"]["exterior"] == "dtn" else 0, extra=extra, sizes=sizes)
             self._est_total = e
             self._est_after = extra / max(e, 1e-6) if pl["hybrid"] else 0.0    # share of the run above the 3D FEM range
             d = est.fmt_duration(e)

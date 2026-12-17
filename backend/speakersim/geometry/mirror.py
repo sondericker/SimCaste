@@ -166,4 +166,5 @@ def reflect(mesh, planes):
     if mesh.edge_nodes is not None:
         mesh.info["curved_edges"] = int(len(mesh.edge_nodes))
     mesh.info["mirror"] = [(int(a), float(c)) for a, c, _ in planes]
+    mesh.info["mirror_pairs"] = [any(j != i for i, j in enumerate(pt)) for _a, _c, pt in planes]
     return mesh
