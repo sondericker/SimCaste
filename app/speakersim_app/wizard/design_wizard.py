@@ -496,10 +496,13 @@ class DesignWizard(QDialog):
         row = QHBoxLayout()
         self.b_add = QPushButton("Add driver…"); self.b_add.setObjectName("primary")
         self.b_addp = QPushButton("Add port…")
+        self.b_addr = QPushButton("Add radiator…")
+        self.b_addr.setToolTip("A passive radiator tunes the box like a port")
         self.b_edit = QPushButton("Edit…")
         self.b_dup = QPushButton("Duplicate")
         self.b_del = QPushButton("Remove")
         for b, fn, k in ((self.b_add, self._add_driver, "wiz:add_driver"), (self.b_addp, self._add_port, "wiz:add_port"),
+                         (self.b_addr, self._add_radiator, "wiz:add_radiator"),
                          (self.b_edit, self._edit_el, "wiz:elements"), (self.b_dup, self._dup_el, "wiz:elements"),
                          (self.b_del, self._del_el, "wiz:elements")):
             b.setAutoDefault(False); b.clicked.connect(fn); tag(b, k)
@@ -577,8 +580,10 @@ class DesignWizard(QDialog):
         else:
             note = (f"{len(ws)}-way speaker: " + " · ".join(we.ROLE_NAMES[r].lower() for r in ws) + ". The box on "
                     "the next step is sized to hold everything; drag the parts there to place them.")
-        self.el_note.setText(note)
+        pr = we.radiator_area_note(we.radiator_area_ratio(c, self.lib))
+        self.el_note.setText(note + (f"<br>{pr}" if pr else ""))
         self.b_addp.setVisible(bk not in we.LINE_KINDS)
+        self.b_addr.setVisible(bk not in we.LINE_KINDS)
         self._sel_changed()
 
     def _selected_uid(self):
@@ -639,10 +644,13 @@ class DesignWizard(QDialog):
     def _add_port(self):
         self._open_element("port", None)
 
+    def _add_radiator(self):
+        self._open_element("radiator", None)
+
     def _edit_el(self):
         e = self._el(self._selected_uid())
         if e is not None:
-            self._open_element("port" if e["role"] == "port" else "driver", e)
+            self._open_element({"port": "port", "radiator": "radiator"}.get(e["role"], "driver"), e)
 
     def _open_element(self, mode, e):
         dlg = ElementDialog(self.lib, self.c, self.units, self, mode=mode, element=e)

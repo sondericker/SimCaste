@@ -219,6 +219,32 @@ def sync(c: Choice, lib=None) -> Choice:
     return c
 
 
+PR_AREA_MIN = 1.5    # total radiator cone area / total woofer cone area, at least (else the radiators run out of travel)
+
+
+def radiator_area_ratio(c: Choice, lib=None, extra: list | None = None) -> float | None:
+    """Total radiator cone area over the total woofer cone area (None without both). extra: elements about to be
+    added (counted too)."""
+    lib = lib or _lib()
+    els = list(c.elements or []) + list(extra or [])
+    try:
+        rad = sum(_drv(lib, e).Sd for e in els if e["role"] == "radiator")
+        woof = sum(_drv(lib, e).Sd for e in els if e["role"] == "woofer")
+    except Exception:  # noqa: BLE001
+        return None
+    return rad / woof if rad > 0 and woof > 0 else None
+
+
+def radiator_area_note(ratio: float | None) -> str:
+    """One line on whether the radiators have enough cone area for the woofers."""
+    if ratio is None:
+        return ""
+    s = f"Radiator cone area is {ratio:.1f}× the woofers'"
+    if ratio < PR_AREA_MIN:
+        return s + f": aim for at least {PR_AREA_MIN:.1f}× (a larger or a second radiator), or they run out of travel."
+    return s + f" (at least {PR_AREA_MIN:.1f}× keeps their travel in check)."
+
+
 def port_area(e: dict) -> float:
     if e.get("shape", "round") == "slot":
         return float(e["slot_w"] * e["slot_h"])

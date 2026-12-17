@@ -194,3 +194,21 @@ def test_a_big_horn_does_not_set_the_box_size():
     _p, _i, info = _build(c)
     assert not info["layout_problems"]
     assert info["min_inner"][1] > 0.127
+
+
+def test_radiator_area_check():
+    """The passive-radiator template's radiators have at least 1.5x the woofer's cone area; one too few is flagged."""
+    woofer = next(LIB.get(r["id"]) for r in LIB.records() if r.get("kind") == "woofer" and not r.get("generic"))
+    c = we.template("passive", woofer, LIB)
+    rads = we.of_role(c, "radiator")
+    assert rads
+    r = we.radiator_area_ratio(c, LIB)
+    assert r is not None and r >= we.PR_AREA_MIN
+    assert "aim for" not in we.radiator_area_note(r)
+    if len(rads) > 1:                    # take one away: the note asks for more area
+        c.elements.remove(rads[-1])
+        r1 = we.radiator_area_ratio(c, LIB)
+        assert r1 == pytest.approx(r * (len(rads) - 1) / len(rads))
+        if r1 < we.PR_AREA_MIN:
+            assert "aim for" in we.radiator_area_note(r1)
+    assert we.radiator_area_ratio(we.template("sealed", woofer, LIB), LIB) is None

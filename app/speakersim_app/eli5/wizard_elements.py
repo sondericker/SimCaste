@@ -7,6 +7,7 @@ NEW = [
     ("wiz:elements", "Drivers, radiators and ports", "Everything that goes in the box: each driver, passive radiator and port, what it plays and which panel it is on."),
     ("wiz:add_driver", "Add driver", "Pick a driver from the library, say what it plays (woofer, midrange, tweeter or radiator), its panel and what sits in front of it."),
     ("wiz:add_port", "Add port", "A round or slot port on any panel. Its length is worked out on the Enclosure step from the box tuning."),
+    ("wiz:add_radiator", "Add radiator", "A passive radiator on any panel: a cone without a motor that tunes the box like a port."),
     ("wiz:roles", "What a driver plays", "Woofer, midrange, tweeter or passive radiator: it decides the crossover channel a driver is in."),
     ("wiz:ways", "Ways", "How many frequency bands the speaker splits the sound into: woofers, midranges and tweeters each play one."),
     ("wiz:port_length", "Port length", "How long each port is. Tuned ports share the length that tunes the box; a set length stays as you give it."),
@@ -22,7 +23,7 @@ for key, title, plain in NEW:
 PAGES = {
     "wiz:elements": ("Every driver, radiator and port in the design.", """
 ## In plain words
-The list on the Drivers step is the whole speaker: every **driver** (with what it plays), every **passive radiator** and every **port**, each on a panel of the box. Add as many as you like with **Add driver…** and **Add port…**; **Duplicate** copies one (handy for five identical tweeters), **Edit…** changes its model, role, panel or loading device, **Remove** takes it out.
+The list on the Drivers step is the whole speaker: every **driver** (with what it plays), every **passive radiator** and every **port**, each on a panel of the box. Add as many as you like with **Add driver…**, **Add port…** and **Add radiator…**; **Duplicate** copies one (handy for five identical tweeters), **Edit…** changes its model, role, panel or loading device, **Remove** takes it out.
 
 ## Fixed parts
 Some enclosure types need certain parts: a transmission line, para-flex or bandpass box is built around its driver (and a bandpass around its port). Those show **(fixed)**: you can change their model and what is in front of them, not remove or move them. Extra midranges and tweeters go on any panel of those boxes.
@@ -58,6 +59,21 @@ You don't set the tuning here. On the Enclosure step every port is **tuned** by 
 
 ## Several ports
 Two ports of the same area tune like one port of twice the area, so each can be shorter or smaller. The box grows deep enough for every tube, so ports on opposite panels both need their own depth.
+"""),
+    "wiz:add_radiator": ("A passive radiator on any panel: it tunes the box like a port.", """
+## In plain words
+A passive radiator looks like a woofer without a magnet. The air the woofer pushes into the box moves it, and at the box tuning it does the job a port does, without port noise and without a long tube inside the box.
+
+## What you choose
+- **Radiator**: the wizard starts with the library radiator closest in size to your woofer; **Choose from the library…** opens on the passive radiators.
+- **Panel**: any of the six. Radiators often go on the back or the side.
+- **How many**: several identical radiators at once.
+
+## How much radiator
+The radiators move more than the woofer near the tuning, so they need more cone area. The note under the list gives the **radiator cone area as a multiple of the woofers'**: aim for at least 1.5×. That is why a passive-radiator template can start with two radiators: one of the size closest to the woofer is too small on its own. You can remove one, or choose a larger one, and the note tells you where you stand.
+
+## Its tuning
+You don't set the tuning here: on the Enclosure step each radiator gets the mass added to its cone for the box tuning (see Radiator tuning).
 """),
     "wiz:roles": ("Woofer, midrange, tweeter or passive radiator.", """
 ## What the role does
@@ -144,7 +160,8 @@ Turn the view to see the side, top or back panels before dragging the parts on t
 for key, (tip, body) in PAGES.items():
     add(key, tip, body)
 
-related("wiz:elements", "wiz:add_driver", "wiz:add_port", "wiz:roles", "wiz:ways")
+related("wiz:elements", "wiz:add_driver", "wiz:add_port", "wiz:add_radiator", "wiz:roles", "wiz:ways")
+related("wiz:add_radiator", "wiz:radiator_fb", "type:passive", "wiz:faces")
 related("wiz:add_driver", "wiz:roles", "device:horn", "wiz:faces")
 related("wiz:add_port", "wiz:port_length", "wiz:fb")
 related("wiz:roles", "wiz:ways", "wiz:mid_chamber")

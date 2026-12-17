@@ -22,20 +22,25 @@ def driver_name(d) -> str:
 
 
 class ElementDialog(QDialog):
-    """mode "driver" or "port". element: the one to edit (a copy is edited); None adds new ones (result()
-    returns a list: "How many" identical copies)."""
+    """mode "driver", "radiator" (a driver dialog that starts on a passive radiator) or "port". element: the one
+    to edit (a copy is edited); None adds new ones (result() returns a list: "How many" identical copies)."""
 
     def __init__(self, lib, c, units: str, parent=None, mode: str = "driver", element: dict | None = None):
         super().__init__(parent)
-        self.lib, self.c, self.units, self.mode = lib, c, units, mode
+        self.lib, self.c, self.units = lib, c, units
         self.adding = element is None
+        self.radiator = mode == "radiator"
+        mode = "driver" if mode == "radiator" else mode
+        self.mode = mode
         if element is None:
             if mode == "port":
                 element = we.new_element("port", diameter=0.075, face="front")
+            elif self.radiator:
+                element = we.new_element("radiator", self._default_radiator(), face="front")
             else:
                 element = we.new_element("woofer", self._default_driver(), face="front")
         self.e = copy.deepcopy(element)
-        what = "port" if mode == "port" else "driver"
+        what = "port" if mode == "port" else ("passive radiator" if self.radiator else "driver")
         self.setWindowTitle(("Add a " if self.adding else "Edit the ") + what)
         self.setMinimumWidth(520)
         v = QVBoxLayout(self)
@@ -102,6 +107,7 @@ class ElementDialog(QDialog):
         tag(self.face, "wiz:faces")
         self.count = QSpinBox(); self.count.setRange(1, 12); self.count.setValue(1)
         self.count.setToolTip("Add several identical ones at once")
+        self.count.valueChanged.connect(self._sync)
         if self.adding:
             self.form.addRow("How many", self.count)
         if locked:
@@ -120,6 +126,16 @@ class ElementDialog(QDialog):
             if r["id"] == "generic-12-woofer":
                 return r["id"]
         return next(r["id"] for r in self.lib.records() if r.get("kind") == "woofer")
+
+    def _default_radiator(self) -> str:
+        """The radiator the wizard recommends for this design's woofer (else the first one in the library)."""
+        try:
+            pid, _n = wd.recommended_radiator(self.lib.get(self.c.driver_id), self.lib)
+            if pid:
+                return pid
+        except Exception:  # noqa: BLE001
+            pass
+        return next((r["id"] for r in self.lib.records() if r.get("kind") == "passive"), self._default_driver())
 
     def _len_spin(self, val, lo, hi):
         sp = QDoubleSpinBox(); sp.setDecimals(self._dec + 1); sp.setSuffix(f" {self._lab}")
@@ -179,6 +195,12 @@ class ElementDialog(QDialog):
             msg = "A compression driver needs a horn or waveguide: one is fitted, change it under Loading device."
         elif d.generic:
             msg = f"<span style='color:{t.warn}'>Placeholder data (not a real product).</span>"
+        if rad and d is not None:
+            n = self.count.value() if self.adding and hasattr(self, "count") else 0
+            extra = [self.e] * n
+            pr = we.radiator_area_note(we.radiator_area_ratio(self.c, self.lib, extra))
+            if pr:
+                msg = (msg + "<br>" if msg else "") + pr
         self.note.setText(msg)
         self.note.setTextFormat(Qt.RichText)
 
@@ -201,7 +223,7 @@ class ElementDialog(QDialog):
     def _choose(self):
         from ..panels.driver_library import DriverLibraryDialog
         # open on the kind of driver this element plays (a new element starts on every type)
-        cat = 0 if self.adding else {"tweeter": 5, "radiator": 6}.get(self.e["role"], 0)
+        cat = 6 if self.radiator else (0 if self.adding else {"tweeter": 5, "radiator": 6}.get(self.e["role"], 0))
         d0 = self._drv()
         if cat == 5 and d0 is not None and d0.kind == "compression":
             cat = 4
@@ -211,7 +233,7 @@ class ElementDialog(QDialog):
             self.lib = DriverLibrary()
             d = self.lib.get(dlg.chosen_id)
             self.e["driver_id"] = d.id
-            if self.adding or self.e["role"] not in we.roles_for(d):
+            if (self.adding and not (self.radiator and d.kind == "passive")) or self.e["role"] not in we.roles_for(d):
                 self.e["role"] = we.default_role(d)
             if d.kind == "passive":
                 self.e.update(horn=None, cover=None, device=None)
