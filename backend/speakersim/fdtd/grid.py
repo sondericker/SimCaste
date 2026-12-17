@@ -7,6 +7,7 @@ separates cell c - e_k from cell c.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -14,7 +15,8 @@ import scipy.sparse as sp
 
 log = logging.getLogger("speakersim.fdtd")
 
-CONFORMAL = True       # cut-cell walls by default (fdtd/conformal.py)
+# cut-cell walls by default (fdtd/conformal.py); SIMCASTE_CONFORMAL=off keeps the plain staircase, for comparisons
+CONFORMAL = os.environ.get("SIMCASTE_CONFORMAL", "").strip().lower() not in ("off", "0", "no")
 
 
 @dataclass
@@ -271,7 +273,8 @@ def _driver_shape(pl, lay, depths, h, g, exact=False):
     """The driver's solid pieces as a function of points P (..., 3): (plug, pocket, body, parts), the grid
     composing them as ((solid | plug) & ~pocket) | body. parts: {"moving": the faces' solid (the flat disc, or the
     real cone's shell), "shell", "plug_cells"}. exact=False is the staircase's (the frame and pocket stretched by
-    0.3 cube so that cube centres land on the right side); exact=True is the real shape (conformal walls)."""
+    0.3 cube so that cube centres land on the right side); exact=True is the real shape (conformal walls), a real
+    cone's shell left out of body."""
     from ..geometry import stl_repair as sr
     dl = 0.0 if exact else 0.3 * h
     fr = lay["frame"]
@@ -313,7 +316,9 @@ def _driver_shape(pl, lay, depths, h, g, exact=False):
         shell = (r <= g.r_sur + 0.5 * h) & (r >= r0) & (z <= zf) & (z > zf - th)
         motor = (((r <= g.r_mag) & (z >= g.z_back) & (z <= g.z_mag_top))
                  | ((r <= g.r_pole) & (z > g.z_mag_top) & (z <= g.z_pole_top)))
-        body = ring | shell | motor
+        # the moving shell is about one cube thick, so hardly any cube lies wholly inside it: the conformal walls
+        # keep its staircase cubes (_conformal) and take only the fixed parts from here
+        body = (ring | motor) if exact else (ring | shell | motor)
         dev = getattr(pl, "device", None)
         plug_cells = None
         if dev is not None:                                   # a phase plug as cubes
@@ -482,12 +487,17 @@ def _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, lo
                 continue
             plug, pocket, body, pp = lay["_shape"](P[q])
             sj = ((s[q] | plug) & ~pocket) | body
-            if lay["_sealed"] is not None:
+            moving = pp["moving"]
+            if "shell" in lay:                  # a real cone moves as whole cubes
                 ijk = np.clip(np.floor((P[q] - origin) / h).astype(np.int64), 0, np.array(shape) - 1)
-                sj |= lay["_sealed"].reshape(-1)[np.ravel_multi_index(ijk.T, shape)]
+                cell = np.ravel_multi_index(ijk.T, shape)
+                moving = lay["shell"].reshape(-1)[cell]
+                sj |= moving
+                if lay["_sealed"] is not None:
+                    sj |= lay["_sealed"].reshape(-1)[cell]
             s[q] = sj
             t = tag[q]
-            t[pp["moving"] & sj] = j
+            t[moving & sj] = j
             tag[q] = t
         for pl, lay, fronts in parts:
             for part, mod, front, lo, hi in fronts:
