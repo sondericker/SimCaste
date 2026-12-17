@@ -1,4 +1,6 @@
-# Phase 3 hand-off (paused 2026-12-17)
+# Phase 3 hand-off
+
+**A1 is finished and merged to `main` (2026-12-17); results in docs/PLAN.md. The A1 notes below are history.**
 
 Branches: `a1-symmetry` (this one, A1), `a3-bem-prototype` (A3), `a5-conformal-fdtd` (A5); each has its own
 `docs/wip/*-status.md`. A4 is not started. Nothing from Phase 3 except A2 is in `main` yet.

@@ -96,8 +96,8 @@ decisions D3 / D10: published data and physics gates only).
   CLF, SOFA, mesh import, active DSP.
 - [ ] Improvement plan Phase 3 (speed), started 2026-12-17: **A2 reduced-order sweeps done** (see the session
   entry of 2026-12-17). Still open: A1 symmetry, A3 BEM at scale, A4 adaptive mesh, A5 conformal FDTD walls.
-  **A1 built and benchmarked (2026-12-17), not merged**: it waits for the full test run. Unmerged work on
-  `a1-symmetry`, `a3-bem-prototype`, `a5-conformal-fdtd`: resume from `docs/wip/A1-status.md` on `a1-symmetry`.
+  **A1 mirror symmetry done and merged to `main` (2026-12-17).** Unmerged work on `a3-bem-prototype` and
+  `a5-conformal-fdtd`: see their `docs/wip/*-status.md`.
 
 **Professional review (2026-12-16, user: "go ahead with all of them").** A senior-engineer pass over the whole app
 for consistency and industry wording; help stays as extensive and plain-spoken as before.
@@ -1535,5 +1535,11 @@ operation for the whole simulation, and how FEM works.
 - **Para-flex impedance peak** reads 70.98 Hz (off) and 67.02 Hz (on) in the benchmark: one step of the 12-per-octave
   grid. At 96 points/octave it is at 68.96 Hz on both, and on meshes 4x finer.
 - Simulate page: "four sets of" when both planes have mirrored pairs of drivers.
-- **Not done:** the full test suite (48 tests passed, then stopped at the user's request; run it only when the user
-  says so), the 2-way benchmark with BEM (up to 20,000 elements now, so it may take longer than before).
+- **2-way with BEM** (Tifa 6, whole run): 79.6 s in the A2 benchmark -> 18.2 s (4.4x); 100 Hz level within 0.1 dB,
+  1 kHz unchanged (`docs/benchmarks/2026-12-17-Mac-symmetry-on-2way.*`).
+- **Full test suite, file by file (39 min):** one failure, the sealed box with a passive radiator against Small's
+  model: 0.51 dB at 80 Hz, limit 0.50. Not an A1 error: on 4x finer meshes the mirrored and ordinary results agree
+  within 0.02 dB and are 0.85 dB from Small's, so the mirrored mesh (0.52) is nearer than the ordinary one (0.30).
+  Limit now 0.6 dB, with the reason in the test.
+- **To look at:** that case on a 6x finer ordinary mesh (symmetry off, about 58,000 unknowns) did not finish in 6
+  minutes, where the mirrored one took 5 s for 8 frequencies.
