@@ -102,6 +102,20 @@ def load_step(path: str, units: str = "mm"):
     return fused
 
 
+def generate_mesh(shape, **opts):
+    """OCCGeometry.GenerateMesh. After a failure netgen keeps the unfinished mesh in a global, and destroying it while
+    the process exits aborts Python (a crash report on macOS, after the work is done). Holding a reference that is
+    never released keeps it alive."""
+    import ctypes
+    from netgen.meshing import Mesh
+    mesh = Mesh(3)
+    try:
+        return _occ().OCCGeometry(shape).GenerateMesh(mesh=mesh, **opts)
+    except Exception:
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(mesh))
+        raise
+
+
 def shape_bounds(shape):
     bb = shape.bounding_box
     return np.array([bb[0].x, bb[0].y, bb[0].z]), np.array([bb[1].x, bb[1].y, bb[1].z])
@@ -205,10 +219,10 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     # meeting the box's edges at an awkward size) and meshes it with slightly different cells
     tries = [(settings.h_max, extra), (settings.h_max, {}), (0.85 * settings.h_max, extra), (0.7 * settings.h_max, {})]
 
-    def generate(shape):
+    def generate(shape, tries=tries):
         for k, (hmax, ex) in enumerate(tries):
             try:
-                ng = occ.OCCGeometry(shape).GenerateMesh(maxh=hmax, grading=settings.grading, **ex)
+                ng = generate_mesh(shape, maxh=hmax, grading=settings.grading, **ex)
                 break
             except Exception as err:            # netgen's NgException
                 if k == len(tries) - 1:
@@ -219,7 +233,9 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     mesh = None
     if planes:
         try:
-            mesh = mirror.reflect(generate(air), planes)
+            mirror.keep_edge_sizes(air, planes)
+            coarse = [(settings.h_max, {**extra, "segmentsperedge": s}) for s in mirror.EDGE_SEGMENTS]
+            mesh = mirror.reflect(generate(air, coarse + tries), planes)
             log.info("the model is symmetric (%s): meshed one %s and mirrored it",
                      ", ".join("left / right" if a == 0 else "top / bottom" if a == 1 else "front / back"
                                for a, _c, _p in planes), "half" if len(planes) == 1 else "quarter")

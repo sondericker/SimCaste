@@ -14,7 +14,7 @@ from dataclasses import replace
 import numpy as np
 
 SYM = "symmetry_plane"          # tag of the cut faces while only a part is meshed
-AXES = np.eye(3)
+EDGE_SEGMENTS = (0.5, 0.7)      # netgen's segmentsperedge for a part, before its default of 1 (keep_edge_sizes)
 
 
 def enabled() -> bool:
@@ -113,6 +113,18 @@ def cut(air, planes, center):
             if abs((c.x, c.y, c.z)[axis] - at) < 1e-9:
                 f.name = SYM
     return air * box
+
+
+def keep_edge_sizes(part, planes):
+    """Netgen puts at least `segmentsperedge` (1) elements on every edge. The cut halves the edges that cross a plane,
+    which would halve the cells around them (up to 40 % more elements than the whole mesh). So the part is meshed with
+    half a segment per edge, and every edge that doesn't end on a plane gets its own length as its largest cell: the
+    same rule the whole domain is meshed with. (Thin gaps can need finer edges: EDGE_SEGMENTS are tried in turn.)"""
+    for e in part.edges:
+        bb = e.bounding_box
+        hi = (bb[1].x, bb[1].y, bb[1].z)
+        if not any(abs(hi[axis] - at) < 1e-6 for axis, at, _pt in planes) and e.mass > 0:
+            e.maxh = float(e.mass)
 
 
 def reflect(mesh, planes):
