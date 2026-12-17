@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-16 (0.4.0 testing: wizard redesign, horn shells and STL / STEP export, large-signal listening) |
+| **Last updated** | 2026-12-16 (release 0.5.0: wizard redesign, horn shells and STL / STEP export, large-signal listening, professional review) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -993,6 +993,12 @@ cone-plug contact (checked, not simulated).
   **Chamber** choice for cone mids; the Enclosure step an **Own sealed chamber** box. An open mid in a box with
   woofers, ports or radiators gets a check warning (bass pressure moves its cone). 1D box model: woofer-mid coupling
   0 with the pod, |Za12| about 6.7 at 60 Hz without, as it should.
+- 2026-12-16: **Professional review, no app-specific shortcuts, Add radiator** (user). See the status section.
+  Shortcuts: only generic ones remain (new, open, save, save as, exit, undo, redo, settings, F1); 3D views drop
+  VTK's letter keys (`nokeys.py`). Wizard: **Add radiator…** and a radiator cone-area check (aim for 1.5x the
+  woofers', `wizard_elements.radiator_area_ratio`).
+- 2026-12-16: **Release 0.5.0** (user: "build and push version 0.5"). Version bumped everywhere; Windows installer
+  on the GitHub release; the Mac .dmg is built on the Mac and attached later.
 
 ---
 
