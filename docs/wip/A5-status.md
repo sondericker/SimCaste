@@ -5,8 +5,14 @@
   - `test_conformal.py::test_cut_cell_pass_is_the_same_on_every_backend[True]`: passed (ran on the GPU, not skipped);
   - `test_fdtd.py::test_gpu_steps_match_cpu`: passed.
 - The rest of the quick set in `test_conformal.py` and `test_fdtd.py` (`-m "not slow"`): 13 passed.
-- The 7 slow tests of those two files (million steps, sphere/duct modes, throat gate, FEM comparisons) are
-  running on this machine; results to follow in this file.
+- The 7 slow tests of those two files: all passed (3 min 47 s, transient runs on the GPU):
+  - `test_conformal.py`: test_cut_cells_stable_for_a_million_steps, test_sphere_and_tilted_duct_modes,
+    test_throat_radiation_mass_with_conformal_walls (the throat gate re-run after cell linking);
+  - `test_fdtd.py`: test_fdtd_matches_fem_on_a_sealed_box, ..._with_a_compression_driver, ..._with_real_cones,
+    ..._with_cone_flex.
+  - Only warnings: netgen retried meshing with other cell sizes ("OCC-Triangulation could not be built for
+    face 4") and then succeeded.
+- Not run here: the full suite and the other FDTD-related files listed under Next steps.
 
 
 ## Update 2026-12-17, later: finished on the Mac, not merged (the user decides)
