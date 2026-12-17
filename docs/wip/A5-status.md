@@ -1,5 +1,14 @@
 # A5 conformal (cut-cell) FDTD walls: status (2026-12-17, Mac, paused)
 
+## Windows CUDA check (2026-12-17, RTX 4070 Ti, branch at 7168599)
+- The CUDA kernels (cut_p, copy_p) compile and match the CPU:
+  - `test_conformal.py::test_cut_cell_pass_is_the_same_on_every_backend[True]`: passed (ran on the GPU, not skipped);
+  - `test_fdtd.py::test_gpu_steps_match_cpu`: passed.
+- The rest of the quick set in `test_conformal.py` and `test_fdtd.py` (`-m "not slow"`): 13 passed.
+- The 7 slow tests of those two files (million steps, sphere/duct modes, throat gate, FEM comparisons) are
+  running on this machine; results to follow in this file.
+
+
 ## Update 2026-12-17, later: finished on the Mac, not merged (the user decides)
 Fixed: (1) groups of cut cells next to lining / fill could break the time-step bound; (2) linked cubes parted by
 rounding and blew up after ~10^5 steps: the master's pressure is now copied; (3) real cones lost their moving faces:
