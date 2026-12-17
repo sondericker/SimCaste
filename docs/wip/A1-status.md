@@ -28,17 +28,20 @@ After a failed try netgen keeps the unfinished mesh in a global and aborts Pytho
 `occ_builder.generate_mesh` keeps such meshes alive. `backend/tests/conftest.py` leaves straight after the report on a
 Mac, because leftover Qt objects could abort too.
 
+## Update, later on 2026-12-17
+Benchmarks and the ported sub's fine-mesh check are done: numbers in docs/PLAN.md, last session entry. They replace
+the rough timings above (the ported sub does gain: 3.9x on the 3D sweep).
+
 ## Tests
-The full suite (slow tests included) has no recorded result on this branch: it was still running after 37 minutes when
-work stopped. Run it first next time, with `-v` to a file so its progress shows. After the mesh trimming only
-`test_symmetry.py` was run by itself (8 passed).
+The full suite has no complete result on this branch: 48 tests passed, then it was stopped. **The user decides when to
+run it; don't start it unasked.** Keep other checks to a few minutes.
 
 `test_gc_guard.py` crashes a child process on purpose; on a Mac it now does so without a crash dialog.
 
 ## Next steps
-1. A1: the fine-mesh check on the ported sub; `tools/bench.py` with
-   `SIMCASTE_SYMMETRY=off` and on, on an idle machine (targets 2.5x 3D FEM, 3x BEM).
-2. Look at the Simulate page's symmetric label in the app; session entry in docs/PLAN.md; merge to `main`.
+1. A1: the full test run when the user says so; `tools/bench.py --cases twoway_bem` (may be slow: the BEM cap is
+   now 20,000 elements).
+2. Merge A1 to `main` after that.
 3. Review A5, merge; then symmetry for the transient solver (half grid: rigid wall = even, pressure release = odd).
 4. A3: take the memo to the user for DECISION D6 (option C, the exact symmetry split, is already in this branch).
 5. A4 adaptive mesh refinement (shares the meshing code with A1).

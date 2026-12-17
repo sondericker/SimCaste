@@ -776,7 +776,7 @@ class SimulatePage(QScrollArea):
             sizes = self._parts.get(self._mesh_key())
             sym = ""
             if sizes and max(sizes) < 0.9 * nd:
-                sym = (" · symmetric, so the solver needs only " + ("two sets of " if len(sizes) == 2 else "")
+                sym = (" · symmetric, so the solver needs only " + {2: "two sets of ", 4: "four sets of "}.get(len(sizes), "")
                        + f"{round(max(sizes), -2):,.0f}")
             self.e_mesh.setText(f"<b>{nd:,}</b> unknowns{sym} · {cells}")
         elif isinstance(got, tuple) and got[0] == "approx":

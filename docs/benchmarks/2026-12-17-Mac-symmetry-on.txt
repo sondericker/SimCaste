@@ -1,0 +1,10 @@
+SimCaste benchmark 2026-12-17  commit f45e72d  symmetry-on
+Johns-MacBook-Air.local  8 cores  GPU: none  Python 3.12.7  calibration workload 0.408 s
+
+case            wall s   spread   peak MB  size / key results
+sealed             3.2     0.0%       736  ndofs=21916, fem_freqs=46, analytic_freqs=11, tets=13100, nodes=3336
+                                           z[Woofer].peak_hz=100.37, z[Woofer].peak_ohm=46.211, spl_on_axis_db.100=85.982
+ported             9.4     0.0%      1720  ndofs=42065, fem_freqs=50, analytic_freqs=0, tets=25466, nodes=6346
+                                           z[Woofer].peak_hz=70.69, z[Woofer].peak_ohm=50.374, z[Woofer].min_hz=38.68, spl_on_axis_db.100=89.649
+paraflex           4.8     0.0%       787  ndofs=15809, fem_freqs=63, analytic_freqs=15, tets=9270, nodes=2445
+                                           z[Woofer].peak_hz=67.02, z[Woofer].peak_ohm=48.09, z[Woofer].min_hz=39.98, spl_on_axis_db.100=96.179

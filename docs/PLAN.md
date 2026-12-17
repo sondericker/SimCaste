@@ -96,8 +96,8 @@ decisions D3 / D10: published data and physics gates only).
   CLF, SOFA, mesh import, active DSP.
 - [ ] Improvement plan Phase 3 (speed), started 2026-12-17: **A2 reduced-order sweeps done** (see the session
   entry of 2026-12-17). Still open: A1 symmetry, A3 BEM at scale, A4 adaptive mesh, A5 conformal FDTD walls.
-  **Paused 2026-12-17**, unmerged work on `a1-symmetry`, `a3-bem-prototype`, `a5-conformal-fdtd`: resume from
-  `docs/wip/A1-status.md` on `a1-symmetry`.
+  **A1 built and benchmarked (2026-12-17), not merged**: it waits for the full test run. Unmerged work on
+  `a1-symmetry`, `a3-bem-prototype`, `a5-conformal-fdtd`: resume from `docs/wip/A1-status.md` on `a1-symmetry`.
 
 **Professional review (2026-12-16, user: "go ahead with all of them").** A senior-engineer pass over the whole app
 for consistency and industry wording; help stays as extensive and plain-spoken as before.
@@ -1521,3 +1521,19 @@ operation for the whole simulation, and how FEM works.
   `SIMCASTE_SWEEP=cluster`).
 - `tools/bench.py --compare`: fixed a loop variable that overwrote the calibration factor.
 
+## Session 2026-12-17 (Mac, later): A1 mirror symmetry measured
+- **How it works:** a symmetric air domain is meshed as a half or quarter and mirrored (`geometry/mirror.py`); the 3D
+  FEM system splits into even / odd parts (`fem/symmetry.py`); the BEM splits a box surface into eight systems, and
+  its cap went from 3,200 to 20,000 elements. `SIMCASTE_SYMMETRY=off` turns the 3D FEM part off.
+- **Speed, M2, symmetry off vs on, back to back** (`docs/benchmarks/2026-12-17-Mac-symmetry-off.*` / `-on.*`):
+  - 3D sweep: sealed 7.1 -> 0.9 s (7.6x), ported 21.6 -> 5.5 s (3.9x), para-flex 3.6 -> 1.2 s (3.0x); target 2.5x.
+  - Whole runs: sealed 3.1x, ported 2.8x, para-flex 1.7x. Peak memory down by 33-50 %.
+  - BEM solve, old vs new code on one box surface: 2.5x at 1,328 elements, 4.3x at 3,008 (target 3x); answers agree
+    to 2e-4 and 2e-14.
+- **Accuracy, ported sub** (6 points/octave) against a 5x finer mirrored mesh: mirrored default at most 0.15 dB,
+  ordinary default 0.37 dB, both largest at 15 Hz. Only one reference: the fine ordinary mesh hit the time limit.
+- **Para-flex impedance peak** reads 70.98 Hz (off) and 67.02 Hz (on) in the benchmark: one step of the 12-per-octave
+  grid. At 96 points/octave it is at 68.96 Hz on both, and on meshes 4x finer.
+- Simulate page: "four sets of" when both planes have mirrored pairs of drivers.
+- **Not done:** the full test suite (48 tests passed, then stopped at the user's request; run it only when the user
+  says so), the 2-way benchmark with BEM (up to 20,000 elements now, so it may take longer than before).
