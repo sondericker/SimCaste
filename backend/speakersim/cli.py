@@ -178,8 +178,8 @@ def _cmd_largesignal(a):
     if a.port_k is not None:
         spec.port_k = {"Port": a.port_k}
 
-    def prog(x):
-        print(f"\r{100 * x:5.1f} %", end="", flush=True)
+    def prog(x, msg=None):
+        print(f"\r{100 * x:5.1f} %  {(msg or '')[:90]:<90}", end="", flush=True)
     res, path = ls.run(doc, rid, spec, progress=prog)
     print(f"\nstored {path}")
     for w in dict.fromkeys(res.get("warnings") or []):

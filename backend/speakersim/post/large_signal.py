@@ -328,10 +328,11 @@ class LSSystem:
 
 # --------------------------------------------------------------------------------------------- run -> system
 def from_run(doc, run_id: str, lib=None, nonlin=None, port_k=None, use_cache: bool = True,
-             estimate_missing: bool = False) -> LSSystem:
+             estimate_missing: bool = False, progress=None) -> LSSystem:
     """The large-signal system of a stored run (the load fit cached in the run's folder). estimate_missing: drivers
     with no large-signal record (and an Xmax) get the generic ESTIMATED curves of drivers/large_signal.estimate."""
     from ..project.pipeline import evaluate_inputs, run_inputs
+    _say(progress, 0.0, "Reading the run's results…")
     sweep, drv, dr, channels, insts = run_inputs(doc, run_id, lib)
     res = evaluate_inputs(sweep, drv, dr, channels)
     if estimate_missing:
@@ -342,13 +343,16 @@ def from_run(doc, run_id: str, lib=None, nonlin=None, port_k=None, use_cache: bo
     snap = Project.from_dict({**rec.snapshot, "runs": []}) if rec.snapshot else doc.project
     plugs, why = [], ls_ports.available(snap)
     if (nonlin or {}).get("port", True) and why is None:
+        _say(progress, 0.0, "Setting up the port model…")
         Gu, names = _port_speeds(sweep, [j for j, k in enumerate(sweep.source_kinds) if k != "compression"])
         try:
             plugs = ls_ports.plugs_of(snap, sweep, Gu, names, lib)
         except Exception as e:  # noqa: BLE001
             why = f"port compression not available: {e}"
-    sysm = system_from(sweep, drv, res, nonlin=nonlin, port_k=port_k, plugs=plugs,
-                       cache=(folder / ("loadfit_plugs.json" if plugs else "loadfit.json")) if use_cache else None)
+    cache = (folder / ("loadfit_plugs.json" if plugs else "loadfit.json")) if use_cache else None
+    _say(progress, 0.0, "Loading the fitted acoustic load…" if cache is not None and cache.exists() else
+         "Fitting the acoustic load: a model of the box the drivers push against (once per run, then cached)…")
+    sysm = system_from(sweep, drv, res, nonlin=nonlin, port_k=port_k, plugs=plugs, cache=cache)
     if (nonlin or {}).get("port", True) and not plugs and why and why != "this design has no port":
         sysm.warnings.append(why)
     return sysm
@@ -604,12 +608,27 @@ def _grid(lo, hi, ppo):
     return np.geomspace(lo, hi, n)
 
 
-def _parallel(fn, items, workers, progress=None, cancel=None, base=0.0, span=1.0):
-    """fn over items in threads (the kernel releases the GIL); progress(fraction); cancel() stops early."""
+def _say(progress, frac: float, msg: str | None = None):
+    """Report progress: progress(fraction, message) (a one-argument callback gets the fraction only)."""
+    if progress is None:
+        return
+    try:
+        progress(frac, msg)
+    except TypeError:
+        progress(frac)
+
+
+def _parallel(fn, items, workers, progress=None, cancel=None, base=0.0, span=1.0, say=None):
+    """fn over items in threads (the kernel releases the GIL); progress(fraction, message); cancel() stops early.
+    say(done, total, item): the message after each finished item."""
     import os
     workers = workers or max(1, min((os.cpu_count() or 2) - 1, 8))
     out = [None] * len(items)
+    if not ls_kernel.is_compiled():
+        _say(progress, base, "Preparing the time-stepping solver (compiled once per session)…")
     ls_kernel.compiled()                          # compile once, before the threads
+    if say is not None:
+        _say(progress, base, say(0, len(items), None))
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {}
         it = iter(enumerate(items))
@@ -622,10 +641,10 @@ def _parallel(fn, items, workers, progress=None, cancel=None, base=0.0, span=1.0
             from concurrent.futures import FIRST_COMPLETED, wait
             fin, _ = wait(list(futs), return_when=FIRST_COMPLETED)
             for fu in fin:
-                out[futs.pop(fu)] = fu.result()
+                k = futs.pop(fu)
+                out[k] = fu.result()
                 done += 1
-                if progress:
-                    progress(base + span * done / len(items))
+                _say(progress, base + span * done / len(items), say(done, len(items), items[k]) if say else None)
                 if cancel is not None and cancel():
                     continue
                 nxt = next(it, None)
@@ -638,9 +657,17 @@ def _strip(p):
     return {k: v for k, v in p.items() if k not in ("x", "u", "i", "v", "fl", "Tv")} if p else None
 
 
-def stepped_sine(sysm, freqs, vrms, spec, progress=None, cancel=None, base=0.0, span=1.0):
+def _freq_say(prefix: str, what: str = "frequencies"):
+    def say(done, total, f):
+        last = f" (last {f:.0f} Hz)" if f is not None else ""
+        return f"{prefix}{done} of {total} {what} done{last}"
+    return say
+
+
+def stepped_sine(sysm, freqs, vrms, spec, progress=None, cancel=None, base=0.0, span=1.0, prefix=None):
     pts = _parallel(lambda f0: _strip(sine_point(sysm, f0, vrms, spec.harmonics, spec.heating)), list(freqs),
-                    spec.workers, progress, cancel, base, span)
+                    spec.workers, progress, cancel, base, span,
+                    say=_freq_say(prefix if prefix is not None else f"Stepped sine at {vrms:g} V: "))
     return [p for p in pts if p is not None]
 
 
@@ -686,7 +713,8 @@ def analyse(sysm: LSSystem, spec: LSSpec, progress=None, cancel=None) -> dict:
         for q, L in enumerate(spec.levels):
             if cancel is not None and cancel():
                 break
-            pts = stepped_sine(sysm, grid, L, spec, progress, cancel, q / nL, 1.0 / nL)
+            pts = stepped_sine(sysm, grid, L, spec, progress, cancel, q / nL, 1.0 / nL,
+                               prefix=f"Level {q + 1} of {nL} ({L:g} V): ")
             res["levels"].append({"level": L, "sine": _table(pts, sysm)})
         res["level_freqs"] = list(fr)
         res["vs_level"] = _vs_level(res["levels"], fr)
@@ -786,7 +814,8 @@ def max_spl(sysm, freqs, spec, progress=None, cancel=None):
                 v_hi = vm
         return {"f": f0, "v": v_lo, "spl": p_lo["spl"], "thd": p_lo["thd"],
                 "limit": "excursion" if p["beyond"] else "thd", "x_peak": float(np.max(p_lo["x_peak"]))}
-    pts = _parallel(one, list(freqs), spec.workers, progress, cancel)
+    pts = _parallel(one, list(freqs), spec.workers, progress, cancel,
+                    say=_freq_say(f"Max SPL (searching the level for {spec.thd_limit:g} % THD): "))
     pts = [p for p in pts if p]
     return {"f": [p["f"] for p in pts], "spl": [float(p["spl"]) for p in pts], "v": [p["v"] for p in pts],
             "thd": [p["thd"] for p in pts], "limit": [p["limit"] for p in pts],
@@ -824,7 +853,8 @@ def two_tone(sysm, spec, lo, hi, progress=None, cancel=None):
         d3 = math.hypot(abs(P["f2-2f1"]), abs(P["f2+2f1"])) if np.isfinite(abs(P["f2+2f1"])) else abs(P["f2-2f1"])
         return {"f2": f2, "imd2": 100 * d2 / p2, "imd3": 100 * d3 / p2,
                 "spl2": 20 * math.log10(p2 / SQ2 / P_REF + 1e-30), "settled": raw["settled"]}
-    pts = [p for p in _parallel(one, f2s, spec.workers, progress, cancel) if p]
+    pts = [p for p in _parallel(one, f2s, spec.workers, progress, cancel,
+                                say=_freq_say(f"Two-tone IMD (f1 = {f1:.0f} Hz): ", "upper tones")) if p]
     return {"f1": f1, "ratio": r, "f2": [p["f2"] for p in pts], "imd2": [p["imd2"] for p in pts],
             "imd3": [p["imd3"] for p in pts], "spl2": [p["spl2"] for p in pts]}
 
@@ -863,7 +893,9 @@ def multitone(sysm, spec, lo, hi, progress=None, cancel=None):
             for (fq, vr), p in zip(tones, ph)]
     state, xi = sysm.new_state()
     U_last = None
-    for rep in range(int(max(3, math.ceil(1.0 * df)))):     # settle: whole windows, at least three
+    n_rep = int(max(3, math.ceil(1.0 * df)))
+    _say(progress, 0.0, f"Multitone: {len(tones)} tones, settling window 1 of {n_rep}")
+    for rep in range(n_rep):     # settle: whole windows, at least three
         t = (rep * n_per + 1 + np.arange(n_per)) / fs
         env = np.minimum(1.0, t / (2.0 / lo)) if rep == 0 else np.ones_like(t)
         V = np.zeros((n_per, sysm.nc))
@@ -871,8 +903,8 @@ def multitone(sysm, spec, lo, hi, progress=None, cancel=None):
             V += env[:, None] * np.real(a[None, :] * np.exp(2j * np.pi * fq * t)[:, None])
         x, u, i, fl, Tv, v, nf = sysm.step(V, h, state, xi, disc, heating=False)
         U_last = u
-        if progress:
-            progress(min(0.95, (rep + 1) / 4))
+        _say(progress, 0.95 * (rep + 1) / n_rep,
+             f"Multitone: {len(tones)} tones, settling window {min(rep + 2, n_rep)} of {n_rep}")
         if cancel is not None and cancel():
             break
     Uf = np.fft.rfft(U_last, axis=0) * 2.0 / n_per
@@ -950,8 +982,9 @@ def noise(sysm, spec, lo, hi, progress=None, cancel=None):
         xs.append(x.mean(axis=0))
         if s0 + blk > n - tail:
             U_tail.append(u[max(0, (n - tail) - s0):])
-        if progress:
-            progress(min(1.0, (s0 + blk) / n))
+        _say(progress, min(1.0, (s0 + blk) / n),
+             f"Pink noise: {min(s0 + blk, n) / fs:.0f} of {n / fs:.0f} s of signal simulated "
+             f"(heating × {spec.accel:g}: {min(s0 + blk, n) / fs * spec.accel / 60:.1f} min of use)")
     Tt = np.concatenate(T_t) if T_t else np.zeros((0, sysm.nc))
     t = np.linspace(0, spec.duration * spec.accel, len(Tt))
     out = {"t": t.tolist(), "Tv": Tt.tolist(), "x_peak": (xpk * 1e3).tolist(), "accel": spec.accel,
@@ -1011,6 +1044,7 @@ def auralise(sysm, spec, progress=None, cancel=None, out_dir=None):
     for q, (name, flags) in enumerate(variants):
         if cancel is not None and cancel():
             break
+        _say(progress, q / len(variants), f"WAV: rendering '{name}' ({q + 1} of {len(variants)} versions)")
         s2 = LSSystem(sysm.f, sysm.Za, sysm.Hon, sysm.drivers, sysm.kinds, sysm.labels, sysm.T, list(sysm.dM),
                       sysm.Gu, sysm.probe_names, sysm.p_cd, flags, sysm.load, sysm.plug_area, sysm.port_k, sysm.tau)
         V = _drive_signal(s2, sig, fs)
@@ -1026,8 +1060,7 @@ def auralise(sysm, spec, progress=None, cancel=None, out_dir=None):
             from scipy.signal import resample_poly
             p = resample_poly(p, 1, up)
         out[name] = (int(fs_in), p)
-        if progress:
-            progress((q + 1) / len(variants))
+        _say(progress, (q + 1) / len(variants))
     return {"variants": out, "fs": int(fs_in), "level": spec.level}
 
 
@@ -1097,7 +1130,8 @@ def _jsonable(o):
 
 def run(doc, run_id: str, spec: LSSpec, lib=None, name: str | None = None, progress=None, cancel=None) -> tuple:
     """Build the system of a stored run, analyse, store the result in the run's folder. (result, path)"""
-    sysm = from_run(doc, run_id, lib, spec.nonlin, spec.port_k, estimate_missing=spec.estimate_missing)
+    sysm = from_run(doc, run_id, lib, spec.nonlin, spec.port_k, estimate_missing=spec.estimate_missing,
+                    progress=progress)
     res = analyse(sysm, spec, progress, cancel)
     name = name or f"{spec.analysis}_{time.strftime('%Y%m%d-%H%M%S')}"
     path = save(doc.results_dir(run_id), name, res)

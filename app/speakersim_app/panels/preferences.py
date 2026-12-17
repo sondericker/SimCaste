@@ -59,6 +59,69 @@ def solver_choice() -> str:
         return "cpu"
 
 
+class AudioPrefs:
+    """Settings ▸ Audio: the output the app plays through (the large-signal listening test)."""
+
+    def __init__(self, page):
+        from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton
+        from PySide6.QtMultimedia import QMediaDevices
+        v = QVBoxLayout(page)
+        form = QFormLayout()
+        self.out = QComboBox()
+        self.out.addItem("System default", "")
+        for d in QMediaDevices.audioOutputs():
+            self.out.addItem(d.description(), bytes(d.id()).decode(errors="ignore"))
+        want = QSettings(COMPANY, PRODUCT).value("audio/output", "", str) or ""
+        self.out.setCurrentIndex(max(self.out.findData(want), 0))
+        self.out.setToolTip("Where SimCaste plays sound")
+        row = QHBoxLayout()
+        row.addWidget(self.out, 1)
+        self.test = QPushButton("Test")
+        self.test.setToolTip("A short quiet tone on this output")
+        self.test.clicked.connect(self._test)
+        row.addWidget(self.test)
+        form.addRow("Output", row)
+        v.addLayout(form)
+        note = QLabel("Used by Listen (large-signal analysis): music played through the simulated speaker, the "
+                      "clean version against the distorted ones. Headphones or a good speaker make the "
+                      "differences easier to hear. The volume slider in the player starts at 60 %.")
+        note.setWordWrap(True); note.setStyleSheet(f"color:{theme.current().text_dim}")
+        v.addWidget(note)
+        v.addStretch(1)
+        self._sink = None
+
+    def _device(self):
+        from PySide6.QtMultimedia import QMediaDevices
+        want = self.out.currentData() or ""
+        for d in QMediaDevices.audioOutputs():
+            if want and bytes(d.id()).decode(errors="ignore") == want:
+                return d
+        return QMediaDevices.defaultAudioOutput()
+
+    def _test(self):
+        """Half a second of a quiet 440 Hz tone (faded in and out) on the chosen output."""
+        import numpy as np
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtMultimedia import QAudioFormat, QAudioSink
+        fmt = QAudioFormat()
+        fmt.setSampleRate(48000); fmt.setChannelCount(1); fmt.setSampleFormat(QAudioFormat.Int16)
+        t = np.arange(24000) / 48000.0
+        env = np.minimum(1.0, np.minimum(t, 0.5 - t) / 0.05)
+        y = (0.2 * 32767 * env * np.sin(2 * np.pi * 440 * t)).astype("<i2")
+        self._buf = QBuffer()
+        self._buf.setData(QByteArray(y.tobytes()))
+        self._buf.open(QIODevice.ReadOnly)
+        if self._sink is not None:
+            self._sink.stop()
+        self._sink = QAudioSink(self._device(), fmt)
+        self._sink.start(self._buf)
+
+    def save(self):
+        if self._sink is not None:
+            self._sink.stop()
+        QSettings(COMPANY, PRODUCT).setValue("audio/output", self.out.currentData() or "")
+
+
 class PreferencesDialog(QDialog):
     def __init__(self, parent=None, project=None):
         super().__init__(parent)
@@ -98,6 +161,9 @@ class PreferencesDialog(QDialog):
         sim = QWidget(); v = QVBoxLayout(sim)
         self.tabs.addTab(gen, "General")
         self.tabs.addTab(sim, "Simulation")
+        aud = QWidget()
+        self.audio = AudioPrefs(aud)
+        self.tabs.addTab(aud, "Audio")
         form = QFormLayout()
         self.auto_cut = QCheckBox("Choose automatically from the box type (recommended)")
         self.auto_cut.setChecked(fem_fmax_auto())

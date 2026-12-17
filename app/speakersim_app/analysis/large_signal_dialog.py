@@ -45,6 +45,27 @@ def _arr(x):
     return np.array([np.nan if v is None else v for v in x], float) if isinstance(x, list) else np.asarray(x, float)
 
 
+def _fmt_secs(s: float) -> str:
+    s = max(0, int(round(s)))
+    return f"{s} s" if s < 60 else f"{s // 60}:{s % 60:02d} min" if s < 3600 else f"{s // 3600} h {s % 3600 // 60:02d} min"
+
+
+def _timing_text(elapsed: float, frac: float, pace, now: float) -> str:
+    """'42 % · 1:10 min so far · about 1:30 min left': the time left from the pace since the main work started
+    (the one-off load fit and compile don't count), once there is enough of it to go on."""
+    parts = [f"{100 * frac:.0f} %"] if pace is not None else []
+    parts.append(f"{_fmt_secs(elapsed)} so far")
+    if pace is not None:
+        t1, f1 = pace
+        dt, df = now - t1, frac - f1
+        if dt >= 3.0 and df >= 0.02:
+            left = dt * (1.0 - frac) / df
+            parts.append(f"about {_fmt_secs(left)} left" if left >= 10 else "almost done")
+        else:
+            parts.append("working out the time left…")
+    return " · ".join(parts)
+
+
 class LargeSignalDialog(QDialog):
     """Settings on the left, the graphs on the right; every result is stored in the run's folder."""
 
@@ -186,16 +207,30 @@ class LargeSignalDialog(QDialog):
         self.status.setWordWrap(True)
         self.status.setMinimumWidth(340)
         left.addWidget(self.status)
+        from PySide6.QtWidgets import QProgressBar
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setVisible(False)
+        left.addWidget(self.bar)
+        self.timing = QLabel("")
+        self.timing.setObjectName("dim")
+        self.timing.setWordWrap(True)
+        left.addWidget(self.timing)
 
         right = QVBoxLayout()
         top = QHBoxLayout()
-        top.addWidget(QLabel("Graph"))
+        self.graph_lab = QLabel("Graph")
+        top.addWidget(self.graph_lab)
         self.curve = QComboBox()
         self.curve.currentIndexChanged.connect(self._draw)
         top.addWidget(self.curve, 1)
         self.open_btn = QPushButton("Open the WAV folder")
         self.open_btn.clicked.connect(self._open_folder)
         self.open_btn.setVisible(False)
+        from PySide6.QtWidgets import QSizePolicy
+        self.open_btn.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        top.addStretch(0)
         top.addWidget(self.open_btn)
         right.addLayout(top)
         self.plot_holder = QVBoxLayout()
@@ -283,25 +318,40 @@ class LargeSignalDialog(QDialog):
             self.status.setText("Choose a WAV file first.")
             return
         self._stop, self._frac, self._t0 = False, 0.0, time.monotonic()
+        self._msg, self._pace = "Starting…", None        # _pace: (time, fraction) when the main work started
 
+        def report(x, msg=None):
+            self._frac = float(x)
+            if msg:
+                self._msg = msg
         def work():
-            return self.ls.run(self.doc, self.run_id, spec, lib=self.lib,
-                               progress=lambda x: setattr(self, "_frac", x), cancel=lambda: self._stop)
+            return self.ls.run(self.doc, self.run_id, spec, lib=self.lib, progress=report, cancel=lambda: self._stop)
         self._job = self._pool.submit(work)
         self.run_btn.setText("Stop")
+        self.bar.setValue(0)
+        self.bar.setRange(0, 0)               # busy until the first real fraction arrives
+        self.bar.setVisible(True)
         self._poll.start(200)
 
     def _check(self):
         if self._job is None:
             self._poll.stop()
             return
-        el = time.monotonic() - self._t0
+        now = time.monotonic()
+        el = now - self._t0
         if not self._job.done():
-            what = "Fitting the acoustic load (once per run)…" if self._frac == 0 else \
-                f"Running… {100 * self._frac:.0f} %"
-            self.status.setText(f"{what} · {el:.0f} s")
+            f = self._frac
+            self.status.setText(self._msg)
+            if f > 0 and self._pace is None:
+                self._pace = (now, f)
+                self.bar.setRange(0, 1000)
+            if self._pace is not None:
+                self.bar.setValue(int(1000 * f))
+            self.timing.setText(_timing_text(el, f, self._pace, now))
             return
         self._poll.stop()
+        self.bar.setVisible(False)
+        self.timing.setText("")
         job, self._job = self._job, None
         self.run_btn.setText("Run")
         self.run_btn.setEnabled(True)
@@ -342,6 +392,8 @@ class LargeSignalDialog(QDialog):
         self.curve.setCurrentIndex(max(i, 0))
         self.curve.blockSignals(False)
         self.open_btn.setVisible(a == "wav")
+        self.graph_lab.setVisible(a != "wav")         # the WAV result is the player, nothing to pick
+        self.curve.setVisible(a != "wav")
         warn = res.get("warnings") or []
         ld = res.get("load") or {}
         txt = f"Acoustic load fitted with {ld.get('order', '?')} poles (worst error {100 * (ld.get('max_err') or 0):.1f} %)."
@@ -350,12 +402,18 @@ class LargeSignalDialog(QDialog):
         self.summary.setText(txt)
         self._draw()
 
-    def _new_plot(self, kind, title=None, ylabel=None, xlabel=None):
+    def _drop_plot(self):
         if self.plot is not None:
+            if hasattr(self.plot, "stop"):          # the WAV player: silence it first
+                self.plot.stop()
             self.plot_holder.removeWidget(self.plot)
             self.plot.hide()
             self.plot.setParent(None)
             self.plot.deleteLater()
+            self.plot = None
+
+    def _new_plot(self, kind, title=None, ylabel=None, xlabel=None):
+        self._drop_plot()
         if kind == "freq":
             self.plot = plotkit.freq_plot(title, ylabel)
         else:
@@ -498,14 +556,20 @@ class LargeSignalDialog(QDialog):
                            name="Compression")
         elif a == "wav":
             m = r["wav"]
-            pi = self._new_plot("time", "Auralisation: files written next to the run", "", "")
             files = m.get("files", {})
-            self.summary.setText("WAV files (on-axis pressure at 1 m, all at one gain so they compare): "
-                                 + ", ".join(f"{k} → {v}" for k, v in files.items()) + ".")
+            from .wav_player import WavPlayer
+            if not isinstance(self.plot, WavPlayer) or self.plot.files_key != (str(self._folder()), tuple(files.values())):
+                self._drop_plot()
+                self.plot = WavPlayer(self._folder(), files, self)
+                self.plot_holder.addWidget(self.plot, 1)
+            self.summary.setText(f"Clip at {m.get('level', 0):g} V. The WAV files are stored with the run "
+                                 "(Open the WAV folder) to play elsewhere.")
             return
         pi.autoRange()
 
     def done(self, r):
+        if self.plot is not None and hasattr(self.plot, "stop"):
+            self.plot.stop()
         self._stop = True
         self._poll.stop()
         self._pool.shutdown(wait=False, cancel_futures=True)

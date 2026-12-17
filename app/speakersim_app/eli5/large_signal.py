@@ -34,7 +34,7 @@ The normal results are **small-signal**: they assume the driver behaves the same
 - **Intermodulation**: a low tone and a quieter high tone (4:1, IEC 60268-5); the sidebands the low tone puts on the high one.
 - **Multitone**: many tones at once, like music; everything between the tones is distortion.
 - **Pink noise**: coil heating over time and the power compression it causes.
-- **Listen**: a music clip through the model, written as WAV files: linear, with everything, and each effect alone.
+- **Listen**: a music clip through the model, written as WAV files: linear, with everything, and each effect alone. The result opens as a player in the window: one button per version, and switching while it plays carries on from the same moment, so you can A/B the clean and the distorted speaker. Pick the sound output under Settings ▸ Audio.
 
 ## Where to find it
 **Analysis** tab, bottom of the left column: **Deeper analysis ▸ Large-signal behaviour…** (also in the Analysis menu). It works on the run shown in the graphs.

@@ -250,6 +250,10 @@ def step_chunk(nc, act, alg, br, hyb, coef, nco, lo, hi, floor, Re0, Rms, Kq, M,
     return fails
 
 
+def is_compiled() -> bool:
+    return _COMPILED is not None
+
+
 def compiled():
     """step_chunk compiled by numba (nogil), or the plain Python function when numba is missing."""
     global _COMPILED, _curve
