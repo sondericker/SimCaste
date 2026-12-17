@@ -1,0 +1,224 @@
+{
+ "date": "2026-12-17",
+ "label": "mac-pre-reduced",
+ "machine": {
+  "node": "Mac (M2)",
+  "cpu": "arm",
+  "cores": 8,
+  "python": "3.12.7",
+  "os": "macOS-27.2.1-arm64-arm-64bit",
+  "gpu": null,
+  "commit": "e314c53"
+ },
+ "cases": {
+  "sealed": [
+   {
+    "run_s": 14.32,
+    "results": {
+     "z[Woofer]": {
+      "peak_hz": 100.37,
+      "peak_ohm": 46.212
+     },
+     "spl_on_axis_db": {
+      "30": 67.696,
+      "50": 76.255,
+      "100": 85.95,
+      "200": 90.739,
+      "400": 95.011
+     }
+    },
+    "size": {
+     "ndofs": 21855,
+     "fem_freqs": 46,
+     "analytic_freqs": 11,
+     "tets": 13022,
+     "nodes": 3335
+    },
+    "timings": {
+     "fem_freqs": 46,
+     "analytic_freqs": 11,
+     "setup_s": 0.8901312351226807,
+     "lu_s": 50.50253367424016,
+     "farfield_s": 1.4352061748504639,
+     "total_s": 12.045732021331787,
+     "ndofs": 21855,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 367,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 0.0,
+     "bem_fmax": 0.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 14.31621503829956
+    },
+    "wall_s": 14.86,
+    "peak_mb": 1410.4
+   }
+  ],
+  "ported": [
+   {
+    "run_s": 68.2,
+    "results": {
+     "z[Woofer]": {
+      "peak_hz": 70.69,
+      "peak_ohm": 50.364,
+      "min_hz": 38.68
+     },
+     "spl_on_axis_db": {
+      "30": 78.781,
+      "50": 87.012,
+      "100": 89.691,
+      "200": 93.907
+     }
+    },
+    "size": {
+     "ndofs": 45381,
+     "fem_freqs": 50,
+     "analytic_freqs": 0,
+     "tets": 27892,
+     "nodes": 6781
+    },
+    "timings": {
+     "fem_freqs": 50,
+     "analytic_freqs": 0,
+     "setup_s": 1.7351980209350586,
+     "lu_s": 191.42833185195946,
+     "farfield_s": 2.6830673217773438,
+     "total_s": 47.10181999206543,
+     "ndofs": 45381,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 457,
+     "refined_fem": 9,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 68.19196677207947
+    },
+    "wall_s": 68.69,
+    "peak_mb": 3264.7
+   }
+  ],
+  "paraflex": [
+   {
+    "run_s": 15.17,
+    "results": {
+     "z[Woofer]": {
+      "peak_hz": 70.98,
+      "peak_ohm": 48.762,
+      "min_hz": 40.55
+     },
+     "spl_on_axis_db": {
+      "30": 77.525,
+      "50": 87.074,
+      "100": 96.169,
+      "200": 81.232,
+      "400": 87.919
+     }
+    },
+    "size": {
+     "ndofs": 14048,
+     "fem_freqs": 63,
+     "analytic_freqs": 15,
+     "tets": 8222,
+     "nodes": 2179
+    },
+    "timings": {
+     "fem_freqs": 63,
+     "analytic_freqs": 15,
+     "setup_s": 0.27358508110046387,
+     "lu_s": 20.84367871284484,
+     "farfield_s": 1.4793214797973633,
+     "total_s": 7.1323559284210205,
+     "ndofs": 14048,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 500,
+     "refined_fem": 24,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 500.0,
+     "bem_fmax": 0.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 15.169442892074585
+    },
+    "wall_s": 15.67,
+    "peak_mb": 893.5
+   }
+  ],
+  "twoway_bem": [
+   {
+    "run_s": 241.52,
+    "results": {
+     "z[Tweeter]": {
+      "peak_hz": 283.94,
+      "peak_ohm": 4.604
+     },
+     "z[Woofer]": {
+      "peak_hz": 71.21,
+      "peak_ohm": 17.873,
+      "min_hz": 38.88
+     },
+     "spl_on_axis_db": {
+      "30": 73.905,
+      "50": 83.324,
+      "100": 86.086,
+      "200": 87.723,
+      "400": 90.539,
+      "1000": 90.474,
+      "3000": 85.082,
+      "8000": 85.429,
+      "15000": 82.938
+     }
+    },
+    "size": {
+     "ndofs": 63399,
+     "fem_freqs": 48,
+     "analytic_freqs": 77,
+     "tets": 41137,
+     "nodes": 9088
+    },
+    "timings": {
+     "fem_freqs": 48,
+     "analytic_freqs": 77,
+     "setup_s": 2.2727770805358887,
+     "lu_s": 609.8056762218473,
+     "farfield_s": 2.7745578289031982,
+     "total_s": 171.8391396999359,
+     "ndofs": 63399,
+     "workers": 3,
+     "method": "cluster",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 726,
+     "refined_fem": 9,
+     "bem_elements": 472,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 2000.0,
+     "bem_fmax": 800.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 241.5041482448578
+    },
+    "wall_s": 242.13,
+    "peak_mb": 4970.5
+   }
+  ]
+ },
+ "calibration_s": 0.422
+}

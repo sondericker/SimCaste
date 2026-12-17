@@ -274,13 +274,13 @@ def compare(a: dict, b: dict) -> str:
         tb = sum(r["wall_s"] for r in rb) / len(rb) * k
         fa, fb = dict(_flat(ra[0]["results"])), dict(_flat(rb[0]["results"]))
         diff = []
-        for k in sorted(set(fa) | set(fb)):
-            va, vb = fa.get(k), fb.get(k)
+        for key in sorted(set(fa) | set(fb)):
+            va, vb = fa.get(key), fb.get(key)
             if isinstance(va, (int, float)) and isinstance(vb, (int, float)):
                 if abs(va - vb) > 1e-9:
-                    diff.append(f"{k} {va:g}->{vb:g}")
+                    diff.append(f"{key} {va:g}->{vb:g}")
             elif va != vb:
-                diff.append(f"{k} {va}->{vb}")
+                diff.append(f"{key} {va}->{vb}")
         lines.append(f"{name:12s} {ta:9.1f} {tb:9.1f} {ta / tb:8.2f}x  {'; '.join(diff) or 'identical'}")
     return "\n".join(lines)
 

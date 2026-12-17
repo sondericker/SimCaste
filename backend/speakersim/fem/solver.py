@@ -406,9 +406,49 @@ class FEMModel:
                     self.load[f"front_{s.index}"] - self.load[f"back_{s.index}"]) @ P
         return F
 
+    KH_CACHE_BYTES = 400e6   # the far field's frequency-independent geometry is kept up to this size
+
+    def _kh_geometry(self, obs):
+        """Per Kirchhoff surface: (r, cos / r) between every observation point and quadrature point, kept per set of
+        observation points (they don't change with frequency); None when too big to keep (computed per call)."""
+        cache = self.__dict__.setdefault("_kh_geo", {})
+        key = (obs.shape, hash(obs.tobytes()))
+        if key in cache:
+            return cache[key]
+        nq = sum(xq.reshape(3, -1).shape[1] for _fb, xq, _wq, _nq in self.kh_data)
+        if len(obs) * nq * 16 > self.KH_CACHE_BYTES or len(cache) > 8:
+            return None
+        geo = []
+        for _fb, xq, _wq, nq_ in self.kh_data:
+            x = xq.reshape(3, -1)
+            n = nq_.reshape(3, -1)
+            d = x[None, :, :] - obs[:, :, None]                 # (no, 3, Q) y - x
+            r = np.linalg.norm(d, axis=1)
+            cr = np.einsum("oiq,iq->oq", d, n) / r / r       # cos(angle) / r
+            geo.append((r, cr))
+        cache[key] = geo
+        return geo
+
     def far_field(self, P, f: float, obs: np.ndarray) -> np.ndarray:
         """Kirchhoff-Helmholtz: pressure at obs points (n_obs,3) for each column of P."""
         k = 2 * np.pi * f / C0
+        obs = np.asarray(obs, float)
+        geo = self._kh_geometry(obs)
+        if geo is not None:
+            out = np.zeros((len(obs), P.shape[1]), dtype=complex)
+            for (fb, _xq, wq, nq), (r, cr) in zip(self.kh_data, geo):
+                n = nq.reshape(3, -1)
+                w = wq.reshape(-1)
+                pv = np.empty((r.shape[1], P.shape[1]), complex)
+                dpn = np.empty_like(pv)
+                for j in range(P.shape[1]):
+                    fld = fb.interpolate(P[:, j])
+                    pv[:, j] = fld.value.reshape(-1)
+                    dpn[:, j] = np.sum(fld.grad.reshape(3, -1) * n, axis=0)
+                kr = k * r
+                E = np.exp(-1j * kr) * (1.0 / (4 * np.pi)) / r          # G
+                out += (E * (-(1 + 1j * kr) * cr)) @ (pv * w[:, None]) - E @ (dpn * w[:, None])
+            return out
         out = np.zeros((len(obs), P.shape[1]), dtype=complex)
         for fb, xq, wq, nq in self.kh_data:
             x = xq.reshape(3, -1)  # (3, Q)

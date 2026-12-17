@@ -528,6 +528,8 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
         sweep = RF.merge(sweep, run_sweep(model, fe, obs, workers=workers, probes=probes_for(p)))
         freqs = np.union1d(freqs, fe)
         n_extra += len(fe)
+    from ..fem.simulation import release_reduced
+    release_reduced(model)          # the reduced groups kept for the extra points: their factorisations
     if n_extra:
         log.info("3D: %d extra frequencies around sharp resonances", n_extra)
         sweep.timings["refined_fem"] = n_extra

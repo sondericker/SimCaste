@@ -1,0 +1,12 @@
+SimCaste benchmark 2026-12-17  commit e314c53  mac-reduced
+Mac (M2)  8 cores  GPU: none  Python 3.12.7  calibration workload 0.449 s
+
+case            wall s   spread   peak MB  size / key results
+sealed             9.8     0.0%      1442  ndofs=21855, fem_freqs=46, analytic_freqs=11, tets=13022, nodes=3335
+                                           z[Woofer].peak_hz=100.37, z[Woofer].peak_ohm=46.212, spl_on_axis_db.100=85.95
+ported            26.8     0.0%      3379  ndofs=45381, fem_freqs=50, analytic_freqs=0, tets=27892, nodes=6781
+                                           z[Woofer].peak_hz=70.69, z[Woofer].peak_ohm=50.364, z[Woofer].min_hz=38.68, spl_on_axis_db.100=89.691
+paraflex           7.0     0.0%      1127  ndofs=14048, fem_freqs=63, analytic_freqs=15, tets=8222, nodes=2179
+                                           z[Woofer].peak_hz=70.98, z[Woofer].peak_ohm=48.762, z[Woofer].min_hz=40.55, spl_on_axis_db.100=96.169
+twoway_bem        79.6     0.0%      4354  ndofs=63399, fem_freqs=48, analytic_freqs=77, tets=41137, nodes=9088
+                                           z[Tweeter].peak_hz=283.94, z[Tweeter].peak_ohm=4.604, z[Woofer].peak_hz=71.21, z[Woofer].peak_ohm=17.873, z[Woofer].min_hz=38.88, spl_on_axis_db.100=86.086, spl_on_axis_db.1000=90.474

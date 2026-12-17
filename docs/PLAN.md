@@ -7,7 +7,7 @@
 |---|---|
 | **Product** | SimCaste, a Subcaste Sound product: loudspeaker design and simulation suite |
 | **Platforms** | Windows (installer + optional NVIDIA GPU component), macOS (unsigned .dmg) |
-| **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
+| **Repository** | private, https://github.com/sondericker/SimCaste, branch `main` (`app-phase0` merged into it 2026-12-17; GitHub's default branch is still `app-phase0`) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
 | **Last updated** | 2026-12-17 (para-flex box size set by the user; after release 0.5.0: wizard redesign, horn shells and STL / STEP export, large-signal listening, professional review) |
@@ -94,6 +94,8 @@ decisions D3 / D10: published data and physics gates only).
   Next: DECISION D5 (approve Phase 3, speed).
 - [x] Improvement plan Phase 5 (approved 2026-12-14, done 2026-12-14 on branch `phase5-exchange-dsp`, merged):
   CLF, SOFA, mesh import, active DSP.
+- [ ] Improvement plan Phase 3 (speed), started 2026-12-17: **A2 reduced-order sweeps done** (see the session
+  entry of 2026-12-17). Still open: A1 symmetry, A3 BEM at scale, A4 adaptive mesh, A5 conformal FDTD walls.
 
 **Professional review (2026-12-16, user: "go ahead with all of them").** A senior-engineer pass over the whole app
 for consistency and industry wording; help stays as extensive and plain-spoken as before.
@@ -1486,3 +1488,34 @@ operation for the whole simulation, and how FEM works.
   app. That check runs GPU and CPU, requires them to agree, and fails on an Apple Silicon Mac without Metal.
 - Not done: the CPU path's far field is still NumPy, at 49 s for 11k patches x 401 points x 200 frequencies. A numba
   version would help PCs without NVIDIA.
+
+## Session 2026-12-17 (Windows, then Mac): A2 reduced-order frequency sweeps
+- **Windows:** `FEMModel.affine()` writes the system as sum_q theta_q(f) A_q, and `system()` is built from it. PML
+  models return None. Pre-speed benchmark `docs/benchmarks/2026-12-17-MSI-pre-speed.*`.
+- **Mac:** `fem/reduced.py` is now in use: `run_sweep(method="reduced")`, which `"auto"` now picks.
+  - Each 1.5-octave group still has one factorisation.
+  - The basis grows by preconditioned residual corrections, d = LU^-1 (A V y - b), at the members where the
+    batched residual peaks, until |d| / |P| < 1e-6. These are triangular solves, not GMRES solves.
+  - Full GMRES snapshots are only a fallback when the basis reaches its memory cap (1 GB per group).
+  - Groups with fewer than 12 frequencies, and PML models, use the plain grouped method.
+  - Up to 150k unknowns on the CPU, the groups and their factorisations stay on the model, so the extra points
+    around sharp resonances (`post/refine`) extend the same basis. The pipeline frees them (`release_reduced`).
+  - `SIMCASTE_SWEEP=cluster|direct|reduced` overrides the method, for comparisons.
+- **Far field** (`FEMModel.far_field`): the geometry between observation and quadrature points is cached per model
+  (up to 400 MB), and all sources share one matrix product. Same result to 5e-16, about 2x faster.
+- **Accuracy vs the plain grouped sweep:** SPL within 0.005 dB and Za within 3e-8 on sealed, ported, para-flex
+  (24 points/octave) and the 2-way with BEM. Tests in `tests/test_reduced.py`.
+- **Speed, M2, back to back** (`docs/benchmarks/2026-12-17-Mac-pre-reduced.*` vs `-Mac-reduced.*`), whole runs:
+  - sealed 14.9 -> 9.2 s (1.6x)
+  - ported 68.7 -> 25.2 s (2.7x)
+  - para-flex 15.7 -> 6.6 s (2.4x)
+  - 2-way BEM 242 -> 75 s (3.2x)
+  - Key results are identical.
+  - The extra resonance points went from 17-61 s to 0.3-0.7 s.
+  - At 24 points/octave on the para-flex, the 3D solves took 17.6 -> 3.9 s (4.5x), against a target of 5x. What
+    remains is mostly the factorisations and the far field.
+- Not tested here: the reduced path with the NVIDIA GPU factorisation (Windows). It uses the same `lu.solve` calls
+  as the GMRES preconditioner did, but needs a benchmark run on the MSI (`tools/bench.py`, compare with
+  `SIMCASTE_SWEEP=cluster`).
+- `tools/bench.py --compare`: fixed a loop variable that overwrote the calibration factor.
+
