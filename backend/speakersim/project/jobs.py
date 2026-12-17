@@ -280,12 +280,14 @@ def _measure_mesh(workdir: str, project_json: str):
     wall = mesh.walls()
     P = mesh.points[np.unique(wall)] if len(wall) else mesh.points
     air = max(4.19 * mesh.domain_radius ** 3 - float(np.prod(P.max(0) - P.min(0))), 1e-3)
-    return estimate.mesh_ndofs(mesh, doc.project.sweep.order), air, [float(x) for x in (P.max(0) - P.min(0))]
+    n = estimate.mesh_ndofs(mesh, doc.project.sweep.order)
+    return (n, air, [float(x) for x in (P.max(0) - P.min(0))],
+            estimate.split_sizes(n, mesh.info.get("mirror"), mesh.info.get("mirror_pairs")))
 
 
 def measure_mesh(doc):
-    """(unknowns, air volume m^3, cabinet extent [m]) of the project's mesh, built in a worker process (blocks the
-    calling thread, not the GUI; call it from a background thread)."""
+    """(unknowns, air volume m^3, cabinet extent [m], unknowns of each symmetry part) of the project's mesh, built in
+    a worker process (blocks the calling thread, not the GUI; call it from a background thread)."""
     global _MESH_POOL
     import atexit
     from concurrent.futures import ProcessPoolExecutor

@@ -1,0 +1,79 @@
+{
+ "date": "2026-12-17",
+ "label": "symmetry-on-2way",
+ "machine": {
+  "node": "Johns-MacBook-Air.local",
+  "cpu": "arm",
+  "cores": 8,
+  "python": "3.12.7",
+  "os": "macOS-27.2.1-arm64-arm-64bit",
+  "gpu": null,
+  "commit": "b71df33"
+ },
+ "cases": {
+  "twoway_bem": [
+   {
+    "run_s": 17.58,
+    "results": {
+     "z[Tweeter]": {
+      "peak_hz": 283.94,
+      "peak_ohm": 4.604
+     },
+     "z[Woofer]": {
+      "peak_hz": 71.21,
+      "peak_ohm": 17.875,
+      "min_hz": 38.88
+     },
+     "spl_on_axis_db": {
+      "30": 73.91,
+      "50": 83.384,
+      "100": 86.172,
+      "200": 87.825,
+      "400": 90.683,
+      "1000": 90.474,
+      "3000": 85.082,
+      "8000": 85.429,
+      "15000": 82.938
+     }
+    },
+    "size": {
+     "ndofs": 67387,
+     "fem_freqs": 48,
+     "analytic_freqs": 77,
+     "tets": 43686,
+     "nodes": 9657
+    },
+    "timings": {
+     "fem_freqs": 48,
+     "analytic_freqs": 77,
+     "setup_s": 2.661010980606079,
+     "lu_s": 24.77922964096068,
+     "farfield_s": 2.721198797225952,
+     "total_s": 10.565847158432007,
+     "ndofs": 67387,
+     "workers": 3,
+     "method": "reduced",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 0,
+     "full_solves": 0,
+     "reduced_solves": 38,
+     "refined_fem": 9,
+     "bem_elements": 528,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 2000.0,
+     "bem_fmax": 800.0,
+     "no_fem": false,
+     "fdtd_top": 0.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 17.583850145339966
+    },
+    "wall_s": 18.17,
+    "peak_mb": 2479.8
+   }
+  ]
+ },
+ "calibration_s": 0.41
+}

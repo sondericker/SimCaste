@@ -7,11 +7,15 @@ own tagged boundaries: cone_front_<i>, cone_back_<i>.
 """
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 from ..constants import UNIT_SCALE
 from ..mesh.acoustic_mesh import AcousticMesh, from_netgen
 from .scene import Domain, DriverPlacement, MeshSettings
+
+log = logging.getLogger("speakersim.mesh")
 
 
 def _occ():
@@ -98,6 +102,20 @@ def load_step(path: str, units: str = "mm"):
     return fused
 
 
+def generate_mesh(shape, **opts):
+    """OCCGeometry.GenerateMesh. After a failure netgen keeps the unfinished mesh in a global, and destroying it while
+    the process exits aborts Python (a crash report on macOS, after the work is done). Holding a reference that is
+    never released keeps it alive."""
+    import ctypes
+    from netgen.meshing import Mesh
+    mesh = Mesh(3)
+    try:
+        return _occ().OCCGeometry(shape).GenerateMesh(mesh=mesh, **opts)
+    except Exception:
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(mesh))
+        raise
+
+
 def shape_bounds(shape):
     bb = shape.bounding_box
     return np.array([bb[0].x, bb[0].y, bb[0].z]), np.array([bb[1].x, bb[1].y, bb[1].z])
@@ -176,6 +194,21 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
                 f.name = "wall" if pl.one_sided else f"cone_back_{i}"
                 f.maxh = max(settings.h_min, settings.h_cone_factor * pl.radius)
 
+    # a mirror-symmetric air domain: mesh one half (or quarter) and copy it across, so the solver can split its system
+    from . import mirror
+    planes = []
+    if mirror.enabled():
+        try:
+            planes = mirror.find_planes(air, placements, domain.center)
+        except Exception as err:  # noqa: BLE001 - never a reason not to mesh
+            log.warning("symmetry check failed (%s); meshing the whole domain", err)
+    full = air
+    if planes:
+        air = mirror.cut(full, planes, domain.center)
+        if abs(air.mass * 2 ** len(planes) - full.mass) > 1e-6 * full.mass:
+            log.warning("the symmetric part's volume doesn't match; meshing the whole domain")
+            air, planes = full, []
+
     extra = {}
     if any(getattr(getattr(pl, "horn", None), "kind", "") == "rect" for pl in placements):
         # the rectangular horn's lofted spline walls: netgen's default curvature refinement (2) doubles the mesh for
@@ -185,19 +218,31 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     # netgen now and then gives up on one exact geometry ("boundary mesh is overlapping": spline walls of a horn
     # meeting the box's edges at an awkward size) and meshes it with slightly different cells
     tries = [(settings.h_max, extra), (settings.h_max, {}), (0.85 * settings.h_max, extra), (0.7 * settings.h_max, {})]
-    for k, (hmax, ex) in enumerate(tries):
+
+    def generate(shape, tries=tries):
+        for k, (hmax, ex) in enumerate(tries):
+            try:
+                ng = generate_mesh(shape, maxh=hmax, grading=settings.grading, **ex)
+                break
+            except Exception as err:            # netgen's NgException
+                if k == len(tries) - 1:
+                    raise
+                log.warning("netgen failed (%s); meshing again with other cell sizes", err)
+        return from_netgen(ng, domain.center, domain.radius, info={"route": "occ", "h_max": settings.h_max},
+                           curved=bool(getattr(settings, "curved", False) or shaped))
+    mesh = None
+    if planes:
         try:
-            geo = occ.OCCGeometry(air)
-            ngmesh = geo.GenerateMesh(maxh=hmax, grading=settings.grading, **ex)
-            break
-        except Exception as err:            # netgen's NgException
-            if k == len(tries) - 1:
-                raise
-            import logging
-            logging.getLogger(__name__).warning("netgen failed (%s); meshing again with other cell sizes", err)
-    mesh = from_netgen(ngmesh, domain.center, domain.radius,
-                       info={"route": "occ", "h_max": settings.h_max},
-                       curved=bool(getattr(settings, "curved", False) or shaped))
+            mirror.keep_edge_sizes(air, planes)
+            coarse = [(settings.h_max, {**extra, "segmentsperedge": s}) for s in mirror.EDGE_SEGMENTS]
+            mesh = mirror.reflect(generate(air, coarse + tries), planes)
+            log.info("the model is symmetric (%s): meshed one %s and mirrored it",
+                     ", ".join("left / right" if a == 0 else "top / bottom" if a == 1 else "front / back"
+                               for a, _c, _p in planes), "half" if len(planes) == 1 else "quarter")
+        except Exception as err:  # noqa: BLE001
+            log.warning("couldn't mesh the symmetric part (%s); meshing the whole domain", err)
+    if mesh is None:
+        mesh = generate(full)
     if settings.pml_thickness:
         mesh.info["pml"] = (domain.radius - settings.pml_thickness, settings.pml_thickness)
     _check_tags(mesh, placements)

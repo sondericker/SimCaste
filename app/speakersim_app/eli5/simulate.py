@@ -60,13 +60,13 @@ related("sim:snaps", "field:show", "field:freq", "sweep:fem_fmax")
 add("sim:estimate", "Frequencies, mesh size, estimated time and memory for the run, updated as you edit.", """
 ## What the numbers mean
 - **Frequencies**: how many are calculated, and how many of them go to the full 3D FEM solver (the slow part) and how many to the faster method above it.
-- **Mesh**: the number of **unknowns**, the values the 3D FEM solver works out at every frequency. SimCaste builds the actual mesh in the background (a second or two) to count them exactly. **Cells up to** is the largest mesh cell.
+- **Mesh**: the number of **unknowns**, the values the 3D FEM solver works out at every frequency. SimCaste builds the actual mesh in the background (a second or two) to count them exactly. **Cells up to** is the largest mesh cell. If the line says **symmetric**, the speaker is its own mirror image (left/right, top/bottom or both), so the solver works on the matching halves or quarters separately: the same answer in less time and memory.
 - **Estimated time**: from the number of unknowns and 3D frequencies. Real runs vary, so a likely range is shown too. After each run, SimCaste compares the real time with its estimate and tunes later estimates to your computer.
 - **Memory**: a rough peak. Big meshes need several GB.
 - **Complexity**: Light (under a minute), Moderate (under 5 min), Heavy (under 30 min) or Very heavy.
 
 ## Making it faster
-The time grows roughly with the **square** of the unknowns for each 3D frequency, and the unknowns grow with the **cube** of the top 3D frequency. So the strongest lever is the [[sweep:fem_fmax|3D FEM limit]]. Next come the [[mesh:quality|3D FEM mesh]] and [[sweep:density|points per octave]]. Above the 3D FEM limit the cost depends on the [[panel:solvers|solver]]: Fast and Ports & lines add almost nothing, Full detail adds a few seconds per frequency near the top of its BEM range, and Transient adds minutes on a GPU (NVIDIA, or an Apple Silicon Mac's; much longer on a CPU alone), growing steeply with **Stop**. **Instant** needs no 3D at all: a few seconds.
+The time grows roughly with the **square** of the unknowns for each 3D frequency, and the unknowns grow with the **cube** of the top 3D frequency. So the strongest lever is the [[sweep:fem_fmax|3D FEM limit]]. A **mirror-symmetric** speaker (drivers, ports and braces matching across the middle) solves faster than a lopsided one of the same size. Next come the [[mesh:quality|3D FEM mesh]] and [[sweep:density|points per octave]]. Above the 3D FEM limit the cost depends on the [[panel:solvers|solver]]: Fast and Ports & lines add almost nothing, Full detail adds a few seconds per frequency near the top of its BEM range, and Transient adds minutes on a GPU (NVIDIA, or an Apple Silicon Mac's; much longer on a CPU alone), growing steeply with **Stop**. **Instant** needs no 3D at all: a few seconds.
 """)
 related("sim:estimate", "sweep:fem_fmax", "mesh:quality", "sweep:density", "guide:fem")
 
