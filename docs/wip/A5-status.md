@@ -1,5 +1,33 @@
 # A5 conformal (cut-cell) FDTD walls: status (2026-12-17, Mac, paused)
 
+## Update 2026-12-17, later: finished on the Mac, not merged (the user decides)
+Fixed: (1) groups of cut cells next to lining / fill could break the time-step bound; (2) linked cubes parted by
+rounding and blew up after ~10^5 steps: the master's pressure is now copied; (3) real cones lost their moving faces:
+the cone shell stays whole cubes. `SIMCASTE_CONFORMAL=off` gives the staircase.
+
+Tests, with all fixes: test_cover, test_device, test_fdtd, test_horn, test_engines and the throat gate pass. The quick
+conformal tests and the 10^6-step run passed before fix (3); the mode gate (sphere, duct) before fixes (2) and (3).
+The full suite has not been run on this branch.
+
+Transient vs a refined 3D FEM (2.6x finer; the default FEM mesh is itself 0.15-0.30 dB off), sealed box to 700 Hz.
+Largest on-axis error / largest error of the device's own effect, dB:
+
+| | 4 mm staircase | 4 mm conformal | 3 mm staircase | 3 mm conformal |
+|---|---|---|---|---|
+| no device | 0.17 | 0.15 | 0.23 | 0.15 |
+| horn | 0.33 / 0.22 | 0.34 / 0.23 | 0.27 / 0.37 | 0.34 / 0.21 |
+| parallel slots | 2.89 / 3.01 | 0.52 / 0.42 | 0.06 / 0.29 | 0.19 / 0.32 |
+| centre hole | 4.28 / 4.26 | 3.98 / 4.04 | 1.99 / 2.02 | 2.44 / 2.37 |
+
+Gate (device effect within ~0.2 dB): met by the horn, missed by the covers. Centre hole: peak at 585 Hz in the FEM,
+566 / 606 / 593 / 598 Hz here (36 frequencies).
+Cost: about +20 % run time at 4 mm, none measurable at 3 mm (rough; other jobs ran). twoway_td takes over 10 min on the
+M2 either way, so there is no whole-run figure.
+**Before merging: run the CUDA kernels (cut_p, copy_p) on the Windows machine:** test_conformal.py, test_fdtd.py.
+`tools/fdtd_device_gate.py` repeats the comparison with the default FEM mesh as the reference.
+
+The notes below are from before this update.
+
 Branch `a5-conformal-fdtd` (from main f86ccd5). Not pushed or merged.
 
 ## What is built
