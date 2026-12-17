@@ -62,6 +62,8 @@ def main(argv=None):
     app = QApplication(sys.argv[:1])
     from . import gc_guard
     gc_guard.install(app)      # collect garbage on the GUI thread only (Qt widgets die in a solver thread otherwise)
+    from . import enter_guard
+    enter_guard.install(app)   # Enter takes a typed value; it never presses a dialog's OK
     from . import theme
     theme.apply(app, "dark")   # SimCaste is dark-only
     app.setWindowIcon(QIcon(brand_path("app.ico" if sys.platform == "win32" else "app_icon.png")))
