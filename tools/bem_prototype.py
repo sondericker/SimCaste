@@ -87,13 +87,13 @@ def memory_guard_gb(opt, N, dofs=None, sectors=1, live=1):
         return 5 * N * N * 16 / 1e9
     if opt == "C":
         n = N / sectors
-        return (live * n * n * 16 + 4 * N * 256 * 16 * 3) / 1e9
+        return live * n * n * 16 / 1e9 + 1.5        # + the row blocks being evaluated (measured ~1.3 GB at 41k)
     if opt == "A":
         return (6 * dofs * dofs * 16 + 3 * dofs * N * 16) / 1e9
     return 0.0
 
 
-MEM_LIMIT_GB = 6.0
+MEM_LIMIT_GB = float(os.environ.get("A3_MEM_LIMIT_GB", "7.0"))
 
 
 # ------------------------------------------------------------------ child cases
@@ -139,7 +139,8 @@ def case_sphere(c):
         ndof = s.N
     elif opt == "B":
         from speakersim.fem.bem_proto import hmat
-        sol = hmat.Solver(s, f, eps=c.get("eps", 1e-4), dtype=np.complex64 if c.get("c64") else np.complex128)
+        sol = hmat.Solver(s, f, eps=c.get("eps", 1e-4), dtype=np.complex64 if c.get("c64") else np.complex128,
+                          leaf=c.get("leaf", 48))
         ps = sol.solve(vn)
         t1 = time.perf_counter()
         far = B.field(s, f, ps, vn, pts)
@@ -285,6 +286,48 @@ def run_child(c, log_name, timeout=7200):
     return res
 
 
+def _load(name):
+    f = OUT / f"{name}.jsonl"
+    return [json.loads(ln) for ln in open(f)] if f.exists() else []
+
+
+def report():
+    """Markdown tables from the saved results (the last record per case wins)."""
+    import numpy as np
+    rows = {}
+    for r in _load("sphere"):
+        sp = r.get("spec", {})
+        rows[(round(sp.get("ka", r.get("ka", 0)), 2), sp.get("opt", r.get("opt")))] = r
+    print("| ka | option | elements | dofs | surface mono | surface dipole | far mono | far dipole | time s | peak MB |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for (ka, o), r in sorted(rows.items()):
+        if r.get("failed") or r.get("skipped"):
+            print(f"| {ka} | {o} | {r.get('elements', '')} | | {r.get('skipped', 'failed')} | | | | | |")
+            continue
+        print(f"| {ka} | {o} | {r['elements']} | {r['dofs']} | {100 * r['err_surface_mono']:.2f} % | "
+              f"{100 * r['err_surface_dip']:.2f} % | {100 * r['err_far_mono']:.2f} % | {100 * r['err_far_dip']:.2f} % | "
+              f"{r['wall_s']:.0f} | {r['peak_mb']:.0f} |")
+    print()
+    rows = {}
+    for r in _load("scaling"):
+        sp = r.get("spec", {})
+        rows[(sp.get("n"), sp.get("opt"), bool(sp.get("c64")))] = r
+    print("| target N | option | elements | f (6/wavelength) | time s | peak MB | detail |")
+    print("|---|---|---|---|---|---|---|")
+    ref = {}
+    for (n, o, c64), r in sorted(rows.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        if r.get("failed") or r.get("skipped"):
+            print(f"| {n} | {o} | {r.get('elements', '')} | {r.get('f_hz', '')} | | | {r.get('skipped', 'failed')} |")
+            continue
+        far = np.array(r["far_re"]) + 1j * np.array(r["far_im"])
+        ref.setdefault(n, far)
+        dd = 20 * np.log10(np.abs(far) / np.abs(ref[n]))
+        det = {k: r[k] for k in ("assembly_s", "solve_s", "iters", "max_rank", "compression", "mirror_planes",
+                                 "dofs", "lu_s") if k in r}
+        print(f"| {n} | {o}{' c64' if c64 else ''} | {r['elements']} | {r['f_hz']:.0f} | {r['time_s']:.1f} | "
+              f"{r['peak_mb']:.0f} | {det}; max dB vs first option at this N {np.abs(dd).max():.4f} |")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", nargs="?")
@@ -296,6 +339,7 @@ def main():
     ap.add_argument("--eps", type=float, default=1e-4)
     ap.add_argument("--c64", action="store_true")
     ap.add_argument("--level", type=int, default=0)
+    ap.add_argument("--leaf", type=int, default=48)
     ap.add_argument("--tag", default="")
     a = ap.parse_args()
     if a.child:
@@ -304,7 +348,7 @@ def main():
     if a.cmd == "sphere":
         for ka in [float(x) for x in a.ka.split(",")]:
             for o in opts:
-                c = {"kind": "sphere", "opt": o, "ka": ka, "eps": a.eps, "c64": a.c64, "tag": a.tag}
+                c = {"kind": "sphere", "opt": o, "ka": ka, "eps": a.eps, "c64": a.c64, "tag": a.tag, "leaf": a.leaf}
                 if a.level:
                     c["level"] = a.level
                 run_child(c, "sphere")
@@ -313,6 +357,8 @@ def main():
             for o in opts:
                 run_child({"kind": "box", "opt": o, "n": n, "f": a.f, "eps": a.eps, "c64": a.c64, "tag": a.tag},
                           "scaling")
+    elif a.cmd == "report":
+        report()
     elif a.cmd == "cabinet":
         from bem_prototype_fem import main as cab   # noqa: F401  (see tools/bem_prototype_fem.py)
         cab()
