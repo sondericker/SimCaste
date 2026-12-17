@@ -78,7 +78,6 @@ the joints and the driver gasket leak a little, and the wood absorbs a little of
 
 ## The board you build from
 The other choices are common cabinet boards, each assumed 3/4 in (18-19 mm) thick with ordinary bracing:
-- **Baltic birch plywood (void-free)**: about 2.5 %. All-birch plies, no voids: stiff and well sealed.
 - **Poplar plywood (poplar core)**: about 3.5 %. Light and less stiff: the panels move more.
 - **Solid hardwood (oak, maple, walnut)**: about 2.5 %. Heavy and stiff.
 - **Particleboard / chipboard**: about 3.5 %. Heavy but weak: the panels flex.

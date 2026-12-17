@@ -65,7 +65,6 @@ WALLS = {
     "rigid": ("Rigid (ideal, no losses)", 0.0),
     "solid": ("Thick, well braced (any board)", 0.015 / 8),
     "typical": ("MDF (typical)", 0.03 / 8),
-    "birch_ply": ("Baltic birch plywood (void-free)", 0.025 / 8),
     "poplar_ply": ("Poplar plywood (poplar core)", 0.035 / 8),
     "hardwood": ("Solid hardwood (oak, maple, walnut)", 0.025 / 8),
     "particle": ("Particleboard / chipboard", 0.035 / 8),
