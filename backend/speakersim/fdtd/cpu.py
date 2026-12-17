@@ -11,7 +11,7 @@ _REASON = ""
 
 
 def kernels():
-    """(upd_v, upd_p, set_v) compiled functions, or None."""
+    """(upd_v, upd_p, set_v, cut_p) compiled functions, or None."""
     global _K, _REASON
     if _K is not None or _REASON:
         return _K
@@ -96,7 +96,23 @@ def kernels():
             for t in range(len(idx)):
                 v[idx[t]] = u * w[t]
 
-        _K = (upd_v, upd_p, set_v)
+        @njit(parallel=True, fastmath=True, cache=False)
+        def cut_p(p, vx, vy, vz, idx, ptr, face, c, n):
+            for t in prange(len(idx)):
+                s = 0.0
+                for q in range(ptr[t], ptr[t + 1]):
+                    f = face[q]
+                    comp = f // n
+                    i = f - comp * n
+                    if comp == 0:
+                        s += c[q] * vx[i]
+                    elif comp == 1:
+                        s += c[q] * vy[i]
+                    else:
+                        s += c[q] * vz[i]
+                p[idx[t]] += s
+
+        _K = (upd_v, upd_p, set_v, cut_p)
         log.info("FDTD on the CPU: compiled kernels on %d threads", numba.get_num_threads())
     except Exception as e:  # noqa: BLE001
         _REASON = f"{type(e).__name__}: {e}".splitlines()[0][:200]

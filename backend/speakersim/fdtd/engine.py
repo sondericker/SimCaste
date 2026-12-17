@@ -88,6 +88,24 @@ extern "C" __global__ void set_z(float* __restrict__ v, const float* __restrict_
     if (t < m) v[idx[t]] = w[t] * (u * d[t] - 0.5f * p[air[t]]);
 }
 
+extern "C" __global__ void cut_p(float* __restrict__ p, const float* __restrict__ vx,
+    const float* __restrict__ vy, const float* __restrict__ vz, const long long* __restrict__ idx,
+    const long long* __restrict__ ptr, const long long* __restrict__ face, const float* __restrict__ c,
+    const long long n, const int m)
+{
+    int t = blockDim.x * blockIdx.x + threadIdx.x;
+    if (t >= m) return;
+    float s = 0.f;
+    for (long long q = ptr[t]; q < ptr[t + 1]; q++) {
+        long long f = face[q];
+        int comp = (int)(f / n);
+        long long i = f - comp * n;
+        float v = comp == 0 ? vx[i] : (comp == 1 ? vy[i] : vz[i]);
+        s += c[q] * v;
+    }
+    p[idx[t]] += s;
+}
+
 extern "C" __global__ void scale_p(float* __restrict__ p, const long long* __restrict__ idx,
     const float* __restrict__ f, const int m)
 {
@@ -153,11 +171,25 @@ class _Stepper:
         self.src = [(None, None, 0)] * 3
         self.ring = None          # cone flex: per axis (base weights, ring shapes (m, K)); step() then takes K drives
         self.thr = None
+        # conformal walls (fdtd/conformal.py): cut cells' pressure corrected to the finite-volume update
+        cut = getattr(g, "cut", None)
+        self.cut = None
+        if cut is not None and len(cut["idx"]):
+            c = (cut["coef"] * self.kappa).astype(np.float32)
+            if use_gpu or self.ck is not None:
+                self.cut = (xp.asarray(cut["idx"]), xp.asarray(cut["indptr"]), xp.asarray(cut["face"]), xp.asarray(c),
+                            len(cut["idx"]))
+            else:                   # NumPy: one sparse matrix per velocity component
+                import scipy.sparse as sp
+                A = sp.csr_matrix((c, cut["face"], cut["indptr"]), shape=(len(cut["idx"]), 3 * n))
+                self.cut = (cut["idx"], [A[:, k * n:(k + 1) * n].tocsr() for k in range(3)], None, None,
+                            len(cut["idx"]))
         if use_gpu:
             mod = xp.RawModule(code=_KERNELS)
             self.k_v, self.k_p, self.k_s = mod.get_function("upd_v"), mod.get_function("upd_p"), \
                 mod.get_function("set_v")
             self.k_z, self.k_sc = mod.get_function("set_z"), mod.get_function("scale_p")
+            self.k_cut = mod.get_function("cut_p")
             self.block = 256
             self.grid = ((n + self.block - 1) // self.block,)
         elif self.ck is not None:
@@ -200,7 +232,7 @@ class _Stepper:
 
     def set_p(self, p):
         """Start from this pressure field (NumPy, one value per cube)."""
-        self.p[...] = self.xp.asarray(np.asarray(p, np.float32))
+        self.p[...] = self.xp.asarray(linked_p(self.g, p))
 
     def set_sources(self, sides, geom=None):
         """sides: list of ConeSide that move with the driven cone (its front and back). geom: the cone's
@@ -248,6 +280,8 @@ class _Stepper:
         cells = {}
         mc = self.g.mat.ravel()
         kap = self._tK
+        phi = cut_phi(self.g)
+        grp = cut_groups(self.g)
         for t, s in enumerate(throats):
             for k in range(3):
                 sel = s.axis == k
@@ -256,8 +290,10 @@ class _Stepper:
                 w[k].append(s.wv[sel] / rc)
                 d[k].append(np.full(int(sel.sum()), 1.0 if t == driven else 0.0))
             kc = np.where(mc[s.air] >= 2, kap[mc[s.air]], float(self.kappa))
+            kc = kc / np.array([phi.get(int(a_), 1.0) for a_ in s.air])       # a cut cell's air volume
             for a_, b_ in zip(s.air, kc * s.wf / (h * h) / (2 * rc)):
                 cells[int(a_)] = cells.get(int(a_), 0.0) + float(b_)
+        cells = group_cells(cells, grp)
         out = []
         for k in range(3):
             i_ = np.concatenate(idx[k]).astype(np.int64)
@@ -289,6 +325,22 @@ class _Stepper:
         else:
             self.p[ci] *= cf
 
+    def _cut_p(self):
+        """Cut cells (conformal walls, fdtd/conformal.table): p[idx[t]] += kappa sum_q coef[q] v[face[q]], which turns
+        the main kernel's whole-cube update into the finite-volume one (open face areas, air volume, linked small
+        cubes). Runs after the pressure update and before the throats' implicit half."""
+        if self.cut is None:
+            return
+        idx, ptr, face, c, m = self.cut
+        if self.gpu:
+            self.k_cut(((m + 255) // 256,), (256,), (self.p, self.v[0], self.v[1], self.v[2], idx, ptr, face, c,
+                                                      np.int64(self.n), np.int32(m)))
+        elif self.ck is not None:
+            self.ck[3](self.p, self.v[0], self.v[1], self.v[2], idx, ptr, face, c, self.n)
+        else:
+            A = ptr
+            self.p[idx] += (A[0] @ self.v[0] + A[1] @ self.v[1] + A[2] @ self.v[2]).astype(np.float32)
+
     def step(self, u):
         g = self.g
         nx, ny, nz = g.shape
@@ -308,10 +360,11 @@ class _Stepper:
                                                 self.solid, pr[0][2], pr[0][3], pr[1][2], pr[1][3], pr[2][2],
                                                 pr[2][3], self.tK, self.kappa, np.int32(nx), np.int32(ny), np.int32(nz),
                                                 np.int32(g.pml)))
+            self._cut_p()
             self._throat_p()
             return
         if self.ck is not None:
-            kv, kp, ks = self.ck
+            kv, kp, ks = self.ck[:3]
             kv(self.p, self.v[0], self.v[1], self.v[2], self.solid, pr[0][0], pr[0][1], pr[1][0], pr[1][1],
                pr[2][0], pr[2][1], self.tA, self.tB, nx, ny, nz)
             for k in range(3):
@@ -321,6 +374,7 @@ class _Stepper:
             self._throat_v(u)
             kp(self.p, self.px, self.py, self.pz, self.v[0], self.v[1], self.v[2], self.solid, pr[0][2], pr[0][3],
                pr[1][2], pr[1][3], pr[2][2], pr[2][3], self.tK, np.float32(self.kappa), nx, ny, nz, g.pml)
+            self._cut_p()
             self._throat_p()
             return
         shape = g.shape
@@ -365,7 +419,52 @@ class _Stepper:
             new = c * comps[k] - d * dv[k]
             comps[k][pm] = new[pm]
         p3[pm] = (comps[0] + comps[1] + comps[2])[pm]
+        self._cut_p()
         self._throat_p()
+
+
+def cut_phi(g) -> dict:
+    """{flat cell index: air volume of its group, in cubes} of the grid's cut cells (empty without conformal walls)."""
+    cut = getattr(g, "cut", None)
+    if cut is None or not len(cut["idx"]):
+        return {}
+    return dict(zip(cut["idx"].tolist(), cut["phi"].tolist()))
+
+
+def cut_groups(g) -> dict:
+    """{flat cell index: its linked group's master cell} of the cut cells (conformal walls)."""
+    cut = getattr(g, "cut", None)
+    if cut is None or not len(cut["idx"]):
+        return {}
+    return dict(zip(cut["idx"].tolist(), cut["group"].tolist()))
+
+
+def group_cells(cells: dict, grp: dict) -> dict:
+    """A throat's implicit factors {cell: beta} summed over each linked group and given to all of its cells (one
+    pressure per group)."""
+    if not grp:
+        return cells
+    tot = {}
+    for c, b in cells.items():
+        m = grp.get(c, c)
+        tot[m] = tot.get(m, 0.0) + b
+    members = {}
+    for c, m in grp.items():
+        members.setdefault(m, []).append(c)
+    out = {}
+    for m, b in tot.items():
+        for c in members.get(m, [m]):
+            out[c] = b
+    return out
+
+
+def linked_p(g, p):
+    """A start pressure field with every linked small cube at its master's pressure (float32 NumPy)."""
+    p = np.array(p, np.float32).reshape(-1)
+    cut = getattr(g, "cut", None)
+    if cut is not None and len(cut.get("slave", ())):
+        p[cut["slave"]] = p[cut["slave_of"]]
+    return p
 
 
 def stepper(g, dt, use_gpu, compiled=None):
@@ -880,6 +979,9 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
         if len(freqs) > nf:
             log.info("FDTD: %d extra frequencies around sharp resonances (from the continuation fits)", len(freqs) - nf)
         nf = len(freqs)
+    if getattr(g, "cut", None) is not None:
+        Za, H, G = _layer_mass(g, placements, is_cd, flexg, freqs, Za, H, G)
+        timings["layer_mass"] = True
     labels = [pl.label for pl in placements]
     # compression drivers: the mean throat pressure of their own run (the force on the throat over its area)
     Pt = np.stack([Za[:, j, j] / (np.pi * placements[j].radius ** 2) for j in cidx], axis=1) if cidx else         np.zeros((len(freqs), 0), complex)
@@ -899,6 +1001,40 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                      "solid": mov["solid"], "t0": t0m, "tau": taum, "drive_peak": mov["drive_peak"],
                      "f_show": mov["f_show"]}
     return out
+
+
+def _layer_mass(g, placements, is_cd, flexg, freqs, Za, H, G):
+    """Conformal grids: the air layer between each moving surface and its cells' pressure nodes (conformal
+    .source_layers), whose inertia the recorded force leaves out. A rigid cone's own load gains j w rho M
+    (M = conformal.mass_layer of both sides); flexing cones are left as they are. A compression driver's throat is a
+    rho c source on the node pressure, which is the real throat driven through rho c - j w rho M / S: its throat load
+    gets the layer's mass back, z_L = z_node + j w rho M / S, and everything it radiates (H, G, the force on the other
+    cones) is scaled to the plain rho c source, by (rho c + z_node) / (rho c + z_L)."""
+    from .conformal import mass_layer
+    w = 2 * np.pi * np.asarray(freqs, float)
+    rc = RHO0 * C0
+    Za, H, G = Za.copy(), H.copy(), G.copy()
+    for j, c in enumerate(g.cones):
+        M = mass_layer(c["front"]) + mass_layer(c["back"])
+        if M == 0.0:
+            continue
+        if not is_cd[j]:
+            if flexg[j] is None:
+                Za[:, j, j] += 1j * w * RHO0 * M
+            continue
+        S = np.pi * placements[j].radius ** 2
+        pt = Za[:, j, j] / S
+        zn = rc * pt / (1 - pt)
+        zl = zn + 1j * w * RHO0 * M / S
+        f = (rc + zn) / (rc + zl)
+        for i in range(Za.shape[1]):
+            if i != j:
+                Za[:, i, j] *= f
+        Za[:, j, j] = S * zl / (rc + zl)
+        H[:, :, j] *= f[:, None]
+        if G.shape[1]:
+            G[:, :, j] *= f[:, None]
+    return Za, H, G
 
 
 REFINE_FEATURES = 20      # resonances refined per round (the sharpest), 6 extra points each
