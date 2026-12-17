@@ -106,6 +106,13 @@ extern "C" __global__ void cut_p(float* __restrict__ p, const float* __restrict_
     p[idx[t]] += s;
 }
 
+extern "C" __global__ void copy_p(float* __restrict__ p, const long long* __restrict__ dst,
+    const long long* __restrict__ src, const int m)
+{
+    int t = blockDim.x * blockIdx.x + threadIdx.x;
+    if (t < m) p[dst[t]] = p[src[t]];
+}
+
 extern "C" __global__ void scale_p(float* __restrict__ p, const long long* __restrict__ idx,
     const float* __restrict__ f, const int m)
 {
@@ -176,6 +183,7 @@ class _Stepper:
         self.cut = None
         if cut is not None and len(cut["idx"]):
             c = (cut["coef"] * self.kappa).astype(np.float32)
+            self.link = (xp.asarray(cut["slave"]), xp.asarray(cut["slave_of"]), len(cut["slave"]))
             if use_gpu or self.ck is not None:
                 self.cut = (xp.asarray(cut["idx"]), xp.asarray(cut["indptr"]), xp.asarray(cut["face"]), xp.asarray(c),
                             len(cut["idx"]))
@@ -189,7 +197,7 @@ class _Stepper:
             self.k_v, self.k_p, self.k_s = mod.get_function("upd_v"), mod.get_function("upd_p"), \
                 mod.get_function("set_v")
             self.k_z, self.k_sc = mod.get_function("set_z"), mod.get_function("scale_p")
-            self.k_cut = mod.get_function("cut_p")
+            self.k_cut, self.k_copy = mod.get_function("cut_p"), mod.get_function("copy_p")
             self.block = 256
             self.grid = ((n + self.block - 1) // self.block,)
         elif self.ck is not None:
@@ -328,18 +336,26 @@ class _Stepper:
     def _cut_p(self):
         """Cut cells (conformal walls, fdtd/conformal.table): p[idx[t]] += kappa sum_q coef[q] v[face[q]], which turns
         the main kernel's whole-cube update into the finite-volume one (open face areas, air volume, linked small
-        cubes). Runs after the pressure update and before the throats' implicit half."""
+        cubes). Runs after the pressure update and before the throats' implicit half.
+
+        A linked cube's row gives its master's new pressure except for rounding, but then the master's value is copied
+        over it: a difference, however small, drives the face between the two, which nothing pushes back, and in
+        single precision the pair ran away after about 10^5 steps."""
         if self.cut is None:
             return
         idx, ptr, face, c, m = self.cut
+        slave, slave_of, ml = self.link
         if self.gpu:
             self.k_cut(((m + 255) // 256,), (256,), (self.p, self.v[0], self.v[1], self.v[2], idx, ptr, face, c,
                                                       np.int64(self.n), np.int32(m)))
+            if ml:
+                self.k_copy(((ml + 255) // 256,), (256,), (self.p, slave, slave_of, np.int32(ml)))
         elif self.ck is not None:
-            self.ck[3](self.p, self.v[0], self.v[1], self.v[2], idx, ptr, face, c, self.n)
+            self.ck[3](self.p, self.v[0], self.v[1], self.v[2], idx, ptr, face, c, self.n, slave, slave_of)
         else:
             A = ptr
             self.p[idx] += (A[0] @ self.v[0] + A[1] @ self.v[1] + A[2] @ self.v[2]).astype(np.float32)
+            self.p[slave] = self.p[slave_of]
 
     def step(self, u):
         g = self.g

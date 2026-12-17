@@ -97,7 +97,7 @@ def kernels():
                 v[idx[t]] = u * w[t]
 
         @njit(parallel=True, fastmath=True, cache=False)
-        def cut_p(p, vx, vy, vz, idx, ptr, face, c, n):
+        def cut_p(p, vx, vy, vz, idx, ptr, face, c, n, slave, slave_of):
             for t in prange(len(idx)):
                 s = 0.0
                 for q in range(ptr[t], ptr[t + 1]):
@@ -111,6 +111,8 @@ def kernels():
                     else:
                         s += c[q] * vz[i]
                 p[idx[t]] += s
+            for t in prange(len(slave)):
+                p[slave[t]] = p[slave_of[t]]
 
         _K = (upd_v, upd_p, set_v, cut_p)
         log.info("FDTD on the CPU: compiled kernels on %d threads", numba.get_num_threads())

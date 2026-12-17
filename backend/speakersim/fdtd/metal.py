@@ -130,6 +130,14 @@ kernel void cut_p(device float* p [[buffer(0)]], device const float* v [[buffer(
     p[idx[t]] += s;
 }
 
+// a linked small cube takes its master's pressure exactly (engine._Stepper._cut_p says why)
+kernel void copy_p(device float* p [[buffer(0)]], device const uint* dst [[buffer(1)]],
+                   device const uint* src [[buffer(2)]], constant uint& m [[buffer(3)]],
+                   uint t [[thread_position_in_grid]])
+{
+    if (t < m) p[dst[t]] = p[src[t]];
+}
+
 kernel void scale_p(device float* p [[buffer(0)]], device const uint* idx [[buffer(1)]],
                     device const float* f [[buffer(2)]], constant uint& m [[buffer(3)]],
                     uint t [[thread_position_in_grid]])
@@ -223,7 +231,7 @@ kernel void kirch(device float2* out [[buffer(0)]], device const float4* xq [[bu
 }
 """
 
-_KERNEL_NAMES = ("upd_v", "upd_p", "set_v", "set_v_ring", "set_z", "cut_p", "scale_p", "spmv", "acc", "lowpass", "frame", "kirch")
+_KERNEL_NAMES = ("upd_v", "upd_p", "set_v", "set_v_ring", "set_z", "cut_p", "copy_p", "scale_p", "spmv", "acc", "lowpass", "frame", "kirch")
 
 
 class _Device:
@@ -369,6 +377,9 @@ class Stepper:
                         Buf(d, (nq,), np.uint32, cut["face"]),
                         Buf(d, (nq,), np.float32, (cut["coef"] * self.kappa).astype(np.float32)),
                         np.uint32(m).tobytes(), m)
+            ml = len(cut["slave"])
+            self.link = (Buf(d, (ml,), np.uint32, cut["slave"]), Buf(d, (ml,), np.uint32, cut["slave_of"]),
+                         ml) if ml else None
         self._keep = []                      # buffers a queued command still reads
         self._flight = []
         self._cb = None
@@ -524,6 +535,9 @@ class Stepper:
         if self.cut is not None:
             ci_, cp_, cf_, cc_, cb_, cm_ = self.cut
             self._dispatch("cut_p", [self.P, self.V, ci_, cp_, cf_, cc_], {6: cb_}, cm_)
+            if self.link is not None:
+                dst, src, ml = self.link
+                self._dispatch("copy_p", [self.P, dst, src], {3: np.uint32(ml).tobytes()}, ml)
         if self.thr is not None:
             self._dispatch("scale_p", [self.P, ci, cf], {3: np.uint32(mc).tobytes()}, mc)
 

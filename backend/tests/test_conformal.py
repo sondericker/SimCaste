@@ -155,6 +155,7 @@ def test_cut_cell_pass_is_the_same_on_every_backend(gpu):
     pa = a.host_p()
     assert np.abs(b.p).max() > 0.01
     assert np.allclose(pa, b.p, atol=2e-5 * np.abs(b.p).max())
+    assert len(g.cut["slave"]) and np.array_equal(pa[g.cut["slave"]], pa[g.cut["slave_of"]])
     # and the pass does something: without it the field differs
     g.cut = None
     c = _Stepper(g, dt, False, compiled=False)
@@ -167,7 +168,8 @@ def test_cut_cell_pass_is_the_same_on_every_backend(gpu):
 
 def test_cut_cells_stay_bounded():
     """White noise in a cut-cell sphere (every mode up to the grid's highest at once) neither grows nor blows up
-    over 20 000 steps; the 10^6-step run is test_cut_cells_stable_for_a_million_steps."""
+    over 20 000 steps, and linked cubes keep exactly their master's pressure (a rounding difference between them grows
+    and takes over after ~10^5 steps); the 10^6-step run is test_cut_cells_stable_for_a_million_steps."""
     from speakersim.fdtd.engine import COURANT, _Stepper
     g, _ = _sphere(0.06, 0.01)
     rng = np.random.default_rng(1)
@@ -178,6 +180,7 @@ def test_cut_cells_stay_bounded():
     e0 = float(np.abs(p0).max())
     for _ in range(20_000):
         st.step(0.0)
+    assert len(g.cut["slave"]) and np.array_equal(st.p[g.cut["slave"]], st.p[g.cut["slave_of"]])
     assert np.isfinite(st.p).all() and np.abs(st.p).max() < 3 * e0
 
 

@@ -15,7 +15,8 @@ without cut cells step exactly as before.
 
 Small cubes. A cube with less than PHI_MIN of air is linked to the air neighbour across its most open face (cell
 linking): the two share one pressure and one air volume, and the group's outer faces carry its flux (the linked
-cube's row computes the same new pressure as its master's, so no extra pass is needed). Making small cubes solid
+cube's row computes the same new pressure as its master's, which is then copied over it so that rounding can't part
+them). Making small cubes solid
 instead (plain merging) closes their faces, and along a tilted narrow duct that blocks so much of the flow that the
 modes drop by 6 %; linked, they are within 0.3 %.
 
