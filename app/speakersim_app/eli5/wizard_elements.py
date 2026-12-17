@@ -14,6 +14,7 @@ NEW = [
     ("wiz:radiator_fb", "Radiator tuning", "The tuning of one passive radiator: it sets the mass added to its cone."),
     ("wiz:mid_chamber", "Midrange chamber", "The small sealed box a midrange gets inside the cabinet (by default), so the woofer's pressure can't move its cone."),
     ("wiz:placement", "Placement", "Where each driver and port sits on its panel: drag it in 3D, type its position, or let the wizard place it."),
+    ("wiz:pf_size", "Para-flex box size", "Let the two tunings size a para-flex box, or set its width, height and depth yourself and see what tunings that box gives."),
     ("wiz:drag", "Drag to place", "Press on a driver or port in the 3D view and drag it across its panel; drag anywhere else to turn the view."),
 ]
 for key, title, plain in NEW:
@@ -156,6 +157,24 @@ The position is checked like a typed one: too close to an edge, overlapping anot
 ## Tips
 Turn the view to see the side, top or back panels before dragging the parts on them. To put a part on another panel, change its panel on the Placement tab (or on the Drivers step). **Auto** on the Placement tab gives a part back to the wizard's layout.
 """),
+    "wiz:pf_size": ("Size a para-flex box by its tunings, or set the size yourself.", """
+## Set by the tunings
+The wizard works out the box from what you ask for: the **Low tuning** sets the long line's length, the **High tuning** the short line's, the **Line area** how wide the lines are. The outside size is whatever those lines need once they are folded.
+
+## Set by me
+Pick **Set by me** and **Width**, **Height** and **Depth** sliders appear, starting at the box you have now. The box keeps that outside size and the wizard rearranges the inside to suit the tunings:
+- **Low tuning** sets the long line. The wizard uses the fewest **folds** that can reach it. Then it makes the front column (the one the driver fires into) deeper to shorten the folds; with vertical folds it opens the gaps at the dividers' ends instead. Watch the panels move in 3D and in the side cut.
+- **High tuning** moves the driver panel up or down the front column.
+- **Line area** sets how wide the channels and the mouth are.
+
+## What the box can reach
+In this mode both tuning sliders only go as far as this box allows. The ends of each slider are the lowest and highest tuning the inside can be arranged for, so whatever you pick is what you get. The size panel shows the real **Long line** and **Short line** lengths and tunings.
+
+With vertical folds there can be a jump between two fold counts. Tunings in between need a different box size, so the slider snaps to the nearest one the box can give.
+
+## Exploring a size
+Hold the size and move the tunings and line area to see what that box can do. A deeper or taller box holds a longer line, so its low tuning can go lower. If the box is too small for the driver and its lines, the checks say so: make it larger.
+"""),
 }
 for key, (tip, body) in PAGES.items():
     add(key, tip, body)
@@ -171,3 +190,4 @@ related("wiz:radiator_fb", "type:passive", "wiz:fb")
 related("wiz:mid_chamber", "wiz:roles")
 related("wiz:placement", "wiz:drag", "wiz:faces")
 related("wiz:drag", "wiz:placement")
+related("wiz:pf_size", "type:paraflex", "wiz:fb", "wiz:line_area_ratio", "wiz:folds")

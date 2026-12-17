@@ -212,3 +212,56 @@ def test_radiator_area_check():
         if r1 < we.PR_AREA_MIN:
             assert "aim for" in we.radiator_area_note(r1)
     assert we.radiator_area_ratio(we.template("sealed", woofer, LIB), LIB) is None
+
+
+def test_paraflex_fixed_size():
+    """A para-flex box with its size set by the user keeps that size; the folds aim the low tuning at the target,
+    and the tunings the box really gives are reported."""
+    c = we.template("paraflex", LIB.get(W), LIB)
+    p0, _, info0 = _build(c)
+    t = c.wall
+    inner = [x - 2 * t for x in wizard.frame(p0)["outer"]]
+    c.fixed_dims, c.proportions = True, list(inner)
+    assert wd.pf_fixed_size(c) == pytest.approx(inner)
+    p1, _, info1 = _build(c)
+    assert wizard.frame(p1)["outer"] == pytest.approx(wizard.frame(p0)["outer"], abs=2e-3)
+    assert info1["fb"] == pytest.approx(info0["fb"], rel=0.02)
+    assert info1["f_quarter"] == pytest.approx(info0["f_quarter"], rel=0.02)
+    c.proportions = [inner[0], inner[1], inner[2] * 1.3]      # deeper: room for a longer line, lower tunings in reach
+    p2, _, info2 = _build(c)
+    assert wizard.frame(p2)["outer"][2] == pytest.approx(inner[2] * 1.3 + 2 * t, abs=2e-3)
+    assert info2["pf_range"]["fb"][0] < info1["pf_range"]["fb"][0] * 0.9
+    c.proportions = [0.08, 0.08, 0.08]
+    with pytest.raises(ValueError, match="too small"):
+        _build(c)
+
+
+@pytest.mark.parametrize("fold", ["horizontal", "vertical"])
+def test_paraflex_fixed_size_tunes_smoothly(fold):
+    """In a box of fixed size the low tuning moves the inside (front column / turn gaps), hits any target inside the
+    reachable range, and the range is reported for the sliders."""
+    c = we.template("paraflex", LIB.get(W), LIB)
+    c.pf_fold = fold
+    p0, _, _ = _build(c)
+    c.fixed_dims, c.proportions = True, [x - 2 * c.wall for x in wizard.frame(p0)["outer"]]
+    _, _, info = _build(c)
+    lo, hi = info["pf_range"]["fb"]
+    assert lo < hi
+    fq_lo, fq_hi = info["pf_range"]["f_htr"]
+    assert fq_lo <= info["f_quarter"] * 1.01 and info["f_quarter"] <= fq_hi * 1.01
+    seen = set()
+    for x in np.linspace(lo, hi, 7):
+        c.fb = float(x)
+        p, _, i = _build(c)
+        assert lo * 0.99 <= i["fb"] <= hi * 1.01
+        assert wizard.frame(p)["outer"] == pytest.approx(wizard.frame(p0)["outer"], abs=2e-3)
+        seen.add((p["paraflex"]["folds"], round(p["paraflex"]["front_depth"], 3), round(p["paraflex"].get("gap", 0), 3)))
+    assert len(seen) >= 4                           # the inside really changes with the tuning
+    if fold == "horizontal":                        # the shelves have no gaps in their range: every target is hit
+        for x in np.linspace(lo, hi, 7):
+            c.fb = float(x)
+            assert _build(c)[2]["fb"] == pytest.approx(x, rel=0.01)
+    c.fb = hi * 2                                   # out of reach: the nearest end, and the check says so
+    _, _, i = _build(c)
+    assert i["fb"] == pytest.approx(hi, rel=0.01)
+    assert any("This box reaches low tunings" in m for _k, m in we.checks(c, LIB, we.predict(c, LIB, i), i))

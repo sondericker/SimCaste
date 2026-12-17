@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `app-phase0` (`main` is the old scaffold) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-16 (release 0.5.0: wizard redesign, horn shells and STL / STEP export, large-signal listening, professional review) |
+| **Last updated** | 2026-12-17 (para-flex box size set by the user; after release 0.5.0: wizard redesign, horn shells and STL / STEP export, large-signal listening, professional review) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -111,6 +111,13 @@ for consistency and industry wording; help stays as extensive and plain-spoken a
   columns (Maker, Model, Z, Re, Fs, Qts, Qes, Vas, Sd, Xmax, Bl, Mms, SPL, Pe, data quality; numeric sort).
 - Not done, on purpose: air temperature in the solver (the engine uses fixed air properties), library ids kept
   (saved projects refer to them).
+
+**Planned (user idea, 2026-12-17): locks for every wizard box type.** The para-flex is the pilot (W, H, D, low
+and high tuning, each with a lock; locked values stay, the rest follow). To extend it: a shared solver interface in
+which each box type declares its values, how they link, and how to find a slider's reachable range. Sealed /
+ported: closed form (volume ↔ sides, port length ↔ tuning). TL / bandpass: a quick search like the para-flex.
+Ranges on the side sliders need a nested search and are the open design question (the para-flex pilot limits only
+the tuning sliders and flags impossible sizes in the checks).
 
 **Ideas for later** (none requested)
 - Real driver datasheets in the built-in library (only a few verified entries today).
@@ -1007,6 +1014,16 @@ cone-plug contact (checked, not simulated).
   at z = 0, axis +Z, mm; ring-slot plugs come out as separate rings, the dialog says to add spokes) and
   `cover.write_step`; shared buttons in `devices/export_part.py`. STL and STEP volumes match `solid_volume`
   within 0.1 %. "millimetre" → "millimeter" everywhere (missed by the US-spelling pass).
+- 2026-12-17: **Para-flex wizard: box size set by the user** (user: "I should be able to explore what I can do by
+  changing tunings and line area for that box size"). Box ▸ "Box size": set by the tunings (as before) or set by
+  me (W/H/D sliders; `Choice.fixed_dims` + inner `proportions`, `wd.pf_fixed_size`). In a fixed box
+  (`wd._pf_fixed`) one inside measure shortens the long line smoothly: the front column's depth (horizontal
+  shelves) or the turn gaps at the dividers' ends (vertical folds, new optional `paraflex.gap`); the fewest folds
+  that reach the low tuning are used, with the measure bisected to hit it. The high tuning moves the driver panel
+  as before. `info["pf_range"]` gives the reachable low / high tunings: both sliders are limited to them and
+  show what the box gives (`ValueSlider.set_range`); the checks say when a request is out of reach. Vertical
+  folds can leave a gap between two fold counts (the slider snaps to the nearest). Help `wiz:pf_size`.
+  The wizard's placeholder-driver note now explains what a placeholder is (user asked why "not a real product").
 
 ---
 

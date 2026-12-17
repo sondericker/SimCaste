@@ -590,7 +590,10 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
         if c.kind in ("ported", "bandpass4") and eb < 50:
             out.append(("warn", f"EBP {eb:.0f}: this driver prefers a sealed box."))
     if c.kind == "paraflex":
-        ratio = c.f_htr / c.fb
+        f_lo, f_hi = c.fb, c.f_htr
+        if info and info.get("pf_range"):            # a box of the user's size: the tunings it really gives
+            f_lo, f_hi = info["fb"], info["f_quarter"]
+        ratio = f_hi / f_lo
         octv = np.log2(ratio)
         if octv < 1.0:
             out.append(("warn", f"The two tunings are only {octv:.1f} octaves apart: the resonances merge into one "
@@ -599,16 +602,24 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
             out.append(("warn", f"The tunings are {octv:.1f} octaves apart: expect a dip between them. "
                                 "1.5-2 octaves is the usual spread."))
         else:
-            out.append(("ok", f"Tunings {c.fb:.0f} Hz and {c.f_htr:.0f} Hz ({octv:.1f} octaves apart)."))
+            out.append(("ok", f"Tunings {f_lo:.0f} Hz and {f_hi:.0f} Hz ({octv:.1f} octaves apart)."))
         if info and "ltr_length" in info:
             Ll, Lh, Ls = info["ltr_length"], info["htr_length"], info["shared_length"]
             if not (Ll > Lh > Ls):
                 out.append(("error", "Line lengths break the para-flex rule (long > short > shared). "
                                      "Move the two tunings further apart."))
-            if abs(info["fb"] / c.fb - 1) > 0.08:
+            rng = info.get("pf_range")
+            if rng:                              # a box of the user's size
+                for key, got, what in (("fb", info["fb"], "low"), ("f_htr", info["f_quarter"], "high")):
+                    lo, hi = rng[key]
+                    want = getattr(c, key)
+                    if abs(got / want - 1) > 0.03:
+                        out.append(("warn", f"This box reaches {what} tunings of {lo:.0f} to {hi:.0f} Hz, not "
+                                            f"{want:.0f} Hz: it gives {got:.0f} Hz. Change its size for more."))
+            elif abs(info["fb"] / c.fb - 1) > 0.08:
                 out.append(("warn", f"The box can only reach a long-line tuning of {info['fb']:.0f} Hz "
                                     f"(target {c.fb:.0f} Hz). Try another fold style or more folds."))
-            if info["f_quarter"] < 0.92 * c.f_htr:
+            if not rng and info["f_quarter"] < 0.92 * c.f_htr:
                 out.append(("warn", f"The short line can only reach {info['f_quarter']:.0f} Hz (target "
                                     f"{c.f_htr:.0f} Hz): the driver needs a front column this deep. "
                                     "Lower the high tuning or use a smaller driver."))
@@ -888,6 +899,7 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
     """(wizard params, [driver instance dicts], info) for a choice; dimensions solved exactly.
     tw: the tweeter (2-way sealed/ported only)."""
     t = c.wall
+    pf_range = None
     ratios = (np.array(c.proportions, float) if isinstance(c.proportions, (list, tuple))
               else np.array(PROPORTIONS.get(c.proportions, (0.618, 1.0, 0.618)), float))
     sr = _tweeter_room(c, tw) if (hf_only(c) and tw is not None) else seal_radius(drv)
@@ -906,7 +918,7 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
             d *= c.line_length / L
             p["inner"][2] = d
     elif c.kind == "paraflex":
-        p = _build_paraflex(c, drv)
+        p, pf_range = _build_paraflex(c, drv)
     elif c.kind == "bandpass4":
         total = c.rear_volume + c.front_volume
         s = (total * 1.08 / ratios.prod()) ** (1 / 3)
@@ -970,6 +982,8 @@ def build(c: Choice, drv: Driver, tw: Driver | None = None) -> tuple[dict, list,
     m = wizard.mounts(p)[0]
     info = dict(wizard.describe(p))
     info["driver_fits"] = bool(m["max_radius"] >= sr - 1e-4)
+    if pf_range:
+        info["pf_range"] = pf_range                 # the tunings a box of the user's size can reach
     inst = {"label": "Woofer" if drv.kind != "compression" else "Driver", "driver_id": drv.id,
             "center": [float(v) for v in m["center"]], "axis": [float(v) for v in m["axis"]]}
     p["inner"] = [float(v) for v in p["inner"]]
@@ -1099,11 +1113,14 @@ def _finish_multi(c: Choice, drv: Driver, tw: Driver | None, p: dict):
 
 
 # ------------------------------------------------------------------ para-flex sizing
-def _pf_params(w, h, d, af, hj, htr, N, c: Choice):
+def _pf_params(w, h, d, af, hj, htr, N, c: Choice, gap=None):
     t = c.wall
-    return {"type": "paraflex", "inner": [float(w), float(h), float(d)], "wall": t,
-            "paraflex": {"front_depth": float(af), "panel": t, "folds": int(N), "junction_height": float(hj),
-                         "htr_length": float(htr), "fold": c.pf_fold, "orientation": c.pf_orientation}}
+    p = {"type": "paraflex", "inner": [float(w), float(h), float(d)], "wall": t,
+         "paraflex": {"front_depth": float(af), "panel": t, "folds": int(N), "junction_height": float(hj),
+                      "htr_length": float(htr), "fold": c.pf_fold, "orientation": c.pf_orientation}}
+    if gap is not None:
+        p["paraflex"]["gap"] = float(gap)
+    return p
 
 
 def _pf_solve(c: Choice, drv: Driver, N: int, wf: float = 0.9):
@@ -1150,13 +1167,146 @@ def _pf_solve(c: Choice, drv: Driver, N: int, wf: float = 0.9):
     return p, wizard.describe(p)
 
 
-def _build_paraflex(c: Choice, drv: Driver) -> dict:
+def pf_fixed_size(c: Choice) -> list | None:
+    """The inside [w, h, d] the user set for a para-flex (None: the tunings size the box)."""
+    if c.fixed_dims and isinstance(c.proportions, (list, tuple)) and len(c.proportions) == 3:
+        return [float(x) for x in c.proportions]
+    return None
+
+
+def _pf_htr_max(c: Choice, w, h, d, af, hj, N, hi, gap=None):
+    """The longest driver-panel drop (short line) up to `hi` that the box still holds (None: not even the shortest)."""
+    lo = 0.05
+    if wizard._pf_geom(_pf_params(w, h, d, af, hj, hi, N, c, gap))["ok"]:
+        return hi
+    if not wizard._pf_geom(_pf_params(w, h, d, af, hj, lo, N, c, gap))["ok"]:
+        return None
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        if wizard._pf_geom(_pf_params(w, h, d, af, hj, mid, N, c, gap))["ok"]:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def _pf_fit(c: Choice, drv: Driver, w: float, h: float, d: float, N: int, af: float | None = None,
+            gap: float | None = None):
+    """A para-flex inside a box of this inside size and fold count, front-column depth `af` (None: just wide
+    enough for the driver) and, for vertical folds, turn gap `gap` (None: the default): the line area sets the
+    junction / mouth, the driver panel height is moved to hit the high tuning as nearly as the box allows; the long
+    line takes what the box, folds, column and gaps give it. (params, describe(), geometry ok)."""
+    from ..lumped.reference import port_end_correction
+    t = c.wall
+    sr = seal_radius(drv)
+    S = c.line_area_ratio * drv.Sd
+    af_min = 2 * sr + 0.03
+    af = af_min if af is None else max(float(af), af_min)
+    if d < af_min + t + 0.07 or w < 2 * sr + 0.01 or h < 0.15:
+        raise ValueError("too small for the driver")
+    hj = float(np.clip(S / w, 0.03, 0.4 * h))
+    ec = port_end_correction(np.sqrt(w * hj / np.pi))
+    Lt_h = C0 / (4 * c.f_htr) - ec
+    htr = max(Lt_h - hj / 2 - af / 2 - t + 0.01, 0.05)
+    for _ in range(3):
+        info = wizard.describe(_pf_params(w, h, d, af, hj, htr, N, c, gap))
+        htr = max(htr + (Lt_h - info["htr_length"]), 0.05)
+    fit = _pf_htr_max(c, w, h, d, af, hj, N, htr, gap)
+    ok = fit is not None
+    p = _pf_params(w, h, d, af, hj, fit if ok else htr, N, c, gap)
+    return p, wizard.describe(p), ok
+
+
+def _pf_fixed(c: Choice, drv: Driver, size, cands):
+    """A para-flex in the box the user sized. For each fold count one inside measure shortens the long line
+    smoothly: the front column's depth (horizontal folds: shorter folds) or the turn gaps at the dividers' ends
+    (vertical folds: shorter runs). So the long line takes any length between that count's two ends; the fewest
+    folds that reach the low tuning are used, with the measure that hits it.
+    (params, reachable ranges {"fb": (lo, hi), "f_htr": (lo, hi)})."""
+    w, h, d = size
+    t = c.wall
+    vert = c.pf_fold == "vertical"
+
+    def fit(N, x):
+        return _pf_fit(c, drv, w, h, d, N, gap=x) if vert else _pf_fit(c, drv, w, h, d, N, af=x)
+
+    rows = []                                    # (N, x0, x1, fb at x0, fb at x1)
+    for N in cands:
+        try:
+            p0, i0, ok0 = _pf_fit(c, drv, w, h, d, N)
+        except ValueError:
+            continue
+        if not ok0:
+            continue
+        pf = p0["paraflex"]
+        a0, hj = pf["front_depth"], pf["junction_height"]
+        if vert:
+            G = wizard._pf_geom(p0)
+            x0 = min(G["lw"], 0.3 * h)
+            lo, hi = x0, 0.4 * h                 # the dividers keep at least a fifth of the height
+
+            def ok(x):
+                return wizard._pf_geom(_pf_params(w, h, d, a0, hj, 0.05, N, c, x))["ok"]
+        else:
+            x0, lo, hi = a0, a0, d - t
+
+            def ok(x):
+                return wizard._pf_geom(_pf_params(w, h, d, x, hj, 0.05, N, c))["ok"]
+        if ok(hi):
+            lo = hi
+        for _ in range(22):                      # the furthest the measure goes with a working long line
+            if hi - lo < 1e-4:
+                break
+            mid = (lo + hi) / 2
+            if ok(mid):
+                lo = mid
+            else:
+                hi = mid
+        x1 = max(lo, x0)
+        rows.append((N, x0, x1, fit(N, x0)[1]["fb"], fit(N, x1)[1]["fb"]))
+    if not rows:
+        raise ValueError("this box is too small for a para-flex with this driver: make it larger")
+    fb_rng = (min(min(r[3], r[4]) for r in rows), max(max(r[3], r[4]) for r in rows))
+    target = float(np.clip(c.fb, *fb_rng))
+    inside = [r for r in rows if min(r[3], r[4]) <= target * 1.0005 and target <= max(r[3], r[4]) * 1.0005]
+    if inside:
+        N, x0, x1, f0, f1 = inside[0]
+    else:
+        N, x0, x1, f0, f1 = min(rows, key=lambda r: min(abs(np.log(target / r[3])), abs(np.log(target / r[4]))))
+    lo, hi = (x0, x1) if f0 <= f1 else (x1, x0)  # lo: the measure that gives the lower tuning
+    flo, fhi = min(f0, f1), max(f0, f1)
+    if target <= flo:
+        x = lo
+    elif target >= fhi:
+        x = hi
+    else:
+        for _ in range(26):
+            mid = (lo + hi) / 2
+            if fit(N, mid)[1]["fb"] < target:
+                lo = mid
+            else:
+                hi = mid
+        x = (lo + hi) / 2
+    p, _info, _ok = fit(N, x)
+    pf = p["paraflex"]
+    g = pf.get("gap")
+    hmax = _pf_htr_max(c, w, h, d, pf["front_depth"], pf["junction_height"], N, h, g)
+    fq = [wizard.describe(_pf_params(w, h, d, pf["front_depth"], pf["junction_height"], y, N, c, g))["f_quarter"]
+          for y in (hmax or pf["htr_length"], 0.05)]
+    return p, {"fb": tuple(float(v) for v in fb_rng), "f_htr": (float(min(fq)), float(max(fq)))}
+
+
+def _build_paraflex(c: Choice, drv: Driver):
     """Search fold count (or use the user's) and cabinet width for a well-proportioned box
-    that hits both tunings, then return the exact params."""
+    that hits both tunings, then return (exact params, None). With a size set by the user (pf_fixed_size) the box
+    stays that size and the inside is fitted to it (_pf_fixed): (params, the tuning ranges that box reaches)."""
     if c.folds is not None:
         cands = [max(1, c.folds if c.folds % 2 == 1 else c.folds + 1)]
     else:
         cands = [1, 3, 5, 7]
+    size = pf_fixed_size(c)
+    if size is not None:
+        return _pf_fixed(c, drv, size, cands)
     best, best_score = None, None
     hd = 1.2 if c.pf_fold == "vertical" else 1.1  # preferred height / depth
     for N in cands:
@@ -1174,7 +1324,7 @@ def _build_paraflex(c: Choice, drv: Driver) -> dict:
                 best, best_score = p, score
     if best is None:
         raise ValueError("could not size a para-flex for these tunings")
-    return best
+    return best, None
 
 
 def choice_to_dict(c: Choice) -> dict:

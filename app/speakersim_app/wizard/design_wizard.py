@@ -134,6 +134,19 @@ class ValueSlider(QWidget):
         if emit:
             self.valueChanged.emit(v)
 
+    def set_range(self, lo, hi):
+        """Limit the slider to [lo, hi] (what is reachable); the value moves inside it without a signal."""
+        lo, hi = float(lo), float(max(hi, lo * 1.001 if lo > 0 else lo + 1e-6))
+        v = min(max(self.value(), lo), hi)
+        self.lo, self.hi = lo, hi
+        for w in (self.slider, self.spin):
+            w.blockSignals(True)
+        self.spin.setRange(lo / self.scale, hi / self.scale)
+        self.spin.setValue(v / self.scale)
+        self.slider.setValue(self._pos(v))
+        for w in (self.slider, self.spin):
+            w.blockSignals(False)
+
     def value(self):
         return self.spin.value() * self.scale
 
@@ -1078,8 +1091,25 @@ class DesignWizard(QDialog):
                          max(c.front_volume * 10, 0.6), c.front_volume, f" {vl}", vs, "Ported chamber volume", dec=vd)
             self._slider(f, "fb", "Tuning", 20, 200, c.fb, " Hz", 1, "Port tuning frequency")
         if bk == "paraflex":
-            self._slider(f, "fb", "Low tuning", 12, 200, c.fb, " Hz", 1, "Long line (LTR) tuning")
-            self._slider(f, "f_htr", "High tuning", 30, 600, c.f_htr, " Hz", 1, "Short line (HTR) tuning", dec=0)
+            fixed = wd.pf_fixed_size(c) is not None
+            size = QComboBox(); size.addItems(["Set by the tunings", "Set by me (width, height, depth)"])
+            size.setCurrentIndex(1 if fixed else 0)
+            size.setToolTip("Let the tunings size the box, or set its size")
+            size.currentIndexChanged.connect(self._pf_size_mode)
+            f.addRow("Box size", size); tag(size, "wiz:pf_size")
+            if fixed:
+                for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
+                    sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if u == "in" else 1)
+                    lab = QLabel(label); lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
+                    f.addRow(lab, sl)
+                    tag(sl, "wiz:pf_size"); tag(lab, "wiz:pf_size")
+                    sl.valueChanged.connect(self._pf_dims_changed)
+                    self.dim_ctl[key] = sl
+            reach = "Limited to what this box can reach"
+            self.ctl["fb"] = self._slider(f, "fb", "Low tuning", 12, 200, c.fb, " Hz", 1,
+                                          reach if fixed else "Long line (LTR) tuning")
+            self.ctl["f_htr"] = self._slider(f, "f_htr", "High tuning", 30, 600, c.f_htr, " Hz", 1,
+                                             reach if fixed else "Short line (HTR) tuning", dec=0)
             self._slider(f, "line_area_ratio", "Line area", 0.8, 3.0, c.line_area_ratio, " × cone", 1,
                          "Line width vs cone area", log_=False, dec=2)
         if bk in ("tl", "paraflex"):
@@ -1277,6 +1307,32 @@ class DesignWizard(QDialog):
         self.c.fixed_dims = False
         self._debounce.start()
 
+    def _pf_size_mode(self, i):
+        """Para-flex box size: set by the tunings (0) or by the user (1, starting from the box as it is now)."""
+        c = self.c
+        if i == 1:
+            try:
+                outer = we.outer_dims(c, self.lib)
+            except Exception:  # noqa: BLE001
+                return
+            c.proportions = [max(x - 2 * c.wall, 0.05) for x in outer]
+            c.fixed_dims = True
+        else:
+            c.fixed_dims = False
+            c.proportions = wd.Choice().proportions
+        QTimer.singleShot(0, self._pf_rebuild)    # the combo that called this is part of the form being rebuilt
+
+    def _pf_rebuild(self):
+        self._build_box_controls()
+        self._refresh_enclosure()
+
+    def _pf_dims_changed(self, *_):
+        """A para-flex of exactly this outside size: the lines are fitted inside it."""
+        t = self.c.wall
+        self.c.proportions = [max(self.dim_ctl[k].value() - 2 * t, 0.05) for k in ("w", "h", "d")]
+        self.c.fixed_dims = True
+        self._debounce.start()
+
     def _dims_changed(self, key="w"):
         """Custom: the side you set stays exactly, the others don't move. Named proportions: the other two follow
         so the shape keeps its proportions. Either way the box never goes below what holds every part."""
@@ -1391,6 +1447,16 @@ class DesignWizard(QDialog):
         for k, v in zip(("w", "h", "d"), fr["outer"]):
             if k in getattr(self, "dim_ctl", {}):
                 self.dim_ctl[k].set_value(v)
+        rng = info.get("pf_range")
+        if rng and wd.pf_fixed_size(self.c) is not None:
+            # a box of the user's size: the tuning sliders span what it can reach and show what it gives
+            for key, got in (("fb", info.get("fb")), ("f_htr", info.get("f_quarter"))):
+                sl = getattr(self, "ctl", {}).get(key)
+                if sl is None or got is None or not np.isfinite(got):
+                    continue
+                sl.set_range(*rng[key])
+                sl.set_value(got)
+                setattr(self.c, key, float(got))
         if "volume" in getattr(self, "ctl", {}) and abs(self.ctl["volume"].value() - self.c.volume) > 1e-6:
             self.ctl["volume"].set_value(self.c.volume)
         L = dict(zip(info.get("port_uids", []), info.get("port_lengths", [])))

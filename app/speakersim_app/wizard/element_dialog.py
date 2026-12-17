@@ -194,7 +194,8 @@ class ElementDialog(QDialog):
         elif d.kind == "compression":
             msg = "A compression driver needs a horn or waveguide: one is fitted, change it under Loading device."
         elif d.generic:
-            msg = f"<span style='color:{t.warn}'>Placeholder data (not a real product).</span>"
+            msg = (f"<span style='color:{t.warn}'>Placeholder: typical values for a driver of this size, not a "
+                   "real model. Fine for exploring; choose a real driver from the library before you build.</span>")
         if rad and d is not None:
             n = self.count.value() if self.adding and hasattr(self, "count") else 0
             extra = [self.e] * n

@@ -388,7 +388,7 @@ def _pf_vertical(p):
     dr = zp0 - t
     cw = (dr - (N - 1) * tp) / N  # channel width (along z)
     hx = min(max(cw, hj), 0.35 * h)  # crossover height above the partition
-    g = min(cw, 0.3 * h)  # turn-around gaps
+    g = float(pf["gap"]) if pf.get("gap") else min(cw, 0.3 * h)  # turn-around gaps (set: a box of fixed size)
     yb, ytop = t + hj, t + h  # bottom of the channels (top of the junction), ceiling
     yf = yb + (tp if N > 1 else 0.0)
     chans = []
