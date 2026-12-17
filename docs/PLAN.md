@@ -96,6 +96,8 @@ decisions D3 / D10: published data and physics gates only).
   CLF, SOFA, mesh import, active DSP.
 - [ ] Improvement plan Phase 3 (speed), started 2026-12-17: **A2 reduced-order sweeps done** (see the session
   entry of 2026-12-17). Still open: A1 symmetry, A3 BEM at scale, A4 adaptive mesh, A5 conformal FDTD walls.
+  **Paused 2026-12-17**, unmerged work on `a1-symmetry`, `a3-bem-prototype`, `a5-conformal-fdtd`: resume from
+  `docs/wip/A1-status.md` on `a1-symmetry`.
 
 **Professional review (2026-12-16, user: "go ahead with all of them").** A senior-engineer pass over the whole app
 for consistency and industry wording; help stays as extensive and plain-spoken as before.
