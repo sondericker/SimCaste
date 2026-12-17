@@ -999,6 +999,10 @@ cone-plug contact (checked, not simulated).
   woofers', `wizard_elements.radiator_area_ratio`).
 - 2026-12-16: **Release 0.5.0** (user: "build and push version 0.5"). Version bumped everywhere; Windows installer
   on the GitHub release; the Mac .dmg is built on the Mac and attached later.
+- 2026-12-16: **Build plans: midrange chambers and wizard ports** (user: plans of a 3-way ignored the mid's
+  chamber). The cut list now makes five boards per `chambers` entry (role "chamber", drawn and placed like
+  internal panels, with a left-edge column) and holes / tubes / slot ducts for the general `ports` on any panel
+  (before: only the legacy front/back `port`, so wizard ports were missing too). Fixed before 0.5.0 went out.
 
 ---
 
