@@ -149,11 +149,13 @@ def fem_seconds(ndofs, n_fem, groups=None, nsrc=1, iters=None, lowrank=0, sizes=
     return float(t)
 
 
-def bem_seconds(freqs, box_area, max_elements=20000) -> float:
+def bem_seconds(freqs, box_area, cap=None) -> float:
+    from ..fem.bem import max_elements
+    cap = cap or max_elements()
     t = 0.0
     for f in freqs:
         h = C0 / (7.0 * f)
-        n = min(max_elements, 2 * box_area / h ** 2)
+        n = min(cap, 2 * box_area / h ** 2)
         x = n / 1e4
         t += 0.1 + x + 0.35 * x ** 2 + 0.2 * x ** 3
     return t

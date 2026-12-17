@@ -1038,6 +1038,10 @@ cone-plug contact (checked, not simulated).
   range-limited yet (the open question in the "locks for every box type" item). Reset unlocks the sides.
 
 ---
+- **2026-12-17, D6 (user: "do c then b")**: BEM at scale = our own solver. First option C (exact symmetry split, from
+  A1) with the element cap set by the computer's memory (`bem.max_elements()`, 40 % of the RAM: about 53,000 elements
+  on 16 GB, a bookshelf to about 10 kHz); then option B (H-matrix compression) for surfaces that aren't a symmetric
+  box and for larger ones. bempp-cl is dropped: its fast multipole code needs FFTW (GPL).
 
 # History
 

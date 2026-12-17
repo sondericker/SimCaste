@@ -125,6 +125,22 @@ def test_bem_pulsating_and_oscillating_sphere_including_irregular_frequency():
         assert abs(c1 - dip) / abs(dip) < 0.05
 
 
+def test_bem_element_cap_follows_the_memory(monkeypatch):
+    """The cap grows with the RAM, stays within its share of it, and sets the highest BEM frequency."""
+    from speakersim.fem import bem as B
+    gb = 2.0 ** 30
+    caps = [B.max_elements(r * gb) for r in (4, 8, 16, 32, 64)]
+    assert caps == sorted(caps) and caps[0] >= B.MIN_CAP and caps[-1] == B.MAX_CAP
+    assert 45_000 < caps[2] < 60_000
+    for r, n in zip((8, 16, 32), caps[1:4]):
+        assert B.box_bytes(n) <= B.RAM_SHARE * r * gb * 1.001
+    assert B.max_elements(0) == B.NO_RAM_CAP
+    lo, hi = [0, 0, 0], [0.224, 0.399, 0.283]
+    assert B.max_freq(lo, hi, 40_000) == pytest.approx(2 * B.max_freq(lo, hi, 10_000))
+    monkeypatch.setenv("SIMCASTE_BEM_MAX", "5000")
+    assert B.max_elements() == 5000
+
+
 def test_bem_box_surface_patches_carry_exact_area():
     from speakersim.fem import bem as B
     patches = [{"kind": "disc", "center": [0.2, 0.2, 0.3], "normal": [0, 0, 1], "radius": 0.1, "area": np.pi * 0.01},

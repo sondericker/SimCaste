@@ -16,7 +16,7 @@ cabinet's interior volume (Burton & Miller 1971):
 
 Self terms on flat triangles use closed forms for the 1/R and 1/R^3 singularities (sub-triangles from the
 centroid); nearby elements use subdivided Gauss quadrature, distant ones the centroid rule. The surface mesh is
-refined per half-octave band (about 7 elements per wavelength) and capped at MAX_ELEMENTS, which sets the highest
+refined per half-octave band (about 7 elements per wavelength) and capped at max_elements() (by this computer's memory), which sets the highest
 frequency this engine can reach for a given cabinet.
 """
 from __future__ import annotations
@@ -30,7 +30,9 @@ from ..constants import C0, RHO0
 
 log = logging.getLogger("speakersim.bem")
 ELEMS_PER_WAVELENGTH = 7.0
-MAX_ELEMENTS = 20000     # a box splits into eight systems of N / 8 (solve_surface): ~15 s a frequency on a laptop
+MIN_CAP, MAX_CAP, NO_RAM_CAP = 3200, 80000, 20000    # limits of max_elements(); the last when the RAM is unknown
+RAM_SHARE = 0.4          # share of the computer's RAM one solve may use
+WORK_BYTES = 1.3e9       # the threads' blocks of rows while the matrices are filled (measured at 41,000 elements)
 
 # Dunavant degree-5 rule on the reference triangle (barycentric coordinates, weights summing to 1)
 _A1, _B1 = 0.059715871789770, 0.470142064105115
@@ -368,10 +370,36 @@ def mesh_size(f: float) -> float:
     return C0 / (ELEMS_PER_WAVELENGTH * f)
 
 
-def max_freq(lo, hi, max_elements: int = MAX_ELEMENTS) -> float:
-    """Highest frequency the element cap allows for a box [lo, hi]."""
+def box_bytes(n: int) -> float:
+    """Peak memory of solve_surface on a box of n elements: eight complex matrices of (n / 8)^2, and the work space."""
+    return 2.0 * n ** 2 + WORK_BYTES
+
+
+def max_elements(ram_bytes: float | None = None) -> int:
+    """Most surface elements a box solve may use on this computer: what fits in RAM_SHARE of its RAM (16 GB: about
+    53,000). From the total, not the free memory, so a design gives the same answer every time.
+    $SIMCASTE_BEM_MAX overrides it."""
+    import os
+    if ram_bytes is None:
+        env = os.environ.get("SIMCASTE_BEM_MAX", "").strip()
+        if env.isdigit() and int(env) > 0:
+            return int(env)
+        from ..sysinfo import ram_gb
+        ram_bytes = _RAM.setdefault("total", ram_gb()[0] * 2.0 ** 30)
+    if ram_bytes <= 0:
+        return NO_RAM_CAP
+    n = np.sqrt(max(RAM_SHARE * ram_bytes - WORK_BYTES, 0.0) / 2.0)
+    return int(min(max(n, MIN_CAP), MAX_CAP))
+
+
+_RAM: dict = {}
+
+
+def max_freq(lo, hi, cap: int | None = None) -> float:
+    """Highest frequency the element cap (default: max_elements()) allows for a box [lo, hi]."""
+    cap = cap or max_elements()
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
     d = hi - lo
     area = 2 * (d[0] * d[1] + d[1] * d[2] + d[0] * d[2])
-    h = np.sqrt(2 * area / max_elements) * 1.05
+    h = np.sqrt(2 * area / cap) * 1.05
     return float(mesh_size(1.0) / h)

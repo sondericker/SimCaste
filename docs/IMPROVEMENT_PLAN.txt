@@ -972,7 +972,8 @@ C8  Motor FEM: Bl(x) and Le(x) from the motor geometry                          
   D4  Hornresp references (B4): may I install and run Hornresp (free, closed source) on this
       machine to produce reference curves, or will you export them?
   D5  After Phase 2: approve Phase 3 (speed).
-  D6  BEM route after the 2-week prototype: bempp-cl (external library, faster to get) or our
+  D6  ANSWERED 2026-12-17: our own BEM, the symmetry split first, then the H-matrix (docs/PLAN.md).
+      BEM route after the 2-week prototype: bempp-cl (external library, faster to get) or our
       own H-matrix + GPU (more control, more work).
   D7  After Phase 3: approve Phase 4 (optimiser).
   D8  CLF: confirm we may implement the CLF format from its published specification (licence
