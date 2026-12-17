@@ -62,7 +62,7 @@ and turns into a tiny amount of heat. SimCaste offers the two classic treatments
 related("damp:panel", "damp:walls", "damp:lining", "damp:fill", "damp:extent", "guide:enclosures")
 
 add("damp:walls", "How lossy the cabinet's panels are: rigid, braced, the board you build from (MDF, plywood, "
-                  "poplar...) or thin.", """
+                  "hardwood...) or thin.", """
 ## Why it matters
 With perfectly rigid, airtight walls the only thing that damps an empty box's standing waves is the air rubbing
 along the walls, which is tiny: a 16 L box rings at its first standing wave (about 700 Hz) with a Q of about 600,
@@ -78,16 +78,10 @@ the joints and the driver gasket leak a little, and the wood absorbs a little of
 
 ## The board you build from
 The other choices are common cabinet boards, each assumed 3/4 in (18-19 mm) thick with ordinary bracing:
-- **HDF / hardboard**: about 2.5 %. Denser and stiffer than MDF.
 - **Baltic birch plywood (void-free)**: about 2.5 %. All-birch plies, no voids: stiff and well sealed.
-- **Hardwood plywood (oak, maple, walnut face)**: about 3 %. Like MDF; the core varies.
-- **Marine plywood (okoume / meranti)**: about 3 %. Void-free but lighter than birch.
 - **Poplar plywood (poplar core)**: about 3.5 %. Light and less stiff: the panels move more.
-- **Softwood plywood (pine / fir sheathing)**: about 4 %. Core voids and rough faces leak a little.
-- **Solid poplar (glued-up boards)**: about 3 %. Light, fairly stiff along the grain.
 - **Solid hardwood (oak, maple, walnut)**: about 2.5 %. Heavy and stiff.
 - **Particleboard / chipboard**: about 3.5 %. Heavy but weak: the panels flex.
-- **OSB (oriented strand board)**: about 4.5 %. Voids and strands leak and buzz.
 
 These are estimates scaled from MDF by each board's weight, stiffness and internal damping, not measurements: the
 real loss depends more on thickness, bracing and how well the joints are glued and sealed than on the board. A
