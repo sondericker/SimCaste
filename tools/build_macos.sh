@@ -23,7 +23,29 @@ grep -v -i -E "^(pywin32|pefile|pywin32-ctypes|mkl|intel-|pypardiso|tbb|tcmlib|u
 .venv/bin/pip install -e .
 
 .venv/bin/python tools/make_brand_assets.py            # also writes app.icns
-.venv/bin/python -m pytest -q -m "not slow"             # sanity check before packaging
+# sanity check before packaging. Python sometimes crashes in Qt / VTK / nanobind teardown *after* every test has
+# passed (segfault or bus error at exit): judge the run by its JUnit report, not by a signal exit code.
+mkdir -p build
+rm -f build/pytest.xml
+set +e
+.venv/bin/python -m pytest -q -m "not slow" --junitxml=build/pytest.xml
+rc=$?
+set -e
+if [ $rc -ne 0 ]; then
+  if [ $rc -gt 128 ] && [ -f build/pytest.xml ] && .venv/bin/python - <<'PY'
+import sys, xml.etree.ElementTree as ET
+s = ET.parse("build/pytest.xml").getroot()
+s = s if s.tag == "testsuite" else s.find("testsuite")
+bad = int(s.get("failures", 0)) + int(s.get("errors", 0))
+print(f"pytest: {s.get('tests')} tests, {bad} failed or errored")
+sys.exit(1 if bad or int(s.get("tests", 0)) == 0 else 0)
+PY
+  then
+    echo "pytest crashed on exit (code $rc) after every test passed: carrying on"
+  else
+    echo "ERROR: tests failed (pytest exit code $rc)"; exit 1
+  fi
+fi
 .venv/bin/python -m PyInstaller --noconfirm --clean --distpath dist --workpath build packaging/speakersim.spec
 
 # every bundled binary must load on the oldest macOS the app declares (LSMinimumSystemVersion). A Python built on this
