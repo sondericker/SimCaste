@@ -8,10 +8,8 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (QDoubleSpinBox, QFormLayout, QFrame, QLabel, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
+from ..units import fmt_hz
 
-FILTERS = [("None", None), ("Butterworth 1st", ("bw", 1)), ("Butterworth 2nd", ("bw", 2)),
-           ("Butterworth 3rd", ("bw", 3)), ("Butterworth 4th", ("bw", 4)), ("Linkwitz-Riley 2nd", ("lr", 2)),
-           ("Linkwitz-Riley 4th", ("lr", 4)), ("Linkwitz-Riley 8th", ("lr", 8))]
 _SHORT = {"bw": "BW", "lr": "LR"}
 
 
@@ -23,12 +21,15 @@ def _spin(lo, hi, val, suffix, dec=2, step=0.5):
     return s
 
 
-def filter_text(hp, lp) -> str:
-    """'LR4 high-pass 30 Hz · BW2 low-pass 80 Hz' or 'no filters'."""
+def filter_text(hp, lp, dsp=None) -> str:
+    """'LR4 high-pass 30 Hz · BW2 low-pass 80 Hz · High shelf 250 Hz, -7.0 dB, Q 0.50' or 'no filters'. dsp: the
+    channel's DSP blocks (EQ, shelves...), listed after its crossover filters."""
+    from speakersim.crossover.dsp import describe
     out = []
     for spec, name in ((hp, "high-pass"), (lp, "low-pass")):
         if spec:
-            out.append(f"{_SHORT.get(spec[0], spec[0])}{int(spec[1])} {name} {float(spec[2]):.0f} Hz")
+            out.append(f"{_SHORT.get(spec[0], spec[0])}{int(spec[1])} {name} {fmt_hz(float(spec[2]))}")
+    out += [describe(b) for b in dsp or [] if b.get("on", True)]
     return " · ".join(out) or "no filters"
 
 
@@ -129,7 +130,7 @@ class _Channel(QFrame):
             n = len([q for q in ch.get("network") or [] if q.get("on", True)])
             form.addRow("Filters", _dim(f"passive network, {n} part{'s' if n != 1 else ''}"))
         else:
-            form.addRow("Filters", _dim(filter_text(ch.get("hp"), ch.get("lp"))))
+            form.addRow("Filters", _dim(filter_text(ch.get("hp"), ch.get("lp"), ch.get("dsp"))))
         self.gain = None
         if not passive:     # a passive network sets its own level (L-pad)
             self.gain = _spin(-60, 30, ch.get("gain_db", 0.0), " dB", 1, 0.5)
@@ -199,7 +200,7 @@ class DrivePanel(QWidget):
             volt = _spin(0.01, 400, float(xo.get("voltage", 2.83)), " V rms", 2, 0.5)
             volt.valueChanged.connect(lambda val: (xo.__setitem__("voltage", float(val)), self._timer.start()))
             tag(volt, "drive:voltage")
-            form.addRow("Amplifier", volt)
+            form.addRow("Drive level", volt)
             self.v.addWidget(box)
             for ch in xo["channels"]:
                 w = _Channel(ch, p.drivers, xo.get("type") == "passive")

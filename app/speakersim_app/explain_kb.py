@@ -44,7 +44,7 @@ _t("param:Qts", "Qts: total Q",
 _t("param:Vas_L", "Vas: equivalent air volume",
    "The cone's suspension is a spring. Vas is the size of a box of air that would be exactly as springy.",
    "Big Vas means the driver usually needs a big box; small Vas means it's happy in a small one.",
-   "From a few litres (small woofers) to 400+ L (big subwoofers).")
+   "From a few liters (small woofers) to 400+ L (big subwoofers).")
 _t("param:Sd_cm2", "Sd: cone area",
    "The area of the moving part of the cone: how big a 'paddle' the driver pushes the air with.",
    "A bigger paddle moves more air, so bass gets louder and deeper without as much back-and-forth travel.",
@@ -59,7 +59,7 @@ _t("param:Mmd_g", "Mmd: diaphragm mass",
 _t("param:Cms_mm_per_N", "Cms: compliance",
    "How easy the suspension is to push: millimetres of travel for each newton of push. It's the opposite of stiffness.",
    "Softer suspension (bigger Cms) means lower Fs and bigger Vas.", "0.05-2 mm/N.")
-_t("param:Bl_Tm", "BL: motor strength",
+_t("param:Bl_Tm", "Bl: motor strength",
    "How strongly the magnet pushes the coil for each amp of current. Think of it as the engine size.",
    "A strong motor controls the cone tightly and makes the driver more efficient.",
    "5-15 T·m for hi-fi woofers, 20-35 T·m for powerful pro subwoofers.")
@@ -158,14 +158,14 @@ _t("graph:gd", "Group delay",
    "How late each pitch arrives, in milliseconds. Bass systems always delay the deepest notes a little.",
    "Too much delay in the bass can make it sound slow or boomy.",
    "Rough audibility guide: a few ms around 50-100 Hz.")
-_t("graph:spin", "Spinorama (CTA-2034)",
+_t("graph:spin", "Spinorama (CTA-2034-A)",
    "A standard set of curves that describes how a speaker sounds in a real room: straight ahead (on-axis), "
    "around the listening area (listening window), reflections off walls (early reflections) and all directions together "
    "(sound power).",
    "Smooth, parallel curves usually mean a speaker sounds good in a room.", "")
 _t("graph:er", "Early reflections",
    "The sound that bounces once off the floor, ceiling and walls before it reaches you.",
-   "You hear these together with the direct sound, so they colour the tone.", "")
+   "You hear these together with the direct sound, so they color the tone.", "")
 _t("graph:di", "Directivity index",
    "How much the speaker beams its sound forward compared with spreading it everywhere.",
    "0 dB = equal in all directions (normal for bass). Higher = more focused.", "+3 dB on a floor (half space), higher with horns.")
@@ -176,7 +176,7 @@ _t("graph:beam", "Beamwidth",
    "How wide (in degrees) the beam of sound is before it gets 6 dB quieter than straight ahead.",
    "Bass spreads everywhere (360°); higher notes get narrower.", "")
 _t("graph:hmap", "Horizontal polar map",
-   "A colour picture of loudness: left-right angle (up) versus pitch (across). Bright = loud, dark = quiet.",
+   "A color picture of loudness: left-right angle (up) versus pitch (across). Bright = loud, dark = quiet.",
    "It shows at a glance how the sound spreads sideways at every frequency.", "")
 _t("graph:vmap", "Vertical polar map", "The same picture for up-down angles.", "", "")
 _t("graph:polar_h", "Horizontal polar plot",
@@ -202,7 +202,7 @@ _t("graph:x", "Cone excursion",
    "If the curve crosses Xmax, the bass distorts there: use less power or a high-pass filter.", "")
 _t("graph:v", "Cone velocity", "How fast the cone moves.", "", "")
 _t("graph:acc", "Cone acceleration", "How hard the cone is being shaken back and forth, in g.", "", "")
-_t("graph:port_v", "Port air speed",
+_t("graph:port_v", "Port air velocity",
    "How fast the air rushes in and out of the port (or line mouth).",
    "Above roughly 17 m/s you start to hear wind noise ('chuffing'). Make the port bigger if it goes over.",
    "Keep it under ~17 m/s at your intended power.")
@@ -212,7 +212,7 @@ _t("graph:port_cone", "Port vs total output",
    "How much of the sound comes out of the port compared with the whole speaker.",
    "Below tuning the port and cone fight each other; around tuning the port does most of the work.", "")
 _t("graph:line_p", "Line pressure map",
-   "A colour picture of the air pressure inside the line or port, from the closed end (bottom) to the mouth (top), "
+   "A color picture of the air pressure inside the line or port, from the closed end (bottom) to the mouth (top), "
    "at every pitch (across).",
    "Bright bands are standing waves: where the line resonates. You can see the quarter-wave resonance build up.", "")
 _t("graph:line_u", "Line velocity map", "The same picture for how fast the air moves inside the line.",
@@ -224,6 +224,9 @@ _t("graph:maxspl", "Maximum SPL",
    "rating) or port noise.",
    "It shows where your design is limited and by what.", "")
 _t("graph:vmax", "Maximum drive voltage", "The amplifier voltage at which each limit is reached.", "", "")
+_t("graph:thd", "Harmonic distortion (THD, H2, H3)",
+   "How much of the sound is unwanted overtones the speaker adds when it is driven hard, in percent.",
+   "It shows how loud you can play before the bass turns muddy or rough.", "")
 _t("graph:impulse", "Impulse response",
    "What the speaker does if you hit it with one very short click: the wiggle that follows is how it rings.",
    "Short, clean wiggles mean tight, accurate sound.", "")
@@ -233,9 +236,9 @@ _t("graph:etc", "Energy-time curve", "How quickly the sound energy dies away aft
 _t("graph:csd", "Waterfall (CSD)",
    "Shows how each pitch fades away over time after the sound stops. Ridges that stay long are resonances that ring.",
    "Long ridges in the bass sound boomy.", "")
-_t("graph:csd_map", "Spectral decay map", "The waterfall drawn as a flat colour picture.", "", "")
+_t("graph:csd_map", "Spectral decay map", "The waterfall drawn as a flat color picture.", "", "")
 _t("graph:field", "3D pressure field",
-   "A slice through the air in and around the speaker, coloured by how loud it is. In 'Pressure' mode it animates the "
+   "A slice through the air in and around the speaker, colored by how loud it is. In 'Pressure' mode it animates the "
    "sound wave moving.",
    "You can literally see the box resonate and the sound leave the port.", "")
 _t("graph:balloon", "Directivity balloon",
@@ -330,7 +333,7 @@ _t("tool:ab", "A|B cursors", "Two vertical markers you can drag. The readout sho
 _t("tool:peaks", "Peaks", "Automatically finds bumps and dips and labels them with frequency and Q (sharpness).", "", "")
 _t("tool:band", "Band statistics", "Drag the shaded band over a range to get its average, min, max, ripple and slope.", "", "")
 _t("tool:ref", "Reference line", "A draggable level line. The readout says where the curve stays above it.", "", "")
-_t("tool:mark", "Markers", "With this on, double-click the graph to pin a labelled marker on the nearest curve.", "", "")
+_t("tool:mark", "Markers", "With this on, double-click the graph to pin a labeled marker on the nearest curve.", "", "")
 _t("view:smoothing", "Smoothing", "Averages the curve over a small range of pitches to hide tiny wiggles.",
    "1/3 or 1/6 octave matches what ears notice.", "")
 _t("view:normalize", "Normalise", "Shifts curves so a chosen point sits at 0 dB, to compare shapes rather than levels.", "", "")
@@ -352,7 +355,7 @@ _t("panel:tree", "Project", "Everything in your design, in one list. Select an i
 _t("panel:properties", "Properties", "Details of the selected item. Most values can be edited here.", "", "")
 _t("panel:log", "Log", "Messages from SimCaste: what it did and anything that went wrong.", "", "")
 _t("panel:analysis", "Analysis", "Graphs of your simulation results. Pick graphs on the left, tools on each graph.", "", "")
-_t("panel:catalog", "Graph catalogue", "All the graph types. Click one to show it in the selected panel.", "", "")
+_t("panel:catalog", "Graph catalog", "All the graph types. Click one to show it in the selected panel.", "", "")
 _t("panel:driver_table", "Driver list", "Every driver in the library. Click a column title to sort.", "", "")
 _t("item:enclosure", "Enclosure", "The box: its type, size and volume.", "", "")
 _t("item:driver", "Driver", "One driver mounted in the enclosure: which model, where, and which way it points.", "", "")
@@ -414,7 +417,7 @@ SHORT = {
     "param:Mms_g": "Mms = moving mass, including air load",
     "param:Mmd_g": "Mmd = moving mass of the diaphragm only",
     "param:Cms_mm_per_N": "Cms = suspension compliance (softness)",
-    "param:Bl_Tm": "BL = force factor (motor strength)",
+    "param:Bl_Tm": "Bl = force factor (motor strength)",
     "param:Rms_kg_s": "Rms = mechanical resistance (losses)",
     "param:Xmax_mm": "Xmax = maximum linear cone travel (one way)",
     "param:Xmech_mm": "Xmech = mechanical travel limit",
@@ -425,7 +428,7 @@ SHORT = {
     "param:pwt_sensitivity_dB": "PWT = plane-wave tube",
     "graph:spl": "SPL = sound pressure level (loudness)",
     "graph:gd": "Delay of each frequency, in ms",
-    "graph:spin": "CTA-2034 'spinorama' directivity curves",
+    "graph:spin": "CTA-2034-A spinorama directivity curves",
     "graph:er": "Reflections off floor, ceiling and walls",
     "graph:di": "DI = directivity index",
     "graph:beam": "Coverage angle at −6 dB",
@@ -474,7 +477,7 @@ _t("act:top", "Top view", "Looks down on the speaker from above.", "", "")
 _t("act:side", "Side view", "Looks at the speaker from the side, good for seeing folds and lines.", "", "")
 _t("act:fit", "Fit to window", "Zooms so the whole speaker fills the view.", "", "")
 _t("act:add_driver", "Add driver", "Choose a driver model, then click the panel in the 3D view where it should be mounted.",
-   "Clicking inside an existing hole centres the driver on that hole.", "")
+   "Clicking inside an existing hole centers the driver on that hole.", "")
 _t("act:cancel", "Stop simulation", "Stops a simulation that is running. Nothing is saved from that run.", "", "")
 
 SHORT.update({
@@ -531,9 +534,9 @@ SHORT.update({"sweep:param": "Value to step over several runs", "sweep:steps": "
 
 # pressure field in the Design view
 _t("field:show", "Pressure field",
-   "Sound is the air being squeezed and stretched very fast. This shows that squeezing as colour, in slow motion: "
+   "Sound is the air being squeezed and stretched very fast. This shows that squeezing as color, in slow motion: "
    "pink is air pushed together (higher pressure), blue is air pulled apart (lower pressure), black is calm. "
-   "Watch the colours swing back and forth: that is the sound wave moving.",
+   "Watch the colors swing back and forth: that is the sound wave moving.",
    "You can see where the box works hard: standing waves in a line, the port 'breathing', or a corner that "
    "rings at one note.",
    "Inside a box the pressure is usually far higher than outside, so pick 'Scale: radiated wave' to see the "
@@ -545,7 +548,7 @@ _t("field:freq", "Frequency",
 _t("field:mode", "Section or walls",
    "A section is a flat slice through the air, like cutting a cake to see inside. 'Inside walls' paints the "
    "pressure onto the inner surfaces of the box instead, with the box cut in half so you can look in.", "", "")
-_t("field:scale", "Colour scale",
+_t("field:scale", "Color scale",
    "Sets how strong a pressure counts as 'full red'. Inside the box: tuned to the air inside. Radiated wave: "
    "tuned to the much weaker sound outside, so the waves leaving the box become visible (the inside then "
    "looks saturated).", "", "")
@@ -553,7 +556,7 @@ _t("field:sweep", "Sweep",
    "Plays through the frequencies one after another, one wave cycle each, like a slow movie of the box from "
    "deep bass upward.", "", "")
 SHORT.update({"field:show": "Animate the pressure from the last run", "field:freq": "Pitch to look at",
-              "field:mode": "Slice through the air or paint the walls", "field:scale": "What counts as full colour",
+              "field:mode": "Slice through the air or paint the walls", "field:scale": "What counts as full color",
               "field:sweep": "Step through the frequencies"})
 
 

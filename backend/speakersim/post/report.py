@@ -303,7 +303,7 @@ def write_report(doc, run_id: str, path: str, opts=None):
         im = ax2.pcolormesh(f, ang[order], np.clip(D["horizontal_map"][order], -30, 3), cmap="magma", shading="auto",
                             vmin=-30, vmax=3)
         ax2.contour(f, ang[order], D["horizontal_map"][order], levels=[-6, -3], colors="white", linewidths=0.6)
-        _freq_axis(ax2); ax2.set_ylabel("Horizontal angle (°)"); ax2.set_title("Horizontal directivity (normalised)")
+        _freq_axis(ax2); ax2.set_ylabel("Horizontal angle (°)"); ax2.set_title("Horizontal directivity (normalized)")
         fig.colorbar(im, cax=fig.add_axes([0.85, 0.33, 0.02, 0.22]), label="dB")
         ax3 = fig.add_axes([0.1, 0.06, 0.83, 0.2])
         if A["ports"]:

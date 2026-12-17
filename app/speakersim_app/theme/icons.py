@@ -1,4 +1,4 @@
-"""Small line icons drawn from inline SVG, tinted with the theme's text colour."""
+"""Small line icons drawn from inline SVG, tinted with the theme's text color."""
 from __future__ import annotations
 
 from PySide6.QtCore import QByteArray, QSize, Qt

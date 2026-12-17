@@ -148,7 +148,7 @@ def _proj(p):
 
 def _draw_3d(ax, cl, explode=0.0, labels=False, units="mm"):
     """Isometric-style view drawn in 2D: each board's camera-facing faces, painted far to near (boards are
-    separate boxes, so ordering by their centres is reliable), holes on the visible faces."""
+    separate boxes, so ordering by their centers is reliable), holes on the visible faces."""
     from matplotlib.patches import Polygon
     W, H, D = cl.outer
     centre = np.array([W / 2, H / 2, D / 2])
@@ -212,7 +212,7 @@ def matplotlib_rgb(c):
 
 
 def _side_section(ax, cl, letters=True):
-    """Cut through the middle (x = W/2), front on the right: walls hatched, internal panels labelled, driver and
+    """Cut through the middle (x = W/2), front on the right: walls hatched, internal panels labeled, driver and
     port holes shown as gaps, port tubes drawn."""
     W, H, D = cl.outer
     xm = W / 2
@@ -423,7 +423,7 @@ def _internal_layout(pdf, size, project, cl, units, page_no):
 
 def _exploded(pdf, size, project, cl, units, page_no):
     import matplotlib.pyplot as plt
-    fig = _page(pdf, size, "Exploded view", "Every part pulled apart, labelled with its part letter and finished "
+    fig = _page(pdf, size, "Exploded view", "Every part pulled apart, labeled with its part letter and finished "
                 "size (length × width × thickness).", page_no, project)
     ax3 = fig.add_axes([0.04, 0.08, 0.56, 0.76])
     _draw_3d(ax3, cl, explode=0.9, labels=True, units=units)
@@ -485,10 +485,10 @@ def _panel_page(pdf, size, project, cl, units, page_no, letter, g, qty, name):
              f"Size: {both(u, units)} × {both(v, units)}."]
     for h in b.holes:
         if h.what == "driver cut-out":
-            lines.append(f"Driver cut-out Ø {fmt_len(h.d, units)}, centre {fmt_len(h.u, units)} from the {ue} edge "
+            lines.append(f"Driver cut-out Ø {fmt_len(h.d, units)}, center {fmt_len(h.u, units)} from the {ue} edge "
                          f"and {fmt_len(h.v, units)} from the {ve} edge. {h.note}.")
         else:
-            lines.append(f"{'Cavity neck' if h.what == 'cavity neck' else 'Port'} hole Ø {fmt_len(h.d, units)} ({h.note}), centre {fmt_len(h.u, units)} from the {ue} "
+            lines.append(f"{'Cavity neck' if h.what == 'cavity neck' else 'Port'} hole Ø {fmt_len(h.d, units)} ({h.note}), center {fmt_len(h.u, units)} from the {ue} "
                          f"edge and {fmt_len(h.v, units)} from the {ve} edge.")
     for c in b.cutouts:
         lines.append(f"Opening {fmt_len(c.u1 - c.u0, units)} × {fmt_len(c.v1 - c.v0, units)}, corner "

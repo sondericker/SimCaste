@@ -1,7 +1,7 @@
 """Published designs: enclosures that driver manufacturers recommend (or sell as kits), as wizard starting points.
 
 Every entry cites where its numbers come from; nothing here is estimated. Where a source leaves something out
-(a tuning, a crossover), the entry says so and SimCaste's own suggestion is used and labelled as such.
+(a tuning, a crossover), the entry says so and SimCaste's own suggestion is used and labeled as such.
 
 Volumes are net internal volumes as published. Port sizes are not part of most recommendations: the wizard sizes
 a port that reaches the published tuning and fits the box, and its checks report the port's air speed.
@@ -78,7 +78,7 @@ DESIGNS = [
                     "ported", "18sound-15nlw9300", 100.0, 44.0,
                     "https://www.eighteensound.it/en/products/lf-driver/15-0/8/15NLW9300",
                     f"{_18}: 100 dm³, 44 Hz.",
-                    "The maker describes it as a woofer for compact vented enclosures of 65-130 litres."),
+                    "The maker describes it as a woofer for compact vented enclosures of 65-130 liters."),
     PublishedDesign("18s-10nmb420-vented", "Eighteen Sound 10NMB420 vented mid-bass", "Eighteen Sound", "Mid-bass",
                     "ported", "18sound-10nmb420", 25.0, 70.0,
                     "https://www.eighteensound.it/en/products/lf-driver/10-0/8/10nmb420",
@@ -102,7 +102,7 @@ DESIGNS = [
                     "port tube Ø50 mm (2 mm wall) × 160 mm. Woofer SB16PFCR25-4, tweeter SB26ST-C000-5.",
                     "The drawing does not include the crossover, so the crossover is SimCaste's suggested starting "
                     "point (design your own on the Crossover page). The tuning is computed from the published port "
-                    "and volume; the port tube's flare is not modelled. The drawing's 180 mm baffle is narrower "
+                    "and volume; the port tube's flare is not modeled. The drawing's 180 mm baffle is narrower "
                     "than SimCaste allows for this woofer's hole plus wood at each side, so the box keeps the "
                     "published volume and the drawing's proportions but comes out a little wider. Where the port "
                     "sits on the cabinet is not taken from the drawing.",
@@ -124,7 +124,7 @@ DESIGNS += [
     PublishedDesign("bc-18ds115-vented", "B&C 18DS115 vented subwoofer", "B&C Speakers", "Subwoofer", "ported",
                     "bc-18ds115", 100.0, 40.0, "https://www.bcspeakers.com/en/products/lf-driver/18/8/18DS115",
                     f"{_BC2}: 100 dm³, 40 Hz.",
-                    "A very low Qts (0.20) driver: compact and efficient, with little deep bass unless equalised."),
+                    "A very low Qts (0.20) driver: compact and efficient, with little deep bass unless equalized."),
     PublishedDesign("bc-18tbw100-vented", "B&C 18TBW100 vented subwoofer", "B&C Speakers", "Subwoofer", "ported",
                     "bc-18tbw100", 200.0, 32.0, "https://www.bcspeakers.com/en/products/lf-driver/18/8/18TBW100",
                     f"{_BC2}: 200 dm³, 32 Hz.", port_shape="slot"),

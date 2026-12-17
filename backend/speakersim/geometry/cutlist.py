@@ -9,7 +9,7 @@ Internal panels (partitions, shelves, the para-flex driver panel, a slot port's 
 internal boxes, which already fit between those inner faces.
 
 Coordinates are the wizard's (geometry/wizard.py): outer corner at the origin, x = width, y = height,
-z = depth with the front baffle at z = D (outer). All lengths in metres.
+z = depth with the front baffle at z = D (outer). All lengths in meters.
 """
 from __future__ import annotations
 
@@ -271,7 +271,7 @@ def build_cutlist(params: dict, drivers: list) -> CutList:
                      role="cavity")]
         for b in pod:
             b.notes.append(f"{lab}: glued on the outside of the {L['side']} side, airtight; "
-                           f"{L['volume'] * 1e3:.2f} L inside, tuned to {L['f']:.0f} Hz.")
+                           f"{L['volume'] * 1e3:.2f} L ({L['volume'] / 0.0283168466:.3f} ft³) inside, tuned to {L['f']:.0f} Hz.")
         boards += pod
         side = next(b for b in boards if b.role == "side" and (b.lo[0] < 1e-9) == (L["side"] == "left"))
         tube = L["neck_length"] > t + 0.002

@@ -266,7 +266,8 @@ class SetupPanel(QScrollArea):
         n_port = sum(1 for x in probes + auto if x.get("role") == "port")
         n_pt = sum(1 for x in probes + auto if x.get("kind") == "point")
         state = "ok" if (n_port or not imported) else "warn"
-        txt = f"{n_port} port probe(s), {n_pt} interior probe(s)"
+        from ..units import plural
+        txt = f"{plural(n_port, 'port probe')}, {plural(n_pt, 'interior probe')}"
         if auto:
             txt += " (added automatically by the wizard)"
         self.c_probe.set_state(state, txt + ("." if n_port or not imported else

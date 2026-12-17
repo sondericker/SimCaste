@@ -69,7 +69,7 @@ class JobRunner(QObject):
         if self.job:
             self.timer.stop()
             self.job.cancel()
-            self.failed.emit("Simulation cancelled", "")
+            self.failed.emit("Simulation canceled", "")
             self.job = None
 
     def _poll(self):

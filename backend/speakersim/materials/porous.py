@@ -1,4 +1,4 @@
-"""Porous absorbers (open-cell foam, fibre fill) as equivalent fluids.
+"""Porous absorbers (open-cell foam, fiber fill) as equivalent fluids.
 
 Each model returns the complex effective density rho_e(w) and bulk modulus
 K_e(w), used in the Helmholtz operator  div(1/rho grad p) + w^2/K p = 0.
@@ -61,6 +61,6 @@ BUILTIN_FOAMS = [
     PorousMaterial("pu-foam-light", "Open-cell PU foam (light, ~10k rayl/m)", "jca", 10000, 0.98, 1.05, 150e-6, 300e-6,
                    "Typical acoustic open-cell polyurethane."),
     PorousMaterial("pu-foam-dense", "Open-cell PU foam (dense, ~25k rayl/m)", "jca", 25000, 0.97, 1.1, 80e-6, 160e-6),
-    PorousMaterial("polyfill", "Polyester fibre fill (loose)", "miki", 4000, notes="Delany-Bazley-Miki; loose polyfill."),
+    PorousMaterial("polyfill", "Polyester fiber fill (loose)", "miki", 4000, notes="Delany-Bazley-Miki; loose polyfill."),
     PorousMaterial("mineral-wool", "Mineral wool 40 kg/m3", "miki", 20000),
 ]

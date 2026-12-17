@@ -39,7 +39,7 @@ SHELL_RANGE = (0.001, 0.03)          # wall thickness of a shaped horn (m)
 
 def offset_envelope(zs, fs, t: float, zq):
     """Outside of a wall f(z) (samples zs, fs) at distance t square to it, at the depths zq: the upper envelope of
-    circles of radius t centred on the wall (no self-crossing where the wall bends faster than 1 / t)."""
+    circles of radius t centered on the wall (no self-crossing where the wall bends faster than 1 / t)."""
     zs = np.asarray(zs, float); fs = np.asarray(fs, float); zq = np.atleast_1d(np.asarray(zq, float))
     d = zq[:, None] - zs[None, :]
     with np.errstate(invalid="ignore"):
@@ -652,7 +652,7 @@ def band_fit(horn, f_low: float) -> list[str]:
 
 # -------------------------------------------------------------------- 1-D reference (Webster)
 def webster_throat_impedance(horn: Horn, f, n: int = 3000):
-    """Normalised throat impedance Z / (rho c / S_throat) from Webster's horn equation, solved as a chain of n
+    """Normalized throat impedance Z / (rho c / S_throat) from Webster's horn equation, solved as a chain of n
     short cylinders (converges to Webster as n grows; n = 3000 is well under 0.1 dB here), the mouth radiating as a
     piston in an infinite baffle. A plane-wave model: right for long horns below the first cross mode; a check."""
     from scipy.special import j1, struve
@@ -715,7 +715,7 @@ def local_frame(axis, rotation_deg: float = 0.0):
 
 def contains_world(horn, P, front_center, axis, cell: float = 0.0) -> np.ndarray:
     """True where the points P (..., 3) are inside the horn's body placed at the driver's frame plane. cell: grid
-    spacing when rasterising (vanes are kept at least one cube thick)."""
+    spacing when rasterizing (vanes are kept at least one cube thick)."""
     d = np.asarray(P, float) - np.asarray(front_center, float)
     if cell > 0 and getattr(horn, "shaped", False) and horn.shell < 1.5 * cell:
         import dataclasses

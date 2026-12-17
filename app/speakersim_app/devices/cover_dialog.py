@@ -2,7 +2,7 @@
 driver. Shows the plate from the front and in section over the driver, the numbers that set its sound (open area and
 compression, chamber volume, the chamber + openings resonance, the chamber's first mode) and an A/B preview (bare
 driver vs with the cover, infinite baffle) from the axisymmetric solver: exact for a central hole and ring slots
-without bridges, else rings with the same open area (labelled approximate; the 3D run uses the real shape).
+without bridges, else rings with the same open area (labeled approximate; the 3D run uses the real shape).
 
 The preview runs in a background thread; the dialog stays usable meanwhile."""
 from __future__ import annotations
@@ -24,6 +24,7 @@ from ..analysis import plotkit
 from ..units import LENGTH
 from .horn_dialog import CONE_TOP, PREVIEW_ANGLES, PREVIEW_F, throat_of
 from .plug_dialog import driver_cone
+from ..units import fmt_hz
 
 
 def preview(cover, geom, a, bare=None, progress=None, cancel=None):
@@ -50,7 +51,7 @@ def preview(cover, geom, a, bare=None, progress=None, cancel=None):
 def readout_text(c, a: float, units: str, extra_volume: float = 0.0) -> str:
     s, lab, dec = LENGTH[units]
     L = lambda x: f"{x / s:.{dec + 1}f} {lab}"                           # noqa: E731
-    k = lambda f: f"{f / 1000:.1f} kHz" if f >= 1000 else f"{f:.0f} Hz"   # noqa: E731
+    from ..units import fmt_hz as k
     if units == "in":
         A = lambda x: f"{x / 0.0254 ** 2:.1f} in²"                       # noqa: E731
         V = lambda x: f"{x / 0.0254 ** 3:.1f} in³"                       # noqa: E731
@@ -168,7 +169,7 @@ class CoverDialog(QDialog, PreviewProgress):
         self.readout = QLabel(""); self.readout.setWordWrap(True); self.readout.setTextFormat(Qt.RichText)
         lv.addWidget(self.readout)
         note = QLabel(f"The chamber should clear the driver's moving part ({2 * self.a / s:.{dec + 1}f} {lab} "
-                      "across). " + ("The cone flexes in the preview as in the 3D run." if self.geom is not None
+                      "across). " + ("Cone breakup is in the preview as in the 3D run." if self.geom is not None
                                      else "The driver is a flat piston in the preview."))
         note.setWordWrap(True); note.setObjectName("dim")
         lv.addWidget(note)
@@ -396,7 +397,7 @@ class CoverDialog(QDialog, PreviewProgress):
             curves.append((hc[:, k], hb[:, k], f"with cover {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
                            False, PREVIEW_ANGLES[k]))
         self.pview.set_curves(f, curves)
-        self.pview.describe(self.status, approx, "Pink: with the cover. Grey: bare driver. Solid on axis, "
+        self.pview.describe(self.status, approx, "Pink: with the cover. Gray: bare driver. Solid on axis, "
                             "dashed 30°, dotted 60°.")
 
     def done(self, r):

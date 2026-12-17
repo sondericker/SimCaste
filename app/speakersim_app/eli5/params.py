@@ -64,7 +64,7 @@ The voice coil is a coil of wire around an iron pole piece, so it is also an ind
 For subwoofers used below 100-150 Hz, Le barely matters. For a woofer used up to 1-2 kHz, a high Le means the top end droops and the passive crossover needs compensation. Drivers with copper shorting rings or caps in the motor have low and stable Le, which also lowers distortion.
 
 ## Watch out for
-Real voice coils are not ideal inductors: their inductance falls with frequency (eddy currents in the iron). With Le alone the impedance above about 1 kHz comes out too high, so the modelled response droops too early. Add [[param:L2_mH|L2]] and [[param:R2_ohm|R2]], best by [[param:vc_fit|fitting the coil to a measured impedance curve]].
+Real voice coils are not ideal inductors: their inductance falls with frequency (eddy currents in the iron). With Le alone the impedance above about 1 kHz comes out too high, so the modeled response droops too early. Add [[param:L2_mH|L2]] and [[param:R2_ohm|R2]], best by [[param:vc_fit|fitting the coil to a measured impedance curve]].
 """)
 
 add("param:L2_mH", "The coil's second inductance: with R2, makes the inductance fall with frequency like a real coil.", """
@@ -73,7 +73,7 @@ A real voice coil sits in an iron motor. At high frequencies eddy currents in th
 
 ## How it shows up
 - The impedance curve above 1 kHz rises more slowly, as a measured one does.
-- More current flows at high frequencies than with Le alone, so the modelled response of a woofer or mid holds up several dB higher at 3-5 kHz.
+- More current flows at high frequencies than with Le alone, so the modeled response of a woofer or mid holds up several dB higher at 3-5 kHz.
 
 ## Typical values
 Datasheets rarely give L2. Typical fits: L2 from about the same as Le up to a few times it.
@@ -100,7 +100,7 @@ Like L2, R2 is rarely on a datasheet. Fit both with [[param:vc_fit|Fit the coil 
 
 add("param:vc_fit", "Le, L2 and R2 fitted to a measured impedance curve (ZMA), marked as fitted in the library.", """
 ## What it is
-A datasheet gives one inductance [[param:Le_mH|Le]], usually measured at 1 kHz. A real coil's inductance falls with frequency, so with Le alone the modelled impedance above about 1 kHz is too high, the current too low, and the response droops several dB too early. The fit finds the Le, [[param:L2_mH|L2]] and [[param:R2_ohm|R2]] that make the model's impedance follow a measured curve.
+A datasheet gives one inductance [[param:Le_mH|Le]], usually measured at 1 kHz. A real coil's inductance falls with frequency, so with Le alone the modeled impedance above about 1 kHz is too high, the current too low, and the response droops several dB too early. The fit finds the Le, [[param:L2_mH|L2]] and [[param:R2_ohm|R2]] that make the model's impedance follow a measured curve.
 
 ## How to use it
 1. Get the driver's impedance curve as a ZMA file (lines of Hz, ohms, phase). Makers and sellers often publish them with the FRD files; measurement tools export them too.
@@ -283,7 +283,7 @@ Suspensions are non-linear: they stiffen at large excursion. The small-signal Cm
 
 add("param:Bl_Tm", "Motor strength: newtons of force per amp. Bigger Bl = more control and efficiency (watch Bl²/Re).", """
 ## What it is
-Bl is the force factor: the magnetic flux density B in the gap times the length l of voice-coil wire inside that field. One amp through the coil produces Bl newtons of force on the cone. It is also how many volts the coil generates per metre per second of movement (back-EMF).
+Bl is the force factor: the magnetic flux density B in the gap times the length l of voice-coil wire inside that field. One amp through the coil produces Bl newtons of force on the cone. It is also how many volts the coil generates per meter per second of movement (back-EMF).
 
 ## Why it matters
 - Efficiency and control: the electrical damping goes with Bl²/Re. Double Bl and the driver is far more controlled (Qes drops to a quarter) and much more sensitive above resonance.
@@ -304,7 +304,7 @@ Very high Bl woofers can sound thin in small sealed boxes; this is not a defect,
 
 add("param:Rms_kg_s", "Mechanical resistance (friction/drag) in kg/s. Sets Qms; usually a minor effect next to motor damping.", """
 ## What it is
-Rms is the mechanical resistance: the friction and air drag that oppose the cone's velocity, in newton-seconds per metre (kg/s). It is what turns into heat in the suspension and cone material.
+Rms is the mechanical resistance: the friction and air drag that oppose the cone's velocity, in newton-seconds per meter (kg/s). It is what turns into heat in the suspension and cone material.
 
 ## How it relates
 Qms = 2π·Fs·Mms / Rms. A large Rms means a low Qms (well damped mechanically).
@@ -321,7 +321,7 @@ add("param:max_added_mass_g", "Passive radiators only: the most extra mass the m
 A passive radiator is tuned by its moving mass: heavier cone, lower tuning. Makers sell radiators with a light cone and a threaded rod or rings so you can add mass, and give the most you may add. SimCaste's wizard works out the add-on mass for the tuning you pick, and the radiator's properties panel lets you change it later.
 
 ## Why there is a limit
-The radiator's suspension holds the cone centred. Every gram added pulls it down a little under gravity (in a radiator mounted on a vertical baffle, the cone sags) and lowers its own resonance. Past the maker's limit the cone sits off-centre, runs out of travel on one side and can bottom out on loud bass notes.
+The radiator's suspension holds the cone centered. Every gram added pulls it down a little under gravity (in a radiator mounted on a vertical baffle, the cone sags) and lowers its own resonance. Past the maker's limit the cone sits off-center, runs out of travel on one side and can bottom out on loud bass notes.
 
 ## How SimCaste uses it
 - The wizard warns when the mass it needs is above this limit, and suggests a bigger box, a second radiator or a higher tuning.
@@ -369,7 +369,7 @@ add("param:nominal_impedance_ohm", "The 'label' impedance (4 or 8 Ω). The real 
 The rounded impedance class the manufacturer prints on the driver: 2, 4, 8 or 16 Ω. By standard convention the impedance should not drop more than 20 % below this value across the driver's useful range.
 
 ## Why you should care
-It is a quick check for amplifier compatibility. The real behaviour is in the impedance curve: in a box, the minimum just above resonance is close to Re, and resonance peaks can be 5-20 times higher. SimCaste's impedance graph shows the true curve and the Zmin metric shows the lowest point.
+It is a quick check for amplifier compatibility. The real behavior is in the impedance curve: in a box, the minimum just above resonance is close to Re, and resonance peaks can be 5-20 times higher. SimCaste's impedance graph shows the true curve and the Zmin metric shows the lowest point.
 
 ## Watch out for
 Multiple drivers: parallel wiring divides impedance, series wiring adds it. Two 8 Ω drivers in parallel are a 4 Ω load.
@@ -377,7 +377,7 @@ Multiple drivers: parallel wiring divides impedance, series wiring adds it. Two 
 
 add("param:power_aes_W", "Continuous thermal power handling (AES noise test). Real music limits are usually excursion, not heat.", """
 ## What it is
-The power the driver survives continuously for two hours with a standardised pink-noise signal (AES2). It is a thermal rating: how much heat the coil can shed.
+The power the driver survives continuously for two hours with a standardized pink-noise signal (AES2). It is a thermal rating: how much heat the coil can shed.
 
 ## Why it can mislead
 Thermal power handling and excursion limits are different things. A sub rated 1000 W can easily exceed Xmax at 200 W at 25 Hz in a ported box below tuning. In the bass, excursion usually runs out before heat does. SimCaste's wizard uses the power you enter to check both cone excursion and port air speed.
@@ -391,7 +391,7 @@ Thermal power handling and excursion limits are different things. A sub rated 10
 
 add("param:sensitivity_dB", "SPL at 1 m from 1 W (or 2.83 V). +3 dB is like doubling the amplifier power.", """
 ## What it is
-How loud the driver plays at 1 metre with a standard input: 1 watt (W) or 2.83 volts (V) (which is 1 W into 8 Ω, or 2 W into 4 Ω). It is measured on a baffle, usually averaged over its piston range.
+How loud the driver plays at 1 meter with a standard input: 1 watt (W) or 2.83 volts (V) (which is 1 W into 8 Ω, or 2 W into 4 Ω). It is measured on a baffle, usually averaged over its piston range.
 
 ## How to read it
 - Every +3 dB of sensitivity equals doubling the amplifier power; +10 dB equals ten times the power.
@@ -464,7 +464,7 @@ When a condition isn't stated, compare shapes rather than absolute levels in tha
 add("param:cone_breakup", "How the cone bends at high frequencies: physics only, or fitted to a curve.", """
 ## What it is
 Above a few kHz a real cone stops moving as one piece. The edge starts to bend first and, as the frequency rises,
-the part that still moves with the voice coil shrinks towards the centre. SimCaste models this ring by ring from
+the part that still moves with the voice coil shrinks towards the center. SimCaste models this ring by ring from
 the cone's material and shape (**physics only**). Three numbers in that model are estimates:
 - **Wave speed**: how stiff the cone material is for its weight. It sets when each ring starts to bend.
 - **Damping**: whether the edge rings up with a peak before it lets go (low) or rolls off softly (high).
@@ -472,7 +472,7 @@ the cone's material and shape (**physics only**). Three numbers in that model ar
 
 ## Calibrate to a curve
 **Calibrate to a curve…** fits those three numbers to an SPL curve of the *bare* driver: one you measured, or a
-datasheet graph you digitised (graph ⋯ menu ▸ Digitise a datasheet graph). Say how the curve was measured (baffle,
+datasheet graph you digitized (graph ⋯ menu ▸ Digitize a datasheet graph). Say how the curve was measured (baffle,
 gate, smoothing) so like is compared with like. Only the curve's shape counts, not its level. The dialog shows the
 physics-only curve, the fitted one, and the error of each.
 
@@ -487,7 +487,7 @@ frequency and damping are fitted too, and kept only if they lower the error clea
 curve without such a feature doesn't get one invented.
 
 ## What it changes
-The fit is kept with the driver in your driver library, labelled *calibrated to the datasheet* or *to your
+The fit is kept with the driver in your driver library, labeled *calibrated to the datasheet* or *to your
 measurement*. Phase plug, horn and cover previews and the 3D run then use it. It is a fit, not a prediction:
 it describes this driver above its break-up, and **Back to physics only** removes it.
 """)
@@ -497,7 +497,7 @@ add("param:cone_shape", "The shape of the moving cone: depth, dust cap, surround
 The sizes of the parts of a cone driver that move air, used when **Real cone shapes** is on (Simulation ▸ More
 options):
 - **Cone depth**: from the edge of the cone (where it meets the surround) down to where it meets the dust cap.
-- **Dust cap diameter and height**: the dome in the middle. *Inverted* caps dip in; *none* means an open centre
+- **Dust cap diameter and height**: the dome in the middle. *Inverted* caps dip in; *none* means an open center
   with a fixed pole piece or a stock phase plug.
 - **Surround width and roll height**: the rubber or foam ring at the edge.
 - **Voice coil diameter**.
@@ -517,7 +517,7 @@ plugs and anything close to the cone, measured sizes matter: the gap between plu
 
 ## What SimCaste keeps exact
 Whatever the sizes, the moving area is fitted so it equals the datasheet Sd exactly (the surround counts with its
-outer half moving less), so bass behaviour never changes.
+outer half moving less), so bass behavior never changes.
 """)
 
 add("param:throat_diameter_mm", "Exit diameter of a compression driver; it must match the horn's throat.", """
@@ -575,7 +575,7 @@ drivers use them. A model that leaves this mass out puts the chamber resonance t
 add("param:pwt_curve", "The datasheet's plane-wave-tube response, as an FRD file.", """
 ## What it is
 A compression driver's response measured into a plane-wave tube (no horn), loaded from a text file of frequency and
-dB (an FRD from the maker, or a digitised datasheet graph), with the input power it was measured at.
+dB (an FRD from the maker, or a digitized datasheet graph), with the input power it was measured at.
 
 ## Why you should care
 SimCaste then drives the horn with that measured response instead of a generic one. With the T/S data and the front
@@ -598,7 +598,7 @@ for k, (title, text) in {
     "param:model": ("Exact model name as printed on the datasheet.",
                     "## What it is\nThe model designation. Check it carefully: manufacturers sell close variants (4 Ω vs 8 Ω, different coil sizes) whose parameters differ a lot."),
     "param:kind": ("Woofer, midrange, full-range, subwoofer or compression driver.",
-                   "## What it is\nThe driver category. It controls which boxes the wizard suggests (compression drivers are not offered as woofers) and how the driver is modelled: cone drivers as pistons with Thiele-Small parameters, compression drivers by their sensitivity and throat."),
+                   "## What it is\nThe driver category. It controls which boxes the wizard suggests (compression drivers are not offered as woofers) and how the driver is modeled: cone drivers as pistons with Thiele-Small parameters, compression drivers by their sensitivity and throat."),
     "param:source": ("Where the numbers came from (datasheet link or measurement). Placeholders say 'generic'.",
                      "## What it is\nThe provenance of the parameters: the datasheet URL or document, or your own measurement. SimCaste never invents data for real products; placeholder drivers are flagged generic.\n\n## Why you should care\nA simulation is only as good as its driver data. Datasheet values are typical, not your exact sample; for serious work, measure your own drivers (impedance with added mass or a test box) and enter those values."),
 }.items():
@@ -614,12 +614,12 @@ EBP = Fs / Qes. It combines resonance and motor strength into one quick box-type
 - 100 and above: the driver wants a vented box, horn or quarter-wave loading.
 
 ## Why you should care
-It is the fastest sanity check when browsing a driver catalogue for a particular box type. It is a rule of thumb, not a law: use it together with Qts and the wizard's predicted response.
+It is the fastest sanity check when browsing a driver catalog for a particular box type. It is a rule of thumb, not a law: use it together with Qts and the wizard's predicted response.
 """)
 
 add("param:displacement_volume_L", "Volume the driver itself takes up inside the enclosure. Subtract it from the gross volume.", """
 ## What it is
-The space taken by the driver's frame, magnet and cone inside the box. Big subwoofers can displace 3-8 litres.
+The space taken by the driver's frame, magnet and cone inside the box. Big subwoofers can displace 3-8 liters.
 
 ## Why you should care
 The air spring depends on the net air volume. In small boxes, forgetting the driver displacement raises the real tuning or resonance noticeably. SimCaste's FEM simulation subtracts it automatically because it models the geometry, but hand calculations need it.

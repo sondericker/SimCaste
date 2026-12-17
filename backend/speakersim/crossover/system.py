@@ -1,7 +1,7 @@
 """The whole speaker through its crossover: every channel's filter (active) or network (passive) applied to that
 channel's own response and impedance, then summed.
 
-A "source" is one crossover channel's acoustic and electrical behaviour on its own: the complex on-axis pressure at
+A "source" is one crossover channel's acoustic and electrical behavior on its own: the complex on-axis pressure at
 1 m per volt at the channel's terminals, `p`, and the complex impedance of the channel's drivers, `Z`. Sources come
 either from the instant box model (lumped driver-in-box model with a baffle-step estimate) or from a finished 3D
 simulation (the FEM run evaluated with only that channel driven), so the same crossover is judged both ways.

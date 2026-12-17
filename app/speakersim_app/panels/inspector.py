@@ -16,6 +16,7 @@ from speakersim.drivers import DriverLibrary
 
 from .. import theme
 from ..units import LENGTH, fmt_len, fmt_vec, fmt_vol
+from ..units import fmt_hz
 
 AXES = {"+Z (front)": (0, 0, 1), "−Z (back)": (0, 0, -1), "+X (right side)": (1, 0, 0), "−X (left side)": (-1, 0, 0),
         "+Y (top)": (0, 1, 0), "−Y (bottom)": (0, -1, 0)}
@@ -134,7 +135,7 @@ class Inspector(QScrollArea):
                 for side in ("hp", "lp"):
                     f = ch.get(side)
                     if f:
-                        filt.append(f"{'high-pass' if side == 'hp' else 'low-pass'} {f[2]:.0f} Hz")
+                        filt.append(f"{'high-pass' if side == 'hp' else 'low-pass'} {fmt_hz(f[2])}")
                 names = [d.label for d in p.drivers if d.id in ch.get("drivers", [])]
                 self._ro(form, ch.get("name", "Channel"), (", ".join(names) or "no drivers")
                          + (" · " + ", ".join(filt) if filt and xo.get("enabled") else ""))
@@ -256,7 +257,7 @@ class Inspector(QScrollArea):
         def edge_box(val, from_filters, what):
             b = QDoubleSpinBox()
             b.setRange(0, 40000); b.setDecimals(0); b.setSuffix(" Hz"); b.setSingleStep(10)
-            b.setSpecialValueText(f"From the filters ({from_filters:.0f} Hz)" if from_filters else "Open (no filter)")
+            b.setSpecialValueText(f"From the filters ({fmt_hz(from_filters)})" if from_filters else "Open (no filter)")
             b.setValue(val or 0)
             b.setToolTip(f"The {what} edge of the band the speaker is meant to cover. Leave it at the lowest value "
                          "to use the crossover / filters. Sensitivity, ripple and coverage are measured inside it.")
@@ -296,7 +297,7 @@ class Inspector(QScrollArea):
 
     def _damping(self, p):
         from speakersim.materials import damping as D
-        lay, form = self._page("Box damping", "How lossy the cabinet walls are, plus lining and fibre fill, the way "
+        lay, form = self._page("Box damping", "How lossy the cabinet walls are, plus lining and fiber fill, the way "
                                               "real cabinets are damped. They calm the box's internal resonances "
                                               "(the sharp peaks and notches). Run again to see a change.")
         s = D.settings(p)
@@ -490,7 +491,8 @@ class Inspector(QScrollArea):
                                if self._lib.get(o.driver_id).kind not in ("passive", "tweeter")), None)
                 if vb and woofer is not None:
                     fb = passive_radiator_box(woofer, tuned, vb, _np.array([30.0]), n_pr=max(1, n))["fb"]
-                    self._ro(form, "Box tuning", f"{fb:.1f} Hz  ({vb * 1e3:.1f} L net, {n} radiator{'s' * (n > 1)})")
+                    self._ro(form, "Box tuning", f"{fb:.1f} Hz  ({fmt_vol(vb, self.doc.project.units)} net, {n} radiator"
+                                             f"{'s' * (n > 1)})")
             except Exception:  # noqa: BLE001  (a read-out only)
                 pass
 
@@ -690,7 +692,7 @@ class Inspector(QScrollArea):
         self._surface_rows(d, form)
 
     def _xyz_rows(self, form, nudge, center, set_k):
-        """X / Y / Z fields with − / + buttons that move by the chosen step. set_k(axis index, metres)."""
+        """X / Y / Z fields with − / + buttons that move by the chosen step. set_k(axis index, meters)."""
         spins = []
         for k, axis_name in enumerate("XYZ"):
             sp, sc = self._len_spin(center[k])
@@ -765,7 +767,7 @@ class Inspector(QScrollArea):
                "The driver sits in the panel like a normal baffle mount: it replaces the panel material around it"),
               ("behind", "Behind a panel (slots)",
                "The frame sits against the back of a panel and the cone fires through the panel's slots or holes; "
-               "the panel stays exactly as modelled")]
+               "the panel stays exactly as modeled")]
 
     def _surface_rows(self, d, form):
         stl = self.doc.project.enclosure.kind == "stl"
@@ -779,7 +781,7 @@ class Inspector(QScrollArea):
             mount.currentIndexChanged.connect(lambda *_: self._set_mount(d, mount.currentData()))
             form.addRow("Mounted", mount)
             if getattr(d, "mount", "wall") == "behind":
-                note = QLabel("The cone sits just behind the panel and the panel's slots stay as modelled. The "
+                note = QLabel("The cone sits just behind the panel and the panel's slots stay as modeled. The "
                               "driver's front face must touch the back of the panel: use 'Seat against the panel'.")
                 note.setObjectName("dim"); note.setWordWrap(True)
                 form.addRow(note)
@@ -1029,12 +1031,12 @@ class Inspector(QScrollArea):
         from speakersim.project.pipeline import fem_top
         top = fem_top(p)
         if top < s.f_max:
-            w = QLabel(f"Hybrid: the 3D FEM solver covers up to {s.fem_fmax:.0f} Hz; above that the solver chosen on the "
+            w = QLabel(f"Hybrid: the 3D FEM solver covers up to {fmt_hz(s.fem_fmax)}; above that the solver chosen on the "
                        "Simulation page takes over.")
             w.setWordWrap(True); w.setStyleSheet(f"color:{theme.current().text_dim}")
             lay.addWidget(w)
         if p.mesh.f_max < top:
-            w = QLabel(f"The mesh only resolves up to {p.mesh.f_max:.0f} Hz; raise it in Mesh settings.")
+            w = QLabel(f"The mesh only resolves up to {fmt_hz(p.mesh.f_max)}; raise it in Mesh settings.")
             w.setStyleSheet(f"color:{theme.current().warn}"); w.setWordWrap(True)
             lay.addWidget(w)
         lay.addStretch(1)

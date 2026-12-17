@@ -1,4 +1,4 @@
-"""Compiled multi-core CPU kernels for the transient solver (numba, BSD licence): the same update as the CUDA
+"""Compiled multi-core CPU kernels for the transient solver (numba, BSD license): the same update as the CUDA
 kernels in engine.py, parallel over the x index. Used when there is no usable NVIDIA GPU (every Mac, and PCs
 without one); about 10x faster than plain NumPy. Falls back to NumPy when numba is missing."""
 from __future__ import annotations

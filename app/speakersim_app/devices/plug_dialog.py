@@ -22,7 +22,7 @@ from speakersim.fem.axisym import Cancelled
 from ..analysis import plotkit
 from ..units import LENGTH
 
-MOUNT_TEXT = {"pole": "On the pole piece (through the open centre)", "front": "In front of the dust cap",
+MOUNT_TEXT = {"pole": "On the pole piece (through the open center)", "front": "In front of the dust cap",
               "conformal": "Following the cone (thin air layer over it)"}
 PROFILE_TEXT = {"ogive": "Bullet (ogive)", "ellipse": "Rounded (ellipse)", "cone": "Pointed (cone)"}
 PREVIEW_F = np.geomspace(200.0, 16000.0, 49)          # 1/8 octave
@@ -161,7 +161,7 @@ class PlugDialog(QDialog, PreviewProgress):
             self.template.addItem(txt, k)
         row.addWidget(auto); row.addWidget(self.template, 1)
         lv.addLayout(row)
-        self.eq_btn = QPushButton("Equalise the paths")
+        self.eq_btn = QPushButton("Equalize the paths")
         self.eq_btn.setToolTip("Reshape for the most equal path lengths")
         self.eq_btn.clicked.connect(self._equalise)
         lv.addWidget(self.eq_btn)
@@ -274,7 +274,7 @@ class PlugDialog(QDialog, PreviewProgress):
         try:
             q, before, after = devmod.equalise(self.geom, self.plug, self.xmax)
         except Exception as e:  # noqa: BLE001
-            self.eq_note.setText(f"Could not equalise: {e}")
+            self.eq_note.setText(f"Could not equalize: {e}")
             return
         finally:
             QApplication.restoreOverrideCursor()
@@ -391,7 +391,7 @@ class PlugDialog(QDialog, PreviewProgress):
             curves.append((hp[:, k], hb[:, k], f"with plug {PREVIEW_ANGLES[k]:.0f}°", theme.BRAND_RED, 2.4, style,
                            False, PREVIEW_ANGLES[k]))
         self.pview.set_curves(f, curves)
-        self.pview.describe(self.status, "", "Pink: with the plug. Grey: bare driver. Solid on axis, dashed 45° "
+        self.pview.describe(self.status, "", "Pink: with the plug. Gray: bare driver. Solid on axis, dashed 45° "
                             "off axis.")
 
     def done(self, r):

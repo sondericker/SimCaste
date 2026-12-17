@@ -21,7 +21,7 @@ the model until UP and FRONT are correct.</li>
 
 <h3 style="color:{accent}">2 · Set it up (Setup tab)</h3>
 <ul>
-<li><b>Add driver</b>, then click the panel it mounts on. Clicking inside an existing cut-out centres it on the hole.
+<li><b>Add driver</b>, then click the panel it mounts on. Clicking inside an existing cut-out centers it on the hole.
 Select a driver in the Project tree to move it, change the model or flip its direction.</li>
 <li><b>Listening axis</b>: take it from a driver or pick a panel. It is the pink arrow, and all on-axis, polar and
 spinorama results refer to it.</li>
@@ -37,7 +37,7 @@ what the solver is doing; when it finishes, the <b>Analysis</b> workspace opens 
 renames and deletes runs. For
 speakers with more than one driver, set up the crossover first: select <b>Filters &amp; crossover</b> in the project tree (Design).</p>
 
-<h3 style="color:{accent}">4 · Analyse</h3>
+<h3 style="color:{accent}">4 · Analyze</h3>
 <ul>
 <li><b>Analysis</b> has more than 35 graph types: response, phase, group delay, spinorama, polar maps,
 balloon, impedance, excursion, port air speed, maximum SPL, impulse, step, waterfall, 3D pressure field and more.</li>
@@ -50,7 +50,7 @@ no new solve.</li>
 </ul>
 
 <h3 style="color:{accent}">Not sure what something means?</h3>
-<p>Click it (a field, a graph, a panel, a button) and press <b>F1</b>, or click the <b>ELI5</b> button in the top bar.
+<p>Click it (a field, a graph, a panel, a button) and press <b>F1</b>, or click the <b>Explain</b> button in the top bar.
 The button flashes when the thing you picked has an explanation.</p>
 
 <h3 style="color:{accent}">Keyboard</h3>
@@ -60,7 +60,7 @@ The button flashes when the thing you picked has an explanation.</p>
 <tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>Undo / redo</td><td><b>M</b></td><td>Preview mesh</td></tr>
 <tr><td><b>0 1 3 7</b></td><td>Iso / front / side / top view</td><td><b>X / C</b></td><td>X-ray / section</td></tr>
 <tr><td><b>Ctrl+L</b></td><td>Driver library</td><td><b>Esc</b></td><td>Cancel picking</td></tr>
-<tr><td><b>F1</b></td><td>ELI5: explain what you selected</td><td><b>Shift+F1</b></td><td>This guide</td></tr>
+<tr><td><b>F1</b></td><td>Explain what you selected</td><td><b>Shift+F1</b></td><td>This guide</td></tr>
 </table>
 """
 

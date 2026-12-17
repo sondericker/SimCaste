@@ -1,4 +1,4 @@
-"""Analysis ▸ Large-signal behaviour: distortion, compression, DC offset, heating and port compression of the shown
+"""Analysis ▸ Large-signal behavior: distortion, compression, DC offset, heating and port compression of the shown
 run, from its stored solve (post/large_signal.py; improvement plan Phase 2)."""
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
 
 from .. import theme
 from . import plotkit
+from ..units import temp_rise_label, to_temp_rise
 
 ANALYSES = (("sine", "Distortion at one level (stepped sine)"),
             ("levels", "Compression vs level"),
@@ -75,7 +76,7 @@ class LargeSignalDialog(QDialog):
         from speakersim.post import ls_ports
         self.ls, self.doc, self.run_id, self.lib = ls, doc, run_id, lib
         rec = next(r for r in doc.project.runs if r.id == run_id)
-        self.setWindowTitle(f"Large-signal behaviour · {rec.name}")
+        self.setWindowTitle(f"Large-signal behavior · {rec.name}")
         self.resize(1240, 720)
         self._pool = ThreadPoolExecutor(max_workers=1)
         self._job = None
@@ -372,7 +373,7 @@ class LargeSignalDialog(QDialog):
         a = res.get("analysis")
         items = {
             "sine": ["SPL: nonlinear vs linear", "THD", "Harmonics H2–H5", "DC offset of the cone",
-                     "Peak excursion", "Coil current", "Port air speed", "Coil temperature"],
+                     "Peak excursion", "Coil current", "Port air velocity", "Coil temperature"],
             "levels": ["Compression vs level", "SPL at each level", "THD vs level", "Peak excursion vs level"],
             "maxspl": ["Max SPL", "Voltage needed"],
             "twotone": ["Intermodulation"],
@@ -381,7 +382,7 @@ class LargeSignalDialog(QDialog):
             "wav": ["Files"],
         }.get(a, [])
         if a == "sine" and not (res.get("sine") or {}).get("port"):
-            items.remove("Port air speed")
+            items.remove("Port air velocity")
         if a == "sine" and not (res.get("spec") or {}).get("heating"):
             items.remove("Coil temperature")
         keep = self.curve.currentText()
@@ -468,9 +469,11 @@ class LargeSignalDialog(QDialog):
                 key, yl = {"DC offset of the cone": ("x_dc", "DC offset (mm)"),
                            "Peak excursion": ("x_peak", "Peak excursion (mm)"),
                            "Coil current": ("i_rms", "Current (A rms)"),
-                           "Coil temperature": ("T_coil", "Coil temperature rise (K)")}[c]
+                           "Coil temperature": ("T_coil", f"Coil temperature rise ({temp_rise_label()})")}[c]
                 pi = self._new_plot("freq", c, yl)
                 X = np.array([_arr(v) for v in s[key]])
+                if key == "T_coil":          # rises in K, shown in the unit from Settings ▸ General
+                    X = to_temp_rise(X)
                 for n, q in enumerate(cone):
                     self._line(pi, f, X[:, q], i=n, name=labels[n])
                 if key == "x_peak":
@@ -479,7 +482,7 @@ class LargeSignalDialog(QDialog):
                         if xm:
                             plotkit.add_xmax_line(pi, xm, f"Xmax {lab}")
             elif c.startswith("Port"):
-                pi = self._new_plot("freq", "Port air speed (rms)", "Air speed (m/s)")
+                pi = self._new_plot("freq", "Port air velocity (rms)", "Air velocity (m/s)")
                 for n, (name, v) in enumerate(s["port"].items()):
                     self._line(pi, f, v, i=n, name=name)
                 pi.addItem(pg.InfiniteLine(pos=17.0, angle=0, pen=pg.mkPen(t.error, width=1, style=Qt.DashLine),
@@ -543,9 +546,10 @@ class LargeSignalDialog(QDialog):
         elif a == "noise":
             m = r["noise"]
             if c.startswith("Coil"):
-                pi = self._new_plot("time", "Coil temperature rise (pink noise)", "Temperature rise (K)",
+                pi = self._new_plot("time", "Coil temperature rise (pink noise)",
+                                    f"Temperature rise ({temp_rise_label()})",
                                     f"Time (s, heating {m.get('accel', 1):g}× faster)")
-                T = np.array([_arr(v) for v in m["Tv"]])
+                T = to_temp_rise(np.array([_arr(v) for v in m["Tv"]]))
                 tt = _arr(m["t"])
                 for n, q in enumerate(cone):
                     self._line(pi, tt, T[:, q], i=n, name=labels[n])

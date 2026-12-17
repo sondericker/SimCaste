@@ -13,13 +13,13 @@ ROLES = ("sub", "full", "bassmid", "mid", "top")
 
 LABEL = {
     "sub": "Subwoofer",
-    "full": "Full range",
+    "full": "Full-range system",
     "bassmid": "Woofer / mid-bass",
     "mid": "Midrange",
     "top": "Top (high frequency)",
 }
 
-SHORT = {"sub": "Sub", "full": "Full range", "bassmid": "Mid-bass", "mid": "Midrange", "top": "Top"}
+SHORT = {"sub": "Sub", "full": "Full-range system", "bassmid": "Mid-bass", "mid": "Midrange", "top": "Top"}
 
 EXAMPLES = {
     "sub": "Below about 120 Hz. Deep bass only, used with other speakers above it.",

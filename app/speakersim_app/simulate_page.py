@@ -19,6 +19,7 @@ from speakersim.project import estimate as est
 
 from . import theme
 from .theme import COMPANY, PRODUCT
+from .units import fmt_hz
 
 
 def _label(text, name=None, wrap=True):
@@ -30,11 +31,9 @@ def _label(text, name=None, wrap=True):
 
 
 def _hz(lo, hi, dec=0, step=None):
-    s = QDoubleSpinBox()
-    s.setRange(lo, hi); s.setDecimals(dec); s.setSuffix(" Hz"); s.setKeyboardTracking(False)
+    from .freqspin import FreqSpin
+    s = FreqSpin(lo, hi, lo)
     s.setMinimumWidth(130)
-    if step:
-        s.setSingleStep(step)
     return s
 
 
@@ -104,22 +103,22 @@ def learn_speed(timings: dict) -> None:
 # The six solver configurations, slowest (most complete) to fastest: (name, speed, solvers used, what it does)
 SOLVER_ORDER = ("all3d", "fdtd", "detail", "lines", "fast", "instant")
 SOLVERS = {
-    "all3d": ("All 3D FEM", "slowest, most exact", "3D FEM",
+    "all3d": ("All 3D FEM", "slowest · most exact", "3D FEM",
               "The full 3D FEM simulation over the whole range. Exact, but very slow and memory-hungry at high "
               "frequencies; best for subwoofers and short ranges."),
-    "fdtd": ("Transient", "slow, the whole cabinet to the top", "3D FEM + transient solver",
+    "fdtd": ("Transient (FDTD)", "slow · full cabinet up to Stop", "3D FEM + transient solver (FDTD)",
              "3D FEM in the bass, then the transient solver (3D too) for the whole cabinet up to Stop: box resonances, ports, "
-             "slots, diffraction and damping, plus 3D pictures and the Sound in motion movie. Minutes on an NVIDIA "
+             "slots, diffraction and damping, plus 3D pictures and the Sound in motion animation. Minutes on an NVIDIA "
              "GPU or an Apple Silicon Mac's GPU, much longer on a CPU alone."),
-    "detail": ("Full detail", "medium", "3D FEM + 1D network + BEM + piston",
+    "detail": ("Full detail", "medium speed", "3D FEM + 1D network + BEM + piston",
                "3D FEM below the 3D FEM limit; above it the box and lines as a 1D network, sound radiated from the real "
                "cabinet shape (BEM), then each cone as a piston."),
     "lines": ("Ports & lines", "fast", "3D FEM + 1D network + piston",
               "3D FEM below the 3D FEM limit; above it the box, ports and lines as a 1D network (their pipe resonances "
               "included) and each cone as a piston on its baffle."),
-    "fast": ("Fast", "faster, recommended", "3D FEM + piston",
+    "fast": ("Fast", "faster · recommended", "3D FEM + piston",
              "3D FEM below the 3D FEM limit; above it each cone as a piston on its baffle. The everyday choice."),
-    "instant": ("Instant", "fastest, seconds", "1D network + piston",
+    "instant": ("Instant", "fastest · seconds", "1D network + piston",
                 "No 3D at all: the box, ports and lines as a 1D network and each cone as a piston on its baffle, "
                 "like a classic box calculator but with standing waves. For quick ideas."),
 }
@@ -129,7 +128,8 @@ _ENG_SHORT = {"fem": "3D FEM", "fdtd": "transient", "line+piston": "1D network +
 
 
 def _fhz(f):
-    return f"{f / 1000:.3g} kHz" if f >= 1000 else f"{f:.0f} Hz"
+    from .units import fmt_hz
+    return fmt_hz(f)
 
 
 class _MeshSizer(QThread):
@@ -207,8 +207,8 @@ class SimulatePage(QScrollArea):
         self.b_reset = QPushButton("Suggested"); self.b_reset.setAutoDefault(False)
         self.b_reset.setToolTip("The suggested range and mesh for this design")
         self.b_reset.clicked.connect(self._reset)
-        self.b_full = QPushButton("Full range"); self.b_full.setAutoDefault(False)
-        self.b_full.setToolTip("20 Hz to 20 kHz")
+        self.b_full = QPushButton("20 Hz – 20 kHz"); self.b_full.setAutoDefault(False)
+        self.b_full.setToolTip("Simulate the whole audio band")
         self.b_full.clicked.connect(lambda: self._apply({"f_min": 20.0, "f_max": 20000.0}))
         bb = QHBoxLayout(); bb.setSpacing(8); bb.addWidget(self.b_full); bb.addWidget(self.b_reset)
         fg.addLayout(bb, 3, 2)
@@ -568,8 +568,7 @@ class SimulatePage(QScrollArea):
 
     def _plan_text(self, eng):
         """One plain line per frequency band: which solver covers it."""
-        def hz(f):
-            return f"{f / 1000:.1f} kHz".replace(".0 kHz", " kHz") if f >= 1000 else f"{f:.0f} Hz"
+        from .units import fmt_hz as hz
         p = self.doc.project
         s = p.sweep
         if eng.get("no_fem"):
@@ -740,19 +739,19 @@ class SimulatePage(QScrollArea):
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the 1D network and the baffled piston (no 3D)")
         elif pl["hybrid"] and fd.get("on"):
             self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
-                                 f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} from the transient solver"
+                                 f"{fmt_hz(pl['fem_top'])}), {pl['n_analytic']} from the transient solver"
                                  + (f" and the piston above {fd['top'] / 1000:.3g} kHz" if fd.get("piston_above") else ""))
         elif pl["hybrid"]:
             above = []
             if eng["line"]["available"] and eng["line"]["on"]:
                 above.append("1D box model")
             if eng["bem"]["available"] and eng["bem"]["on"]:
-                above.append(f"BEM to {eng['bem']['fmax']:.0f} Hz")
+                above.append(f"BEM to {fmt_hz(eng['bem']['fmax'])}")
             above.append("baffled piston")
             self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
-                                 f"{pl['fem_top']:.0f} Hz), {pl['n_analytic']} above it ({', '.join(above)})")
+                                 f"{fmt_hz(pl['fem_top'])}), {pl['n_analytic']} above it ({', '.join(above)})")
         else:
-            self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {pl['fem_top']:.0f} Hz)")
+            self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {fmt_hz(pl['fem_top'])})")
         if eng.get("no_fem"):            # nothing to mesh or wait for
             self._est_total, self._mem_need, self._est_after = 5.0, None, None
             self.e_mesh.setText("none (no 3D)")
@@ -763,21 +762,24 @@ class SimulatePage(QScrollArea):
             self._update_ready()
             return
         h = est.cell_size(pl["fem_top"], p.mesh.elements_per_wavelength)
-        from .units import fmt_len
+        # solver resolution in mm whatever the display units (as the transient solver's cubes), with the number that
+        # says whether it is fine enough: elements per wavelength at the 3D FEM's top frequency
+        cells = (f"elements up to {h * 1000:.0f} mm ({p.mesh.elements_per_wavelength:g} per wavelength at "
+                 f"{fmt_hz(pl['fem_top'])})")
         got = self._ndofs.get(self._mesh_key()) if self.doc else None
         if isinstance(got, int):
             nd = got
-            self.e_mesh.setText(f"<b>{nd:,}</b> unknowns · cells up to {fmt_len(h, p.units)}")
+            self.e_mesh.setText(f"<b>{nd:,}</b> unknowns · {cells}")
         elif isinstance(got, tuple) and got[0] == "approx":
             nd = got[1]
-            self.e_mesh.setText(f"about <b>{nd:,}</b> unknowns (estimated: too big to mesh just to count) · cells up "
-                                f"to {fmt_len(h, p.units)}")
+            self.e_mesh.setText(f"about <b>{nd:,}</b> unknowns (estimated: too big to mesh just to count) · "
+                                f"{cells}")
         elif isinstance(got, tuple):
             nd = None
             self.e_mesh.setText(f'<span style="color:{t.warn}">Can\'t build the mesh yet: {got[1]}</span>')
         else:
             nd = None
-            self.e_mesh.setText(f"measuring… · cells up to {fmt_len(h, p.units)}")
+            self.e_mesh.setText(f"measuring… · {cells}")
         if nd:
             from .panels.preferences import solver_choice
             backend = solver_choice()

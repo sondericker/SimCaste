@@ -42,7 +42,7 @@ class ProbeSpec:
 
 
 def _disc_samples(center, normal, radius, rings=4):
-    """Polar quadrature on a disc: centre + rings of points, area weights."""
+    """Polar quadrature on a disc: center + rings of points, area weights."""
     n = np.asarray(normal, float); n /= np.linalg.norm(n)
     a = np.cross(n, [1, 0, 0] if abs(n[0]) < 0.9 else [0, 1, 0]); a /= np.linalg.norm(a)
     b = np.cross(n, a)

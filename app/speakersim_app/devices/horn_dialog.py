@@ -23,6 +23,7 @@ from speakersim.fem.axisym import Cancelled
 from ..analysis import plotkit
 from ..units import LENGTH
 from .plug_dialog import driver_cone
+from ..units import fmt_hz
 
 PROFILE_TEXT = {"os": "Waveguide (oblate spheroid)", "exponential": "Exponential", "tractrix": "Tractrix",
                 "conical": "Conical", "rosse": "R-OSSE (rolled-back mouth)", "freeform": "Your own profile (CSV)"}
@@ -45,7 +46,7 @@ DEFAULT_SHELL = 0.004            # wall of a new horn-shaped body (m)
 
 
 def _fill_polygon(pi, P, sign=1):
-    """A closed outline (n, 2) filled in the brand's deep colour with a pink edge (a horn-shaped body's half)."""
+    """A closed outline (n, 2) filled in the brand's deep color with a pink edge (a horn-shaped body's half)."""
     from PySide6.QtGui import QPainterPath, QPolygonF
     from PySide6.QtCore import QPointF
     from PySide6.QtWidgets import QGraphicsPathItem
@@ -99,7 +100,7 @@ def preview(horn, geom, a, bare=None, f_min=None, progress=None, cancel=None):
 def readout_text(horn, units: str) -> str:
     s, lab, dec = LENGTH[units]
     L = lambda x: f"{x / s:.{dec + 1}f} {lab}"                           # noqa: E731
-    k = lambda f: f"{f / 1000:.1f} kHz" if f >= 1000 else f"{f:.0f} Hz"   # noqa: E731
+    from ..units import fmt_hz as k
     if hornmod.is_rect(horn):
         X, Y = horn.outer
         ch, cv = horn.coverage()
@@ -286,7 +287,7 @@ class HornDialog(QDialog, PreviewProgress):
         self.readout = QLabel(""); self.readout.setWordWrap(True); self.readout.setTextFormat(Qt.RichText)
         lv.addWidget(self.readout)
         note = QLabel(f"The throat matches the driver's opening ({2 * self.a / s:.{dec + 1}f} {lab} across). "
-                      + ("The cone flexes in the preview as in the 3D run." if self.geom is not None else
+                      + ("Cone breakup is in the preview as in the 3D run." if self.geom is not None else
                          "The driver is a flat exit filling the throat (a dome or a compression driver)."))
         note.setWordWrap(True); note.setObjectName("dim")
         lv.addWidget(note)
@@ -544,7 +545,7 @@ class HornDialog(QDialog, PreviewProgress):
             self.fit.setStyleSheet(f"color:{t.warn}")
         else:
             self.fit.setText("✓ The throat matches the driver" + (
-                f" and the horn covers the band from {self.f_low.value():.0f} Hz." if self.geom is not None
+                f" and the horn covers the band from {fmt_hz(self.f_low.value())}." if self.geom is not None
                 and not hornmod.is_rect(h) else "."))
             self.fit.setStyleSheet(f"color:{t.ok}")
         self.readout.setText(readout_text(h, self.units))
@@ -680,10 +681,10 @@ class HornDialog(QDialog, PreviewProgress):
         if rect:
             cells = (" The cells' vanes are not in this quick preview." if self.horn.multicell else "")
             msg = ("Approximate (each plane as a round waveguide of its profile; the 3D run uses the real shape)."
-                   + cells + " Pink: width plane. White: height plane. Grey: bare. Solid on axis, dashed 30°, "
+                   + cells + " Pink: width plane. White: height plane. Gray: bare. Solid on axis, dashed 30°, "
                    "dotted 60°.")
         else:
-            msg = "Pink: with the horn. Grey: bare driver. Solid on axis, dashed 30°, dotted 60°."
+            msg = "Pink: with the horn. Gray: bare driver. Solid on axis, dashed 30°, dotted 60°."
         curves = []
         for k, style in ((0, None), (1, "dash"), (2, "dot")):
             b = hb[:, k]

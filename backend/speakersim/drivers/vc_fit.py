@@ -1,7 +1,7 @@
 """Fit the voice coil's inductance to a measured impedance curve (a ZMA file).
 
 A datasheet's single Le describes the coil at one frequency (often 1 kHz). Real coils lose inductance as frequency
-rises (eddy currents in the pole piece), so with Le alone the modelled impedance above 1 kHz is far too high, the
+rises (eddy currents in the pole piece), so with Le alone the modeled impedance above 1 kHz is far too high, the
 current too low and the response droops several dB too early. The semi-inductance model Re + jwLe + (jwL2 || R2)
 follows a measured curve closely. This fits Le, L2 and R2 to the curve's magnitude above the bass resonance; the
 driver's other T/S data stay as they are (they set the curve below the fit band).

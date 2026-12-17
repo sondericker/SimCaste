@@ -1,4 +1,4 @@
-"""Box damping in the transient solver: wall lining and fibre fill as lossy porous cubes.
+"""Box damping in the transient solver: wall lining and fiber fill as lossy porous cubes.
 
 The frequency-domain solvers describe a porous material as an equivalent fluid with a complex, frequency-dependent
 density rho_eq(w) and bulk modulus K_eq(w) (materials/porous.py, JCA or Miki). In the time domain each porous cube

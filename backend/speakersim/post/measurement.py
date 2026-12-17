@@ -88,7 +88,7 @@ def air(temperature: float) -> tuple[float, float]:
 
 def _mic_points(s: Setup, angles):
     """Microphone positions (nang, 3) in the box frame (front face at z = depth, driver at (x W, y H)) and the
-    driver's centre."""
+    driver's center."""
     c = np.array([s.x * s.width, s.y * s.height, s.depth])
     th = np.radians(np.asarray(angles, float))
     pts = c + s.distance * np.c_[np.sin(th), np.zeros_like(th), np.cos(th)]

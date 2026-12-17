@@ -3,7 +3,7 @@
 Qt dialogs press their default button (usually OK) when Return / Enter reaches them from a spin box, slider or line
 edit, so typing a value and pressing Enter closes the dialog. This filter lets the field have the key first (the value
 is taken, returnPressed / editingFinished still fire), then stops it before the dialog sees it. A focused button
-still reacts to Enter (it handles the key itself); message boxes, file and input dialogs keep the usual behaviour.
+still reacts to Enter (it handles the key itself); message boxes, file and input dialogs keep the usual behavior.
 """
 from __future__ import annotations
 

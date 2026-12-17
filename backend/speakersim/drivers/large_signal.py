@@ -10,9 +10,9 @@ large-signal model):
     L2(x), R2(x) the coil's semi-inductance branch, when the driver has one
 Kms follows Klippel's convention: the restoring force is Kms(x) x (a secant stiffness).
 
-Record (Driver.large_signal, JSON), all SI (x in metres):
+Record (Driver.large_signal, JSON), all SI (x in meters):
     {"curves": {"Bl": curve, "Kms": curve, "Le": curve, "L2": curve, "R2": curve},
-     "thermal": {"Rtv", "Ctv", "Rtm", "Ctm" (K/W, J/K), "coil": "copper" | "aluminium", "alpha" (1/K),
+     "thermal": {"Rtv", "Ctv", "Rtm", "Ctm" (K/W, J/K), "coil": "copper" | "aluminum", "alpha" (1/K),
                  "cooling" (fraction of Rtv lost per m/s of coil speed, optional), "label", "source"},
      "scale_to_ts": true}
     curve = {"poly": [c0, c1, ...] (ascending powers of x in m) | "x": [m], "y": [SI],
@@ -168,7 +168,7 @@ def thermal_of(drv, rec: dict | None = None) -> dict | None:
 
 # -------------------------------------------------------------------------------------------------- estimate
 def estimate(drv, include_le: bool = True) -> dict:
-    """Generic curve shapes from the small-signal data (Klippel-style polynomials over +-Xlim), every one labelled
+    """Generic curve shapes from the small-signal data (Klippel-style polynomials over +-Xlim), every one labeled
     ESTIMATED:
         Bl(x)  = Bl (1 - 0.18 (x / Xmax)^2): down to 82 % at Xmax (Klippel's definition of the motor's excursion
                  limit X_Bl: Bl down to 82 %)
@@ -320,7 +320,7 @@ def merge(base: dict | None, new: dict) -> dict:
 
 
 def describe(drv) -> str:
-    """One line for the library: which curves are given and how they are labelled."""
+    """One line for the library: which curves are given and how they are labeled."""
     rec = getattr(drv, "large_signal", None) or {}
     cur = rec.get("curves") or {}
     if not cur and not rec.get("thermal"):

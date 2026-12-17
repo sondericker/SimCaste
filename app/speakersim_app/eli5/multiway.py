@@ -64,7 +64,7 @@ Entries marked *(placeholder)* use typical values for a 1" dome, not a real prod
 Pick the wiring that lands nearest the impedance your amplifier is rated for. Most home amplifiers are happy at 4-8 Ω. Below about 3.2 Ω many will run hot or shut down, and the wizard warns you about that.
 
 ## In the simulation
-Series wiring is modelled exactly: the same current flows through both woofers, so if one sees a different acoustic load (near a port, say), the voltage splits unevenly, just as in real life.
+Series wiring is modeled exactly: the same current flows through both woofers, so if one sees a different acoustic load (near a port, say), the voltage splits unevenly, just as in real life.
 """),
     "wiz:xo_freq": ("Where the woofers hand over to the tweeter.", """
 ## In plain words
@@ -85,7 +85,7 @@ A crossover filter doesn't cut off like a switch: it **turns the driver down gra
 ## The choices
 - **Linkwitz-Riley 4th order (24 dB/oct)**: the usual choice. The woofer and tweeter are both 6 dB down at the crossover and sum flat, in phase.
 - **Linkwitz-Riley 2nd order (12 dB/oct)**: gentler, so more overlap. Usually needs the tweeter's polarity inverted to sum flat.
-- **Butterworth 2nd / 3rd order**: classic alternatives with a small bump or different phase behaviour.
+- **Butterworth 2nd / 3rd order**: classic alternatives with a small bump or different phase behavior.
 
 ## About "ideal" filters
 SimCaste applies these as exact mathematical (active / DSP-style) filters on the drive signal. A real passive crossover built from coils and capacitors interacts with the drivers' impedance, so its result differs somewhat.
@@ -128,7 +128,7 @@ The box starts at the volume your tuning asks for and only grows where the drive
 - A **down-firing** woofer couples to the floor (leave a gap under the box).
 
 ## Good to know
-Bass below about 200 Hz spreads in all directions, so a woofer on the side sounds about the same as one on the front. Tweeters and midrange beam, so keep them on the front, facing the listener. The front panel's layout can be fine-tuned on the Driver layout step; drivers on other panels are centred automatically.
+Bass below about 200 Hz spreads in all directions, so a woofer on the side sounds about the same as one on the front. Tweeters and midrange beam, so keep them on the front, facing the listener. The front panel's layout can be fine-tuned on the Driver layout step; drivers on other panels are centered automatically.
 """),
     "wiz:layout": ("Drag the drivers and port on the front of the enclosure. Red means overlap or too close to an edge.", """
 ## In plain words
@@ -137,7 +137,7 @@ This is a to-scale view of the box's front panel (the **baffle**). Each circle i
 ## Tools
 - **Drag** a circle to move it. **Snap** keeps positions on a grid.
 - **X / Y** boxes type an exact position for the selected item, measured from the box's outside bottom-left corner.
-- **Centre** moves the selection to the middle of the width. **Space evenly** spreads everything evenly up the baffle. **Mirror** flips the layout left to right (for the other speaker of a pair). **Reset** restores the wizard's layout.
+- **Center** moves the selection to the middle of the width. **Space evenly** spreads everything evenly up the baffle. **Mirror** flips the layout left to right (for the other speaker of a pair). **Reset** restores the wizard's layout.
 - **Arrangement**: *Tweeter on top* (woofers below it) or *MTM* (woofer, tweeter, woofer, symmetric about the tweeter).
 - **Front / Back** shows the rear panel when the port is on the back.
 
@@ -146,7 +146,7 @@ Cut-outs must not overlap (it keeps a 15 mm gap) and must stay clear of the box 
 
 ## Why placement matters
 - Keep the tweeter and woofers **close together**: the farther apart they are, the more their sounds interfere off-axis around the crossover.
-- An **off-centre tweeter** spreads the edge-diffraction ripples over different frequencies, which makes them smaller.
+- An **off-center tweeter** spreads the edge-diffraction ripples over different frequencies, which makes them smaller.
 - The holes are cut exactly where you place the drivers, in the 3D model, in the simulation and on the build plans.
 """),
     "wiz:port_face": ("Port on the front panel or the back panel.", """
@@ -155,7 +155,7 @@ Cut-outs must not overlap (it keeps a 15 mm gap) and must stay clear of the box 
 - **Back**: the port opens on the rear panel. That keeps the baffle clean and the port noise away from you, but leave **at least 15-20 cm behind the box**, or the wall chokes the port and changes the tuning.
 
 ## In the simulation
-The rear port is modelled exactly: the 3D FEM solver sees the tube on the back panel, and its sound arrives from behind and diffracts around the box. Switch the baffle view to **Back** to place it. The build plans put the hole on the back board.
+The rear port is modeled exactly: the 3D FEM solver sees the tube on the back panel, and its sound arrives from behind and diffracts around the box. Switch the baffle view to **Back** to place it. The build plans put the hole on the back board.
 """),
     "xo:crossover": ("Channels of drivers that share a filter, level, delay and wiring.", """
 ## In plain words
@@ -165,7 +165,7 @@ A crossover splits the amplifier's signal: **lows** go to the woofers and **high
 - **Drivers**: tick which drivers belong to it. A driver can be in only one channel; ticking it in another channel moves it there.
 - **Wiring**: how the channel's drivers connect (parallel or series).
 - **High-pass / Low-pass**: the filter type and frequency.
-- **Level, Delay, Polarity**: the trim, a time offset (for example, to line up acoustic centres) and the + / − swap.
+- **Level, Delay, Polarity**: the trim, a time offset (for example, to line up acoustic centers) and the + / − swap.
 - **Amplifier**: the voltage the amplifier puts out (2.83 V = 1 W into 8 Ω, the usual reference).
 
 ## Instant

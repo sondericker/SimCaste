@@ -1,4 +1,4 @@
-"""Exports for other tools: VituixCAD driver sets (polar FRD + ZMA), CEA-2034 CSV, WAV impulse responses.
+"""Exports for other tools: VituixCAD driver sets (polar FRD + ZMA), CTA-2034-A CSV, WAV impulse responses.
 
 All curves come from a stored run, evaluated instantly (no new solve)."""
 from __future__ import annotations
@@ -65,7 +65,7 @@ def write_vituixcad(doc, run_id: str, out_dir, lib=None, step: float = 10.0, vol
     """A VituixCAD driver set per driver: '<driver> hor <angle>.frd' and '<driver> ver <angle>.frd' for 0-180
     degrees each way, every `step` degrees (from the run's observation arcs), plus '<driver>.zma' (the in-box
     impedance) and a README.txt. Every file shares one acoustic reference point (the run's listening-axis
-    reference, normalised to 1 m), so the offsets between drivers are already in the phase."""
+    reference, normalized to 1 m), so the offsets between drivers are already in the phase."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     resp = driver_responses(doc, run_id, lib, voltage)
@@ -116,7 +116,7 @@ What is here
 Angles
 - Horizontal: positive angles turn toward the speaker's right (+X in SimCaste) as seen from the front.
 - Vertical: positive angles turn upward (+Y in SimCaste).
-  If VituixCAD shows a mirrored pattern for an off-centre driver, flip the horizontal sign in its import
+  If VituixCAD shows a mirrored pattern for an off-center driver, flip the horizontal sign in its import
   options.
 
 Phase and offsets (important)
@@ -128,27 +128,27 @@ Phase and offsets (important)
 """
 
 
-# --------------------------------------------------------------------------- CEA-2034 (spinorama)
+# --------------------------------------------------------------------------- CTA-2034-A (spinorama)
 CEA_COLUMNS = ("On Axis", "Listening Window", "Early Reflections", "Sound Power", "Early Reflections DI",
                "Sound Power DI", "Estimated In-Room Response")
 CEA_ANGLES = tuple(range(-180, 181, 10))
 
 
 def cea2034_check(res: dict) -> str | None:
-    """None when the run's orbits have every 10-degree position CEA-2034 uses; else what is missing, in words."""
+    """None when the run's orbits have every 10-degree position CTA-2034-A uses; else what is missing, in words."""
     ang = np.asarray(res.get("angles", []), float)
     if not len(ang):
         return "This run has no horizontal and vertical orbits."
     miss = [a for a in CEA_ANGLES if np.min(np.abs(((ang - a + 180.0) % 360.0) - 180.0)) > 0.5]
     if miss:
         return (f"This run's orbits lack the angles {', '.join(str(a) for a in miss[:6])}"
-                f"{'…' if len(miss) > 6 else ''}; CEA-2034 needs every 10 degrees. Run again with 5- or 10-degree "
+                f"{'…' if len(miss) > 6 else ''}; CTA-2034-A needs every 10 degrees. Run again with 5- or 10-degree "
                 "orbits.")
     return None
 
 
 def cea2034_curves(res: dict) -> dict:
-    """The seven CEA-2034 curves (dB) from an evaluated run; see post.analysis.spinorama for the definitions."""
+    """The seven CTA-2034-A curves (dB) from an evaluated run; see post.analysis.spinorama for the definitions."""
     from .analysis import spinorama
     why = cea2034_check(res)
     if why:
@@ -170,14 +170,14 @@ def write_cea2034_csv(res: dict, path) -> Path:
 
 
 def read_cea2034_csv(path) -> dict:
-    """The curves of a CEA-2034 CSV, keyed by column name."""
+    """The curves of a CTA-2034-A CSV, keyed by column name."""
     raw = np.genfromtxt(path, delimiter=",", names=True, dtype=float, deletechars="", replace_space=" ")
     return {n: np.asarray(raw[n], float) for n in raw.dtype.names}
 
 
 # --------------------------------------------------------------------------- WAV impulse responses
 def impulse_for_wav(f, p, fs: int = 48000, remove_delay: bool = True):
-    """(h, scale, info): the band-limited impulse response of p on a `fs` grid, normalised to a peak of 0.5 for a
+    """(h, scale, info): the band-limited impulse response of p on a `fs` grid, normalized to a peak of 0.5 for a
     float WAV (h * scale is the true response: its FFT / fs is p, the pressure in Pa at 1 m).
     The response is used up to 0.45 fs (and the run's own top); it is tapered off above 0.8 of that top.
     remove_delay: the flight time (bulk delay) is taken out, so the pulse starts near the file's start."""

@@ -4,7 +4,7 @@ from . import add, related
 
 NEW = [
     ("panel:simulate", "Simulation page", "Where you choose the frequencies to simulate, see how big the job is, and run it."),
-    ("act:simulate", "Simulate", "Opens the Simulation page: the step between designing the speaker and analysing the results."),
+    ("act:simulate", "Simulate", "Opens the Simulation page: the step between designing the speaker and analyzing the results."),
     ("sim:reset", "Suggested", "Puts the frequency range, 3D FEM limit and mesh back to the values suggested for this design."),
     ("sim:snaps", "3D field frequencies", "The frequencies whose full pressure field is stored for the animated 3D view."),
     ("sim:estimate", "Simulation size", "How many frequencies, how big the mesh is, and roughly how long and how much memory the run will take."),
@@ -77,6 +77,6 @@ add("sim:progress", "How far the run has got: stage, elapsed time and roughly ho
 
 The solver works on several frequencies in parallel and finishes them in groups, so the bar can pause and then jump.
 
-**Cancel** stops the run; nothing is saved from a cancelled run.
+**Cancel** stops the run; nothing is saved from a canceled run.
 """)
 related("sim:progress", "act:run", "act:cancel", "sim:estimate")

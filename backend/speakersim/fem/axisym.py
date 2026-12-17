@@ -555,7 +555,7 @@ def sweep(design: AxiDesign, freqs, angles_deg=(0.0,), r_eval: float = 1.0, ppw:
           check: bool = False, tick=None, cancel=None) -> AxiSweep:
     """Solve at `freqs` with one mesh per octave band (sized for the band's top). check: also solve the top of
     every band on a mesh 1.5x finer and report the largest change of the far field (dB). tick(f): called after
-    each frequency is solved; cancel(): True stops the sweep (raises Cancelled) before the next mesh or
+    each frequency is solved; cancel(): True stops the sweep (raises Canceled) before the next mesh or
     frequency."""
     freqs = np.sort(np.asarray(freqs, float))
     th = np.radians(np.asarray(angles_deg, float))

@@ -1,11 +1,11 @@
 """Check and rebuild triangle meshes (STL) so the 3D mesher can use them.
 
-Modelling programs (SketchUp in particular, which can't export STEP) write flat panels as fans of long, thin
+Modeling programs (SketchUp in particular, which can't export STEP) write flat panels as fans of long, thin
 triangles, often with hair-thin strips where boards don't quite line up, faces that fold over each other,
 overlapping bodies or small gaps. The volume mesher needs a closed surface of well-shaped triangles, so the surface
 is rebuilt rather than patched:
 
-1. **voxelize**: the model is sampled on a grid of cubes (`pitch`, a few mm). A cube is solid when its centre is
+1. **voxelize**: the model is sampled on a grid of cubes (`pitch`, a few mm). A cube is solid when its center is
    inside the model (winding number along vertical rays, so overlapping bodies count as one solid); a model with
    gaps is classified by flood-filling the air from outside instead. A small seal is stamped where each driver
    goes, so its opening doesn't let the air through.
@@ -48,7 +48,7 @@ def _aspect(m):
 
 
 def check(m) -> dict:
-    """Diagnostics for a trimesh.Trimesh (metres). Returns counts, `problems` (plain-language list) and `ok`."""
+    """Diagnostics for a trimesh.Trimesh (meters). Returns counts, `problems` (plain-language list) and `ok`."""
     edges = np.sort(m.edges, axis=1)
     _u, counts = np.unique(edges, axis=0, return_counts=True)
     ar, e = _aspect(m)
@@ -135,10 +135,10 @@ def _orient_shells(m, max_shells=200):
 
 # ------------------------------------------------------------------ voxel surface
 def voxelize(m, pitch, pad_cells=3, bounds=None):
-    """Solid voxels of a closed triangle mesh, by winding number along vertical rays through the voxel centres.
+    """Solid voxels of a closed triangle mesh, by winding number along vertical rays through the voxel centers.
 
     A voxel is solid if a ray from below crosses more faces entering the solid than leaving it before reaching the
-    voxel's centre, so overlapping bodies count as one solid and walls keep their true thickness (to half a
+    voxel's center, so overlapping bodies count as one solid and walls keep their true thickness (to half a
     voxel). Returns (solid bool array, grid origin corner)."""
     lo, hi = (m.bounds if bounds is None else bounds)
     # the grid is shifted by a tiny odd fraction of a cube so that cube centres never fall exactly on the round
@@ -179,7 +179,7 @@ def voxelize(m, pitch, pad_cells=3, bounds=None):
 
 
 def _crossings(tri, lo, pitch, shape, axis):
-    """Ray crossings along `axis` through every voxel centre: (crossings below each centre, total per ray)."""
+    """Ray crossings along `axis` through every voxel center: (crossings below each center, total per ray)."""
     o = [k for k in range(3) if k != axis]
     T = tri[:, :, o + [axis]]                           # (u, v, w): rays run along w
     lo3 = np.asarray(lo, float)[o + [axis]]
@@ -251,7 +251,7 @@ def fill_hollow_boards(m, solid, lo, pitch, max_wall, log=None):
 
 
 def _bad_configs():
-    """For each of the 256 fillings of a 2x2x2 block of voxels: True if the surface around its centre would not be
+    """For each of the 256 fillings of a 2x2x2 block of voxels: True if the surface around its center would not be
     manifold (the solid voxels, or the empty ones, are not face-connected inside the block)."""
     nb = {i: [j for j in range(8) if bin(i ^ j).count("1") == 1] for i in range(8)}
 
@@ -608,7 +608,7 @@ def _aspect_one(V, f):
 
 
 def _split_tri(f, edge_points, P):
-    """A triangle whose edges are subdivided: fan it from its centroid so it conforms to its neighbours."""
+    """A triangle whose edges are subdivided: fan it from its centroid so it conforms to its neighbors."""
     ring = []
     for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
         ring += edge_points(a, b)[:-1]
@@ -649,7 +649,7 @@ def _seg_dist(pts, S0, S1):
 
 def _mesh_panel(loops, edge_points, P, nrm, h, target_area):
     """Fill one flat panel bounded by `loops` with well-shaped triangles: its boundary points stay exactly as given
-    (they are shared with the neighbouring panels), interior points sit on a hexagonal grid of spacing h, and the
+    (they are shared with the neighboring panels), interior points sit on a hexagonal grid of spacing h, and the
     whole is a Delaunay triangulation in which any boundary segment it misses is restored by edge flips, clipped
     to the panel. Returns triangles as global point ids, or None."""
     from scipy.spatial import Delaunay, QhullError
@@ -809,7 +809,7 @@ def auto_pitch(m, wall=None):
 
 
 def plug_thickness(pl, pitch):
-    """Thickness of the exact driver disc (its cone faces sit at centre +- half of it)."""
+    """Thickness of the exact driver disc (its cone faces sit at center +- half of it)."""
     return max(float(pl.thickness), 4.0 * pitch)
 
 
@@ -822,9 +822,9 @@ def _layout(pl, pitch):
     back cone faces and, for a driver mounted behind a panel, the mounting plane and the end of the front pocket.
 
     In the wall (default): the disc fills its own opening in the wall, cone faces at +- half the plug thickness.
-    Behind a panel (pl.behind): the frame face lies on the mounting plane, centre + thickness / 2 along the axis,
+    Behind a panel (pl.behind): the frame face lies on the mounting plane, center + thickness / 2 along the axis,
     against the back of the panel; the cone sits a small gap behind it and fires through the panel's openings, and
-    the panel itself is left as modelled."""
+    the panel itself is left as modeled."""
     t = plug_thickness(pl, pitch)
     dl = 0.3 * pitch
     if getattr(pl, "behind", False):
@@ -993,7 +993,7 @@ def insert_drivers(V, F, placements, solid, origin, pitch, h, log):
     In the wall: the disc seals the driver's opening, and the pockets reach through any wall material in front of
     the cone up to where the model opens into air (slots, a hole, the face of a panel); a cone buried deeper than
     that is reported. Behind a panel: the frame presses against the back of the panel and the front pocket is the
-    cone's own recess, so the panel and its slots stay exactly as modelled.
+    cone's own recess, so the panel and its slots stay exactly as modeled.
 
     Returns (V, F, cls): cls is 0 for walls, 1 + 2i the front of driver i's cone, 2 + 2i its back."""
     import manifold3d as mf
@@ -1177,11 +1177,11 @@ def driver_fit(m, placements, pitch=None, holes=(), max_wall=0.03):
 
 
 def rebuild(m, h=0.03, pitch=None, placements=(), holes=(), max_wall=0.03, progress=None):
-    """Rebuilt, mesher-ready surface of mesh m (metres): a trimesh with outward normals and metadata["cls"] per
+    """Rebuilt, mesher-ready surface of mesh m (meters): a trimesh with outward normals and metadata["cls"] per
     triangle (0 wall, 1 + 2i front of driver i's piston, 2 + 2i its back), plus a log of what was done.
 
     h is the size of the new triangles, pitch the voxel size (auto_pitch when None). holes: mounting holes to cut
-    through the walls before the drivers go in, as (centre, axis, radius, length) like occ_builder.cut_hole.
+    through the walls before the drivers go in, as (center, axis, radius, length) like occ_builder.cut_hole.
     Drivers are put in exactly at any angle (insert_drivers). Raises RepairError when the model can't be turned
     into a solid or a driver has no air on one side."""
     import trimesh

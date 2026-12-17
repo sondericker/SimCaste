@@ -1,8 +1,8 @@
-"""Analysis workspace: graph catalogue | tiled graph panels | tools & drive sidebar."""
+"""Analysis workspace: graph catalog | tiled graph panels | tools & drive sidebar."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -45,7 +45,7 @@ def _section(title):
 
 
 class AnalysisWorkspace(QWidget):
-    """Graph catalogue | tiled graph panels | tools. A subclass can swap the session, the graph list, the presets,
+    """Graph catalog | tiled graph panels | tools. A subclass can swap the session, the graph list, the presets,
     the left "source" section and the extra tools on the right."""
     driveChanged = Signal()
     editCrossover = Signal()          # the Levels panel's "Edit filters & crossover in Design"
@@ -92,7 +92,7 @@ class AnalysisWorkspace(QWidget):
             for key, txt, tip, help_key in (
                     ("tolerance", "Driver tolerance study…", "How much real drivers vary the response",
                      "act:tolerance"),
-                    ("large_signal", "Large-signal behaviour…", "Distortion and compression at high level",
+                    ("large_signal", "Large-signal behavior…", "Distortion and compression at high level",
                      "act:large_signal")):
                 b = QPushButton(txt); b.setToolTip(tip); b.setAutoDefault(False)
                 b.clicked.connect(lambda _=False, k=key: self.deepAnalysis.emit(k))
@@ -147,16 +147,19 @@ class AnalysisWorkspace(QWidget):
         for txt, v in (("Off", 0.0), ("1/48 octave", 1 / 48), ("1/24 octave", 1 / 24), ("1/12 octave", 1 / 12),
                        ("1/6 octave", 1 / 6), ("1/3 octave", 1 / 3), ("1/2 octave", 0.5), ("1 octave", 1.0)):
             self.smooth.addItem(txt, v)
-        self.smooth.setCurrentIndex(3)       # 1/12 octave, as the view starts
+        i = min(range(self.smooth.count()),
+                key=lambda k: abs(self.smooth.itemData(k) - self.session.view.smoothing_oct))
+        self.smooth.setCurrentIndex(i)       # as the view starts (Preferences ▸ Graph smoothing)
         self.smooth.currentIndexChanged.connect(lambda: self.session.set_view(smoothing_oct=self.smooth.currentData()))
         form.addRow("Smoothing", self.smooth)
         self.norm = QComboBox()
         self.norm.addItem("None", "none"); self.norm.addItem("To on-axis SPL", "on_axis")
         self.norm.addItem("At frequency", "at_freq")
         self.norm.currentIndexChanged.connect(self._norm_changed)
-        form.addRow("Normalise", self.norm)
-        self.norm_f = QDoubleSpinBox(); self.norm_f.setRange(1, 40000); self.norm_f.setValue(100); self.norm_f.setSuffix(" Hz")
-        self.norm_f.setDecimals(0)
+        form.addRow("Normalize", self.norm)
+        from ..freqspin import FreqSpin
+        self.norm_f = FreqSpin(1, 40000, 100)
+        self.norm_f.setEnabled(False)          # only for "At frequency"
         self.norm_f.editingFinished.connect(self._norm_changed)
         form.addRow("  at", self.norm_f)
         self.range = QComboBox()
@@ -164,9 +167,23 @@ class AnalysisWorkspace(QWidget):
             self.range.addItem(txt, v)
         self.range.currentIndexChanged.connect(lambda: self.session.set_view(db_range=self.range.currentData()))
         form.addRow("dB span", self.range)
+        # absolute levels: the run's far-field response, scaled by 1/r (no near-field data exists to show instead)
+        self.dist = QComboBox()
+        for txt, v in (("1 m (far field, scaled)", 1.0), ("2 m (far field, scaled)", 2.0)):
+            self.dist.addItem(txt, v)
+        self.dist.setToolTip("Far-field SPL scaled by 1/r to this distance")
+        self.dist.currentIndexChanged.connect(lambda: self.session.set_view(ref_distance=self.dist.currentData()))
+        form.addRow("SPL at", self.dist)
+        self.phase_ref = QComboBox()
+        self.phase_ref.addItem("Time of flight removed", "tof")
+        self.phase_ref.addItem("Raw (with flight time)", "raw")
+        self.phase_ref.setToolTip("Take the travel time out of phase and group delay")
+        self.phase_ref.currentIndexChanged.connect(
+            lambda: self.session.set_view(phase_ref=self.phase_ref.currentData()))
+        form.addRow("Phase", self.phase_ref)
         tv.addLayout(form)
         from PySide6.QtWidgets import QSizePolicy
-        for fld in (self.smooth, self.norm, self.norm_f, self.range):   # shrink with the panel instead of clipping
+        for fld in (self.smooth, self.norm, self.norm_f, self.range, self.dist, self.phase_ref):   # shrink, never clip
             fld.setMinimumWidth(50); fld.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         from ..wrapcheck import WrapCheckBox
         self.c_contrib = WrapCheckBox("Show each source (cone, ports)"); self.c_contrib.setChecked(True)
@@ -209,6 +226,7 @@ class AnalysisWorkspace(QWidget):
         self._tag_source()
         for w, k in ((self.smooth, "view:smoothing"), (self.norm, "view:normalize"), (self.norm_f, "view:normalize_at"),
                      (self.range, "view:range"), (self.c_contrib, "view:contrib"), (self.c_diff, "view:diff"),
+                     (self.dist, "view:distance"), (self.phase_ref, "view:phase_ref"),
                      (self.catalog, "panel:catalog")):
             tag(w, k)
         self.session.markersChanged.connect(self._refresh_markers)
@@ -353,6 +371,7 @@ class AnalysisWorkspace(QWidget):
         self.session.set_overlays(ids)
 
     def _norm_changed(self):
+        self.norm_f.setEnabled(self.norm.currentData() == "at_freq")
         self.session.set_view(normalize=self.norm.currentData(), normalize_freq=self.norm_f.value())
 
     def _drive_changed(self):

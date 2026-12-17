@@ -1,6 +1,6 @@
 """Analytic high-frequency model for the hybrid solver.
 
-Above the 3D FEM solver's cut-over (SweepSettings.fem_fmax) every driver is modelled as a rigid circular piston on
+Above the 3D FEM solver's cut-over (SweepSettings.fem_fmax) every driver is modeled as a rigid circular piston on
 the flat baffle it is mounted on:
 
   direct sound   p = j w rho S u e^{-jkr} / (2 pi r) * 2 J1(ka sin t) / (ka sin t)   in front of the baffle,

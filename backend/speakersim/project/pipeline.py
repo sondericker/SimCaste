@@ -257,7 +257,7 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
 
 
 def stl_plug_thickness(doc: ProjectDocument, inst) -> float:
-    """Thickness of the exact driver disc the STL route uses for this driver (cone faces at centre +- half)."""
+    """Thickness of the exact driver disc the STL route uses for this driver (cone faces at center +- half)."""
     from ..geometry.stl_repair import auto_pitch
     enc = doc.project.enclosure
     pitch = enc.voxel_pitch
@@ -268,7 +268,7 @@ def stl_plug_thickness(doc: ProjectDocument, inst) -> float:
 
 
 def seat_behind_panel(doc: ProjectDocument, inst):
-    """New centre for a driver mounted behind a panel (imported STL models): moved along its axis so its frame face
+    """New center for a driver mounted behind a panel (imported STL models): moved along its axis so its frame face
     lies on the back of the panel nearest it, the cone firing through the panel's openings. None if no panel is
     found within 6 cm of the frame face."""
     from ..geometry import stl_repair as sr
@@ -565,7 +565,7 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
                       for pl in placements]
         for pl, fx in zip(placements, sweep.flex):
             if fx:
-                log.info("%s: cone flex from %.0f Hz (%s cone)", pl.label, fx["onset"], pl.cone.shape.material)
+                log.info("%s: cone breakup from %.0f Hz (%s cone)", pl.label, fx["onset"], pl.cone.shape.material)
     log.info("storing results")
     rec = p.new_run(name)
     progress("save", 0.0, "storing results")

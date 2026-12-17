@@ -25,7 +25,7 @@ Tight, well-damped, accurate bass with a gentle 12 dB/octave roll-off. Because t
 - Least efficient way to make bass: every decibel comes from cone excursion, so long-throw drivers and more power are needed.
 
 ## When to choose it
-Drivers with Qts 0.35-0.7, limited space, music where tight bass matters more than ultimate depth, or when you will equalise the bass (sealed boxes take EQ boost well, within excursion limits).
+Drivers with Qts 0.35-0.7, limited space, music where tight bass matters more than ultimate depth, or when you will equalize the bass (sealed boxes take EQ boost well, within excursion limits).
 """)
 
 add("type:ported", "Tuned port reuses the back wave for ~+3-6 dB of deep bass. 24 dB/oct roll-off, watch port noise.", """
@@ -49,7 +49,7 @@ More output and deeper extension from the same driver and box size than sealed, 
 - More group delay, port noise at high levels, and pipe resonances in long ports.
 
 ## When to choose it
-Drivers with Qts around 0.2-0.45 and EBP above roughly 70-100, when you want maximum bass per litre and per watt.
+Drivers with Qts around 0.2-0.45 and EBP above roughly 70-100, when you want maximum bass per liter and per watt.
 """)
 
 add("type:passive", "Sealed box plus a motorless cone tuned by its mass: ported-style bass, no port noise.", """
@@ -125,7 +125,7 @@ Following Hovorka (TU Graz, 2023): the driver sits on an internal panel. The fro
 
 ## Weaknesses
 - Large, complex folded construction.
-- Response ripple and significant group delay; designed to be equalised with DSP.
+- Response ripple and significant group delay; designed to be equalized with DSP.
 - Sensitive to dimensions: simulate before building (that is exactly what SimCaste is for).
 
 ## When to choose it
@@ -182,7 +182,7 @@ Slots give a large area in little space and can be built from flat panels; the b
 
 add("wiz:line_length", "Acoustic length of the line. Quarter-wave tuning ≈ 343 / (4 × length) Hz.", """
 ## What it is
-The path length from the closed end (the driver) to the mouth of a quarter-wave line, measured along the centre of the folds.
+The path length from the closed end (the driver) to the mouth of a quarter-wave line, measured along the center of the folds.
 
 ## How it sets the tuning
 The fundamental resonance is about c / (4·L) (c = 343 m/s), slightly lowered by the end correction at the mouth. A 2.5 m line tunes to about 30-34 Hz.
@@ -204,7 +204,7 @@ TL designs often use 1-1.5 × Sd; quarter-wave and para-flex designs ≥ 1 × Sd
 
 add("wiz:line_loss", "How much damping (stuffing) the line has. More = smoother but less bass gain.", """
 ## What it is
-A simple loss factor for the preview model that represents stuffing (fibre damping) in the line.
+A simple loss factor for the preview model that represents stuffing (fiber damping) in the line.
 
 ## Why you should care
 Light damping gives the most output and efficiency but more ripple from higher modes; heavy damping smooths the response and lowers the higher modes but also lowers the fundamental's gain. The FEM simulation includes viscothermal wall losses; extra fibrous damping is a future addition, so use this setting to explore the trade-off.
@@ -223,7 +223,7 @@ add("wiz:front_volume", "Bandpass ported (front) chamber. With the port tuning i
 The volume of the ported chamber in front of the driver in a 4th-order bandpass.
 
 ## How it works
-Together with the port it forms a resonator centred on the tuning. A smaller front chamber gives a wider band with less gain; a larger one a narrower band with more gain.
+Together with the port it forms a resonator centered on the tuning. A smaller front chamber gives a wider band with less gain; a larger one a narrower band with more gain.
 """)
 
 add("wiz:power_w", "Amplifier power used for the checks (excursion and port speed). It does not change the 2.83 V curve.", """
@@ -333,7 +333,7 @@ add("metric:ripple", "Peak-to-peak variation (dB) in the reference band. Lower =
 The difference between the highest and lowest level within the reference band.
 
 ## How to read it
-±1.5 dB (3 dB peak-to-peak) is very good for a full-range system; quarter-wave and para-flex designs often show 6-15 dB, which DSP equalisation then corrects. Narrow dips matter less than broad deviations.
+±1.5 dB (3 dB peak-to-peak) is very good for a full-range system; quarter-wave and para-flex designs often show 6-15 dB, which DSP equalization then corrects. Narrow dips matter less than broad deviations.
 """)
 
 add("metric:max spl", "Loudest clean output at its best frequency, before excursion, power or port speed limits.", """
@@ -429,7 +429,7 @@ The deepest bass gain (up to +18 dB), which is why subwoofers in corners sound s
 for key, tip, text in (
     ("setup:enclosure", "The box geometry: from the wizard or an imported STEP, IGES or STL model, with units and orientation.",
      "## What it is\nThe first setup step: the enclosure the simulation will use. Wizard boxes are exact parametric geometry. Imported CAD needs the right units and orientation so that UP is up and FRONT faces the listener.\n\n## Why you should care\nWrong units make the box 25 times too big or small (inches vs millimetres), which moves every resonance. Wrong orientation makes 'on-axis' point at the ceiling. Use Units & orientation… to check."),
-    ("setup:drivers", "Mount each driver by clicking the panel it sits on. Clicking inside a cut-out centres it there.",
+    ("setup:drivers", "Mount each driver by clicking the panel it sits on. Clicking inside a cut-out centers it there.",
      "## What it is\nThe drivers placed in the enclosure, each with a model from the library, a position and a direction.\n\n## Why you should care\nPosition matters acoustically: a driver's place along a quarter-wave line suppresses or excites line modes; its place on the baffle changes diffraction. In imported models with existing cut-outs, clicking inside the hole snaps the driver exactly into it."),
     ("setup:axis", "Which direction is 'straight ahead' (the pink arrow). All on-axis and polar graphs use it.",
      "## What it is\nThe listening axis: a reference point and direction. On-axis SPL, polar plots and the spinorama are all measured relative to it.\n\n## Why you should care\nFor a para-flex with a mouth at the bottom, or a sub with a side-firing driver, the 'front' is not obvious. Choose the direction a listener will face the speaker from. By default it follows the first driver."),
@@ -513,10 +513,10 @@ SimCaste uses the real shape for a driver when it changes the answer, and says w
 Otherwise the flat disc is used: it gives the same answer there and meshes faster. Choose **Real shape** or **Flat
 disc** to decide yourself.
 
-## Cone flex
+## Cone breakup (flex)
 A real cone is not rigid. Each part of it stops following the voice coil above its local ring frequency, which
 depends on the cone material, its radius and how steep the cone is: the outer edge goes first, and the part that still
-moves shrinks towards the centre as the frequency rises. SimCaste models this for every real-shaped cone (in the 3D
+moves shrinks towards the center as the frequency rises. SimCaste models this for every real-shaped cone (in the 3D
 solver, the transient solver and the phase-plug preview): above the flex onset the edge moves less and lags, and the
 voice coil carries less mass. Without it, a rigid deep cone shows deep, sharp dips at a few kHz that real drivers
 mostly do not have. See [[mesh:cone_flex]].
@@ -531,10 +531,10 @@ add("mesh:cone_flex", "How SimCaste models the cone bending at high frequencies 
 Below a certain frequency a cone is stiff in its own plane and moves as one piece. Above the **ring frequency** of a
 point on the cone, f = c·cos(α) / (2π r), that point is in bending instead: c is the speed of sound in the cone
 material, r the radius and α the angle between the cone surface and the axis. The outer edge has the lowest ring
-frequency, so it starts to flex first (the **flex onset**); as the frequency rises the still-rigid centre shrinks
+frequency, so it starts to flex first (the **flex onset**); as the frequency rises the still-rigid center shrinks
 until, above the ring frequency at the voice coil, the whole cone is bending.
 
-For a 16 cm paper cone at 60° this gives about 1.8 kHz, and about 5 kHz for aluminium, as the laser measurements of
+For a 16 cm paper cone at 60° this gives about 1.8 kHz, and about 5 kHz for aluminum, as the laser measurements of
 Adams (Audio, 1981) found.
 
 ## How SimCaste uses it
@@ -545,9 +545,9 @@ outer rings let go, the voice coil carries less of the moving mass, which keeps 
 radiating area shrinks; that is why real drivers keep playing above break-up and get wider dispersion.
 
 ## Watch out for
-- The cone material sets c. Paper, polypropylene and aluminium are built in; drivers without a material in the
+- The cone material sets c. Paper, polypropylene and aluminum are built in; drivers without a material in the
   library are treated as paper.
-- This is the average behaviour. Real cones also show a fine structure of narrow peaks and dips above the onset
+- This is the average behavior. Real cones also show a fine structure of narrow peaks and dips above the onset
   (standing waves in the outer part), which depends on details no datasheet gives. Treat results above the onset as
   the trend, not the exact curve.
 - The share of the mass that never lets go (voice coil, former, dust cap) is set to 35 % until it can be calibrated
@@ -558,7 +558,7 @@ related("device:phase_plug", "guide:devices")
 add("device:phase_plug", "A fixed solid in front of the cone that smooths its high-frequency response.", """
 ## What it is
 A phase plug is a solid shape, often a bullet, that sits in front of a cone driver and does not move. It is
-mounted on the pole piece (through a cone with an open centre, in place of a dust cap), held just in front of the
+mounted on the pole piece (through a cone with an open center, in place of a dust cap), held just in front of the
 dust cap, or shaped to follow the cone a few millimetres in front of it (**conformal**), usually with ring slots cut
 through it. The cone still moves exactly as before; only the air in front of it is shaped differently.
 
@@ -568,7 +568,7 @@ Open **Horn, waveguide, slots, phase plug…** (a driver's properties, or the wi
   dust cap), *Dust-cap plug* (held just in front of the cap), *Conformal plug* (follows the cone at a small gap) and
   *Ring-slot compression plug* (conformal with annular slots: the plug of cone mid horns). *Fine-tune…* opens the
   plug designer for the exact shape.
-- **Dome tweeters:** *Centre plug in front of the dome* (a small bullet over the dome's centre) and *Ring-slot plug
+- **Dome tweeters:** *Center plug in front of the dome* (a small bullet over the dome's center) and *Ring-slot plug
   over the dome* (a short horn throat for the dome). The tweeter itself stays a flat piston in the simulation; the
   plug is placed over an estimated dome, so treat fine detail above ~15 kHz as approximate.
 - **Compression drivers:** the plug is inside the driver. Keep the one it was bought with, or pick a *central exit*
@@ -591,7 +591,7 @@ Select a driver, scroll to **Loading device** in its properties and press **Desi
   **conformal** (follows the cone, no slots) or **ring slots** (follows the cone, with ring slots at equal-area radii);
 - **Ring slots** and **Slot width** (conformal plugs only): 1 to 6 annular openings through the plug. Each slot takes the
   sound from its own band of cone area, so the paths to the front come out nearly the same length;
-- **Equalise the paths** adjusts the plug's sizes (and the slot radii) to make the path spread to the front as small as
+- **Equalize the paths** adjusts the plug's sizes (and the slot radii) to make the path spread to the front as small as
   it can while keeping the plug clear of the cone at Xmax, and shows the spread before and after. It never makes the
   spread smaller than the bare cone's: a plug can only lengthen a straight path, so it evens them out by lengthening
   the short ones;
@@ -617,7 +617,7 @@ for that driver, because the cone's shape decides what the plug does.
 ## Watch out for
 - A driver without measured cone sizes in the library gets a shape estimated from Sd. The preview still shows the
   trend, but measure the real cone before building a plug.
-- Cone flex is modelled from the cone's material and shape, not from a measurement. A plug cannot fix break-up.
+- Cone flex is modeled from the cone's material and shape, not from a measurement. A plug cannot fix break-up.
 - A plug in front of a dust cap often makes the paths from the cap *longer* (the sound has to go round it): it
   smooths the response by filling the cavity and shaping the exit, not by shortening every path.
 - A plug in front of the dust cap needs a support (a bridge or the frame); the simulation does not include it. The
@@ -657,7 +657,7 @@ solvers would not see the horn).
 
 **In the design wizard** a 2-way (sealed or ported box with a tweeter) has **Tweeter waveguide** on the Tune step:
 none, a round 90° waveguide or a rectangular 90° × 50° one, sized for the tweeter. The prediction then includes the
-waveguide's real on-axis effect (solved once, about 2 s) and the tweeter is levelled again, since a waveguide often
+waveguide's real on-axis effect (solved once, about 2 s) and the tweeter is leveled again, since a waveguide often
 adds 6 to 10 dB above the frequency where its mouth takes hold. Just below that its gain climbs steeply, and that
 turns the tweeter's phase: a crossover there can leave a deep notch in the sum. The checks say so; cross over
 higher (about 1.5 times that frequency) or try **Invert tweeter polarity** and watch the sum. The baffle
@@ -667,7 +667,7 @@ design again (it shows as "your own").
 **Mid horns (cone-loaded).** For a cone midrange the row **Mid horn** offers four templates sized from the
 cone and the band's lower edge (taken from the driver's high-pass, or type it):
 - **PA conical** and **Waveguide (OS)** *hold the pattern*: the mouth is as wide as Keele's rule asks to keep 90°
-  down to that frequency (mouth width ≈ 25 300 / (angle × frequency) in metres: 70 cm for 90° at 400 Hz). They
+  down to that frequency (mouth width ≈ 25 300 / (angle × frequency) in meters: 70 cm for 90° at 400 Hz). They
   are big, because a small mouth simply can't steer long waves.
 - **Exponential** and **Tractrix** *load the cone*: their cut-off sits a little below the band, so they add level
   (often 10 dB or more) and cut excursion from the band's edge, but they narrow the beam only higher up.
@@ -706,7 +706,7 @@ profile may fold back like an R-OSSE. **Save as CSV…** writes any round profil
 R-OSSE to CAD or back.
 
 **Body: horn-shaped or block.** *Horn-shaped* (the default for a new horn) makes the outside follow the flare at
-the **Wall thickness** you set, measured square to the wall, like a printed or moulded horn; the flange is a ring
+the **Wall thickness** you set, measured square to the wall, like a printed or molded horn; the flange is a ring
 that thick at the mouth. *Block* is a solid with flat sides (a horn turned or milled out of a block of wood). The
 outside matters little to the sound in front, but a shell leaves air around the horn on the baffle, and every
 solver uses the shape you pick. R-OSSE waveguides roll back to the baffle, so they are always a block. The
@@ -787,11 +787,11 @@ modes); the read-out lists their radii and widths, the chamber volume, the ideal
 (Re, Le, BL, moving mass, Fs, Qms, rear chamber). **Preview the response** solves the chamber and plug in 2D with
 the losses in the narrow gaps and shows the level in an endless plane-wave tube at 1 mW, next to the ideal
 chamber model, and the impedance. **Save to my library** stores the solved design: put it on any horn like a
-catalogue driver.
+catalog driver.
 
 ## Watch out for
 - The result is a simulated design, not a product, and the library marks it so.
-- Only flat and dome diaphragms with ring slots are modelled for now; ring (annular) diaphragms, radial slots, the
+- Only flat and dome diaphragms with ring slots are modeled for now; ring (annular) diaphragms, radial slots, the
   voice-coil gap and the rear chamber's lining are not.
 - On a dome no slot layout cancels a chamber mode completely: the chamber's springiness puts the slots' flow a
   little out of step with the dome. Smith's positions for the dome are the best choice at low frequency; near the
@@ -823,7 +823,7 @@ add("drive:voltage", "Drive level in volts rms. 2.83 V is the standard (1 W into
 The voltage applied to the driver for all graphs that depend on level (SPL, excursion, port air speed, current).
 
 ## Why you should care
-Raise it to see behaviour at your real listening level: double the voltage = +6 dB SPL, double the excursion and double the port air speed. The SPL graph's shape doesn't change, but the limits come closer.
+Raise it to see behavior at your real listening level: double the voltage = +6 dB SPL, double the excursion and double the port air speed. The SPL graph's shape doesn't change, but the limits come closer.
 """)
 add("drive:gain", "Level trim for this driver in dB, applied instantly without re-simulating.", """
 ## What it is
@@ -876,7 +876,7 @@ for key, tip, text in (
     ("view:smoothing", "Averages the curve over a fraction of an octave. Hides fine detail, shows the trend.",
      "## What it is\nFractional-octave smoothing (1/24 to 1/3 octave).\n\n## Why you should care\nSmoothing reflects how we hear broad balance, but it hides narrow resonances. Use it to compare trends, and turn it off when hunting for problems."),
     ("view:normalize", "Shifts curves so they meet at one frequency: compare shapes, not levels.",
-     "## What it is\nNormalisation sets every curve to 0 dB at a chosen frequency (or to the on-axis curve).\n\n## Why you should care\nWhen comparing designs with different sensitivities, normalising makes shape differences obvious."),
+     "## What it is\nNormalisation sets every curve to 0 dB at a chosen frequency (or to the on-axis curve).\n\n## Why you should care\nWhen comparing designs with different sensitivities, normalizing makes shape differences obvious."),
     ("view:range", "Vertical scale span of the graphs (dB).",
      "## What it is\nHow many decibels the vertical axis spans.\n\n## Why you should care\nA 50 dB span makes everything look flat; a 20 dB span exaggerates small ripples. Compare designs at the same span."),
     ("view:contrib", "Shows each source separately: the cone and every port or line mouth.",
@@ -892,9 +892,9 @@ add("field:show", "Animates the simulated air pressure inside and around the enc
 The pressure field from the last simulation, shown in the 3D view and animated in slow motion: pink is compressed air, blue is rarefied air, black is at rest.
 
 ## How to read it
-- Uniform colour inside the box swinging back and forth: the air acts as one spring (low frequencies, below any internal resonance).
+- Uniform color inside the box swinging back and forth: the air acts as one spring (low frequencies, below any internal resonance).
 - Patterns with pink and blue regions inside: standing waves. Their nodes (black lines) are where pressure stays still.
-- Waves moving away outside: the radiated sound. Choose the radiated colour scale to see them.
+- Waves moving away outside: the radiated sound. Choose the radiated color scale to see them.
 
 ## Why you should care
 It makes the physics visible. You can see a port breathing at its tuning, a quarter-wave line's pressure maximum at its closed end, or both para-flex lines at work, which builds real intuition for design decisions.
@@ -913,9 +913,9 @@ How the field is displayed: a flat slice (side, top or front, positioned with th
 ## Why you should care
 Slices show the pattern in the air; the walls view shows where panels are pushed hardest, which is where bracing and damping help most.
 """)
-add("field:scale", "Colour range: tuned to the loud inside, or to the much quieter wave leaving the enclosure.", """
+add("field:scale", "Color range: tuned to the loud inside, or to the much quieter wave leaving the enclosure.", """
 ## What it is
-Which pressure counts as full colour. Inside the box pressure is often 20-40 dB higher than outside.
+Which pressure counts as full color. Inside the box pressure is often 20-40 dB higher than outside.
 
 ## Why you should care
 The inside scale shows internal patterns; the radiated scale shows the sound leaving the box (the inside then looks saturated).

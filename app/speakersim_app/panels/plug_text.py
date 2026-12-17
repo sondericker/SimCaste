@@ -20,7 +20,8 @@ def describe_cover(c, units: str) -> str:
     s, lab, dec = LENGTH[units]
     L = lambda x: f"{x / s:.{dec + 1}f} {lab}"                  # noqa: E731
     f = c.resonance()
-    k = f"{f / 1000:.1f} kHz" if f >= 1000 else f"{f:.0f} Hz"
+    from ..units import fmt_hz
+    k = fmt_hz(f)
     what = (f"Central hole {L(2 * c.open_radius)}" if c.pattern == "center" else
             f"{c.count} {PATTERN_NAMES[c.pattern].lower()} {L(c.slot_width)} wide")
     return f"{what}, {L(c.chamber_depth)} chamber, resonance about {k}"

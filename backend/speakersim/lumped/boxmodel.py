@@ -1,7 +1,7 @@
 """1D box & line model: the inside of a wizard enclosure as a network of acoustic ducts (engines["line"]).
 
 Chambers, ports, transmission lines and para-flex lines become chains of uniform duct pieces (plane waves along
-each piece), joined at nodes. Each piece of length l has a series impedance and a shunt admittance per metre
+each piece), joined at nodes. Each piece of length l has a series impedance and a shunt admittance per meter
 
     Z' = j w rho / S,          Y' = j w S / K  (+ P_lined / Zs  for a lined wall)
 

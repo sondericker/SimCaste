@@ -9,7 +9,7 @@ Common keys:  {"type", "inner": [w, h, d], "wall": 0.019}
   sealed     -
   ported     "port": {"shape": "round" | "slot", "radius" (round), "slot_height" (slot),
                       "length": m | None, "fb": Hz (used when length is None),
-                      "x", "y" (round: centre on the baffle)}
+                      "x", "y" (round: center on the baffle)}
              slot ports run along the bottom of the box over the full inner width.
   tl         "tl": {"folds": N (0 = straight), "panel": partition thickness}
              folded quarter-wave line: N horizontal partitions make N+1 channels

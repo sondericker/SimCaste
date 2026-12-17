@@ -91,15 +91,15 @@ def drawing_page(pdf, size, project, cover, name, units, page_no):
             ("Spacer ring", f"Ø {fmt_len(2 * Ro, units)} outside, Ø {fmt_len(2 * Rc, units)} inside, "
                             f"{fmt_len(d, units)} thick")]
     if cover.pattern == "center":
-        rows.append(("Hole", f"Ø {fmt_len(2 * cover.open_radius, units)}, centred"))
+        rows.append(("Hole", f"Ø {fmt_len(2 * cover.open_radius, units)}, centered"))
     elif cover.pattern == "parallel":
         xs = ", ".join(("0" if x < 1e-9 else "±" + fmt_len(x, units))
                        for x in cover.slot_centres() if x > -1e-9)
         rows += [("Slots", f"{cover.count} × {fmt_len(w, units)} wide, inside Ø {fmt_len(2 * cover.open_radius, units)}"),
-                 ("Slot centres from the middle", xs)]
+                 ("Slot centers from the middle", xs)]
     elif cover.pattern == "annular":
         rs = ", ".join(fmt_len(2 * r, units) for r in cover.ring_radii())
-        rows += [("Ring slots", f"{cover.count} × {fmt_len(w, units)} wide"), ("Ring centre diameters", rs),
+        rows += [("Ring slots", f"{cover.count} × {fmt_len(w, units)} wide"), ("Ring center diameters", rs),
                  ("Bridges", f"{cover.bridges} × {fmt_len(w, units)} wide" if cover.bridges else "none (glue the rings "
                   "to a mesh or grille)")]
     else:
@@ -116,7 +116,7 @@ def drawing_page(pdf, size, project, cover, name, units, page_no):
         fig.text(0.46, y, k, fontsize=8, color=DIM)
         fig.text(0.66, y, v, fontsize=8, color=INK, wrap=True)
         y -= 0.028
-    fig.text(0.46, y - 0.01, "Mount the ring on the baffle centred on the driver, then the plate on the ring; seal "
+    fig.text(0.46, y - 0.01, "Mount the ring on the baffle centered on the driver, then the plate on the ring; seal "
              "both joints\n(a leak bypasses the openings). The template on the next sheet(s) marks the openings at "
              "1:1.\nThe STL saved next to this PDF is the ring and plate in one piece (mm, baffle side at z = 0).",
              fontsize=7.5, color=DIM, va="top")
@@ -153,7 +153,7 @@ def template_pages(pdf, size, project, cover, name, units, page_no):
                      f"{'4 inches' if units == 'in' else '100 mm'} long. The plate seen from the front, as mounted "
                      "(white: cut out).", color=DIM, fontsize=7, va="bottom")
             fig.text(0.04, 0.012, "The pink cross is the driver's axis. Trim each sheet on its frame and butt the "
-                     "frames together: the labelled crosses check the alignment.", color=DIM, fontsize=7,
+                     "frames together: the labeled crosses check the alignment.", color=DIM, fontsize=7,
                      va="bottom")
             ax = fig.add_axes((wx0 / W, wy0 / H, ww / W, wh / H))
             x0, y0 = lo[0] + i * ww, lo[1] + j * wh

@@ -1,4 +1,4 @@
-"""Digitise a datasheet graph: turn a picture of a frequency-response or impedance curve into a reference record
+"""Digitize a datasheet graph: turn a picture of a frequency-response or impedance curve into a reference record
 (post/reference.py) for overlay and calibration. Nothing is measured; the picture is the user's (a screenshot or
 scan of a datasheet).
 
@@ -7,8 +7,8 @@ scan of a datasheet).
                screenshot); a picture rotated by a degree moves values by about the rotation x the distance from
                the reference point, so straighten scans first.
   trace        follow one curve from a clicked point, column by column in both directions: in each column the runs
-               of pixels close to the clicked colour, the run nearest the curve's last height is taken. Runs taller
-               than a quarter of the plot (vertical grid lines and frames in the curve's colour) are stepped over;
+               of pixels close to the clicked color, the run nearest the curve's last height is taken. Runs taller
+               than a quarter of the plot (vertical grid lines and frames in the curve's color) are stepped over;
                the trace stops after a gap of more than max_gap columns (the end of the curve or the plot frame).
   points       hand-picked points can be added to (or used instead of) the trace.
   record       points sorted by frequency, resampled on a 1/48-octave log grid (median of the points in each
@@ -59,7 +59,7 @@ def load_image(path: str | Path) -> np.ndarray:
 
 
 def colour_mask(rgb: np.ndarray, colour, tol: float) -> np.ndarray:
-    """Pixels within tol (RGB distance) of colour."""
+    """Pixels within tol (RGB distance) of color."""
     d = rgb.astype(np.int32) - np.asarray(colour, np.int32)[None, None, :]
     return (d * d).sum(axis=2) <= tol * tol
 
@@ -75,7 +75,7 @@ def _runs(col: np.ndarray):
 
 
 def seed_colour(rgb: np.ndarray, x: int, y: int, r: int = 3):
-    """The curve's colour near a click: the pixel nearest the click that stands out from the background (the
+    """The curve's color near a click: the pixel nearest the click that stands out from the background (the
     median of the picture) about as much as the most distinct pixel around it, so a click a pixel beside a thin
     line still finds it and a grid line crossing nearby doesn't win."""
     h, w, _ = rgb.shape

@@ -81,7 +81,7 @@ def _sew_solids(shape):
 
 
 def load_step(path: str, units: str = "mm"):
-    """Load a STEP or IGES file and scale it to metres. Returns a single fused shape. IGES surfaces (no solid
+    """Load a STEP or IGES file and scale it to meters. Returns a single fused shape. IGES surfaces (no solid
     bodies) are sewn into solids."""
     occ = _occ()
     shape = _read_occ(path)

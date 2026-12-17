@@ -14,7 +14,7 @@ for key, title, plain in (
     ("act:line_probe", "Trace a line", "Click points along a channel to record pressure all along it."),
     ("act:orient", "Units & orientation", "Set the units of an imported model and rotate it so UP and FRONT are right."),
     ("act:export_vituixcad", "Export for VituixCAD", "Each driver's simulated response at many angles, plus its impedance, as files VituixCAD reads."),
-    ("act:export_cea2034", "Export CEA-2034 curves", "The spinorama curves (on axis, listening window, early reflections, sound power, DIs) as a CSV file."),
+    ("act:export_cea2034", "Export CTA-2034-A curves", "The spinorama curves (on axis, listening window, early reflections, sound power, DIs) as a CSV file."),
     ("act:export_wav", "Export impulse responses", "The speaker's impulse responses as WAV files, for convolution in an audio program."),
     ("act:tolerance", "Driver tolerance study", "How much the results move when real drivers differ from their datasheet, as a band around each curve."),
 ):
@@ -63,7 +63,7 @@ add("act:add_driver", "Choose a driver model, then click the panel it mounts on 
 Asks for a driver from the library, then waits for a click on a panel in the 3D view. The driver is mounted flush with that panel, facing outward.
 
 ## Tips
-- Clicking inside an existing hole of an imported model centres the driver exactly in it.
+- Clicking inside an existing hole of an imported model centers the driver exactly in it.
 - Select the driver in the Project tree afterwards to move it numerically, change the model or flip it.
 """)
 add("act:run", "Mesh and solve the design in 3D (F5). Runs in the background; results open in Results.", """
@@ -73,10 +73,10 @@ Builds the mesh, solves the coupled driver and air model at every frequency, and
 ## What to expect
 Simple boxes take seconds; large folded designs a minute or two. You can keep working; progress and the solver console show on the Simulation page. When finished, Analysis opens and the Show pressure bar becomes available in Design.
 """)
-add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the cancelled run is kept.")
+add("act:cancel", "Stop the running simulation (Shift+F5). Partial results are discarded.", "## What it does\nTerminates the worker process. Nothing from the canceled run is kept.")
 add("act:explain", "Explains whatever you last clicked or focused (F1). Flashes when an explanation exists.", """
 ## What it does
-Opens the ELI5 card for the thing you picked: a field, a graph, a button, a panel. Hover gives a one-line hint; this card gives the full story.
+Opens the help page for the thing you picked: a field, a graph, a button, a panel. Hover gives a one-line hint; this card gives the full story.
 
 ## Tips
 F1 explains the thing with keyboard focus or under the mouse; the button explains your last pick. Shift+F1 opens the quick-start guide; Help ▸ Welcome tour replays the tour.
@@ -124,8 +124,8 @@ for key, tip, text in (
     ("panel:analysis", "The graph tiles: choose layouts and graphs, compare runs.",
      "## What it is\nThe main analysis area. Each tile shows one graph with its own tools."),
     ("panel:catalog", "All graph types grouped by topic. Click one to show it in the selected tile.",
-     "## What it is\nThe graph catalog. Each graph has its own ELI5 explanation."),
-    ("panel:driver_table", "The driver catalogue: sort and filter by size, Fs, Qts, Vas, Xmax and more.",
+     "## What it is\nThe graph catalog. Each graph has its own help page."),
+    ("panel:driver_table", "The driver catalog: sort and filter by size, Fs, Qts, Vas, Xmax and more.",
      "## What it is\nAll drivers in the library with their key parameters. Real entries cite their datasheet; placeholders are marked generic."),
     ("item:enclosure", "The box: wizard parameters or imported CAD with units and orientation.",
      "## What it is\nThe enclosure item. For wizard boxes, Properties shows dimensions, volumes and tunings; for imports, the units, orientation and file."),
@@ -157,7 +157,7 @@ Every file's phase is measured from one common point, so the distance between th
 ## How it was checked
 Re-reading the files gives the simulated curves to 0.01 dB and 0.1 degree, and the drivers summed through SimCaste's own crossover reproduce the whole speaker within 0.05 dB.
 """)
-add("act:export_cea2034", "The CEA-2034 (spinorama) curves of the shown run as a CSV file.", """
+add("act:export_cea2034", "The CTA-2034-A (spinorama) curves of the shown run as a CSV file.", """
 ## What it writes
 One CSV: Frequency, On Axis, Listening Window, Early Reflections, Sound Power, Early Reflections DI, Sound Power DI and Estimated In-Room Response, in dB, with the drive and crossover of Analysis. This is the column layout spinorama tools read.
 
@@ -173,7 +173,7 @@ WAV files of the whole speaker's impulse response, on axis and at 30 and 60 degr
 - **Flight time kept**: the files keep the true arrival time, for comparing timing between files.
 
 ## Good to know
-The response is band-limited to the simulated range and tapered gently at the top, so the files do not ring. The level is normalised to a peak of 0.5; impulses.txt gives the factor back to pascals. Checked: the spectrum of each file matches the simulated response within 0.05 dB.
+The response is band-limited to the simulated range and tapered gently at the top, so the files do not ring. The level is normalized to a peak of 0.5; impulses.txt gives the factor back to pascals. Checked: the spectrum of each file matches the simulated response within 0.05 dB.
 """)
 add("act:tolerance", "How much the results move when real drivers differ from their datasheet, as a band around each curve.", """
 ## Why

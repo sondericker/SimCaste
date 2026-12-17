@@ -31,6 +31,8 @@ log = logging.getLogger("speakersim.app.graph")
 class GOpts:
     show_contributions: bool = True
     polar_freqs: list = field(default_factory=list)
+    ref_distance: float = 1.0      # m, absolute levels (far field scaled by 1/r)
+    phase_ref: str = "tof"         # phase / group delay: "tof" (time of flight removed) or "raw"
 
 
 def _tool(text, tip, checkable=True, ic=None):
@@ -60,7 +62,7 @@ def _with_unit(v, unit, fmt="{:.2f}"):
 
 
 def catalog_layout(catalog) -> list:
-    """[(category, [ids])] in catalogue order."""
+    """[(category, [ids])] in catalog order."""
     out = []
     for g in catalog:
         if not out or out[-1][0] != g.category:
@@ -119,7 +121,7 @@ class GraphPanel(QFrame):
     focused = Signal(object)
 
     def __init__(self, session, graph_id="spl", parent=None, layout=None):
-        """layout: [(category, [graph ids])] offered in the graph menu (default: the simulation catalogue)."""
+        """layout: [(category, [graph ids])] offered in the graph menu (default: the simulation catalog)."""
         super().__init__(parent)
         self.setObjectName("card")
         self.session = session
@@ -260,7 +262,7 @@ class GraphPanel(QFrame):
         m.addAction("Export impedance as ZMA (frequency, Ω, phase)…", lambda: self.export_frd("z"))
         m.addSeparator()
         m.addAction("Add a measured curve (FRD or ZMA)…", self.add_reference)
-        m.addAction("Digitise a datasheet graph…", self.digitize_reference)
+        m.addAction("Digitize a datasheet graph…", self.digitize_reference)
         m.addAction("Line up measured levels with this run", self.align_references)
         m.addAction("Remove the measured curves", self.remove_references)
         m.addSeparator()
@@ -301,20 +303,23 @@ class GraphPanel(QFrame):
             self.freq_spin.blockSignals(False)
         self._sync_tools()
         if not dsets or gd is None:
-            self._show_message("No results yet. Run a simulation to analyse it here.")
+            self._show_message("No results yet. Run a simulation to analyze it here.")
             return
         if not available(gd, dsets[0]):
             need = {"sphere": "a full-sphere far field (Simulation ▸ More options ▸ Full-sphere points)",
                     "port": "a port probe (ported wizard enclosures add one automatically)",
                     "line": "a line probe along the enclosure path", "point": "an interior point probe",
                     "modes": "the box resonances (Simulation ▸ Solvers ▸ Box resonances, then run again)",
-                    "cone": "a cone driver (compression drivers have no cone model)"}
+                    "cone": "a cone driver (compression drivers have no cone model)",
+                    "distortion": "a stored large-signal result: Deeper analysis ▸ Large-signal behavior… ▸ "
+                                  "Distortion at one level (stepped sine) or Compression vs level"}
             if not offered(gd, getattr(self, "_role", "")):
                 self._show_message(f"{gd.title} isn't shown for this kind of speaker (Design ▸ Speaker role).")
             else:
                 self._show_message(f"{gd.title} needs {need.get(gd.needs, gd.needs)}.")
             return
-        o = GOpts(self.session.view.show_contributions, self.polar_freqs)
+        v = self.session.view
+        o = GOpts(v.show_contributions, self.polar_freqs, v.ref_distance, v.phase_ref)
         try:
             spec = gd.build(dsets[0], o)
         except LookupError as e:
@@ -472,11 +477,16 @@ class GraphPanel(QFrame):
         for (yv, lab, col) in spec.hlines:
             pk.add_xmax_line(pi, yv, lab, col or t.text_dim)
         xunit = spec.xlabel[spec.xlabel.find("(") + 1:spec.xlabel.rfind(")")] if "(" in spec.xlabel else ""
+        xs = [X(np.asarray(c.x, float)[np.isfinite(c.x)]) for c, _r in self._curves if len(c.x)]
+        xs = [x for x in xs if len(x)]
+        xmid = 0.5 * (min(float(x.min()) for x in xs) + max(float(x.max()) for x in xs)) if xs else None
         for k, (xv, lab, col) in enumerate(spec.vlines):
             val = pk.fmt_hz(xv) if xunit == "Hz" else f"{xv:.3g} {xunit}".strip()
+            # labels in the right half sit to the left of their line, so they never run off the plot
+            anc = [(1, 0.5), (1, 0.5)] if xmid is not None and X(xv) > xmid else [(0, 0.5), (0, 0.5)]
             ln = pg.InfiniteLine(pos=X(xv), angle=90, pen=pg.mkPen(col or t.text_dim, width=1, style=Qt.DotLine),
                                  label=f"{lab} {val}",
-                                 labelOpts={"color": t.text, "position": 0.92 - 0.09 * k, "anchors": [(0, 0.5), (0, 0.5)],
+                                 labelOpts={"color": t.text, "position": 0.92 - 0.09 * k, "anchors": anc,
                                             "fill": pg.mkBrush(0, 0, 0, 55)})   # see-through: curves show
             pi.addItem(ln)
         for (x0, x1, lab, col) in spec.shade:

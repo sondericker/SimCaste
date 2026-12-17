@@ -35,10 +35,10 @@ SimCaste takes a loudspeaker from idea to a design ready to build:
    solve): distortion (THD, H2-H5, IMD), compression vs level, max SPL at a THD limit, port compression, coil
    heating under pink noise, and **listening**: a music clip through the model, played in the app with A/B switching
    between the clean and the distorted speaker (and each effect alone), from Bl(x), Kms(x), Le(x) curves (imported, or estimated and
-   labelled so). Tolerance studies (Monte Carlo) and exports for other tools: VituixCAD FRD/ZMA, CEA-2034 CSV, WAV
+   labelled so). Tolerance studies (Monte Carlo) and exports for other tools: VituixCAD FRD/ZMA, CTA-2034-A CSV, WAV
    impulses, SOFA and CLF2 text balloons, PDF reports and build plans with a cut list.
 
-Every control explains itself: hover for a hint, press **F1** (or the **ELI5** button) for the illustrated Help
+Every control explains itself: hover for a hint, press **F1** (or the **Explain** button) for the illustrated Help
 Center, from "what is a decibel" to how the solvers work.
 
 ## Solvers

@@ -3,7 +3,7 @@ from . import add
 
 add("graph:dashboard", "The headline numbers of the run: sensitivity, F3/F6/F10, ripple, max SPL, Zmin, tunings.", """
 ## What it is
-A summary card of the most important single numbers SimCaste extracts from the simulation. Each tile is a metric with its own ELI5 explanation (click a tile and press F1).
+A summary card of the most important single numbers SimCaste extracts from the simulation. Each tile is a metric with its own help page (click a tile and press F1).
 
 ## How to use it
 - Compare designs at a glance: run two variants and switch the Run selector; the numbers tell you quickly which one goes deeper (F3/F10), plays louder (Max SPL), or is flatter (ripple).
@@ -18,7 +18,7 @@ Single numbers hide shape. Two designs with the same F3 can sound very different
 
 add("graph:spl", "Loudness vs frequency on the listening axis at 1 m, 2.83 V. The main 'how does it sound' graph.", """
 ## What it is
-The sound pressure level (SPL, in dB) your speaker produces at each frequency, measured on the listening axis (the pink arrow) at 1 metre for 2.83 V input, by default in free space. The x-axis is frequency on a log scale (bass on the left, treble on the right); the y-axis is loudness in decibels.
+The sound pressure level (SPL, in dB) your speaker produces at each frequency, measured on the listening axis (the pink arrow) at 1 meter for 2.83 V input, by default in free space. The x-axis is frequency on a log scale (bass on the left, treble on the right); the y-axis is loudness in decibels.
 
 ## How to read it
 - Flat is neutral: the speaker plays every note equally loud.
@@ -35,7 +35,7 @@ It is the closest single graph to "what you will hear" on-axis. Use it to judge 
 
 ## Watch out for
 - Free-field results have less bass than a real room: rooms add a lot below about 100-200 Hz. Use the placement presets (floor, wall, corner) to see boundary gain.
-- 1 m, 2.83 V is a reference; real listening is further away and louder.
+- 1 m, 2.83 V is a reference; real listening is further away and louder. The **SPL at** setting in the Display panel shows the curve at 2 m instead ([[view:distance]]); both are scaled from the far field.
 - Very sharp, narrow features at high frequency can come from the mesh resolution; check with a finer mesh before worrying.
 
 ## Comparing with a measurement
@@ -55,7 +55,7 @@ For every frequency, how far the sound's wave is shifted in time compared with t
 Phase is what decides how drivers and ports add together, how a subwoofer blends with mains, and whether a crossover sums flat. It is also used to compute group delay, the impulse and the step response.
 
 ## Watch out for
-Phase measured on a far axis includes a pure delay for the travel time to the microphone, which makes the curve spin fast at high frequencies. SimCaste removes the bulk travel delay so you see the speaker's own phase.
+Phase measured on a far axis includes a pure delay for the travel time to the microphone, which makes the curve spin fast at high frequencies. By default SimCaste removes that travel time (the note under the graph says so), so you see the speaker's own phase as if heard at the baffle. Set **Phase** to *Raw* in the Display panel to see it with the flight time included ([[view:phase_ref]]).
 """)
 
 add("graph:phase_u", "Phase without the ±180° jumps, so the total phase rotation is visible as one continuous curve.", """
@@ -83,7 +83,8 @@ Group delay is how much later each frequency band arrives, in milliseconds: the 
 It is the time-domain cost of bass extension. Steeper alignments (ported, quarter-wave, para-flex, bandpass) dig deeper at the price of more delay. If two designs reach the same depth, the one with less group delay usually sounds tighter.
 
 ## Watch out for
-Group delay at the very edges of the frequency range is affected by how the simulation range ends; ignore the first and last few points.
+- Group delay at the very edges of the frequency range is affected by how the simulation range ends; ignore the first and last few points.
+- By default the travel time of the sound to the listening point (about 2.9 ms at 1 m) is taken out, so a flat line sits near zero. With **Phase** set to *Raw* in the Display panel it is left in and the whole curve moves up by that amount ([[view:phase_ref]]).
 """)
 
 add("graph:spin", "Standard CTA-2034 set: on-axis, listening window, early reflections, sound power, and DI.", """
@@ -97,7 +98,7 @@ The spinorama is the industry-standard family of curves (ANSI/CTA-2034) that des
 
 ## How to read it
 - Smooth, parallel curves that tilt down gently toward the treble are the signature of a speaker that sounds good in typical rooms.
-- If the sound power curve has a dip that on-axis does not, the room will sound coloured even though the direct sound is flat.
+- If the sound power curve has a dip that on-axis does not, the room will sound colored even though the direct sound is flat.
 
 ## Why you should care
 Research (Toole, Olive) shows these curves predict listener preference far better than on-axis alone. For subwoofers it is less important (bass is nearly omnidirectional); for full-range and mid-bass designs it is central.
@@ -153,20 +154,20 @@ The beamwidth is the total angle (horizontal or vertical) in which the level is 
 For PA and installation work, beamwidth tells you how many people get the same sound. For hi-fi it shows where the baffle, driver size and crossover change the radiation pattern.
 """)
 
-add("graph:hmap", "Colour map of level vs frequency and horizontal angle: the whole horizontal radiation at once.", """
+add("graph:hmap", "Color map of level vs frequency and horizontal angle: the whole horizontal radiation at once.", """
 ## What it is
-A heat map: frequency left-to-right, horizontal angle bottom-to-top, colour = level (usually normalised to on-axis). It shows every horizontal polar curve at once.
+A heat map: frequency left-to-right, horizontal angle bottom-to-top, color = level (usually normalized to on-axis). It shows every horizontal polar curve at once.
 
 ## How to read it
 - Bright horizontal band = sound concentrated at that angle.
 - A smooth funnel shape that narrows toward high frequencies is the textbook good result.
-- Fingers or islands of colour show lobes and nulls, often from interference between two sources (a driver and a port, or two drivers).
+- Fingers or islands of color show lobes and nulls, often from interference between two sources (a driver and a port, or two drivers).
 
 ## Why you should care
 It is the fastest way to spot directivity problems such as lobing between a woofer and a port mouth, or narrowing caused by a big baffle.
 """)
 
-add("graph:vmap", "Colour map of level vs frequency and vertical angle. Shows lobing between vertically stacked sources.", """
+add("graph:vmap", "Color map of level vs frequency and vertical angle. Shows lobing between vertically stacked sources.", """
 ## What it is
 Like the horizontal map, but in the vertical plane: angles up and down from the listening axis.
 
@@ -179,14 +180,14 @@ Floor and ceiling reflections and the listening height depend on the vertical pa
 
 add("graph:polar_h", "Classic round polar plot (horizontal) at chosen frequencies: the shape of the radiation.", """
 ## What it is
-A circular plot: angle around the circle, level from the centre outward, one curve per selected frequency. The listening axis points up.
+A circular plot: angle around the circle, level from the center outward, one curve per selected frequency. The listening axis points up.
 
 ## How to read it
 - A circle = omnidirectional; a cardioid (heart shape) = more forward than back; narrow lobes = beaming.
 - Compare frequencies: as they rise, the shape usually narrows.
 
 ## Why you should care
-It shows the actual shape, including rear radiation, which the maps and beamwidth summarise. Useful for cardioid subwoofer designs and for checking what goes behind a speaker toward the wall.
+It shows the actual shape, including rear radiation, which the maps and beamwidth summarize. Useful for cardioid subwoofer designs and for checking what goes behind a speaker toward the wall.
 """)
 
 add("graph:polar_v", "Round polar plot in the vertical plane at chosen frequencies.", """
@@ -194,12 +195,12 @@ add("graph:polar_v", "Round polar plot in the vertical plane at chosen frequenci
 The vertical version of the polar plot: up is the listening axis, the circle goes over the top and under the bottom of the speaker.
 
 ## Why you should care
-Vertical behaviour controls floor and ceiling reflections and how the sound changes when you stand up or sit down. Stacked sources and floor-firing mouths show their interference patterns here most clearly.
+Vertical behavior controls floor and ceiling reflections and how the sound changes when you stand up or sit down. Stacked sources and floor-firing mouths show their interference patterns here most clearly.
 """)
 
 add("graph:z", "Electrical impedance vs frequency: what the amplifier sees, and a fingerprint of the enclosure tuning.", """
 ## What it is
-The driver's electrical impedance |Z| in ohms (and its phase) across frequency, as seen by the amplifier terminals. SimCaste computes it from the coupled driver-plus-air model, so the box's acoustic behaviour is visible in it.
+The driver's electrical impedance |Z| in ohms (and its phase) across frequency, as seen by the amplifier terminals. SimCaste computes it from the coupled driver-plus-air model, so the box's acoustic behavior is visible in it.
 
 ## How to read it
 - **Sealed box**: one peak at the system resonance fc.
@@ -274,7 +275,7 @@ This is for the drive voltage set in the Drive panel. Raise the voltage to see y
 
 add("graph:v", "Cone velocity vs frequency. Related to how much air the cone pushes at each pitch.", """
 ## What it is
-The peak velocity of the cone in metres per second.
+The peak velocity of the cone in meters per second.
 
 ## Why you should care
 Cone velocity times area is the volume velocity of the cone, which is what radiates sound at low frequencies. It peaks at resonances; comparing it with the port velocity shows which source does the work in each band.
@@ -290,7 +291,7 @@ It is a physics-oriented view used to understand why output rises or falls: flat
 
 add("graph:port_v", "Peak air speed in the port or line mouth. Above ~17 m/s you will hear chuffing.", """
 ## What it is
-The peak air velocity in each port or line mouth (marked with a probe), in metres per second, at the chosen drive level. SimCaste measures it from the simulated air flow inside the duct.
+The peak air velocity in each port or line mouth (marked with a probe), in meters per second, at the chosen drive level. SimCaste measures it from the simulated air flow inside the duct.
 
 ## How to read it
 - It peaks near the port tuning or the line resonance.
@@ -309,7 +310,7 @@ add("graph:port_mach", "Port air speed as a fraction of the speed of sound. Abov
 The port's peak air velocity divided by the speed of sound (343 m/s). 0.05 Mach ≈ 17 m/s.
 
 ## Why you should care
-Acoustic engineers use Mach number because non-linear port behaviour (turbulence, compression, jetting) scales with it. Keep it below about 0.05 for clean output, and well below 0.1 at all costs.
+Acoustic engineers use Mach number because non-linear port behavior (turbulence, compression, jetting) scales with it. Keep it below about 0.05 for clean output, and well below 0.1 at all costs.
 """)
 
 add("graph:port_cone", "How much of the output comes from the port(s) vs the cone, per frequency.", """
@@ -325,7 +326,7 @@ It explains the shape of the SPL curve and shows where port resonances (higher p
 
 add("graph:line_p", "Pressure along the length of a quarter-wave line vs frequency: standing waves made visible.", """
 ## What it is
-A map: position along the line (from the closed end or driver to the mouth) vertically, frequency horizontally, colour = pressure level. It comes from the line probes (automatic in wizard boxes; trace your own for imports).
+A map: position along the line (from the closed end or driver to the mouth) vertically, frequency horizontally, color = pressure level. It comes from the line probes (automatic in wizard boxes; trace your own for imports).
 
 ## How to read it
 - At the quarter-wave resonance, pressure is maximal at the closed end and minimal at the mouth.
@@ -374,6 +375,23 @@ Sensitivity says how loud it is at 2.83 V; max SPL says how loud it can get. Two
 It is a small-signal estimate: real drivers compress a few dB before Xmax (heating, suspension non-linearity). Treat it as a ceiling, not a target.
 """)
 
+add("graph:thd", "Overtones the speaker adds when driven hard: total (THD), 2nd and 3rd harmonic, in percent.", """
+## What it is
+When a speaker is pushed hard, its motor and suspension stop behaving like a perfect spring and magnet. The cone then moves a little differently from the signal, and the speaker adds overtones that were not in the music: the **2nd harmonic** (H2, one octave up), the **3rd harmonic** (H3, an octave and a fifth up) and higher ones. **THD** (total harmonic distortion) adds them all up, as a percentage of the sound you asked for.
+
+## Where the data comes from
+This graph does not need a new simulation, but it needs a stored large-signal result. Open **Deeper analysis ▸ Large-signal behavior…** and run **Distortion at one level (stepped sine)** or **Compression vs level**. The results are saved with the run and appear here: the main level with H2 (dashed) and H3 (dotted), and THD at every other stored level.
+
+## How to read it
+- Below 1 % (the lower dotted line) distortion is very hard to hear on music.
+- Around 3-10 % in the deep bass is common for small woofers at high level; above 10 % (the orange line) it sounds rough.
+- H2 is the softer, "warm" kind; H3 and higher sound harsher, so a curve where H3 dominates is worse than the THD number alone suggests.
+- Distortion usually rises steeply below the box tuning, where the cone moves the most: a high-pass filter helps there.
+
+## Watch out for
+The large-signal data (Bl(x), Kms(x), Le(x)) may be generic shapes labelled ESTIMATED when the driver has no measured curves; then treat these numbers as a rough guide, not a datasheet. See [[ls:distortion]] for what the numbers mean in detail.
+""")
+
 add("graph:vmax", "Highest drive voltage per frequency before a limit is reached. Useful for amp and limiter settings.", """
 ## What it is
 The maximum input voltage at each frequency before excursion, power or port speed limits are hit.
@@ -392,7 +410,7 @@ The output in time when the input is an infinitely short click (computed from th
 - Bass-limited systems (like subwoofers) always have a long, smooth tail because they cannot reproduce the short click.
 
 ## Why you should care
-It shows time-domain behaviour that is hidden in magnitude graphs: ringing resonances and delayed arrivals (a port mouth far from the driver).
+It shows time-domain behavior that is hidden in magnitude graphs: ringing resonances and delayed arrivals (a port mouth far from the driver).
 
 ## Watch out for
 The simulated range is limited, so the impulse is band-limited and has some pre-ringing from the windowing. Compare designs with the same settings rather than reading absolute shapes.
@@ -434,9 +452,9 @@ A cumulative spectral decay (CSD) plot: a stack of frequency responses taken at 
 Two speakers with the same frequency response can sound very different if one rings. The waterfall shows that ringing directly and is the best tool for judging damping in lines and para-flex designs.
 """)
 
-add("graph:csd_map", "Spectral decay shown as a flat colour map: frequency vs time, colour = level.", """
+add("graph:csd_map", "Spectral decay shown as a flat color map: frequency vs time, color = level.", """
 ## What it is
-The same information as the waterfall, drawn from above as a colour map: frequency horizontally, time vertically, colour = level.
+The same information as the waterfall, drawn from above as a color map: frequency horizontally, time vertically, color = level.
 
 ## Why you should care
 Easier to read precise decay times than the 3D waterfall. Long bright streaks upward are resonances that keep ringing.
@@ -444,7 +462,7 @@ Easier to read precise decay times than the 3D waterfall. Long bright streaks up
 
 add("graph:field", "The simulated pressure in a slice through the air, animated. Shows standing waves and radiation.", """
 ## What it is
-A section through the 3D air domain coloured by pressure at a stored frequency, optionally animated in time. The Design view's Show pressure bar offers the same, with a frequency slider.
+A section through the 3D air domain colored by pressure at a stored frequency, optionally animated in time. The Design view's Show pressure bar offers the same, with a frequency slider.
 
 ## How to read it
 Pink is compression, blue is suction, black is rest. Inside a box you see standing-wave patterns; outside, the waves radiating away. Resonances look like simple, strong patterns.
@@ -453,9 +471,9 @@ Pink is compression, blue is suction, black is rest. Inside a box you see standi
 It builds intuition: you can literally see a port breathing, a quarter-wave line's pressure maximum at its closed end, or a para-flex's two lines working together.
 """)
 
-add("graph:balloon", "3D shape of the radiation at one frequency: distance from centre = level in that direction.", """
+add("graph:balloon", "3D shape of the radiation at one frequency: distance from center = level in that direction.", """
 ## What it is
-A 3D surface around the speaker where the distance from the centre in each direction is the level radiated that way, at a chosen frequency. It needs the full-sphere far field.
+A 3D surface around the speaker where the distance from the center in each direction is the level radiated that way, at a chosen frequency. It needs the full-sphere far field.
 
 ## How to read it
 A sphere means omnidirectional (typical for bass). As frequency rises the balloon stretches forward; lobes and dents show interference.

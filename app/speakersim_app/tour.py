@@ -47,7 +47,7 @@ PAGES = [
      "<b>Filters &amp; crossover</b> in the Design panel. In <b>Simulation</b> set the frequency range, pick a <b>Solver</b>, check the "
      "estimated size and time, choose CPU or GPU and press <b>Run simulation</b> (F5). The console shows every "
      "step; simple enclosures take seconds, big folded designs a minute or two."),
-    ("analysis", "STEP 4 · ANALYSE", "Dive into the results",
+    ("analysis", "STEP 4 · Analyze", "Dive into the results",
      "<b>Analysis</b> opens on each finished run. Pick the run, compare it with others, rename or delete runs on "
      "the left. It has more than 35 graphs, chosen to suit the speaker's role: response, phase, impedance, "
      "excursion, port air "
@@ -58,7 +58,7 @@ PAGES = [
      "around the box. Pink is compression, blue is suction. Slide the frequency to watch standing waves form "
      "in lines and ports."),
     ("eli5", "ANY TIME", "Not sure what something means?",
-     "Hover anything for a short hint. For the full story, click it and press <b>F1</b> or the <b>ELI5</b> "
+     "Hover anything for a short hint. For the full story, click it and press <b>F1</b> or the <b>Explain</b> "
      "button in the top bar: the <b>Help Center</b> opens on that topic, with pictures, examples and things "
      "to try. <b>Help ▸ Help Center</b> also has the theory of operation, how the FEM works, and a glossary."),
     ("__logo__", "READY", "You're set",

@@ -119,7 +119,7 @@ A **CLF2 version 2 text file** (Common Loudspeaker Format): the directivity ball
 Each band's level is the power average over the band; the phase is the complex average of the response relative to on axis (the 1 m travel time removed). The values between the run's directions come from a smooth interpolation over the sphere. Sensitivity is scaled to 2.83 V. With a passive crossover the impedance is what the amplifier sees; with an active one it is the first way's.
 
 ## Why text and not a CF2 binary
-The CLF text format is published openly and any program may write it. The binary CF1 / CF2 files are made only by the CLF group's registered reader, which stamps the measuring author's licence key into them: they are meant for measured data. So SimCaste writes the text file and labels it as simulated. To look at it, open it in the free CLF reader/viewer (File ▸ Open Text Format): it shows the balloon, polars, beamwidth and DI.
+The CLF text format is published openly and any program may write it. The binary CF1 / CF2 files are made only by the CLF group's registered reader, which stamps the measuring author's license key into them: they are meant for measured data. So SimCaste writes the text file and labels it as simulated. To look at it, open it in the free CLF reader/viewer (File ▸ Open Text Format): it shows the balloon, polars, beamwidth and DI.
 
 ## How it was checked
 An ideal monopole and dipole written and read back give the textbook DI (0 and 4.77 dB) and beamwidths (all round, and 120 degrees) within 0.1 dB and 2 degrees. The file has the field order of the CLF group's own version-2 samples.
@@ -154,7 +154,7 @@ SimCaste meshes its own designs and imported CAD automatically. Use this when yo
 - **Groups** (gmsh physical groups, VTK region numbers, NASTRAN property ids, UNV groups): one per role. Triangles of the boundary in no group are taken as rigid walls.
 
 ## The roles
-- **Air**, **Porous zone** (pick foam or fibre fill) for volumes.
+- **Air**, **Porous zone** (pick foam or fiber fill) for volumes.
 - **Wall** (rigid, with boundary-layer losses), **Lined wall** (uses the lining chosen under Damping), **Driver front / back face** (pick the driver and give it a label; faces with the same label are one driver), **Port mouth** (a disc there measures the port's air speed and output), **Exterior boundary**, **Symmetry plane**, or **Ignore**.
 
 ## Symmetry

@@ -1,13 +1,13 @@
-"""Teaching pages for box damping (wall lining and fibre fill): Design panel ▸ Box damping."""
+"""Teaching pages for box damping (wall lining and fiber fill): Design panel ▸ Box damping."""
 from ..explain_kb import T, _t
 from . import add, related
 
 for key, title, plain, why in (
     ("damp:panel", "Box damping", "Soft material inside the cabinet (lining on the walls, fill in the air) that soaks "
      "up sound bouncing around inside.", "It tames the box's internal resonances: the sharp peaks and narrow notches."),
-    ("damp:lining", "Lining", "A layer of foam or fibreglass glued to the inside walls.",
+    ("damp:lining", "Lining", "A layer of foam or fiberglass glued to the inside walls.",
      "It absorbs the reflections between the walls that cause standing waves in the midrange."),
-    ("damp:fill", "Fill", "Polyester fibre (poly-fill) packed into the box or the start of a line.",
+    ("damp:fill", "Fill", "Polyester fiber (poly-fill) packed into the box or the start of a line.",
      "It damps line and chamber resonances strongly and makes a sealed box act a little bigger."),
     ("damp:walls", "Cabinet walls", "How much the cabinet's own panels damp the sound inside.",
      "Real panels flex and absorb a little, so a real box rings far less than one with perfectly rigid walls."),
@@ -24,22 +24,22 @@ frequencies the reflections line up into **standing waves**. Lines and chambers 
 bandpass) are built to resonate on purpose at their tuning, but they also have higher resonances you don't want. In
 the simulation these show up as sharp peaks with deep, narrow notches next to them.
 
-Real speaker builders tame them with soft, porous material. Sound moving through it rubs against millions of fibres
+Real speaker builders tame them with soft, porous material. Sound moving through it rubs against millions of fibers
 and turns into a tiny amount of heat. SimCaste offers the two classic treatments, plus the cabinet itself:
 
 - **[[damp:walls|Cabinet walls]]**: how much the panels themselves damp the sound (on by default: typical MDF or
   plywood).
-- **[[damp:lining|Lining]]**: foam or fibreglass on the inside walls. Good against midrange reflections between
+- **[[damp:lining|Lining]]**: foam or fiberglass on the inside walls. Good against midrange reflections between
   the walls.
-- **[[damp:fill|Fill]]**: polyester fibre (poly-fill) packed into the air: the whole box, the sealed chamber of a
+- **[[damp:fill|Fill]]**: polyester fiber (poly-fill) packed into the air: the whole box, the sealed chamber of a
   bandpass, or the first part of a line.
 
 ## How SimCaste simulates it
 - **Lining** is treated as a special wall: instead of reflecting everything, a lined wall reflects less, more so at
   higher frequencies, exactly as a porous layer of that thickness would. The mesh and the run time don't change.
 - **Fill** turns the air in the filled part into a "lossy air": sound travels a bit slower there and fades as it
-  goes. The material model is the Johnson-Champoux-Allard model for fibres, with the airflow resistance of
-  polyester fibre measured by Garai and Pompoli (2005).
+  goes. The material model is the Johnson-Champoux-Allard model for fibers, with the airflow resistance of
+  polyester fiber measured by Garai and Pompoli (2005).
 
 ## What to expect
 - Line and chamber peaks get lower and wider, and the narrow notches fill in.
@@ -50,9 +50,9 @@ and turns into a tiny amount of heat. SimCaste offers the two classic treatments
   lower midrange up.
 
 ## Limits (be honest with yourself)
-- Real fill varies a lot with the fibre and how it's packed, so treat the results as **the right trend**, not exact
+- Real fill varies a lot with the fiber and how it's packed, so treat the results as **the right trend**, not exact
   numbers. Measure the finished box.
-- Very loose fill in the deep bass moves with the air; the model holds the fibres still, so it slightly
+- Very loose fill in the deep bass moves with the air; the model holds the fibers still, so it slightly
   overstates the damping there.
 - The instant previews (wizard sliders and the crossover's box model) ignore damping. The 3D simulation includes it.
 
@@ -98,7 +98,7 @@ assume.
 """)
 related("damp:walls", "damp:panel", "damp:lining")
 
-add("damp:lining", "Foam or fibreglass on the inside walls (ports left bare). Absorbs reflections from the lower "
+add("damp:lining", "Foam or fiberglass on the inside walls (ports left bare). Absorbs reflections from the lower "
                    "midrange up.", """
 ## What it is
 A layer of porous material glued to the inside walls of the cabinet. SimCaste lines every inside wall and partition,
@@ -107,7 +107,7 @@ and keeps port tubes and slots bare (lined ports would get narrower and noisier)
 ## The choices
 - **Acoustic foam, 1 in**: the usual thin foam. Mild: it mostly works above about 500 Hz.
 - **Acoustic foam, 2 in**: twice as thick, so it reaches about an octave lower. The best general choice.
-- **Fibreglass / mineral wool, 1 in**: denser; similar reach to 1 in foam, absorbs more at high frequencies.
+- **Fiberglass / mineral wool, 1 in**: denser; similar reach to 1 in foam, absorbs more at high frequencies.
 
 The page shows how much of the sound hitting the lining it soaks up at 100 Hz, 300 Hz and 1 kHz.
 
@@ -118,10 +118,10 @@ chambers are also **filled**.
 """)
 related("damp:lining", "damp:panel", "damp:fill")
 
-add("damp:fill", "Polyester fibre packed into the box or the start of a line: loose, medium or tight "
+add("damp:fill", "Polyester fiber packed into the box or the start of a line: loose, medium or tight "
                  "(0.5 / 1 / 1.5 lb per cubic foot).", """
 ## What it is
-Loose polyester fibre (poly-fill, pillow stuffing) packed into the air of the cabinet.
+Loose polyester fiber (poly-fill, pillow stuffing) packed into the air of the cabinet.
 
 ## Where SimCaste puts it
 - **Sealed box**: the whole box.

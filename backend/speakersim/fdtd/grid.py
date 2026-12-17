@@ -1,6 +1,6 @@
 """The FDTD grid: the enclosure as solid cubes, each cone's moving faces, the far-field surface and probe samplers.
 
-Cells (nx, ny, nz) of size h; cell (i, j, k) spans origin + h * [i, i+1] x ... . Pressure lives at cell centres,
+Cells (nx, ny, nz) of size h; cell (i, j, k) spans origin + h * [i, i+1] x ... . Pressure lives at cell centers,
 velocity component k on the face at the LOWER side of a cell along k (array index = that cell), so face (k, c)
 separates cell c - e_k from cell c.
 """
@@ -57,7 +57,7 @@ class Grid:
 
     def volume(self, target: int):
         """Sampled cells of the field volume (inside the far-field surface) for 3D pictures: about `target` points
-        every d-th cube. Returns {"idx": flat cell indices, "shape", "origin" (first sample centre), "spacing",
+        every d-th cube. Returns {"idx": flat cell indices, "shape", "origin" (first sample center), "spacing",
         "solid"}."""
         lo, hi = np.asarray(self.kh["lo"]), np.asarray(self.kh["hi"])
         n = np.prod(hi - lo)
@@ -74,7 +74,7 @@ class Grid:
         return self.origin + (np.asarray(idx, float) + 0.5) * self.h
 
     def sampler(self, points):
-        """Trilinear interpolation of cell-centre pressure at points, ignoring solid cells: (csr npts x ncells,
+        """Trilinear interpolation of cell-center pressure at points, ignoring solid cells: (csr npts x ncells,
         ok mask). A point is valid when its own cell is air."""
         P = np.atleast_2d(np.asarray(points, float))
         n = len(P)

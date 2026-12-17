@@ -12,7 +12,7 @@ pg.setConfigOptions(antialias=True, imageAxisOrder="row-major")
 
 
 class LogFreqAxis(pg.AxisItem):
-    """Log frequency axis labelled 20, 50, 100, 200, 1k ... (values are log10 f)."""
+    """Log frequency axis labeled 20, 50, 100, 200, 1k ... (values are log10 f)."""
 
     def tickValues(self, minVal, maxVal, size):
         major, minor = [], []
@@ -34,10 +34,7 @@ class LinFreqAxis(pg.AxisItem):
         return [fmt_hz(v, short=True) for v in values]
 
 
-def fmt_hz(f, short=False):
-    if f >= 1000:
-        return f"{f / 1000:.3g}k" if short else f"{f / 1000:.3g} kHz"
-    return f"{f:.3g}" if short else f"{f:.3g} Hz"
+from ..units import fmt_hz  # noqa: E402,F401  (the app's one frequency format)
 
 
 def series_color(i: int) -> str:
@@ -173,7 +170,7 @@ def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
 
 
 def colormap(name="brand") -> pg.ColorMap:
-    """Directivity / waterfall colour map: black -> deep brand -> brand pink -> peach -> white."""
+    """Directivity / waterfall color map: black -> deep brand -> brand pink -> peach -> white."""
     if name == "brand":
         pos = [0.0, 0.25, 0.5, 0.72, 0.88, 1.0]
         cols = ["#000000", theme.BRAND_DARK, theme.BRAND_DEEP, theme.BRAND_RED, "#ffb38a", "#ffffff"]

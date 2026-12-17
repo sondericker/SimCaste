@@ -29,7 +29,7 @@ def profile_table(horn, n: int = 16) -> list[tuple[float, float]]:
 
 
 def profile_csv(horn, units: str = "mm", step: float = 0.001) -> str:
-    """The inner profile as CSV (z from the baffle, radius, diameter) every `step` metres, in mm or inches: input
+    """The inner profile as CSV (z from the baffle, radius, diameter) every `step` meters, in mm or inches: input
     for a CNC lathe or a CAM revolve. Rectangular waveguides: z, half width, half height and the superellipse
     exponent of the opening |x / w|^n + |y / h|^n = 1."""
     f, u = (1000.0, "mm") if units != "in" else (1 / 0.0254, "in")
@@ -65,7 +65,7 @@ def disc_stack(horn, board: float) -> list[dict]:
 
 # ------------------------------------------------------------------ drawing helpers
 def _section(ax, horn, color_fill=WOOD):
-    """Full section (both halves) with the throat at the bottom (z up), in metres."""
+    """Full section (both halves) with the throat at the bottom (z up), in meters."""
     from matplotlib.patches import Polygon
     P = np.asarray(horn.polygon(), float)
     for s in (1, -1):
@@ -184,8 +184,8 @@ def stack_page(pdf, size, project, horn, name, units, page_no, board):
 
 def template_layout(horn, size):
     """How the 1:1 template is laid out: (sideways, nx, ny, lo, (ww, wh), window) with paper coordinates
-    x, y in metres. Upright: x = r, y = z (baffle at the bottom); sideways: x = z, y = r (baffle on the left).
-    Picks the orientation that needs fewer sheets and centres the drawing on the tiles."""
+    x, y in meters. Upright: x = r, y = z (baffle at the bottom); sideways: x = z, y = r (baffle on the left).
+    Picks the orientation that needs fewer sheets and centers the drawing on the tiles."""
     W, H = size[0] * 0.0254, size[1] * 0.0254
     wx0, wx1 = MARGIN + 0.005, W - MARGIN - 0.005
     wy0, wy1 = 0.04, H - 0.03
@@ -235,7 +235,7 @@ def template_pages(pdf, size, project, horn, name, units, page_no):
             fig.text(0.04, 0.03, "Print at 100 % / actual size (no 'fit to page'), then check the bar is exactly "
                      f"{'4 inches' if units == 'in' else '100 mm'} long. Half section of the horn body, {where}.",
                      color=DIM, fontsize=7, va="bottom")
-            fig.text(0.04, 0.012, "Each cross is labelled (distance from the axis, height above the baffle"
+            fig.text(0.04, 0.012, "Each cross is labeled (distance from the axis, height above the baffle"
                      f"{', in inches' if units == 'in' else ', mm'}). Trim each sheet on its frame and butt the frames together: "
                      "the crosses check the alignment.",
                      color=DIM, fontsize=7, va="bottom")

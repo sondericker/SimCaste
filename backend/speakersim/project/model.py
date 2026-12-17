@@ -1,7 +1,7 @@
 """Project model: everything needed to rebuild and re-run a design, as plain data.
 
 Serialised to JSON inside a .ssim file (see project/io.py). All lengths are SI
-(metres); `units` is only the user's display preference.
+(meters); `units` is only the user's display preference.
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ class DriveSpec:
 class DriverInstance:
     """One physical driver placed in the enclosure.
 
-    center: centre of the piston disc (m); for a front-mounted woofer this is
+    center: center of the piston disc (m); for a front-mounted woofer this is
         the middle of the mounting panel. axis: direction the cone pushes air
         forward. seal_radius: outer radius of the sealing frame (default: piston
         radius + 15 mm). cut_hole: cut a mounting hole through the panel (wizard

@@ -687,6 +687,11 @@ def _build_box(c, lib):
     return p, insts, _clean(info)
 
 
+def _vol(m3: float) -> str:
+    """A volume in both units for messages (they don't know the display units): '28.3 L (1.00 ft³)'."""
+    return f"{m3 * 1e3:.2f} L ({m3 / 0.0283168466:.3f} ft³)" if m3 < 1e-3 else f"{m3 * 1e3:.1f} L ({m3 / 0.0283168466:.2f} ft³)"
+
+
 def _clean(info):
     return {k: (float(v) if isinstance(v, (np.floating, float)) else v) for k, v in info.items()}
 
@@ -792,7 +797,7 @@ def _build_line(c, lib):
 
 def _free_spot(it, placed, U, V, t, clash=None, mount=None):
     """A place for an element on a panel clear of what is already there (and, with clash, of the enclosure's inner
-    panels): from the top down, centre out. A spot clear on the panel but not inside is the fallback."""
+    panels): from the top down, center out. A spot clear on the panel but not inside is the fallback."""
     e, hu, hv, _r = it
     if mount and e["uid"] in mount:              # its edges: the wood it needs (a horn may reach past the panel)
         hu, hv = mount[e["uid"]]
@@ -845,7 +850,7 @@ def set_outer_dims(c: Choice, outer, lib=None) -> None:
         info = wizard.describe(p)
     inner = [float(x) for x in p["inner"]]
     c.proportions = list(inner)
-    c.volume = float(max(info["net_volume"], 0.0005))
+    c.volume = float(max(info["net_volume"], 2e-5))      # the box's real net volume (tweeter boxes are tiny)
 
 
 # ------------------------------------------------------------------ prediction
@@ -956,7 +961,7 @@ def gains(c: Choice) -> dict:
 
 def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None = None) -> dict:
     """Preview curves: every way through its crossover filters at 2.83 V (with a baffle step), the woofers' box
-    behaviour (excursion, port air speed, radiators) at the chosen power."""
+    behavior (excursion, port air speed, radiators) at the chosen power."""
     lib = lib or _lib()
     sync(c, lib)
     ws = ways(c)
@@ -1031,6 +1036,11 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
         out["spl_tweeter"] = out["spl_bands"].get(ws[-1])
     out["spl_power"] = out["spl"] + 20 * np.log10(out["voltage"] / 2.83)
     out["f3"], out["ref"] = pv.f3(f, out["spl"], fs_low if fs_low else float(getattr(c, "top_hp", 1500.0)) / 1.5)
+    # sensitivity is at 2.83 V; 1 W goes into the rated impedance (IEC 60268-5), which is 2.83 V only at 8 ohm
+    out["z_rated"] = pv.rated_impedance(f, out["Z"], out["f3"])
+    out["ref_1w"] = pv.spl_1w(out["ref"], out["z_rated"])
+    m = f >= (out["f3"] or f[0])
+    out["z_min"] = float(np.min(np.abs(out["Z"])[m] if m.any() else np.abs(out["Z"])))
     return out
 
 
@@ -1189,13 +1199,13 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
         why = ("the tuned ports are long and the box grew so they fit: a higher Box tuning or narrower ports "
                "let it shrink" if of_role(c, "port") else
                "move drivers so they don't reach in from opposite panels")
-        out.append(("warn", f"The parts need a bigger box than the {c.volume * 1e3:.1f} L asked for: it holds "
-                            f"{nv * 1e3:.1f} L of air ({why})."))
+        out.append(("warn", f"The parts need a bigger box than the {_vol(c.volume)} asked for: it holds "
+                            f"{_vol(nv)} of air ({why})."))
     for e in of_role(c, "mid"):
         d = _drv(lib, e)
         if has_chamber(e):
             out.append(("ok", f"{names[e['uid']]} has its own sealed chamber of "
-                              f"{mid_chamber_volume(e, d) * 1e3:.1f} L."))
+                              f"{_vol(mid_chamber_volume(e, d))}."))
         elif of_role(c, "woofer") or of_role(c, "port") or of_role(c, "radiator"):
             src = " and ".join(w for w, r in (("woofers'", "woofer"), ("port's", "port"), ("radiators'", "radiator"))
                                if of_role(c, r))

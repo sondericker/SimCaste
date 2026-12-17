@@ -9,7 +9,10 @@ from .. import theme
 from ..theme import COMPANY, PRODUCT
 
 DEFAULT_FEM_FMAX = 250.0
-UNITS = [("in", "Inches (in)"), ("mm", "Millimetres (mm)"), ("cm", "Centimetres (cm)")]
+UNITS = [("in", "Inches (in)"), ("mm", "Millimeters (mm)"), ("cm", "Centimeters (cm)")]
+SMOOTHING = [("Off", 0.0), ("1/48 octave", 1 / 48), ("1/24 octave", 1 / 24), ("1/12 octave", 1 / 12),
+             ("1/6 octave", 1 / 6), ("1/3 octave", 1 / 3), ("1/2 octave", 0.5), ("1 octave", 1.0)]
+DRIVE_LEVELS = [(2.83, "2.83 V (1 W into 8 Ω)"), (2.0, "2.00 V (1 W into 4 Ω)"), (1.0, "1.00 V")]
 
 
 def fem_fmax_auto() -> bool:
@@ -40,6 +43,24 @@ def fem_fmax_default(project=None) -> float:
 def units_preference() -> str:
     u = QSettings(COMPANY, PRODUCT).value("units", "in")
     return u if u in dict(UNITS) else "in"
+
+
+def default_smoothing_oct() -> float:
+    """Graph smoothing the Analysis view starts with (fraction of an octave, 0 = off)."""
+    try:
+        v = float(QSettings(COMPANY, PRODUCT).value("analysis/smoothing_oct", 1 / 12))
+    except (TypeError, ValueError):
+        v = 1 / 12
+    return min((x for _t, x in SMOOTHING), key=lambda x: abs(x - v))
+
+
+def default_drive_voltage() -> float:
+    """Drive level (V rms) for new designs: 2.83 V is the industry reference (1 W into 8 Ω)."""
+    try:
+        v = float(QSettings(COMPANY, PRODUCT).value("design/drive_voltage", 2.83))
+    except (TypeError, ValueError):
+        v = 2.83
+    return v if v > 0 else 2.83
 
 
 def gpu_preference() -> bool:
@@ -142,15 +163,46 @@ class PreferencesDialog(QDialog):
             self.units.addItem(txt, k)
         self.units.setCurrentIndex(max(self.units.findData(units_preference()), 0))
         self.units.setToolTip("Units for every length SimCaste shows")
-        uf.addRow("Units", self.units)
+        uf.addRow("Length units", self.units)
+        from ..units import TEMP_UNITS, temp_unit
+        self.temp = QComboBox()
+        for k, txt in TEMP_UNITS.items():
+            self.temp.addItem(txt, k)
+        self.temp.setCurrentIndex(max(self.temp.findData(temp_unit()), 0))
+        self.temp.setToolTip("Voice-coil temperatures in °C (rises in K) or °F")
+        uf.addRow("Temperature", self.temp)
         gv.addLayout(uf)
         unote = QLabel("Box sizes, port lengths, driver positions and distances are shown in these units everywhere. "
-                       "Results never change: the simulation always works in metres.")
+                       "Box volumes follow: cubic feet (ft³) with inches, liters with metric units. Driver data "
+                       "stays as datasheets print it (Vas in liters, Sd in cm², Xmax in mm). Results never change: "
+                       "the simulation always works in SI units.")
         unote.setWordWrap(True); unote.setStyleSheet(f"color:{theme.current().text_dim}")
         gv.addWidget(unote)
         gv.addSpacing(10)
+        dh = QLabel("<b>Defaults</b>"); gv.addWidget(dh)
+        df = QFormLayout()
+        self.smooth = QComboBox()
+        for txt, x in SMOOTHING:
+            self.smooth.addItem(txt, x)
+        self.smooth.setCurrentIndex(max(self.smooth.findData(default_smoothing_oct()), 0))
+        self.smooth.setToolTip("Smoothing the Analysis graphs start with")
+        df.addRow("Graph smoothing", self.smooth)
+        self.drive = QComboBox()
+        for v_, txt in DRIVE_LEVELS:
+            self.drive.addItem(txt, v_)
+        dv = default_drive_voltage()
+        self.drive.setCurrentIndex(min(range(len(DRIVE_LEVELS)), key=lambda i: abs(DRIVE_LEVELS[i][0] - dv)))
+        self.drive.setToolTip("Amplifier voltage for new designs")
+        df.addRow("Drive level", self.drive)
+        gv.addLayout(df)
+        dnote = QLabel("Sensitivity and SPL graphs are quoted at this voltage, 1 m from the speaker in free field "
+                       "(the industry reference is 2.83 V, which is 1 W into 8 Ω). Projects keep their own level; "
+                       "this sets the one new designs start with.")
+        dnote.setWordWrap(True); dnote.setStyleSheet(f"color:{theme.current().text_dim}")
+        gv.addWidget(dnote)
+        gv.addSpacing(10)
         from ..explain import eli5_flash_enabled
-        self.flash_cb = QCheckBox("Flash the ELI5 button when something you pick can be explained")
+        self.flash_cb = QCheckBox("Flash the Explain button when something you pick can be explained")
         self.flash_cb.setChecked(eli5_flash_enabled())
         gv.addWidget(self.flash_cb)
         fnote = QLabel("Off: the button still lights up quietly, it just doesn't blink. (It only ever blinks during "
@@ -225,6 +277,9 @@ class PreferencesDialog(QDialog):
         tag(self.cut, "sweep:fem_fmax")
         tag(self.gpu_cb, "sim:gpu")
         tag(self.units, "view:units")
+        tag(self.temp, "view:units")
+        tag(self.smooth, "view:smoothing")
+        tag(self.drive, "drive:voltage")
 
     def _ok(self):
         QSettings(COMPANY, PRODUCT).setValue("sim/fem_fmax_auto", self.auto_cut.isChecked())
@@ -235,6 +290,9 @@ class PreferencesDialog(QDialog):
         u = self.units.currentData()
         self.units_changed = u != units_preference()
         QSettings(COMPANY, PRODUCT).setValue("units", u)
+        QSettings(COMPANY, PRODUCT).setValue("units/temperature", self.temp.currentData())
+        QSettings(COMPANY, PRODUCT).setValue("analysis/smoothing_oct", float(self.smooth.currentData()))
+        QSettings(COMPANY, PRODUCT).setValue("design/drive_voltage", float(self.drive.currentData()))
         if self.gpu_cb.isEnabled():
             QSettings(COMPANY, PRODUCT).setValue("sim/gpu", self.gpu_cb.isChecked())
         self.audio.save()

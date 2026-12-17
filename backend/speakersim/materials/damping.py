@@ -1,4 +1,4 @@
-"""Box damping the way speakers are built: wall lining and fibre fill.
+"""Box damping the way speakers are built: wall lining and fiber fill.
 
 Two treatments, both off by default (SweepSettings.damping):
 
@@ -10,23 +10,23 @@ Two treatments, both off by default (SweepSettings.damping):
   which adds  (j w Y) <p, q>  on those walls to the weak form (fem/solver.FEMModel), Y = 1 / Zs minus the
   admittance of the air layer the lining displaces (wall_admittance). Same mesh, same run time.
 
-* **Fill**: polyester fibre fill packed into a chamber (or the first part of a line). The tetrahedra inside the
+* **Fill**: polyester fiber fill packed into a chamber (or the first part of a line). The tetrahedra inside the
   filled zone become a porous equivalent fluid (rigid-frame Johnson-Champoux-Allard model, materials/porous.jca).
 
-Fill parameters (polyester fibre, packed loose / medium / tight = 8 / 16 / 24 kg/m^3, i.e. 0.5 / 1.0 / 1.5 lb/ft^3,
+Fill parameters (polyester fiber, packed loose / medium / tight = 8 / 16 / 24 kg/m^3, i.e. 0.5 / 1.0 / 1.5 lb/ft^3,
 the range commonly used in speaker building):
   flow resistivity  sigma = 25.989 * rho^1.404  Pa.s/m^2  (Garai & Pompoli, "A simple empirical model of polyester
-                    fibre materials for acoustical applications", Applied Acoustics 66 (2005) 1383-1398)
+                    fiber materials for acoustical applications", Applied Acoustics 66 (2005) 1383-1398)
   porosity          1 - rho / 1380 (polyester density 1380 kg/m^3)
-  fibre             6 denier (~25 um diameter); characteristic lengths for fibres in cross-flow (Allard &
+  fiber             6 denier (~25 um diameter); characteristic lengths for fibers in cross-flow (Allard &
                     Atalla, Propagation of Sound in Porous Media, 2nd ed., sec. 5.3): Lambda = r / (2 (1 - phi)),
                     Lambda' = 2 Lambda; tortuosity 1.
-Real fill varies with the fibre and how it is packed, so treat the results as the right trend, not exact values.
+Real fill varies with the fiber and how it is packed, so treat the results as the right trend, not exact values.
 
 * **Cabinet walls** (on by default, "typical"): real panels are not rigid. They flex a little, leak a little through
   joints and absorb a little sound, which damps the box's resonances far more than the air's own boundary layers do
-  (an empty 16 L box at 700 Hz: Q about 600 with ideal rigid walls, typically 30-100 in measurements). Modelled as a
-  small constant normalised admittance beta on the unlined inside walls, j w beta / (rho0 c0) <p, q> in the weak form;
+  (an empty 16 L box at 700 Hz: Q about 600 with ideal rigid walls, typically 30-100 in measurements). Modeled as a
+  small constant normalized admittance beta on the unlined inside walls, j w beta / (rho0 c0) <p, q> in the weak form;
   beta = alpha / 8 for a statistical absorption coefficient alpha of 1.5 / 3 / 6 % (solid / typical / light), the
   usual range for wooden cabinet panels in the midrange. The transient solver gets the same damping as a decay rate
   in its resonance continuation (cabinet_rate), the 1D box model as a shunt conductance along its ducts. At low
@@ -43,7 +43,7 @@ LININGS = {
     "none": ("None", None, 0.0),
     "foam1": ("Acoustic foam, 1 in", "pu-foam-light", 0.0254),
     "foam2": ("Acoustic foam, 2 in", "pu-foam-light", 0.0508),
-    "fibre1": ("Fibreglass / mineral wool, 1 in", "mineral-wool", 0.0254),
+    "fibre1": ("Fiberglass / mineral wool, 1 in", "mineral-wool", 0.0254),
 }
 FILLS = {
     # key: (label, packing density kg/m^3)
@@ -87,7 +87,7 @@ def settings(project) -> dict:
 
 
 def cabinet_beta(project) -> float:
-    """Normalised admittance of the cabinet walls (0 = rigid)."""
+    """Normalized admittance of the cabinet walls (0 = rigid)."""
     return WALLS[settings(project)["walls"]][1]
 
 
@@ -131,10 +131,21 @@ def summary(project) -> str:
     s = settings(project)
     parts = []
     if s["lining"] != "none":
-        parts.append({"foam1": "1 in foam", "foam2": "2 in foam", "fibre1": "1 in fibreglass"}[s["lining"]])
+        parts.append({"foam1": "1 in foam", "foam2": "2 in foam", "fibre1": "1 in fiberglass"}[s["lining"]])
     if s["fill"] != "none" and can_fill(project):
         parts.append(s["fill"] + " fill")
     return ", ".join(parts) if parts else "none"
+
+
+WALL_SHORT = {"rigid": "rigid walls", "solid": "braced walls", "typical": "MDF walls", "poplar_ply": "poplar ply walls",
+              "hardwood": "hardwood walls", "particle": "particleboard walls", "light": "thin walls"}
+
+
+def full_summary(project) -> str:
+    """Walls, lining and fill in a few words: 'MDF walls, no lining' or 'MDF walls, 2 in foam, medium fill'."""
+    w = WALL_SHORT.get(settings(project)["walls"], "walls")
+    s = summary(project)
+    return f"{w}, {'no lining or fill' if s == 'none' else s}"
 
 
 def _material(mid: str) -> PorousMaterial:
@@ -145,8 +156,8 @@ def polyester_fill(density: float) -> PorousMaterial:
     sigma = 25.989 * density ** 1.404           # Garai & Pompoli (2005)
     solid = density / POLYESTER_DENSITY
     lam = FIBRE_RADIUS / (2 * solid)
-    return PorousMaterial(f"polyester-{density:g}", f"Polyester fibre fill {density:g} kg/m3", "jca", sigma,
-                          1 - solid, 1.0, lam, 2 * lam, "Garai & Pompoli (2005) flow resistivity; JCA fibre model")
+    return PorousMaterial(f"polyester-{density:g}", f"Polyester fiber fill {density:g} kg/m3", "jca", sigma,
+                          1 - solid, 1.0, lam, 2 * lam, "Garai & Pompoli (2005) flow resistivity; JCA fiber model")
 
 
 def lining_spec(project):

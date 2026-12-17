@@ -224,7 +224,7 @@ class Viewport(QWidget):
         self._add_probes(p, size)
 
     def _add_probes(self, p, size):
-        """Probe markers; the one selected in the project tree is drawn in the brand colour."""
+        """Probe markers; the one selected in the project tree is drawn in the brand color."""
         from speakersim.project.pipeline import probes_for
         try:
             probes = probes_for(p)

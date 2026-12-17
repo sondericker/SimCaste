@@ -15,7 +15,7 @@ itself is not changed. Resonance (lumped):
                                                      (0.85 a again if the neck is only the hole through the wall)
 
 Cavity dicts in the wizard parameters, p["cavities"] = [{
-    "line": "main" (tl) | "ltr" | "htr" (para-flex),   "s": metres along the line from its closed end,
+    "line": "main" (tl) | "ltr" | "htr" (para-flex),   "s": meters along the line from its closed end,
     "volume": m^3 (air inside the pod),  "neck_radius": m,  "neck_length": m (>= wall thickness),
     "depth": m (the pod's inside depth away from the wall, default 0.08),  "side": "left" | "right",
     "label": optional name}]
@@ -187,7 +187,7 @@ def auto(p: dict, harmonics, neck_radius: float | None = None) -> list:
 
 
 def _channel_ok(p, P, axis_side, r):
-    """The neck's circle on the side wall lies in free air of the line (no panel within r of the centre)."""
+    """The neck's circle on the side wall lies in free air of the line (no panel within r of the center)."""
     from . import wizard
     w, h, d = p["inner"]
     t = p.get("wall", 0.019)
@@ -203,7 +203,7 @@ def _channel_ok(p, P, axis_side, r):
 
 
 def layout(p: dict, cav: dict) -> dict:
-    """World geometry of one cavity: neck centre on the inner face of the side wall, axis (pointing into the line),
+    """World geometry of one cavity: neck center on the inner face of the side wall, axis (pointing into the line),
     the pod's outer and inner boxes, its inside dimensions."""
     w, h, d = p["inner"]
     t = p.get("wall", 0.019)

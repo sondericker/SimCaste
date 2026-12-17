@@ -58,7 +58,7 @@ related("panel:solvers", "sweep:fem_fmax", "eng:fem", "eng:fdtd", "eng:line", "e
 
 add("eng:fem", "The full 3D FEM simulation: exact for everything the mesh resolves, slow at high frequencies.", """
 The 3D finite-element method divides the air inside and around the cabinet into small tetrahedra and solves the
-wave equation at each frequency, with the drivers' electrical and mechanical behaviour coupled in. Wall losses,
+wave equation at each frequency, with the drivers' electrical and mechanical behavior coupled in. Wall losses,
 lining and fill are included. It is the reference the other engines are validated against.
 
 Its cost grows steeply with frequency: the cells must be a fraction of a wavelength, so twice the frequency means
@@ -148,7 +148,7 @@ at a problem worth a look (a very coarse mesh, or a resonance right at the 3D FE
 related("sim:seam", "eng:fdtd", "panel:solvers")
 
 add("graph:movie", "The pulse from each driver moving through the air: play it, scrub it, move the plane.", """
-The transient solver works in time, so it can show what the frequency graphs cannot: the sound itself travelling.
+The transient solver works in time, so it can show what the frequency graphs cannot: the sound itself traveling.
 Each driver's cone makes one short push; the movie shows the pressure on a section plane from the moment the cone
 moves until the sound has left the cabinet behind (closely spaced frames), and then on through the next 15 ms or so
 while the box rings and the sound settles (frames further apart; the time label always shows the real time).
@@ -162,7 +162,7 @@ while the box rings and the sound settles (frames further apart; the time label 
 
 ## Controls
 **Driver** picks whose pulse to watch, **Plane** and the slider place the section, **Time** scrubs (the label says
-how far sound has travelled), Play/Pause and speed. Colours are compressed so faint reflections stay visible next to
+how far sound has traveled), Play/Pause and speed. Colors are compressed so faint reflections stay visible next to
 the strong wave at the cone; pink and blue are compression and suction, black is the undisturbed air. The movie
 shows sound up to the frequency its frame can draw (shown top right).
 

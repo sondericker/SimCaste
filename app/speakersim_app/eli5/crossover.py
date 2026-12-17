@@ -31,7 +31,7 @@ NEW = [
     ("xo:g_z", "Amplifier load", "The impedance the amplifier sees through the crossover."),
     ("xo:g_filter", "Filter curves", "The voltage that reaches each driver, relative to the amplifier's output."),
     ("wiz:published", "Published designs", "Start from an enclosure a driver maker recommends, or a published kit."),
-    ("wiz:own_model", "Your own model", "Bring in a box you drew in a CAD or modelling program (STL or STEP)."),
+    ("wiz:own_model", "Your own model", "Bring in a box you drew in a CAD or modeling program (STL or STEP)."),
 ]
 for key, title, plain in NEW:
     if key not in T:
@@ -44,7 +44,7 @@ No single driver plays everything well. A woofer moves the air bass needs but be
 
 ## Active or passive
 - **Active** (DSP): the filters work on the signal before the amplifiers, one amplifier channel per way. The filters are exact, and levels, delays and slopes can be anything. SimCaste models them as ideal filters.
-- **Passive**: one amplifier, and a network of coils (L), capacitors (C) and resistors (R) between it and each driver. The network's behaviour depends on the driver's impedance, which is not a plain resistance: it peaks at resonance and rises with frequency. SimCaste computes the network against the driver's real impedance curve, so you see what the built crossover will do.
+- **Passive**: one amplifier, and a network of coils (L), capacitors (C) and resistors (R) between it and each driver. The network's behavior depends on the driver's impedance, which is not a plain resistance: it peaks at resonance and rises with frequency. SimCaste computes the network against the driver's real impedance curve, so you see what the built crossover will do.
 
 ## Alignments
 - **Linkwitz-Riley** (2nd, 4th, 8th order): the two outputs are each 6 dB down at the crossover and add up flat. The usual choice. 2nd order needs the tweeter wired inverted.
@@ -100,7 +100,7 @@ It replaces the crossover with the template's filters at the chosen frequency, k
     "xo:fc": ("Where the woofer hands over to the tweeter.", """
 ## How to choose
 - At least about **2 x the tweeter's resonance** (Fs), more with gentle slopes: near its resonance a tweeter distorts and can be damaged.
-- Below where the woofer starts to **beam** (its sound narrows when the wavelength gets shorter than the cone): roughly 343 / cone diameter in metres, in Hz.
+- Below where the woofer starts to **beam** (its sound narrows when the wavelength gets shorter than the cone): roughly 343 / cone diameter in meters, in Hz.
 - SimCaste suggests a frequency between the two; the summary warns if the tweeter is crossed too close to its resonance.
 """),
     "xo:channel": ("One way of the crossover: its filter or network, delay and polarity.", """
@@ -149,9 +149,9 @@ Each way's parts in order from the amplifier, with their values, and whether a d
     "xo:g_spl": ("Each way after its filter, and the whole speaker.", """
 ## How to read it
 - Pink: the whole speaker, the sum of the ways with their phase. This is what you hear on axis.
-- Solid colours: each way after its filter or network.
+- Solid colors: each way after its filter or network.
 - Dotted: each way with no filter, for reference.
-- Dashed grey (3D source): the whole speaker 30° off axis.
+- Dashed gray (3D source): the whole speaker 30° off axis.
 
 Look for a smooth pink curve through the crossover region. A dip there means the ways are cancelling: try the other polarity or some delay. A hump means they overlap too much.
 """),
@@ -161,7 +161,7 @@ Where two ways overlap, their phases should be close; then they add. If they are
 """),
     "xo:g_z": ("The impedance the amplifier sees.", """
 ## How to read it
-- **Passive**: the pink curve is the whole speaker's load on the amplifier (both ways in parallel); each way's curve with its network is shown in colour and the drivers alone dotted. Keep the minimum above about 3.2 Ω for most amplifiers: the summary reports it.
+- **Passive**: the pink curve is the whole speaker's load on the amplifier (both ways in parallel); each way's curve with its network is shown in color and the drivers alone dotted. Keep the minimum above about 3.2 Ω for most amplifiers: the summary reports it.
 - **Active**: each amplifier channel sees its own drivers only, so the curves are the drivers' impedances.
 """),
     "xo:g_filter": ("The voltage that reaches each driver.", """
@@ -179,7 +179,7 @@ It sets the enclosure type, the drivers, the published volume and tuning, and op
 """),
     "wiz:own_model": ("Start a new design from a box you drew yourself (STL, STEP or IGES).", """
 ## When to use it
-You drew the enclosure in SketchUp, Fusion, Onshape, FreeCAD or similar: a folded horn, a transmission line, anything the wizard's box types don't cover. Export it as **STEP** (or **IGES**) if your program can (exact geometry) or as **STL** (SketchUp, most modelling programs).
+You drew the enclosure in SketchUp, Fusion, Onshape, FreeCAD or similar: a folded horn, a transmission line, anything the wizard's box types don't cover. Export it as **STEP** (or **IGES**) if your program can (exact geometry) or as **STL** (SketchUp, most modeling programs).
 
 ## What happens next
 1. The import window reads the file, guesses its units and lets you turn it so the front faces the listener.

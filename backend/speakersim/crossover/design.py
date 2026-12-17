@@ -1,9 +1,9 @@
 """Crossover synthesis and templates.
 
-Passive filters are synthesised exactly: an n-th order ladder (alternating series and shunt parts) driven by the
+Passive filters are synthesized exactly: an n-th order ladder (alternating series and shunt parts) driven by the
 amplifier and loaded by a resistance R has a transfer function 1 / D(s) whose coefficients depend on the part
 values. Matching D(s) to the target alignment's polynomial (Butterworth or Linkwitz-Riley) gives n equations in n
-unknowns, solved numerically in a normalised prototype (R = 1, w0 = 1) and then scaled. A high-pass is the
+unknowns, solved numerically in a normalized prototype (R = 1, w0 = 1) and then scaled. A high-pass is the
 low-pass prototype with s -> 1/s: coils become capacitors and capacitors coils.
 
 The designs assume a resistive load, as every textbook table does. A real driver is not resistive, which is why
@@ -20,14 +20,15 @@ from scipy.optimize import least_squares
 
 from .network import DCR_PER_MH
 
-FILTER_NAMES = {("bw", 1): "Butterworth 1st order (6 dB/oct)", ("bw", 2): "Butterworth 2nd order (12 dB/oct)",
-                ("bw", 3): "Butterworth 3rd order (18 dB/oct)", ("bw", 4): "Butterworth 4th order (24 dB/oct)",
-                ("lr", 2): "Linkwitz-Riley 2nd order (12 dB/oct)", ("lr", 4): "Linkwitz-Riley 4th order (24 dB/oct)",
-                ("lr", 8): "Linkwitz-Riley 8th order (48 dB/oct)"}
+# the short names used everywhere in the app (BW = Butterworth, LR = Linkwitz-Riley, number = order)
+FILTER_NAMES = {("bw", 1): "BW1 · 6 dB/oct", ("bw", 2): "BW2 · 12 dB/oct", ("bw", 3): "BW3 · 18 dB/oct",
+                ("bw", 4): "BW4 · 24 dB/oct", ("lr", 2): "LR2 · 12 dB/oct", ("lr", 4): "LR4 · 24 dB/oct",
+                ("lr", 8): "LR8 · 48 dB/oct"}
+FILTER_TIP = "BW = Butterworth, LR = Linkwitz-Riley; the number is the order"
 
 
 def target_poly(kind: str, order: int) -> np.ndarray:
-    """Denominator D(s) of the normalised low-pass (w0 = 1), lowest power first, D(0) = 1."""
+    """Denominator D(s) of the normalized low-pass (w0 = 1), lowest power first, D(0) = 1."""
     if kind == "lr":
         b = target_poly("bw", order // 2)
         return P.polymul(b, b)
@@ -39,7 +40,7 @@ def target_poly(kind: str, order: int) -> np.ndarray:
 
 
 def _ladder_poly(x: np.ndarray) -> np.ndarray:
-    """1/H of a low-pass ladder (series L, shunt C, series L, ...; values x, normalised) into a 1-ohm load."""
+    """1/H of a low-pass ladder (series L, shunt C, series L, ...; values x, normalized) into a 1-ohm load."""
     A, B = np.array([1.0]), np.array([0.0])
     C, D = np.array([0.0]), np.array([1.0])
     for k, v in enumerate(x):
@@ -52,7 +53,7 @@ def _ladder_poly(x: np.ndarray) -> np.ndarray:
 
 
 def prototype(kind: str, order: int) -> np.ndarray:
-    """Normalised ladder values (R = 1, w0 = 1) for the low-pass."""
+    """Normalized ladder values (R = 1, w0 = 1) for the low-pass."""
     tgt = target_poly(kind, order)
 
     def res(lx):
@@ -169,27 +170,27 @@ class XOTemplate:
 
 
 XO_TEMPLATES = [
-    XOTemplate("active_lr4", "Active Linkwitz-Riley 24 dB/oct", "active", ("lr", 4), 1,
+    XOTemplate("active_lr4", "Active LR4 · 24 dB/oct", "active", ("lr", 4), 1,
                "The modern DSP default: steep, both ways in phase, sums flat. One amplifier channel per way."),
-    XOTemplate("active_lr2", "Active Linkwitz-Riley 12 dB/oct", "active", ("lr", 2), -1,
+    XOTemplate("active_lr2", "Active LR2 · 12 dB/oct", "active", ("lr", 2), -1,
                "Gentler slopes, more overlap; the tweeter is wired inverted so the two ways add in phase."),
-    XOTemplate("active_bw3", "Active Butterworth 18 dB/oct", "active", ("bw", 3), 1,
+    XOTemplate("active_bw3", "Active BW3 · 18 dB/oct", "active", ("bw", 3), 1,
                "Flat summed magnitude with a 3 dB peak in power response; a classic analogue choice."),
-    XOTemplate("active_lr8", "Active Linkwitz-Riley 48 dB/oct", "active", ("lr", 8), 1,
+    XOTemplate("active_lr8", "Active LR8 · 48 dB/oct", "active", ("lr", 8), 1,
                "Brick-wall DSP slopes: the drivers hardly overlap. Good when the tweeter must be protected."),
-    XOTemplate("passive_1", "Passive 1st order (6 dB/oct)", "passive", ("bw", 1), 1,
+    XOTemplate("passive_1", "Passive 1st order · 6 dB/oct", "passive", ("bw", 1), 1,
                "One coil and one capacitor. Very simple and time-coherent, but the drivers overlap widely."),
-    XOTemplate("passive_lr2", "Passive 2nd-order Linkwitz-Riley", "passive", ("lr", 2), -1,
+    XOTemplate("passive_lr2", "Passive LR2 · 12 dB/oct", "passive", ("lr", 2), -1,
                "The usual hi-fi starting point: two parts per way, tweeter wired inverted, flat sum."),
-    XOTemplate("passive_bw2", "Passive 2nd-order Butterworth", "passive", ("bw", 2), -1,
+    XOTemplate("passive_bw2", "Passive BW2 · 12 dB/oct", "passive", ("bw", 2), -1,
                "Two parts per way with a slightly higher Q: a +3 dB bump at the crossover, often used when the "
                "drivers already roll off naturally."),
-    XOTemplate("passive_bw3", "Passive 3rd-order Butterworth", "passive", ("bw", 3), 1,
+    XOTemplate("passive_bw3", "Passive BW3 · 18 dB/oct", "passive", ("bw", 3), 1,
                "Three parts per way: steeper tweeter protection, flat summed magnitude."),
-    XOTemplate("passive_lr4", "Passive 4th-order Linkwitz-Riley", "passive", ("lr", 4), 1,
+    XOTemplate("passive_lr4", "Passive LR4 · 24 dB/oct", "passive", ("lr", 4), 1,
                "Four parts per way: steep and in phase. Sensitive to the drivers' real impedance, so a Zobel "
                "is usually needed on the woofer."),
-    XOTemplate("passive_hifi", "Passive hi-fi 2-way (complete)", "passive", ("lr", 2), -1,
+    XOTemplate("passive_hifi", "Passive hi-fi 2-way, LR2 (complete)", "passive", ("lr", 2), -1,
                "A complete, buildable starting point: 2nd-order LR filters, a Zobel to flatten the woofer, a "
                "baffle-step coil and an L-pad that levels the tweeter.",
                ["zobel_low", "bsc_low", "lpad_high"]),

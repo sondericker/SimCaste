@@ -5,11 +5,11 @@ import numpy as np
 
 
 def seat_on_wall(points, tris, center, axis, reach=1.0, default_wall=0.018):
-    """New centre for a driver so its cone plane sits in the middle of the wall it fires through.
+    """New center for a driver so its cone plane sits in the middle of the wall it fires through.
 
     The enclosure surface (points, triangles) is crossed along the driver's axis through `center`; of the faces
-    that face the same way as the driver (its outer side), the one nearest the current centre is taken, and the
-    centre moves to halfway between it and the wall's inner face behind it. Returns None if no wall is found."""
+    that face the same way as the driver (its outer side), the one nearest the current center is taken, and the
+    center moves to halfway between it and the wall's inner face behind it. Returns None if no wall is found."""
     import trimesh
     m = trimesh.Trimesh(np.asarray(points, float), np.asarray(tris), process=False)
     c = np.asarray(center, float)
@@ -34,7 +34,7 @@ def seat_on_wall(points, tris, center, axis, reach=1.0, default_wall=0.018):
 
 
 def mount_on_surface(point, normal, how, plug_thickness, points=None, tris=None, default_wall=0.018):
-    """(centre, axis) for a driver put on a clicked surface (normal pointing out of the material, into the air the
+    """(center, axis) for a driver put on a clicked surface (normal pointing out of the material, into the air the
     user sees).
 
     how = "front": the driver fires away from the surface, seated in the middle of that wall (like a baffle).
@@ -54,7 +54,7 @@ def mount_on_surface(point, normal, how, plug_thickness, points=None, tris=None,
 
 
 def seat_behind_panel(points, tris, center, axis, radius, thickness, window=0.06):
-    """New centre for a driver mounted behind a panel, so that its frame face (centre + thickness / 2 along the
+    """New center for a driver mounted behind a panel, so that its frame face (center + thickness / 2 along the
     axis) lies on the back of the panel it fires through.
 
     Rays are cast along the axis across the cone; the back of the panel is where they meet faces that look back at

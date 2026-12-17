@@ -11,15 +11,17 @@ NEW = [
     ("view:run", "Run selector", "Which simulation run is the main one shown in every graph."),
     ("view:compare", "Compare with", "Other runs to overlay on the main run, so you can see what a change did."),
     ("view:markers", "Markers list", "All markers you have dropped on the graphs, with their exact values."),
-    ("view:normalize_at", "Normalise at", "The frequency at which curves are lined up when normalising 'At frequency'."),
-    ("view:graph_select", "Graph type", "Choose which graph this tile shows. Every graph has its own ELI5 page."),
+    ("view:normalize_at", "Normalize at", "The frequency at which curves are lined up when normalizing 'At frequency'."),
+    ("view:distance", "SPL at (reference distance)", "The listening distance the level graphs are shown for: 1 m or 2 m, scaled from the far field."),
+    ("view:phase_ref", "Phase reference", "Whether the phase and group delay graphs include the sound's travel time to the listening point."),
+    ("view:graph_select", "Graph type", "Choose which graph this tile shows. Every graph has its own help page."),
     ("view:graph_menu", "Graph menu (···)", "Export, copy and housekeeping for one graph: PNG, CSV, FRD/ZMA, clear markers, reset zoom."),
     ("view:units", "Units", "The length units SimCaste shows: inches, millimetres or centimetres."),
     ("drive:enabled", "Driver enabled", "Switch a driver on or off in the analysis, instantly, without re-simulating."),
     ("field:cut", "Cut position", "Where the section plane slices through the box."),
     ("field:run", "Field run", "Which simulation run's pressure field is shown in the 3D view."),
     ("field:play", "Pause / Play", "Freeze the pressure animation on one moment, or let it play."),
-    ("field:qty", "Show (quantity)", "What the 3D field view colours: animated pressure, loudness (SPL) or timing (phase)."),
+    ("field:qty", "Show (quantity)", "What the 3D field view colors: animated pressure, loudness (SPL) or timing (phase)."),
     ("field:plane", "Section plane", "Which direction the 3D field view slices the air: side, top or front."),
     ("field:cabinet", "Cabinet", "Show or hide the box walls in the 3D field view."),
     ("balloon:freq", "Balloon frequency", "Which frequency the directivity balloon shows."),
@@ -99,7 +101,7 @@ Every time you press Run, SimCaste keeps the result as a **run**. This selector 
 
 ## How it works with comparisons
 - The main run is drawn as the thick pink line.
-- Runs ticked under [[view:compare|Compare with]] are overlaid in other colours.
+- Runs ticked under [[view:compare|Compare with]] are overlaid in other colors.
 - [[view:diff|Difference mode]] shows the other runs relative to this one.
 
 ## Tip
@@ -109,7 +111,7 @@ related("view:run", "view:compare", "view:diff", "item:run")
 
 add("view:compare", "Tick other runs to overlay them on the main run.", """
 ## In plain words
-Tick runs here to draw them on top of the main run in every graph, each in its own colour.
+Tick runs here to draw them on top of the main run in every graph, each in its own color.
 
 ## How to use it
 1. Make a change to the design (for example a longer port) and run again.
@@ -117,7 +119,7 @@ Tick runs here to draw them on top of the main run in every graph, each in its o
 3. Tick the old run here. Every graph now shows before and after.
 
 ## Tips
-- [[view:normalize|Normalise]] to compare shapes when the levels differ.
+- [[view:normalize|Normalize]] to compare shapes when the levels differ.
 - [[view:diff|Difference mode]] shows exactly how many dB each change made.
 - A [[sweep:param|parameter sweep]] ticks all its steps here automatically.
 """)
@@ -133,14 +135,41 @@ The list of every marker you dropped on any graph (double-click on a curve), wit
 """)
 related("view:markers", "tool:mark", "view:graph_menu")
 
-add("view:normalize_at", "The frequency where curves are lined up when Normalise is 'At frequency'.", """
+add("view:normalize_at", "The frequency where curves are lined up when Normalize is 'At frequency'.", """
 ## In plain words
-When **Normalise** is set to *At frequency*, every curve is shifted so it reads 0 dB at this frequency.
+When **Normalize** is set to *At frequency*, every curve is shifted so it reads 0 dB at this frequency.
 
 ## How to choose
 Pick a frequency in the passband, where all designs play at full level: for subwoofers 60-100 Hz, for mid-bass 200-500 Hz. Avoid frequencies right on a peak or dip, or every curve gets shifted by that feature.
 """)
 related("view:normalize_at", "view:normalize")
+
+add("view:distance", "The distance the level graphs are shown for: 1 m or 2 m, scaled from the far field.", """
+## In plain words
+Sound gets quieter as you move away from a speaker. This setting picks the distance the **SPL**, **spinorama**, **early reflections** and **maximum SPL** graphs are drawn for. The note under each graph says which distance is shown.
+
+## What SimCaste actually computes
+The simulation works out the sound far away from the cabinet (the *far field*, several meters out, where the speaker behaves like a point source) and then scales it back to 1 m. That is how loudspeaker makers quote sensitivity, so 1 m is the default.
+
+- **1 m (far field, scaled)**: the standard reference distance.
+- **2 m (far field, scaled)**: the same curve 6 dB lower (sound drops 6 dB each time the distance doubles).
+
+## Why there is no "real" 1 m near field
+Right next to a big cabinet, the sound from each driver and port arrives at slightly different times and angles, so a microphone at 1 m sees a slightly different curve from the scaled far-field one. The run does not store pressure that close to the box, so SimCaste does not pretend to show it. For a tall speaker heard from close by, compare with a gated measurement taken at that distance.
+""")
+related("view:distance", "graph:spl", "graph:maxspl", "view:phase_ref")
+
+add("view:phase_ref", "Show phase with the travel time removed (default) or raw, with the flight time.", """
+## In plain words
+Sound needs time to travel: about 2.9 ms per meter. If that travel time stays in the phase, the phase curve spins faster and faster toward high frequencies and hides the speaker's own behavior.
+
+- **Time of flight removed** (default): the phase is shown as if heard at the front of the baffle. What is left is the speaker itself: its filters, resonances and the small delays between drivers and ports. This is what you normally want, and what most measurement software shows after setting the delay.
+- **Raw (with flight time)**: the phase as it arrives at the listening distance chosen under **SPL at**, travel time included. Use it when you need the absolute arrival time, for example to line up a subwoofer with mains at a known distance.
+
+## What changes
+Only the [[graph:phase|Phase]], [[graph:phase_u|Unwrapped phase]] and [[graph:gd|Group delay]] graphs. The level graphs, the impulse and the exports are not affected. The group delay moves by exactly the flight time (2.91 ms at 1 m).
+""")
+related("view:phase_ref", "graph:phase", "graph:gd", "view:distance")
 
 add("view:graph_select", "Choose the graph for this tile. Greyed-out graphs need data this run doesn't have.", """
 ## In plain words
@@ -153,7 +182,7 @@ Pick what this tile shows. The list is grouped: summary, frequency response, dir
 - **Sound power and the balloon** need the full far-field sphere ([[sweep:sphere]]).
 
 ## Learn any graph
-Select the graph and press F1 (or the ELI5 button) for its full page: what it shows, how to read it, an example and things to try. The [[guide:reading]] page gives an overview of all of them.
+Select the graph and press F1 (or the Explain button) for its full page: what it shows, how to read it, an example and things to try. The [[guide:reading]] page gives an overview of all of them.
 """)
 related("view:graph_select", "guide:reading", "view:preset", "view:layout")
 
@@ -168,14 +197,28 @@ add("view:graph_menu", "Export (PNG, CSV, FRD/ZMA), copy, clear this graph's mar
 """)
 related("view:graph_menu", "tool:mark", "act:report")
 
-add("view:units", "Length units shown everywhere: in, mm or cm. The engine always works in metres.", """
+add("view:units", "Units shown everywhere: lengths (in, mm or cm), box volumes (ft³ or L) and temperatures (°C or °F).", """
 ## In plain words
-Choose the units for every length SimCaste shows you: box sizes, port lengths, distances. Set them in **Settings… ▸ General**; they apply everywhere, to every project you open.
+Choose the units SimCaste shows you. Set them in **Settings… ▸ General**; they apply everywhere, to every project
+you open.
+
+- **Length units**: box sizes, port lengths, distances.
+- **Box volumes follow the length units**: cubic feet (ft³) with inches, liters with millimeters or centimeters.
+  Small chambers (a tweeter's or a midrange's) get extra digits so they still mean something.
+- **Temperature**: the voice coil's heating in the large-signal results. With Celsius a rise is shown in kelvin
+  (a rise of 1 K is a rise of 1 °C); with Fahrenheit it is shown in °F (a 1 K rise is 1.8 °F).
+
+## Defaults for new work
+- **Graph smoothing**: how much the Analysis graphs are smoothed when you open them (1/12 octave is a common
+  choice; 1/3 octave shows the trend, off shows every wiggle).
+- **Drive level**: the amplifier voltage new designs start with. 2.83 V is the industry reference for sensitivity
+  (it is 1 W into 8 Ω); 2.00 V is 1 W into 4 Ω. Each project keeps its own level once it exists.
 
 ## Good to know
-- The simulation always works in SI units (metres) internally, so changing units never changes a result.
-- Imported CAD has its **own** units, which you set when importing (Units & orientation). A model drawn in inches but imported as millimetres would be 25 times too small.
-- Driver data stays in datasheet units (mm, cm², litres).
+- The simulation always works in SI units (meters, kelvin) internally, so changing units never changes a result.
+- Imported CAD has its **own** units, which you set when importing (Units & orientation). A model drawn in inches
+  but imported as millimeters would be 25 times too small.
+- Driver data stays in datasheet units (Vas in liters, Sd in cm², Xmax in mm), as manufacturers print it.
 """)
 related("view:units", "act:orient", "setup:enclosure")
 
@@ -202,7 +245,7 @@ Slides the slice through the box, like moving a knife through a loaf of bread.
 Drag it to put the cut through the part you care about: the middle of a line's channel, through a port, or through the driver. It has no effect in the *Inside walls* view.
 
 ## Tip
-For folded lines, cut through the centre of the channels (usually the middle of the box width) to see the standing wave along the whole fold.
+For folded lines, cut through the center of the channels (usually the middle of the box width) to see the standing wave along the whole fold.
 """)
 related("field:cut", "field:mode", "field:show")
 
@@ -220,7 +263,7 @@ add("field:play", "Freeze the animation (Pause) or let it run (Play).", """
 Pause stops the animation on one moment in the cycle, so you can look at the pattern carefully or take a screenshot. Play continues.
 
 ## Tip
-At a resonance, pause at the moment the colours are strongest to see the standing-wave pattern most clearly.
+At a resonance, pause at the moment the colors are strongest to see the standing-wave pattern most clearly.
 """)
 related("field:play", "field:show", "field:freq")
 
@@ -229,7 +272,7 @@ add("field:qty", "Pressure (animated), SPL (loudness, dB) or phase (timing) on t
 ## The choices
 - **Pressure (animated)**: the real pressure swinging through one cycle. Pink is compression, blue is suction. The most intuitive view.
 - **SPL**: the loudness (dB) at each point, not animated. Shows where sound is strong or weak, including standing-wave nodes inside and quiet zones outside.
-- **Phase**: the timing at each point, in degrees. Areas with the same colour move together; colours cycling outward show waves travelling away.
+- **Phase**: the timing at each point, in degrees. Areas with the same color move together; colors cycling outward show waves traveling away.
 
 @img concept_phase | Phase is the timing within a cycle.
 """)
@@ -261,12 +304,12 @@ related("balloon:freq", "graph:balloon", "balloon:range")
 
 add("balloon:range", "Slider, 3 to 40 dB: how far below the loudest direction the balloon's smallest size goes.", """
 ## In plain words
-The balloon's size and colour show level, compared with the loudest direction. **Range** sets how many dB the shape covers, from 3 dB to 40 dB:
+The balloon's size and color show level, compared with the loudest direction. **Range** sets how many dB the shape covers, from 3 dB to 40 dB:
 - **Small range (3-10 dB)**: exaggerates small differences, so even a speaker that is almost omnidirectional shows its shape.
 - **Large range (30-40 dB)**: the full picture, including deep nulls behind or between drivers.
 
 ## Tip
-Use a small range in the bass (where everything is nearly round) and a larger one higher up where the speaker beams. The colour bar follows the range.
+Use a small range in the bass (where everything is nearly round) and a larger one higher up where the speaker beams. The color bar follows the range.
 """)
 related("balloon:range", "graph:balloon", "balloon:freq")
 
@@ -409,14 +452,14 @@ Sound is the cone pushing and pulling the air, over and over. One complete push 
 ## How to use it
 - **Drag the slider** (or click it and use the arrow keys for 1° steps): the animation pauses, and the view shows the pressure at exactly that moment.
 - **The cone moves too**: the pink cone slides in and out along its axis as you drag (its travel is exaggerated so you can see it), and the label says what it is doing: *pushed out*, *moving in*, *pulled in*, *moving out*.
-- **The cycle is counted from the cone**: **0°** is the cone pushed fully out, **90°** moving in, **180°** pulled fully in and **270°** moving out, at every frequency. Changing the frequency doesn't move the cone; the colours show what the air does at that moment of the cone's motion. (With several drivers, the cycle follows the one that moves the most.)
+- **The cycle is counted from the cone**: **0°** is the cone pushed fully out, **90°** moving in, **180°** pulled fully in and **270°** moving out, at every frequency. Changing the frequency doesn't move the cone; the colors show what the air does at that moment of the cone's motion. (With several drivers, the cycle follows the one that moves the most.)
 - **Play** starts the animation again; the slider follows it round.
 
 @img concept_phase | Phase is the position within one cycle: 0° to 360°.
 
 ## What to look for
 - **Sealed box**: when the cone is pushed **out**, the box air is stretched (blue, suction); pulled **in**, it is squeezed (pink, compression). The box is a spring.
-- **Outside the box at low frequencies**: the *same* colour as inside, which surprises people. Outside, the air can slip sideways out of the way, so moving it at a steady speed takes no push; only **speeding it up or slowing it down** does. The pressure in front of the cone follows the cone's **acceleration**, not its position. At 0° the cone is fully out and being pulled back hardest, so it pulls away from the air in front: blue, like the box. At 180° it shoves outward hardest: pink. At 90° and 270° the cone passes the middle at full speed and the outside goes black. Inside, the trapped air can't escape, so it follows the cone's **position** (a spring). At higher frequencies, where the box is no longer small next to the wavelength, the outside shifts towards the cone's speed and the match fades.
+- **Outside the box at low frequencies**: the *same* color as inside, which surprises people. Outside, the air can slip sideways out of the way, so moving it at a steady speed takes no push; only **speeding it up or slowing it down** does. The pressure in front of the cone follows the cone's **acceleration**, not its position. At 0° the cone is fully out and being pulled back hardest, so it pulls away from the air in front: blue, like the box. At 180° it shoves outward hardest: pink. At 90° and 270° the cone passes the middle at full speed and the outside goes black. Inside, the trapped air can't escape, so it follows the cone's **position** (a spring). At higher frequencies, where the box is no longer small next to the wavelength, the outside shifts towards the cone's speed and the match fades.
 - **Ported box, above the tuning**: the same as a sealed box.
 - **Ported box, just below the tuning**: surprise. The box is **compressed while the cone moves out**, because the air in the port is swinging the other way. That is why the port and cone cancel below the tuning and the bass falls off steeply.
 - **Lines and para-flex designs**: at a line resonance you can watch the pressure maximum stay at the closed end while the mouth "breathes" a quarter cycle later.

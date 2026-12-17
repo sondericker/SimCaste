@@ -1,4 +1,4 @@
-"""Graph catalogue. Each graph is a builder: Dataset -> plain plot data.
+"""Graph catalog. Each graph is a builder: Dataset -> plain plot data.
 
 Builders return one of:
   XY(curves, ...)          line plots (frequency log-x, or linear x for time / Nyquist)
@@ -89,7 +89,7 @@ class Dashboard:
 
 @dataclass
 class Surface3D:
-    """A level landscape in 3D: x = frequency (log), y = a second axis (time, angle, position), height and colour =
+    """A level landscape in 3D: x = frequency (log), y = a second axis (time, angle, position), height and color =
     level. style "waterfall" draws each y slice as a ridge line (cumulative spectral decay)."""
     x: np.ndarray            # frequencies (Hz)
     y: np.ndarray
@@ -120,7 +120,7 @@ class Modes3D:
 
 @dataclass
 class Balloon:
-    note: str = "Far-field directivity balloon (radius and colour = level re maximum)"
+    note: str = "Far-field directivity balloon (radius and color = level re maximum)"
 
 
 @dataclass
@@ -140,6 +140,38 @@ def _f(ds):
     return ds.A["freqs"]
 
 
+from speakersim.constants import C0 as C_AIR  # noqa: E402  (the solver's speed of sound: the flight time)
+
+
+def _dist(o) -> float:
+    """The distance absolute levels are shown at (m). The run's on-axis and polar responses are far-field results
+    (evaluated several metres out, outside the 3D model) scaled to 1 m by 1/r, so any distance is the same far-field
+    curve shifted by -20 log10(d): there is no near-field data to show instead."""
+    return float(getattr(o, "ref_distance", 1.0) or 1.0)
+
+
+def _dist_db(o) -> float:
+    return -20 * np.log10(_dist(o))
+
+
+def _dist_note(o) -> str:
+    return f"{_dist(o):g} m (far field, scaled)"
+
+
+def _shift_s(o) -> float:
+    """Seconds of delay to take out of the stored phase (referenced to 1 m: it holds 1 m of flight time).
+    'tof': all of it (phase at the reference point on the baffle); 'raw': the flight time to the shown distance."""
+    if getattr(o, "phase_ref", "tof") == "tof":
+        return 1.0 / C_AIR
+    return -(_dist(o) - 1.0) / C_AIR
+
+
+def _phase_note(o) -> str:
+    if getattr(o, "phase_ref", "tof") == "tof":
+        return "flight time removed (re the baffle)"
+    return f"raw, with {_dist(o) / C_AIR * 1e3:.2f} ms flight time to {_dist(o):g} m"
+
+
 def _drv(ds):
     return ds.A["drivers"]
 
@@ -147,47 +179,63 @@ def _drv(ds):
 # ============================================================ frequency
 def g_spl(ds, o):
     F = ds.A["frequency"]
-    cs = [Curve("Total", _f(ds), F["spl"], 0, 2.6, db=True, fill=True)]
+    k_db = _dist_db(o)
+    cs = [Curve("Total", _f(ds), F["spl"] + k_db, 0, 2.6, db=True, fill=True)]
     if o.show_contributions and len(F["contributions"]) > 1:
         for i, (k, v) in enumerate(F["contributions"].items()):
-            cs.append(Curve(k, _f(ds), v, i + 2, 1.4, db=True, main=False))
+            cs.append(Curve(k, _f(ds), v + k_db, i + 2, 1.4, db=True, main=False))
     for i, (k, pt) in enumerate(ds.A["ports"].items()):   # (no data above the 3D FEM range: the line just stops)
-        cs.append(Curve(f"{k} (monopole est.)", _f(ds), pt["spl_monopole"], 1, 1.3, "dash", db=True, main=False))
+        cs.append(Curve(f"{k} (monopole est.)", _f(ds), pt["spl_monopole"] + k_db, 1, 1.3, "dash", db=True,
+                        main=False))
     m = ds.A["metrics"]
     if role_of(ds) in ("", "sub"):   # bass extension: how far down it goes
         v = [(m[k], k, None) for k in ("F3", "F6", "F10") if m.get(k)]
         if m.get("F3_hi") and (m.get("passband_edges") or (None, None))[1]:
-            v.append((m["F3_hi"], "Upper −3 dB", None))
+            v.append((m["F3_hi"], "F3 (high)", None))
     else:                            # a band: both edges
-        v = [(m[k], lab, None) for k, lab in (("F3", "Low −3 dB"), ("F3_hi", "High −3 dB")) if m.get(k)]
+        v = [(m[k], lab, None) for k, lab in (("F3", "F3 (low)"), ("F3_hi", "F3 (high)")) if m.get(k)]
     fo = ds.A.get("flex_onset")
     if fo and _f(ds)[0] < fo < _f(ds)[-1]:   # real-shaped cones: the trend above here, not the exact curve
-        v.append((fo, "Cone flex", None))
+        v.append((fo, "Breakup", None))
     return XY(cs, "SPL", "dB", vlines=v, shade=[(m["ref_band"][0], m["ref_band"][1], "reference band", None)],
-              note=f"{m.get('drive_voltage', 0):.2f} V · 1 m · free field")
+              note=f"{m.get('drive_voltage', 0):.2f} V · {_dist_note(o)} · free field")
+
+
+def _phases(ds, o):
+    """(unwrapped phase, excess phase) in degrees with the chosen reference (see _shift_s). A pure delay is a
+    straight line in phase vs frequency, so taking it out adds 360 f tau; the minimum phase has no delay in it."""
+    F = ds.A["frequency"]
+    f = _f(ds)
+    rot = 360.0 * f * _shift_s(o)
+    return F["phase_unwrapped_deg"] + rot, F["excess_phase_deg"] + rot - rot[0]
 
 
 def g_phase(ds, o):
     F = ds.A["frequency"]
-    return XY([Curve("Phase", _f(ds), F["phase_deg"], 0, 2.2),
+    ph, exc = _phases(ds, o)
+    return XY([Curve("Phase", _f(ds), _wrap(ph), 0, 2.2),
                Curve("Minimum phase", _f(ds), _wrap(F["min_phase_deg"]), 1, 1.4, "dash", main=False),
-               Curve("Excess phase", _f(ds), _wrap(F["excess_phase_deg"]), 2, 1.4, "dot", main=False)],
-              "Phase", "°", yrange=(-180, 180))
+               Curve("Excess phase", _f(ds), _wrap(exc), 2, 1.4, "dot", main=False)],
+              "Phase", "°", yrange=(-180, 180), note=_phase_note(o).capitalize())
 
 
 def g_phase_unwrapped(ds, o):
     F = ds.A["frequency"]
-    return XY([Curve("Unwrapped phase", _f(ds), F["phase_unwrapped_deg"], 0, 2.2),
+    ph, exc = _phases(ds, o)
+    return XY([Curve("Unwrapped phase", _f(ds), ph, 0, 2.2),
                Curve("Minimum phase", _f(ds), F["min_phase_deg"], 1, 1.4, "dash", main=False),
-               Curve("Excess phase", _f(ds), F["excess_phase_deg"], 2, 1.4, "dot", main=False)], "Phase", "°")
+               Curve("Excess phase", _f(ds), exc, 2, 1.4, "dot", main=False)], "Phase", "°",
+              note=_phase_note(o).capitalize())
 
 
 def g_gd(ds, o):
     F = ds.A["frequency"]
-    return XY([Curve("Group delay", _f(ds), F["group_delay_ms"], 0, 2.2),
-               Curve("Excess group delay", _f(ds), F["excess_group_delay_ms"], 1, 1.4, "dash", main=False)],
+    tau_ms = _shift_s(o) * 1e3
+    return XY([Curve("Group delay", _f(ds), F["group_delay_ms"] - tau_ms, 0, 2.2),
+               Curve("Excess group delay", _f(ds), F["excess_group_delay_ms"] - tau_ms, 1, 1.4, "dash", main=False)],
               "Group delay", "ms",
-              note="Rule of thumb audibility thresholds (Blauert & Laws): ~3.2 ms at 50 Hz, ~2 ms at 100 Hz",
+              note=f"{_phase_note(o).capitalize()}. Rule of thumb audibility thresholds (Blauert & Laws): "
+                   "~3.2 ms at 50 Hz, ~2 ms at 100 Hz",
               hlines=[])
 
 
@@ -199,22 +247,25 @@ def _wrap(deg):
 def g_spin(ds, o):
     D = ds.A["directivity"]
     f = _f(ds)
-    cs = [Curve("On-axis", f, D["on_axis"], 0, 2.4, db=True),
-          Curve("Listening window", f, D["listening_window"], 1, 1.8, db=True, main=False),
-          Curve("Early reflections", f, D["early_reflections"], 3, 1.6, db=True, main=False),
-          Curve(f"Sound power ({D['sound_power_method']})", f, D["sound_power"], 4, 1.6, db=True, main=False),
-          Curve("Predicted in-room", f, D["pir"], 5, 1.6, "dash", db=True, main=False),
+    k = _dist_db(o)
+    cs = [Curve("On-axis", f, D["on_axis"] + k, 0, 2.4, db=True),
+          Curve("Listening window", f, D["listening_window"] + k, 1, 1.8, db=True, main=False),
+          Curve("Early reflections", f, D["early_reflections"] + k, 3, 1.6, db=True, main=False),
+          Curve(f"Sound power ({D['sound_power_method']})", f, D["sound_power"] + k, 4, 1.6, db=True, main=False),
+          Curve("Predicted in-room", f, D["pir"] + k, 5, 1.6, "dash", db=True, main=False),
           Curve("Sound power DI (right axis)", f, D["sp_di"], 2, 1.4, right=True, main=False),
           Curve("Early reflections DI (right axis)", f, D["er_di"], 6, 1.4, "dash", right=True, main=False)]
     return XY(cs, "Level", "dB", ylabel_right="Directivity index (dB)", yrange_right=(-3, 30),
-              note="CTA-2034-A spinorama: levels on the left axis, the two DI curves on the right axis")
+              note=f"CTA-2034-A spinorama at {_dist_note(o)}: levels on the left axis, the two DI curves on the "
+                   "right axis")
 
 
 def g_er(ds, o):
     D = ds.A["directivity"]
-    cs = [Curve(k, _f(ds), v, i + 1, 1.5, db=True, main=False) for i, (k, v) in enumerate(D["er_groups"].items())]
-    cs.insert(0, Curve("Early reflections", _f(ds), D["early_reflections"], 0, 2.4, db=True))
-    return XY(cs, "SPL", "dB", note="CTA-2034-A early-reflection components")
+    kd = _dist_db(o)
+    cs = [Curve(k, _f(ds), v + kd, i + 1, 1.5, db=True, main=False) for i, (k, v) in enumerate(D["er_groups"].items())]
+    cs.insert(0, Curve("Early reflections", _f(ds), D["early_reflections"] + kd, 0, 2.4, db=True))
+    return XY(cs, "SPL", "dB", note=f"CTA-2034-A early-reflection components at {_dist_note(o)}")
 
 
 def g_di(ds, o):
@@ -268,7 +319,7 @@ def g_hmap(ds, o):
     a = D["angles"]
     order = np.argsort(a)
     return Map(_f(ds), a[order], D["horizontal_map"][order], "Horizontal angle (°)", "dB re on-axis",
-               levels=(-30, 3), contours=(-3, -6, -10, -20), note="Normalised horizontal directivity")
+               levels=(-30, 3), contours=(-3, -6, -10, -20), note="Normalized horizontal directivity")
 
 
 def g_vmap(ds, o):
@@ -276,7 +327,7 @@ def g_vmap(ds, o):
     a = D["angles"]
     order = np.argsort(a)
     return Map(_f(ds), a[order], D["vertical_map"][order], "Vertical angle (°)", "dB re on-axis",
-               levels=(-30, 3), contours=(-3, -6, -10, -20), note="Normalised vertical directivity")
+               levels=(-30, 3), contours=(-3, -6, -10, -20), note="Normalized vertical directivity")
 
 
 def g_polar_h(ds, o):
@@ -297,7 +348,7 @@ def _polar(ds, o, key, plane):
         j = int(np.argmin(np.abs(np.log(f / fq))))
         y = D[key][:, j]
         cs.append(Curve(f"{f[j]:.0f} Hz", a, y - y.max(), i, 2.0))
-    return Polar(a, cs, note=f"{plane} polar, normalised to the maximum")
+    return Polar(a, cs, note=f"{plane} polar, normalized to the maximum")
 
 
 # ============================================================ electrical
@@ -422,8 +473,52 @@ def g_maxspl(ds, o):
     if not L:
         raise LookupError("no limits")
     # one curve: the level each limit allows is on the "Max input voltage" graph (in volts, where it belongs)
-    return XY([Curve("Max SPL", _f(ds), L["spl_max"], 0, 3.0, db=True, fill=True)], "Max SPL", "dB",
-              note="Largest drive before the first limit is reached (1 m, free field)")
+    return XY([Curve("Max SPL", _f(ds), L["spl_max"] + _dist_db(o), 0, 3.0, db=True, fill=True)], "Max SPL", "dB",
+              note=f"Largest drive before the first limit is reached ({_dist_note(o)}, free field)")
+
+
+# ============================================================ distortion (stored large-signal results)
+def _ls_tables(ds):
+    """[(label, table)] of the run's stored stepped-sine tables: each 'Distortion at one level' result, and each
+    level of the latest 'Compression vs level' result."""
+    out = []
+    store = ds.A.get("large_signal") or {}
+    for name in sorted(store):
+        r = store[name]
+        if r.get("analysis") == "sine" and (r.get("sine") or {}).get("f"):
+            lev = (r.get("spec") or {}).get("level")
+            out.append((f"{lev:g} V" if lev else name, r["sine"]))
+    lv = [store[n] for n in sorted(store) if store[n].get("analysis") == "levels"]
+    if lv:
+        for L in lv[-1].get("levels") or []:
+            if (L.get("sine") or {}).get("f"):
+                out.append((f"{L['level']:g} V (levels)", L["sine"]))
+    return out
+
+
+def g_thd(ds, o):
+    tabs = _ls_tables(ds)
+    if not tabs:
+        raise LookupError("no stored stepped-sine result: run Large-signal behavior ▸ Distortion at one level")
+    cs = []
+    single = [t for t in tabs if not t[0].endswith("(levels)")]
+    main_lab, main = single[-1] if single else tabs[-1]     # the latest one-level result leads, with its H2 / H3
+    f = np.asarray(main["f"], float)
+    h = np.asarray(main.get("harm_pct") or [], float)
+    cs.append(Curve(f"THD at {main_lab}", f, np.asarray(main["thd"], float), 0, 2.6))
+    if h.ndim == 2 and h.shape[1] >= 2:
+        cs.append(Curve(f"H2 at {main_lab}", f, h[:, 0], 1, 1.6, "dash", main=False))
+        cs.append(Curve(f"H3 at {main_lab}", f, h[:, 1], 2, 1.6, "dot", main=False))
+    for i, (lab, t) in enumerate(tb for tb in tabs if tb[0] != main_lab):
+        cs.append(Curve(f"THD at {lab}", np.asarray(t["f"], float), np.asarray(t["thd"], float), i + 3, 1.3,
+                        main=False))
+    peak = max([float(np.nanmax(c.y)) for c in cs if np.isfinite(c.y).any()] + [0.0])
+    top = min(max(peak * 1.1, 12.0), 50.0)       # far below the tuning THD can pass 100 %: keep the useful range
+    note = "Stored large-signal results, % of the fundamental (harmonics above the run's range not counted)"
+    if peak > top:
+        note = f"Axis stops at {top:g} % (peak {peak:.0f} %) · " + note
+    return XY(cs, "Distortion", "%", yrange=(0, top), note=note,
+              hlines=[(1.0, "1 %", None), (10.0, "10 %", theme.current().warn)])
 
 
 def g_vmax(ds, o):
@@ -526,7 +621,7 @@ def g_dashboard(ds, o):
                   ("F10", *edge(m.get("F10"), True), "−10 dB: in a room often the real limit" if m.get("F10")
                    else nodata(True))]
         if (m.get("passband_edges") or (None, None))[1]:
-            cards.append(("Upper −3 dB", *edge(m.get("F3_hi"), False), "where the low-pass takes over"
+            cards.append(("F3 (high)", *edge(m.get("F3_hi"), False), "where the low-pass takes over"
                           if m.get("F3_hi") else nodata(False)))
         cards.append(("Passband ripple", *fmt(m.get("ripple_db"), "dB"), "peak-to-peak in the reference band"))
         if m.get("max_spl_band") is not None:
@@ -538,8 +633,8 @@ def g_dashboard(ds, o):
             cards.append(("Group delay at F3", *fmt(m["gd_at_F3_ms"], "ms"), "how late the deepest bass arrives"))
     else:
         ub = m.get("usable_band") or rb
-        cards += [("Low −3 dB", *edge(m.get("F3"), True), "lower band edge" if m.get("F3") else nodata(True)),
-                  ("High −3 dB", *edge(m.get("F3_hi"), False), "upper band edge" if m.get("F3_hi") else nodata(False)),
+        cards += [("F3 (low)", *edge(m.get("F3"), True), "lower band edge" if m.get("F3") else nodata(True)),
+                  ("F3 (high)", *edge(m.get("F3_hi"), False), "upper band edge" if m.get("F3_hi") else nodata(False)),
                   ("Passband ripple", *fmt(m.get("ripple_db"), "dB"), f"peak-to-peak, {rb[0]:.0f}–{rb[1]:.0f} Hz")]
         for k, n in (("h", "horizontal"), ("v", "vertical")):
             c = m.get(f"coverage_{k}")
@@ -606,7 +701,7 @@ CATALOG: list[GraphDef] = [
     GraphDef("phase", "Phase", "Frequency response", g_phase, blurb="Wrapped, minimum and excess phase"),
     GraphDef("phase_u", "Phase (unwrapped)", "Frequency response", g_phase_unwrapped),
     GraphDef("gd", "Group delay", "Frequency response", g_gd, blurb="Total and excess group delay"),
-    GraphDef("spin", "Spinorama (CTA-2034)", "Directivity", g_spin, blurb="LW, ER, SP, PIR, DI curves",
+    GraphDef("spin", "Spinorama (CTA-2034-A)", "Directivity", g_spin, blurb="LW, ER, SP, PIR, DI curves",
              roles=("full",)),
     GraphDef("er", "Early reflections", "Directivity", g_er, roles=("full",)),
     GraphDef("di", "Directivity index", "Directivity", g_di),
@@ -634,12 +729,14 @@ CATALOG: list[GraphDef] = [
     GraphDef("interior", "Interior pressure", "Ports & lines", g_interior, needs="point"),
     GraphDef("maxspl", "Maximum SPL", "Limits", g_maxspl, blurb="Excursion, thermal and port limits"),
     GraphDef("vmax", "Maximum drive voltage", "Limits", g_vmax),
+    GraphDef("thd", "Harmonic distortion (THD, H2, H3)", "Limits", g_thd,
+             blurb="From the run's stored large-signal results", needs="distortion"),
     GraphDef("impulse", "Impulse response", "Time domain", g_impulse),
     GraphDef("step", "Step response", "Time domain", g_step),
     GraphDef("etc", "Energy-time curve", "Time domain", g_etc, roles=("full", "bassmid", "mid", "top")),
     GraphDef("csd", "Waterfall (CSD)", "Time domain", g_csd, "waterfall"),
     GraphDef("csd_map", "Spectral decay map", "Time domain", g_csd_map, "map"),
-    GraphDef("csd3d", "Waterfall (3D)", "3D field", g_csd3d, "surface3d", "Spectral decay as a 3D landscape"),
+    GraphDef("csd3d", "Waterfall (3D)", "Time domain", g_csd3d, "surface3d", "Spectral decay as a 3D landscape"),
     GraphDef("hmap3d", "Horizontal directivity (3D)", "3D field", g_hmap3d, "surface3d"),
     GraphDef("vmap3d", "Vertical directivity (3D)", "3D field", g_vmap3d, "surface3d"),
     GraphDef("line3d", "Line pressure (3D)", "3D field", g_line3d, "surface3d", needs="line"),
@@ -654,7 +751,7 @@ BY_ID = {g.id: g for g in CATALOG}
 
 
 def role_of(ds) -> str:
-    """The speaker role the run was analysed for ("" = none: every graph, sub-style metrics)."""
+    """The speaker role the run was analyzed for ("" = none: every graph, sub-style metrics)."""
     return (ds.A.get("metrics") or {}).get("role", "") if ds is not None else ""
 
 
@@ -683,5 +780,7 @@ def available(gd: GraphDef, ds) -> bool:
         return bool(ds.A.get("has_movie"))
     if gd.needs == "modes":
         return len(A.get("modes", {}).get("freqs", [])) > 0
+    if gd.needs == "distortion":
+        return bool(_ls_tables(ds))
     return True
 

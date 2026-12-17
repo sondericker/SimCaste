@@ -6,7 +6,7 @@
     eigenmodes (box resonances) from the 3D model, up to modes.fmax (fem/modes.py)
 
 Every engine produces the same per-source transfer arrays as the FEM (Za, D, H, probe rows G), so all graphs work
-unchanged. Neighbouring engines are blended in log frequency over a band of x/1.12 ... x*1.12.
+unchanged. Neighboring engines are blended in log frequency over a band of x/1.12 ... x*1.12.
 
 Inside the box (above the 3D FEM range) the 1D model gives the load each cone sees from inside and the volume velocity
 leaving every port / mouth; the radiation engine turns the cone fronts and the openings into sound outside. For
@@ -703,7 +703,7 @@ def _bem_surface(project, placements, exposed, net, h):
 
 # ------------------------------------------------------------------ eigenmodes
 def inside_mask(project, mesh):
-    """(nverts,) vertices inside the cabinet (for telling box resonances from artefacts of the air ball)."""
+    """(nverts,) vertices inside the cabinet (for telling box resonances from artifacts of the air ball)."""
     p = _wizard(project)
     X = mesh.points
     if p:

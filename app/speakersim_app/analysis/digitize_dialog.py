@@ -1,4 +1,4 @@
-"""Digitise a datasheet graph into a measured curve: open (or paste) a picture, pick two known frequencies and two
+"""Digitize a datasheet graph into a measured curve: open (or paste) a picture, pick two known frequencies and two
 known levels on its axes, click the curve to trace it (or add points by hand), and the curve joins the project's
 measured curves (post/digitize.py does the work)."""
 from __future__ import annotations
@@ -19,11 +19,11 @@ from .. import theme
 
 KINDS = {"spl": ("SPL (dB)", "dB", (70.0, 100.0), False), "z": ("Impedance (Ω)", "Ω", (0.0, 40.0), False)}
 PROMPTS = {
-    "x1": "Click a labelled frequency on the frequency axis (its grid line or tick).",
-    "x2": "Click a second labelled frequency, far from the first.",
-    "y1": "Click a labelled level on the level axis (its grid line or tick).",
-    "y2": "Click a second labelled level, far from the first.",
-    "trace": "Click on the curve: it is followed left and right in its colour.",
+    "x1": "Click a labeled frequency on the frequency axis (its grid line or tick).",
+    "x2": "Click a second labeled frequency, far from the first.",
+    "y1": "Click a labeled level on the level axis (its grid line or tick).",
+    "y2": "Click a second labeled level, far from the first.",
+    "trace": "Click on the curve: it is followed left and right in its color.",
     "add": "Click points on the curve; they join the traced ones.",
     "erase": "Click to erase the points near the click.",
 }
@@ -39,7 +39,7 @@ def qimage_to_rgb(img: QImage) -> np.ndarray:
 class DigitizeDialog(QDialog):
     def __init__(self, parent=None, kind: str = "spl"):
         super().__init__(parent)
-        self.setWindowTitle("Digitise a datasheet graph")
+        self.setWindowTitle("Digitize a datasheet graph")
         self.resize(1200, 760)
         self.rgb = None
         self.source = ""
@@ -131,8 +131,8 @@ class DigitizeDialog(QDialog):
         sv.addLayout(row)
         form2 = QFormLayout()
         self.tol = QSpinBox(); self.tol.setRange(10, 200); self.tol.setValue(60)
-        self.tol.setToolTip("How close a pixel's colour must be to the curve's")
-        form2.addRow("Colour match", self.tol)
+        self.tol.setToolTip("How close a pixel's color must be to the curve's")
+        form2.addRow("Color match", self.tol)
         sv.addLayout(form2)
 
         self.prompt = QLabel("")

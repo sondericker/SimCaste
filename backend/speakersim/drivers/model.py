@@ -9,7 +9,7 @@ Four kinds:
   * ``passive``: passive radiator (drone cone): a two-sided piston on its suspension with no motor (Sd, moving
     mass, compliance, mechanical losses, Xmax). Tuned by an add-on mass per placement (``with_added_mass``).
   * ``compression``: compression driver at a horn throat. Datasheets for these
-    rarely give T/S data, so it is modelled as a one-sided pressure source with a
+    rarely give T/S data, so it is modeled as a one-sided pressure source with a
     matched (rho*c) source impedance, i.e. a plane-wave-tube calibrated
     generator, band-limited by high-/low-pass roll-offs.
 

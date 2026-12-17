@@ -1,4 +1,4 @@
-"""The transient solver on an Apple GPU (Metal), through PyObjC (MIT licence).
+"""The transient solver on an Apple GPU (Metal), through PyObjC (MIT license).
 
 The same update as the CUDA kernels in engine.py, written in the Metal shading language. Apple Silicon shares one
 memory between the CPU and the GPU, so every field lives in a shared Metal buffer that NumPy reads in place (no

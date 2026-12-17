@@ -10,7 +10,7 @@ def more(key, text):
 # ====================================================================== display options (Analysis ▸ Display)
 deep("view:smoothing", """
 ## In plain words
-Smoothing averages each curve over a small band of neighbouring frequencies, like blurring a photo slightly. Fine wiggles disappear and the overall trend stands out.
+Smoothing averages each curve over a small band of neighboring frequencies, like blurring a photo slightly. Fine wiggles disappear and the overall trend stands out.
 
 ## The choices
 - **Off**: the raw simulated curve, every detail.
@@ -43,14 +43,14 @@ Slides curves up or down so they line up at a point you choose. Then you compare
 - **At frequency**: every curve is shifted to 0 dB at the frequency in the **at** box below (for example 100 Hz).
 
 ## Example
-Two subwoofer designs: one is 2 dB more sensitive. Without normalising it looks "better everywhere". Normalised at 80 Hz, you see the real difference: the other design reaches 5 Hz deeper.
+Two subwoofer designs: one is 2 dB more sensitive. Without normalizing it looks "better everywhere". Normalized at 80 Hz, you see the real difference: the other design reaches 5 Hz deeper.
 
 ## When to use it
 - Comparing runs with different sensitivity or drive levels.
 - Checking whether a design change altered the **shape** of the bass, not just the level.
 
 ## Watch out for
-Normalising hides real sensitivity differences. Switch it back to None when loudness matters (for example max SPL).
+Normalizing hides real sensitivity differences. Switch it back to None when loudness matters (for example max SPL).
 """)
 related("view:normalize", "view:diff", "view:normalize_at", "graph:spl", "view:compare")
 
@@ -138,7 +138,7 @@ Finds the bumps and dips in the main curve automatically and labels each one wit
 Click **Peaks** on a graph. Triangles mark peaks (pointing up) and dips (pointing down), with labels.
 
 ## What Q means here
-Q is the centre frequency divided by the width of the peak at −3 dB. **Q = 1** is a broad, gentle hump spanning more than an octave; **Q = 10** is a narrow spike. High-Q peaks are narrow (often less audible in the frequency response) but ring for longer (see [[graph:csd]]).
+Q is the center frequency divided by the width of the peak at −3 dB. **Q = 1** is a broad, gentle hump spanning more than an octave; **Q = 10** is a narrow spike. High-Q peaks are narrow (often less audible in the frequency response) but ring for longer (see [[graph:csd]]).
 
 ## Example uses
 - **Impedance**: find the two peaks of a ported box and the line resonances of a TL instantly.
@@ -237,7 +237,7 @@ deep("drive:delay", """
 Makes this driver's sound start a little later, in milliseconds. Used to line up drivers so their sound arrives together.
 
 ## Why drivers need it
-Sound takes about **2.9 ms per metre** (1 ms ≈ 34 cm). If one source sits further back (a woofer's voice coil behind a tweeter's, or a para-flex mouth far from the cone), its sound arrives late. Delaying the **closer** driver aligns them.
+Sound takes about **2.9 ms per meter** (1 ms ≈ 34 cm). If one source sits further back (a woofer's voice coil behind a tweeter's, or a para-flex mouth far from the cone), its sound arrives late. Delaying the **closer** driver aligns them.
 
 ## How to use it
 1. Look at the [[graph:phase|phase]] or [[graph:step|step response]] of the system around the crossover.
@@ -311,7 +311,7 @@ related("drive:lp", "drive:hp", "drive:polarity", "drive:delay", "graph:spl")
 # ====================================================================== 3D pressure field (Design ▸ under the 3D view)
 deep("field:show", """
 ## In plain words
-Turns the 3D view into a slow-motion movie of the air: the box is cut open and the air is coloured by pressure. **Pink** is squeezed air (compression), **blue** is stretched air (suction), **black** is air at rest.
+Turns the 3D view into a slow-motion movie of the air: the box is cut open and the air is colored by pressure. **Pink** is squeezed air (compression), **blue** is stretched air (suction), **black** is air at rest.
 
 ## How to use it
 1. Run a simulation first: the button appears when the project has results with stored fields.
@@ -320,7 +320,7 @@ Turns the 3D view into a slow-motion movie of the air: the box is cut open and t
 4. Drag the **Cone cycle** slider ([[field:phase]]) to step through one in-out cycle by hand; **Pause / Play** freezes or restarts the animation.
 
 ## How to read it
-- **The whole box one colour, swinging pink-blue**: the air is a single spring (low frequencies, below any internal resonance).
+- **The whole box one color, swinging pink-blue**: the air is a single spring (low frequencies, below any internal resonance).
 - **Pink and blue regions inside at the same time**: standing waves. The black lines between them (nodes) stay still.
 - **Rings moving outward outside**: the sound leaving the box. Switch to the radiated [[field:scale|scale]] to see them clearly.
 
@@ -338,7 +338,7 @@ Which frequency's air movement you are watching. The slider is fine-grained: abo
 ## Simulated or blended?
 The label tells you:
 - **simulated**: this exact frequency was solved by the FEM. The picture is exact.
-- **blended 72-79**: between two simulated frequencies. The pressure field is blended smoothly from its two neighbours, and the drivers' motion is taken at the exact frequency. It's a good visual guide, but a very narrow resonance that falls between two simulated frequencies won't show its full strength. For that, raise the [[sweep:density|sweep density]] and run again.
+- **blended 72-79**: between two simulated frequencies. The pressure field is blended smoothly from its two neighbors, and the drivers' motion is taken at the exact frequency. It's a good visual guide, but a very narrow resonance that falls between two simulated frequencies won't show its full strength. For that, raise the [[sweep:density|sweep density]] and run again.
 
 ## How to use it
 - Drag the slider, or click it and use the arrow keys for the finest steps (Page Up/Down for bigger ones).
@@ -369,7 +369,7 @@ related("field:mode", "field:cut", "field:show", "field:scale")
 
 deep("field:scale", """
 ## In plain words
-Sets which pressure counts as "full colour". Inside a box the pressure is far higher than the sound leaving it, so one scale can't show both well.
+Sets which pressure counts as "full color". Inside a box the pressure is far higher than the sound leaving it, so one scale can't show both well.
 
 ## The choices
 - **Inside scale**: tuned to the loud pressure inside the box and lines. Internal standing waves are clear; the outside looks almost black.
@@ -463,7 +463,7 @@ How many frequencies are solved per octave. More points draw smoother curves and
 Points are spaced evenly on the log axis. A resonance with Q = 10 is only about 1/7 octave wide; with 6 points per octave it can fall between two points and be missed or look smaller than it is. [[view:smoothing|Smoothing]] can't recreate detail that wasn't solved.
 
 ## The cost
-Solve time grows in proportion to the number of frequencies. SimCaste speeds up neighbouring frequencies by re-using work, so doubling the density costs a little less than double.
+Solve time grows in proportion to the number of frequencies. SimCaste speeds up neighboring frequencies by re-using work, so doubling the density costs a little less than double.
 """)
 related("sweep:density", "sweep:range", "view:smoothing", "tool:peaks")
 

@@ -3,14 +3,14 @@
 The default driver model is a flat disc of area Sd in its mounting hole (scene.DriverPlacement). That is fine for
 boxes, but a phase plug sits inside the cone's cavity, a few millimetres from the cone and dust cap, so the cavity,
 path lengths and front-chamber volume must be real. This module turns a driver's cone description (or an estimate
-from its size, always labelled as such) into:
+from its size, always labeled as such) into:
 
 * a 2D profile in the (r, z) half-plane of the driver: r = distance from the driver axis, z = position along the
   axis measured from the driver's FRONT PLANE (the frame face / top of the surround roll, = DriverPlacement
   .front_center), negative behind it. The profile runs dust cap -> cone -> surround roll;
 * the velocity taper of the surround: the cone and cap move with the voice coil (weight 1), the surround from 1 at
   the cone edge to 0 at the frame, linearly. The cone radius is solved so that the projected, weighted area is
-  exactly the datasheet Sd, so the volume velocity (and with it all bass behaviour) matches the flat-disc model;
+  exactly the datasheet Sd, so the volume velocity (and with it all bass behavior) matches the flat-disc model;
 * an OpenCASCADE solid of revolution of the driver body behind the profile (front faces named cone_front_<i>, the
   flat back face cone_back_<i>), for the exact-geometry mesher.
 
@@ -161,7 +161,7 @@ class ConeGeometry:
     # ------------------------------------------------------------------ taper
     def taper(self, r):
         """Velocity weight at radius r: 1 on cone and cap, linear 1 -> 0 across the surround, 0 outside and in an
-        open centre (the fixed pole)."""
+        open center (the fixed pole)."""
         r = np.asarray(r, float)
         w = max(self.r_sur - self.r_cone, 1e-12)
         t = np.clip(1.0 - (r - self.r_cone) / w, 0.0, 1.0)
@@ -175,7 +175,7 @@ class ConeGeometry:
 
     # ------------------------------------------------------------------ profile
     def segments(self, n_cone: int = 9, n_roll: int = 9, n_cap: int = 7):
-        """The front profile as named pieces [(name, [(r, z), ...]), ...] from the axis (or the open centre) out to
+        """The front profile as named pieces [(name, [(r, z), ...]), ...] from the axis (or the open center) out to
         the frame. name is 'cap' | 'pole' | 'cone' | 'roll'; consecutive pieces share their end points."""
         s = self.shape
         out = []
@@ -242,7 +242,7 @@ class ConeGeometry:
 
     def ring_frequency(self, r):
         """Local ring frequency (Hz) at radius r: inf where the surface moves with the coil whatever the frequency
-        (dust cap, open centre), the cone edge's value across the surround (it follows the cone edge)."""
+        (dust cap, open center), the cone edge's value across the surround (it follows the cone edge)."""
         r = np.atleast_1d(np.asarray(r, float))
         r_in = self.r_hole if self.shape.cap == "none" else self.r_cap
         rr = np.clip(r, r_in, self.r_cone)
@@ -259,7 +259,7 @@ class ConeGeometry:
         return float(self.ring_frequency([r_in + 1e-6])[0])
 
     def ring_nodes(self, n: int = 8):
-        """Radii of the flex rings: the inner edge of the cone (cap and open centre move with the coil), n points
+        """Radii of the flex rings: the inner edge of the cone (cap and open center move with the coil), n points
         across the cone, and the frame. The motion between nodes is interpolated linearly (hat functions)."""
         r_in = self.r_hole if self.shape.cap == "none" else self.r_cap
         nodes = list(np.linspace(r_in, self.r_cone, n + 1)) + [self.r_sur]
@@ -338,7 +338,7 @@ def resolve(shape: ConeShape, Sd: float, max_outer: float | None = None, min_dep
             break
         w *= 0.8
     if rc <= max(rh, shape.cap_radius if shape.cap != "none" else 0.0) + 1e-4:
-        raise ValueError("cone shape: the dust cap / open centre is as large as the whole cone (check the sizes)")
+        raise ValueError("cone shape: the dust cap / open center is as large as the whole cone (check the sizes)")
     s = ConeShape(**{**asdict(shape), "surround_width": w})
     a = math.sqrt(Sd / math.pi)
     z_edge = -s.roll
@@ -506,7 +506,7 @@ def manifold_revolve(polygon, front_center, axis, segments: int):
 
 
 def classify_faces(geom: ConeGeometry, front_center, axis, centers, normals):
-    """For triangles (centres, unit outward normals of the solid): +1 on the cone's front surface, -1 on its back
+    """For triangles (centers, unit outward normals of the solid): +1 on the cone's front surface, -1 on its back
     surface, 0 elsewhere (rim, motor, walls)."""
     a = np.asarray(axis, float)
     a = a / np.linalg.norm(a)

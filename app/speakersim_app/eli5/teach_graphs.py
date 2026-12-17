@@ -54,7 +54,7 @@ related("graph:spin", "graph:er", "graph:di", "graph:power", "graph:beam", "swee
 
 deep("graph:er", """
 ## In plain words
-In a room, you hear the speaker's direct sound first, then the same sound bouncing once off the floor, ceiling and side walls. Those **early reflections** arrive a few milliseconds later and strongly colour what you hear. This graph shows what the speaker sends in each of those directions.
+In a room, you hear the speaker's direct sound first, then the same sound bouncing once off the floor, ceiling and side walls. Those **early reflections** arrive a few milliseconds later and strongly color what you hear. This graph shows what the speaker sends in each of those directions.
 
 ## What it is
 Part of the CTA-2034 spinorama. SimCaste averages the far-field response over the angles that, in a typical room, hit:
@@ -143,16 +143,16 @@ deep("graph:hmap", """
 A heat map that shows, at a glance, how the sound changes as you walk around the speaker. Bright = as loud as on-axis; darker = quieter.
 
 ## What it is
-The horizontal polar response normalised to on-axis, for every frequency and angle:
+The horizontal polar response normalized to on-axis, for every frequency and angle:
 - **x-axis**: frequency (log scale).
 - **y-axis**: horizontal angle, from −180° (behind on one side) through 0° (on-axis) to +180°.
-- **Colour**: level relative to on-axis, in dB (the colour bar on the right). 0 dB is bright; −30 dB is dark.
+- **Color**: level relative to on-axis, in dB (the color bar on the right). 0 dB is bright; −30 dB is dark.
 
 ## How to read it
 - **All bright**: the speaker sends the same sound in every direction (normal in the bass).
 - **Bright band narrowing around 0° toward the right**: beaming as frequency rises.
 - **Dark "fingers" off to the sides**: cancellations (nulls), for example between two drivers, or a driver and its port.
-- **Symmetrical top and bottom** is expected for a centred driver.
+- **Symmetrical top and bottom** is expected for a centered driver.
 
 ## Example
 The screenshot shows a para-flex mid: fully bright below about 300 Hz, then the sides and rear darken above 400 Hz as the cone starts to beam.
@@ -161,7 +161,7 @@ The screenshot shows a para-flex mid: fully bright below about 300 Hz, then the 
 Smooth, gradually narrowing contours mean a speaker that sounds consistent off-axis and blends well with the room. Sudden dark spots or bright "wings" mean uneven off-axis sound.
 
 ## Watch out for
-The map is normalised, so a peak in the on-axis response does not show here. Use it together with [[graph:spl]].
+The map is normalized, so a peak in the on-axis response does not show here. Use it together with [[graph:spl]].
 """)
 related("graph:hmap", "graph:vmap", "graph:polar_h", "graph:beam", "graph:balloon")
 
@@ -170,10 +170,10 @@ deep("graph:vmap", """
 The same heat map as the horizontal one, but walking **over and under** the speaker instead of around it.
 
 ## What it is
-The vertical polar response, normalised to on-axis:
+The vertical polar response, normalized to on-axis:
 - **x-axis**: frequency (log).
 - **y-axis**: vertical angle (−180° below/behind through 0° on-axis to +180° above/behind).
-- **Colour**: dB relative to on-axis.
+- **Color**: dB relative to on-axis.
 
 ## How to read it
 - With drivers stacked vertically, the vertical map shows **lobing**: bright and dark bands that tilt with frequency, because the distance to each driver changes as you move up or down.
@@ -181,10 +181,10 @@ The vertical polar response, normalised to on-axis:
 - An asymmetric map (top different from bottom) is normal for a box that is not symmetric top to bottom.
 
 ## Why you should care
-Vertical behaviour decides how the floor and ceiling reflections sound, and how much the sound changes when you stand up.
+Vertical behavior decides how the floor and ceiling reflections sound, and how much the sound changes when you stand up.
 
 ## Watch out for
-As with the horizontal map, on-axis peaks are hidden by the normalisation.
+As with the horizontal map, on-axis peaks are hidden by the normalization.
 """)
 related("graph:vmap", "graph:hmap", "graph:polar_v", "graph:er")
 
@@ -195,7 +195,7 @@ Stand in a circle around the speaker, seen from above, and note how loud it is a
 ## What it is
 A round graph for the frequencies you choose:
 - **Angle**: 0° at the top is on-axis (the pink listening arrow). The angles run all the way round.
-- **Radius**: level in dB, normalised so the loudest direction touches the outer ring.
+- **Radius**: level in dB, normalized so the loudest direction touches the outer ring.
 - One curve per frequency; type frequencies in the box above the graph (press Enter to add; leave it empty to reset to the defaults).
 
 ## How to read it
@@ -221,7 +221,7 @@ The same as the horizontal polar plot, but you walk the circle **vertically** (o
 
 ## What it is
 - **0° at the top** is on-axis; +90° is straight up, −90° straight down.
-- **Radius**: dB, normalised to the loudest direction.
+- **Radius**: dB, normalized to the loudest direction.
 - Choose frequencies in the box above the graph.
 
 ## How to read it
@@ -338,7 +338,7 @@ related("graph:x", "param:Xmax_mm", "param:Xmech_mm", "metric:max excursion", "g
 
 deep("graph:v", """
 ## In plain words
-How fast the cone moves back and forth, in metres per second (peak).
+How fast the cone moves back and forth, in meters per second (peak).
 
 ## What it is
 Velocity = 2π × frequency × excursion. At low frequencies the cone moves far but slowly; at higher frequencies it moves a tiny distance very quickly.
@@ -358,7 +358,7 @@ related("graph:v", "graph:x", "graph:acc", "graph:port_v", "graph:port_cone")
 
 deep("graph:acc", """
 ## In plain words
-How hard the cone is being shaken: its acceleration, in metres per second squared (peak).
+How hard the cone is being shaken: its acceleration, in meters per second squared (peak).
 
 ## What it is
 Acceleration = 2π × frequency × velocity. Above the driver's resonance the cone's acceleration is roughly constant with frequency. That is exactly why a piston in a box produces a flat SPL above resonance.
@@ -389,7 +389,7 @@ Mach = peak port air velocity ÷ 343 m/s, shown in **percent** of the speed of s
 
 ## How to read it
 - Below **3%** (≈10 m/s): quiet and linear.
-- Around **5%** (≈17 m/s): audible chuffing and compression begin in a typical flared port. The labelled line marks this threshold.
+- Around **5%** (≈17 m/s): audible chuffing and compression begin in a typical flared port. The labeled line marks this threshold.
 - Above **10%**: strong noise, compression and turbulence; the simulated (linear) result is no longer realistic.
 - The curve scales with the drive level: double the voltage, double the Mach number.
 
@@ -442,7 +442,7 @@ How fast the air moves at every point along a transmission line, quarter-wave li
 ## What it is
 - **x-axis**: frequency.
 - **y-axis**: position along the traced line (from the start of the line probe to its end).
-- **Colour**: air particle velocity (bright = fast).
+- **Color**: air particle velocity (bright = fast).
 Made from a line probe you trace through the channel (Setup → **Trace a line…**).
 
 ## How to read it
@@ -453,7 +453,7 @@ Made from a line probe you trace through the channel (Setup → **Trace a line�
 @img concept_standing_wave | Air speed (blue) is greatest at the open mouth of a quarter-wave line.
 
 ## Why you should care
-- **Where to put damping**: fibre or foam works best where the air moves fastest. Place it at velocity maxima of the resonances you want to tame.
+- **Where to put damping**: fiber or foam works best where the air moves fastest. Place it at velocity maxima of the resonances you want to tame.
 - **Noise**: very high air speed near a narrow mouth can chuff, like a port.
 
 ## Watch out for
@@ -470,7 +470,7 @@ SPL in dB at each [[act:point_probe|interior probe]]. Pressure inside a box is m
 
 ## How to read it
 - In a sealed box the interior pressure is fairly flat in the bass, then falls above the first internal resonance.
-- **Peaks** are internal standing waves (box modes, line resonances). If they leak out through a port or thin walls, they colour the sound.
+- **Peaks** are internal standing waves (box modes, line resonances). If they leak out through a port or thin walls, they color the sound.
 - Comparing probes at different positions shows where a resonance is strongest.
 
 ## Example
@@ -514,7 +514,7 @@ related("graph:vmax", "graph:maxspl", "graph:x", "graph:port_v", "drive:hp")
 
 # ====================================================================== time domain
 more("graph:impulse", """
-@img concept_time_domain | Time-domain behaviour of sealed and ported boxes.
+@img concept_time_domain | Time-domain behavior of sealed and ported boxes.
 
 > **Try this:** run the same driver in a sealed enclosure and in a ported enclosure, and compare their impulses. The ported enclosure's has a longer tail: the port resonance rings on after the click.
 """)
@@ -593,7 +593,7 @@ The same information as the waterfall, seen from above as a heat map: how long e
 ## What it is
 - **x-axis**: frequency.
 - **y-axis**: time after the signal stops (ms), increasing upward.
-- **Colour**: remaining level in dB (bright = still loud).
+- **Color**: remaining level in dB (bright = still loud).
 
 ## How to read it
 - Ideally the bright area hugs the bottom of the map: everything dies away fast.
@@ -611,7 +611,7 @@ related("graph:csd_map", "graph:csd", "graph:etc")
 # ====================================================================== 3D
 deep("graph:field", """
 ## In plain words
-See the sound itself. A slice through the air, inside and around the box, coloured by the sound pressure, and animated so you can watch waves breathe in and out of the box at the frequency you choose.
+See the sound itself. A slice through the air, inside and around the box, colored by the sound pressure, and animated so you can watch waves breathe in and out of the box at the frequency you choose.
 
 ## What it is
 The 3D pressure field the simulation computed, shown on a **section plane**:
@@ -622,13 +622,13 @@ The 3D pressure field the simulation computed, shown on a **section plane**:
 - **Pause**: freeze the animation.
 
 ## How to read it
-- **Uniform colour inside the box** (bass, sealed): the whole box breathes as one, acting as a spring.
+- **Uniform color inside the box** (bass, sealed): the whole box breathes as one, acting as a spring.
 - **Bands of pink and blue inside a line or box**: standing waves. Their spacing is half a wavelength.
-- **Strong colour at a port mouth**: the port is radiating (around its tuning).
+- **Strong color at a port mouth**: the port is radiating (around its tuning).
 - **Outside**: sound spreading out in rings. Notice how it wraps around the box in the bass.
 
 ## Example
-Try a transmission line at its first resonance: the pressure is highest (strongest colour) at the closed end and fades toward the mouth, a perfect quarter-wave.
+Try a transmission line at its first resonance: the pressure is highest (strongest color) at the closed end and fades toward the mouth, a perfect quarter-wave.
 
 @img field | Pressure around a para-flex at one frequency (from the welcome tour).
 
@@ -645,7 +645,7 @@ A 3D picture of where the sound goes. Imagine the speaker in the middle of a rub
 
 ## What it is
 The far-field level in every direction at one frequency:
-- **Shape (radius)** and **colour** both show the level, relative to the loudest direction.
+- **Shape (radius)** and **color** both show the level, relative to the loudest direction.
 - **The cabinet** sits in the middle, turned the way it stands in the room (shrunk to fit: the balloon shows directions, not distances). Untick **Cabinet** to see the balloon alone.
 - **Frequency slider**: choose the frequency.
 - **Range** slider (3 to 40 dB): how far below the maximum the smallest radius goes. Small ranges exaggerate small differences.
@@ -689,7 +689,7 @@ COMMON = """
 - **Drag** to orbit, **scroll** to zoom, **right-drag** to pan. **Reset view** returns to the starting angle.
 - **Range** sets how many dB below the highest point are shown (anything lower sits on the floor).
 - **Height** stretches or flattens the landscape, to make small differences easier to see.
-- The axes are labelled with their real values and units: frequency along the front, the second axis along the left, level up the back-right post and on the colour bar.
+- The axes are labeled with their real values and units: frequency along the front, the second axis along the left, level up the back-right post and on the color bar.
 """
 
 add("graph:csd3d", "Spectral decay in 3D: frequency across, time stepping toward you, level as height.", """
@@ -699,7 +699,7 @@ Imagine the frequency response printed on a card. Now print it again a few milli
 ## How to read it
 - **Frequency** runs left to right along the front (log scale).
 - **Time** steps toward you: the back ridge is the full response (time 0), each ridge in front of it is a little later.
-- **Height and colour** are the level, in dB below the peak.
+- **Height and color** are the level, in dB below the peak.
 - A thin white line traces each time slice, like a printed waterfall.
 - The time axis stops where everything has decayed below the floor, so you see only the part that matters.
 
@@ -720,7 +720,7 @@ The {plane} polar map, lifted into 3D. Walk round the speaker ({'left and right'
 ## How to read it
 - **Frequency** runs left to right along the front.
 - **Angle** runs front to back along the left edge (0° is on-axis; ±180° is behind).
-- **Height and colour**: dB relative to on-axis. The flat plateau is "as loud as on-axis"; valleys are quieter directions.
+- **Height and color**: dB relative to on-axis. The flat plateau is "as loud as on-axis"; valleys are quieter directions.
 - **White contour lines** mark −3, −6 and −10 dB: the −6 dB line is the edge of the beamwidth.
 
 ## What to look for
@@ -741,7 +741,7 @@ The line pressure map in 3D. Along the left edge is the position inside the line
 ## How to read it
 - **Frequency** runs left to right along the front.
 - **Position along line** runs from the start of the traced line (front) to its end (back).
-- **Height and colour**: SPL inside the line, in dB.
+- **Height and color**: SPL inside the line, in dB.
 
 ## What to look for
 - **Ridges** at the line's resonances: the first (quarter-wave) has one peak at the closed end; higher ones have more peaks and valleys along the line.

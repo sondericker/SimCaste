@@ -158,7 +158,7 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
 
 
 def _cone_items(p: Project, lib) -> list:
-    """How each cone driver is modelled (real shape or flat disc, and why), and what to watch for."""
+    """How each cone driver is modeled (real shape or flat disc, and why), and what to watch for."""
     from .pipeline import cone_choice, resolve_drivers
     out = []
     try:
@@ -172,8 +172,8 @@ def _cone_items(p: Project, lib) -> list:
         geom, why = cone_choice(p, drv, pl, device=getattr(pl, "device", None) is not None)
         out.append(("ok", f"{pl.label}: {why}.", "edit_sweep"))
         if geom is not None:
-            out.append(("ok", f"{pl.label}: the {geom.shape.material} cone flexes from about "
-                              f"{geom.flex_onset():.0f} Hz (modelled: its edge moves less and lags above that).",
+            out.append(("ok", f"{pl.label}: the {geom.shape.material} cone breaks up from about "
+                              f"{geom.flex_onset():.0f} Hz (modeled: its edge moves less and lags above that).",
                         "edit_driver"))
         if geom is not None and not drv.cone:
             est.append(pl.label)

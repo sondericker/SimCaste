@@ -1,6 +1,6 @@
 """Crossover workspace: design the crossover between the drivers and see the whole speaker's response through it.
 
-Templates give a starting point (active DSP filters or passive networks synthesised for the drivers' impedance).
+Templates give a starting point (active DSP filters or passive networks synthesized for the drivers' impedance).
 Every value can then be adjusted: filter types and frequencies, levels, delay and polarity, or each part of a passive
 network. The graphs update instantly, from the instant box model or from a finished 3D simulation.
 
@@ -21,8 +21,11 @@ from speakersim.crossover import design as xd, network as xn, system as xs
 
 from .. import theme
 from ..analysis import plotkit as pk
+from ..units import fmt_hz
 
 FILTERS = [("None", None)] + [(name, list(k)) for k, name in xd.FILTER_NAMES.items()]
+CUSTOM_NOTE = ("The filters the design uses now, as set for each channel below. Pick a template to replace them "
+               "with a standard alignment.")
 NONE_NOTE = 'No crossover: every driver plays the full range, straight from the amplifier. Choose this to compare against, or for a single full-range driver. Your channels are kept, so you can pick a template again at any time.'
 CH_COLORS = (4, 5, 6, 7, 3)    # theme series indices for the channels (0 = brand pink is the whole speaker)
 ADDABLE = ["series_L", "series_C", "series_R", "shunt_C", "shunt_L", "shunt_R", "lpad", "zobel", "bsc", "notch"]
@@ -37,6 +40,11 @@ def _label(text, name=None):
 
 
 def _spin(lo, hi, val, suffix, dec=2, step=0.1, width=96):
+    if suffix == " Hz":             # frequencies: the app's one format ('2.1 kHz'), 1/12-octave steps
+        from ..freqspin import FreqSpin
+        s = FreqSpin(lo, hi, val); s.setMinimumWidth(width)
+        s.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        return s
     s = QDoubleSpinBox()
     s.setRange(lo, hi); s.setDecimals(dec); s.setSingleStep(step); s.setSuffix(suffix)
     s.setValue(val); s.setKeyboardTracking(False); s.setMinimumWidth(width)
@@ -107,6 +115,7 @@ class ChannelEditor(QFrame):
     def _filter_row(self, form, label, spec):
         row = QWidget(); h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
         combo = QComboBox()
+        combo.setToolTip(xd.FILTER_TIP)
         for txt, val in FILTERS:
             combo.addItem(txt, val)
         if spec:
@@ -277,6 +286,7 @@ class CrossoverWorkspace(QWidget):
         # template
         c = self._card("Template")
         self.tpl = QComboBox()
+        self.tpl.addItem("Current filters (as set below)", "custom")
         self.tpl.addItem("None: no filters (every driver plays the full range)", "none")
         for tp in xd.XO_TEMPLATES:
             self.tpl.addItem(tp.title, tp.id)
@@ -303,7 +313,7 @@ class CrossoverWorkspace(QWidget):
         self.mode_lab = _label("", "dim")
         self.volt = _spin(0.1, 200, 2.83, " V rms", 2, 0.5, 110)
         self.volt.valueChanged.connect(self._volt_changed)
-        f.addRow("Drive", self.volt)
+        f.addRow("Drive level", self.volt)
         c.layout().addLayout(f)
         c.layout().addWidget(self.mode_lab)
         row = QHBoxLayout()
@@ -408,16 +418,13 @@ class CrossoverWorkspace(QWidget):
         self.source.clear()
         self.source.addItem("Box model (instant)", None)
         for r in reversed(p.runs):
-            self.source.addItem(f"3D simulation: {r.name}", r.id)
+            self.source.addItem(f"3D run: {r.name}", r.id)
         i = self.source.findData(keep)
         self.source.setCurrentIndex(i if i >= 0 else (1 if p.runs else 0))
         self.source.blockSignals(False)
         self._source_note()
-        tid = "none" if not xo.get("enabled", True) and xo.get("template") in (None, "none") else xo.get("template")
-        if tid:
-            i = self.tpl.findData(tid)
-            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(i if i >= 0 else 1)
-            self.tpl.blockSignals(False)
+        self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData(self._tpl_in_use()), 0))
+        self.tpl.blockSignals(False)
         self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc(lone=True)))
         self.volt.setValue(float(xo.get("voltage", 2.83)))
         self.on.setChecked(bool(xo.get("enabled", True)))
@@ -602,6 +609,14 @@ class CrossoverWorkspace(QWidget):
         self.changed.emit()
         QTimer.singleShot(0, self._rebuild_channels)
 
+    def _tpl_in_use(self) -> str:
+        """What the Template box shows for the project's crossover: 'none', a template that is still as applied, or
+        'custom' (made elsewhere, e.g. by the wizard, or edited after the template)."""
+        xo = self.doc.project.crossover if self.doc else {}
+        if not xo.get("enabled", True) and xo.get("template") in (None, "none"):
+            return "none"
+        return xo.get("template") if xo.get("template") in xd.XO_BY_ID else "custom"
+
     def _edited(self):
         xo = self.doc.project.crossover if self.doc else None
         if xo is not None and not xo.get("enabled"):   # setting a filter means you want filters: switch them on
@@ -609,6 +624,12 @@ class CrossoverWorkspace(QWidget):
             if xo.get("template") == "none":
                 xo.pop("template", None)
             self.on.blockSignals(True); self.on.setChecked(True); self.on.blockSignals(False)
+        if xo is not None and xo.get("template") in xd.XO_BY_ID:   # edited by hand: no longer the template as such
+            xo["template"] = "custom"
+        if xo is not None:
+            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData(self._tpl_in_use()), 0))
+            self.tpl.blockSignals(False)
+            self._tpl_preview()
         self._update_parts()
         self.changed.emit()
         self._schedule()
@@ -636,11 +657,16 @@ class CrossoverWorkspace(QWidget):
     # ------------------------------------------------------------------ actions
     def _tpl_preview(self, *_):
         QTimer.singleShot(0, self._mirror_notes)
-        none = self.tpl.currentData() == "none"
-        self.fc.setEnabled(not none)
-        self.b_apply.setText("Use no crossover" if none else "Apply template")
+        sel = self.tpl.currentData()
+        none = sel == "none"
+        self.fc.setEnabled(sel not in ("none", "custom"))
+        self.b_apply.setText("Remove the crossover" if none else "Apply template")
+        # the button only when the choice would change something
+        self.b_apply.setVisible(bool(self.doc) and sel != "custom" and sel != self._tpl_in_use())
         if none:
             self.tpl_note.setText(NONE_NOTE)
+        elif sel == "custom":
+            self.tpl_note.setText(CUSTOM_NOTE)
         tp = xd.XO_BY_ID.get(self.tpl.currentData())
         if tp:
             self.tpl_note.setText(tp.summary)
@@ -648,18 +674,21 @@ class CrossoverWorkspace(QWidget):
             self.fc_hint.setText("")
         elif self._lone():
             self.fc_hint.setText(f"One driver group: a template adds a low-pass here (suggested "
-                                 f"{self._suggested_fc(lone=True):.0f} Hz)")
+                                 f"{fmt_hz(self._suggested_fc(lone=True))})")
         else:
-            self.fc_hint.setText(f"Suggested for these drivers: {self._suggested_fc():.0f} Hz")
+            self.fc_hint.setText(f"Suggested for these drivers: {fmt_hz(self._suggested_fc())}")
 
     def _apply_template(self):
         p = self.doc.project
+        if self.tpl.currentData() == "custom":
+            return
         if self.tpl.currentData() == "none":   # changed our mind: no crossover, keep the channels for later
             p.crossover["enabled"] = False
             p.crossover["template"] = "none"
             self.on.blockSignals(True); self.on.setChecked(False); self.on.blockSignals(False)
             self.changed.emit()
             self._rebuild_channels()
+            self._tpl_preview()
             return
         tp = xd.XO_BY_ID[self.tpl.currentData()]
         models = self._channel_models()
@@ -678,6 +707,7 @@ class CrossoverWorkspace(QWidget):
         self._match_levels(rebuild=False)
         self.changed.emit()
         self._rebuild_channels()
+        self._tpl_preview()
 
     def _match_levels(self, *_, rebuild=True):
         low, high = self._roles()
@@ -738,8 +768,9 @@ class CrossoverWorkspace(QWidget):
         xo["enabled"] = bool(on)
         if on and xo.get("template") == "none":   # switched back on after choosing None: forget that choice
             xo.pop("template", None)
-            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(1); self.tpl.blockSignals(False)
-            self._tpl_preview()
+        self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData(self._tpl_in_use()), 0))
+        self.tpl.blockSignals(False)
+        self._tpl_preview()
         self.changed.emit()
 
     def _source_changed(self, *_):
@@ -850,7 +881,7 @@ class CrossoverWorkspace(QWidget):
             za = np.abs(res["Zamp"])
             zp.plot(lf, za, pen=pk.pen(0, 2.4, color=theme.BRAND_RED), name="Amplifier load")
         rnom = max([v[1] for v in self._channel_models().values()] or [8.0])
-        zp.setYRange(0, max(min(zmax * 1.25, 5 * rnom), 16), padding=0)   # keep the 3-10 ohm region readable
+        zp.setYRange(0, max([float(np.nanmax(it.yData)) for it in zp.listDataItems() if it.yData is not None and len(it.yData)] + [zmax, 2 * rnom, 16]) * 1.08, padding=0)   # every peak visible
         hp = self.p_h.getPlotItem()
         for i, n in enumerate(names):
             hp.plot(lf, 20 * np.log10(np.abs(res["channels"][n]["H"]) + 1e-12), pen=pk.pen(CH_COLORS[i % 5], 1.8), name=n)
@@ -858,6 +889,10 @@ class CrossoverWorkspace(QWidget):
         for pw in (self.p_spl, self.p_phase, self.p_z, self.p_h):
             pw.getPlotItem().setXRange(np.log10(max(f[0], 20)), np.log10(min(f[-1], 20000)), padding=0)
         self._summary(res)
+
+    def _run_name(self) -> str:
+        rid = self.source.currentData()
+        return next((r.name for r in self.doc.project.runs if r.id == rid), "") if self.doc else ""
 
     def _summary(self, res):
         t = theme.current()
@@ -867,8 +902,9 @@ class CrossoverWorkspace(QWidget):
         lone_ch = len(xo.get("channels", [])) == 1
         if "dev_db" in sm and not lone_ch:          # a flatness figure only means something for a full-range speaker
             lo, hi = sm["dev_db"]
-            bits.append(f"Whole speaker within <b>{lo:+.1f} / {hi:+.1f} dB</b> from 200 Hz to 15 kHz "
-                        f"(about {sm['ref_db']:.0f} dB at {xo.get('voltage', 2.83):g} V, 1 m)")
+            src = "Box model" if self.source.currentData() is None else f"3D run '{self._run_name()}'"
+            bits.append(f"{src}: whole speaker within <b>{lo:+.1f} / {hi:+.1f} dB</b> from 200 Hz to 15 kHz "
+                        f"(about {sm['ref_db']:.0f} dB SPL at {xo.get('voltage', 2.83):g} V / 1 m)")
         warn = []
         if sm.get("zmin"):
             z, fz = sm["zmin"]
@@ -882,7 +918,7 @@ class CrossoverWorkspace(QWidget):
             tw = m[high][0]
             fh = self._high_pass_fc(high)
             if fh and tw.Fs and fh < 1.8 * tw.Fs:
-                warn.append(f"the tweeter is crossed at {fh:.0f} Hz, close to its resonance ({tw.Fs:.0f} Hz)")
+                warn.append(f"the tweeter is crossed at {fmt_hz(fh)}, close to its resonance ({fmt_hz(tw.Fs)})")
         if xo.get("template") == "none" and not xo.get("enabled", True):
             warn.append("no crossover: every driver plays the full range (pick a template to add one)")
         elif not xo.get("enabled", True) and any(c.get("hp") or c.get("lp") or c.get("network") or c.get("dsp")

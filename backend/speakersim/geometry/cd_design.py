@@ -13,9 +13,9 @@ Geometry in r-z (SI, the axis at r = 0, the diaphragm at z = 0 moving along +z):
               plane-wave tube from there on, as a datasheet's PWT measurement)
 
 Compression ratio kappa = diaphragm area / total slot entrance area. Each slot drains the zone of the diaphragm
-nearest to it (zone edges halfway between neighbouring slots, the last one at the rim) and gets the matching share
+nearest to it (zone edges halfway between neighboring slots, the last one at the rim) and gets the matching share
 q_i of the entrance area (and of the flow): w_i = q_i radius^2 / (2 kappa r_i). The exits share the throat the same
-way: each sits at the centre of an annulus of the throat with area share q_i.
+way: each sits at the center of an annulus of the throat with area share q_i.
 
 Slot radii, Smith (1953): a flat diaphragm moving as a piston is orthogonal to every radial pressure mode of the
 chamber, J0(g_m r / a) with J1(g_m) = 0 (g = 3.832, 7.016, 10.17...), so the modes are excited only by the slots
@@ -87,7 +87,7 @@ class CDDesign:
         return math.pi * self.radius ** 2
 
     def sphere(self):
-        """(Rc, zc, theta0): the dome's radius of curvature, its centre on the axis, its half angle; None if flat."""
+        """(Rc, zc, theta0): the dome's radius of curvature, its center on the axis, its half angle; None if flat."""
         h, a = self.dome_height, self.radius
         if h <= 0:
             return None
@@ -117,7 +117,7 @@ class CDDesign:
         return smith_radii_dome(self.slots, sph[2])
 
     def radii(self) -> np.ndarray:
-        """Slot positions (m): the projected radius of the diaphragm point under each slot's centre."""
+        """Slot positions (m): the projected radius of the diaphragm point under each slot's center."""
         x = self.slot_radii or self.smith()
         return np.asarray(x, float) * self.radius
 
@@ -143,7 +143,7 @@ class CDDesign:
         return (hi - lo) * (sph[0] + self.depth)
 
     def exits(self) -> tuple[np.ndarray, np.ndarray]:
-        """(centre radii, widths) of the slots at the exit plane (the same area as the entrances: no flare)."""
+        """(center radii, widths) of the slots at the exit plane (the same area as the entrances: no flare)."""
         q = self.shares()
         edges = np.concatenate([[0.0], np.cumsum(q)])
         rho = self.throat_radius * np.sqrt(0.5 * (edges[:-1] + edges[1:]))
@@ -207,7 +207,7 @@ class CDDesign:
 
     def _run(self, u0: float, u1: float) -> list:
         """Plug points from u0 (excluded) to u1 (included); arcs on a dome as chords of at most 2.5 degrees,
-        always generated in ascending order so that neighbouring faces share exactly the same points."""
+        always generated in ascending order so that neighboring faces share exactly the same points."""
         lo, hi = min(u0, u1), max(u0, u1)
         if self.sphere() is None or hi - lo <= 0:
             pts = [self._plug_point(lo), self._plug_point(hi)]
@@ -429,7 +429,7 @@ def smith_radii_dome(n: int, theta0: float) -> tuple:
 
 def zone_shares(x) -> np.ndarray:
     """Area shares of the diaphragm zones nearest to slots at radii x (fractions, sorted): edges halfway between
-    neighbours, the last at the rim."""
+    neighbors, the last at the rim."""
     x = np.asarray(x, float)
     b = np.concatenate([[0.0], 0.5 * (x[1:] + x[:-1]), [1.0]])
     return np.diff(b ** 2)

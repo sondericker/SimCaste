@@ -4,7 +4,7 @@
     run <project.ssim> [--name N]      simulate (in a worker process) and save the run into the file
     info <project.ssim>                show project contents and stored runs
     export <project.ssim> <out_dir>    write on-axis SPL / impedance / excursion CSVs for the latest run
-                                       [--vituixcad [--step 5]] [--cea2034] [--wav [96000]]
+                                       [--vituixcad [--step 5]] [--cta2034] [--wav [96000]]
     report <project.ssim> <out.pdf>    PDF design report of the latest run
     largesignal <project.ssim> [--analysis sine|levels|maxspl|twotone|multitone|noise|wav] [--level V]
                                        large-signal analysis of the latest run (stored with it; prints a
@@ -89,9 +89,9 @@ def _cmd_export(a):
     if a.cea2034:
         why = exchange.cea2034_check(res)
         if why:
-            print("CEA-2034:", why)
+            print("CTA-2034-A:", why)
         else:
-            exchange.write_cea2034_csv(res, out / "CEA-2034.csv")
+            exchange.write_cea2034_csv(res, out / "CTA-2034-A.csv")
     if a.sofa or a.clf:
         from .post import directivity
         if a.sofa:
@@ -212,7 +212,7 @@ def main(argv=None):
     s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir")
     s.add_argument("--vituixcad", action="store_true", help="polar FRD + ZMA per driver for VituixCAD")
     s.add_argument("--step", default="10", help="VituixCAD angle step in degrees (5 or 10)")
-    s.add_argument("--cea2034", action="store_true", help="CEA-2034 spinorama curves as CSV")
+    s.add_argument("--cta2034", "--cea2034", dest="cea2034", action="store_true", help="CTA-2034-A spinorama curves as CSV")
     s.add_argument("--wav", metavar="RATE", nargs="?", const="48000", help="impulse responses as WAV (48000 or 96000)")
     s.add_argument("--sofa", action="store_true", help="directivity as AES69 SOFA (FreeFieldDirectivityTF)")
     s.add_argument("--clf", action="store_true", help="CLF2 v2 text balloon (needs full-sphere points)")

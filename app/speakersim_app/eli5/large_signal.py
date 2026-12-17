@@ -5,7 +5,7 @@ from . import add, related
 from .theory import GLOSSARY
 
 NEW = [
-    ("act:large_signal", "Large-signal behaviour", "Distortion, compression, cone drift and heating when the speaker "
+    ("act:large_signal", "Large-signal behavior", "Distortion, compression, cone drift and heating when the speaker "
                                                    "is played loud, from the run you already have."),
     ("ls:data", "Large-signal data", "How a driver's force factor, suspension stiffness and inductance change as the "
                                      "cone moves, and how its coil heats."),
@@ -25,7 +25,7 @@ PAGES = {
 ## What it does
 The normal results are **small-signal**: they assume the driver behaves the same at any level. Real drivers do not. Push hard and the coil leaves the magnet gap (less force), the spider and surround stiffen, the inductance shifts with the cone, the coil heats up and its resistance rises, and the air in a port starts to jet. The sound gets louder more slowly than the input (compression) and picks up new frequencies that were not in the signal (distortion).
 
-**Analysis ▸ Large-signal behaviour** runs the drivers as nonlinear machines against the box you simulated. Nothing is solved again: the acoustic load each cone sees (every box, port and line resonance) comes from the stored run, fitted once as a compact model (a few seconds, cached with the run).
+**Analysis ▸ Large-signal behavior** runs the drivers as nonlinear machines against the box you simulated. Nothing is solved again: the acoustic load each cone sees (every box, port and line resonance) comes from the stored run, fitted once as a compact model (a few seconds, cached with the run).
 
 ## The analyses
 - **Distortion at one level**: a sine stepped through the band at the chosen amplifier voltage. SPL against the linear prediction, THD and the harmonics H2 to H5, how far the cone's rest position drifts (DC offset), peak excursion against Xmax, coil current, port air speed.
@@ -37,11 +37,11 @@ The normal results are **small-signal**: they assume the driver behaves the same
 - **Listen**: a music clip through the model, written as WAV files: linear, with everything, and each effect alone. The result opens as a player in the window: one button per version, and switching while it plays carries on from the same moment, so you can A/B the clean and the distorted speaker. Pick the sound output under Settings ▸ Audio.
 
 ## Where to find it
-**Analysis** tab, bottom of the left column: **Deeper analysis ▸ Large-signal behaviour…** (also in the Analysis menu). It works on the run shown in the graphs.
+**Analysis** tab, bottom of the left column: **Deeper analysis ▸ Large-signal behavior…** (also in the Analysis menu). It works on the run shown in the graphs.
 
 ## How to read the results
 - **THD** (total harmonic distortion) in % or dB below the fundamental. Below 1 % (−40 dB) is clean for most listening; 3 % is clearly audible on pure tones, less on music; 10 % is the usual "this is the limit" figure for bass. Low frequencies tolerate more than the midrange, where the ear is most sensitive.
-- **H2 vs H3**: a second harmonic (H2) is an octave up and sounds "warm"; it comes from lopsided behaviour (a motor or suspension that is not symmetric). H3 and higher odd harmonics sound harsher; they come from symmetric limits (the coil leaving the gap evenly on both sides).
+- **H2 vs H3**: a second harmonic (H2) is an octave up and sounds "warm"; it comes from lopsided behavior (a motor or suspension that is not symmetric). H3 and higher odd harmonics sound harsher; they come from symmetric limits (the coil leaving the gap evenly on both sides).
 - **Compression**: dB the output falls short of the linear prediction. 1 dB is the usual onset; 3 dB means the extra power is mostly turned into heat and distortion.
 - **DC offset**: the cone's rest position drifting at high level. Over about 10 to 15 % of Xmax it pushes the cone toward one end of its travel and distortion rises quickly.
 - **Max SPL at a THD limit**: the honest maximum loudness, per frequency. Compare with the small-signal **Max SPL** graph, which only stops at Xmax and the power rating.
@@ -65,7 +65,7 @@ Each driver's **large-signal data** ([[ls:data]]): curves of Bl, Kms and Le agai
 ## Where the data comes from
 Measured large-signal data comes from a Klippel LSI or similar and is often printed in reviews. In the driver library's **Large signal** group you can type polynomial coefficients, import a CSV of curves (x in mm with Bl, Kms or Cms, Le columns; units in the header), or use **Estimate** for generic shapes from Xmax:
 Bl down to 82 % at Xmax, Kms four times as stiff at Xmech (or 2 × Xmax), a typical Le slope, thermal constants from the power rating.
-Estimated curves are labelled ESTIMATED everywhere: they show the kind of behaviour, not this driver's.
+Estimated curves are labeled ESTIMATED everywhere: they show the kind of behavior, not this driver's.
 
 ## Units and scaling
 The curves are scaled so that their value at rest equals the driver's T/S value (a warning appears when they differ by more than 10 %). Outside the measured range the curves continue straight, and results that drive the cone there are flagged.
@@ -84,7 +84,7 @@ A massless, weightless "plug" is placed across the port. With no loss it moves e
 ## Limits
 - Wizard ported and bandpass designs only. An imported CAD file has no known duct to put the plug in.
 - K is a single number for both ends. Real flares differ between the inside and the outside end.
-- Chuffing noise itself, a broadband sound from turbulence, is not modelled. Above about 17 m/s rms it is likely.
+- Chuffing noise itself, a broadband sound from turbulence, is not modeled. Above about 17 m/s rms it is likely.
 """),
     "ls:distortion": ("THD, harmonics, intermodulation, compression and DC offset: what they mean and normal values.", """
 ## The numbers
@@ -126,7 +126,7 @@ GLOSSARY.update({
                             "ls:distortion"),
     "Intermodulation": ("Distortion where one tone changes how another is played, making sum and difference "
                         "tones.", "ls:distortion"),
-    "Large signal": ("Behaviour at high level, where a driver's properties change with how far the cone moves "
+    "Large signal": ("Behavior at high level, where a driver's properties change with how far the cone moves "
                      "and how hot the coil is.", "act:large_signal"),
     "Bl(x), Kms(x), Le(x)": ("How the force factor, suspension stiffness and coil inductance change with the "
                              "cone's position.", "ls:data"),

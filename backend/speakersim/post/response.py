@@ -1,6 +1,6 @@
 """Drive-dependent responses evaluated from a stored SweepResult (no FEM needed).
 
-Gives SPL (on-axis + polars, normalised to 1 m), per-driver contributions,
+Gives SPL (on-axis + polars, normalized to 1 m), per-driver contributions,
 electrical impedance, cone excursion, impulse/step response and group delay.
 """
 from __future__ import annotations

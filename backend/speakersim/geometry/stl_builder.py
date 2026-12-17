@@ -2,7 +2,7 @@
 models included.
 
 Pipeline:
-  1. Load the triangle soup, scale to metres, optionally crop to a region.
+  1. Load the triangle soup, scale to meters, optionally crop to a region.
   2. Rebuild a clean, closed surface from it (`stl_repair.rebuild`: voxelize, stamp driver plugs, snap the walls
      back onto the model's faces, remesh the flat panels with well-shaped triangles, tag the piston faces).
   3. Add a spherical outer boundary and let netgen fill the air volume.

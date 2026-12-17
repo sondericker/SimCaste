@@ -24,6 +24,7 @@ from .panels.log_panel import LogPanel
 from .panels.project_tree import ProjectTree
 from .analysis.workspace import AnalysisWorkspace
 from .theme.icons import icon
+from .units import fmt_hz, plural
 from .viewport import Viewport
 
 log = logging.getLogger("speakersim.app")
@@ -230,7 +231,7 @@ class MainWindow(QMainWindow):
         self.a_reset_layout = A("Reset window layout", self._reset_layout)
         self.a_about = A(f"About {PRODUCT}", self._about)
         self.a_guide = A("Quick start guide", self._guide, "Shift+F1")
-        self.a_help = A("Help Center (ELI5)…", lambda: self.help_center("guide:start"))
+        self.a_help = A("Help Center…", lambda: self.help_center("guide:start"))
         self.a_theory = A("Theory of operation", lambda: self.help_center("guide:theory"))
         self.a_fem = A("How the FEM simulation works", lambda: self.help_center("guide:fem"))
         self.a_glossary = A("Glossary of terms", lambda: self.help_center("guide:glossary"))
@@ -243,7 +244,7 @@ class MainWindow(QMainWindow):
                           tip="PDF report of the selected run")
         self.a_vcad = A("Driver responses for &VituixCAD…", self.export_vituixcad,
                         tip="Polar FRD + ZMA files per driver")
-        self.a_spin = A("CEA-2034 &spinorama (CSV)…", self.export_cea2034, tip="Spinorama curves as CSV")
+        self.a_spin = A("CTA-2034-A &spinorama (CSV)…", self.export_cea2034, tip="Spinorama curves as CSV")
         self.a_wav = A("Impulse responses (&WAV)…", self.export_wav, tip="Impulse responses as float WAV")
         self.a_sofa = A("Directivity as &SOFA (AES69)…", lambda: self.export_directivity("sofa"),
                         tip="Complex directivity for room-acoustics tools")
@@ -265,7 +266,7 @@ class MainWindow(QMainWindow):
         self.a_sweep = A("Parameter sweep…", self.parameter_sweep, "Ctrl+Shift+P")
         self.a_tol = A("Driver &tolerance study…", self.tolerance_study,
                        tip="How sample-to-sample driver spread moves the results")
-        self.a_ls = A("&Large-signal behaviour…", self.large_signal,
+        self.a_ls = A("&Large-signal behavior…", self.large_signal,
                       tip="Distortion, compression and heating at high level")
         self.a_drivers = A("Driver &library…", self.driver_library, "Ctrl+L", "driver",
                            tip="Driver library")
@@ -377,7 +378,7 @@ class MainWindow(QMainWindow):
             tb.addWidget(b)
             self.mode_btns[key] = b
         gap = QWidget(); gap.setFixedWidth(18); tb.addWidget(gap)
-        self.eli5_btn = QToolButton(); self.eli5_btn.setText("ELI5")
+        self.eli5_btn = QToolButton(); self.eli5_btn.setText("Explain")
         self.eli5_btn.setToolTip("Explain the selected thing in plain words (F1)")
         tb.addWidget(self.eli5_btn)
 
@@ -400,7 +401,7 @@ class MainWindow(QMainWindow):
         self.restoreState(self._default_state)
 
     def _set_units(self, u):
-        """Show lengths in `u` (Settings ▸ General). Display only: the project's geometry is stored in metres."""
+        """Show lengths in `u` (Settings ▸ General). Display only: the project's geometry is stored in meters."""
         if self.doc and self.doc.project.units != u:
             self.doc.project.units = u
             self._refresh_all()
@@ -497,10 +498,10 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ picking (drivers, axis, probes)
     PICK_HINTS = {
-        "driver": "Click the panel where the driver mounts. Clicking inside an existing cut-out centres it there.",
-        "move_driver": "Click the panel for the driver. Clicking inside an existing cut-out centres it there.",
+        "driver": "Click the panel where the driver mounts. Clicking inside an existing cut-out centers it there.",
+        "move_driver": "Click the panel for the driver. Clicking inside an existing cut-out centers it there.",
         "axis": "Click a panel: on-axis becomes perpendicular to it, starting at the click point.",
-        "port": "Click the port or line mouth: a marker drops there (centred if the opening is recognised).",
+        "port": "Click the port or line mouth: a marker drops there (centered if the opening is recognized).",
         "point": "Click an inside wall: the probe goes 5 cm into the air from there.",
         "line": "Trace the line: click inside walls from the closed end towards the mouth (each point goes "
                 "to the middle of the channel). Enter or 'Finish line' ends it.",
@@ -554,7 +555,7 @@ class MainWindow(QMainWindow):
             self.viewport.show_temp_path([])
             self.setup.set_line_state(None)
         self._pick = None
-        self.log_panel.set_progress(None, "Picking cancelled")
+        self.log_panel.set_progress(None, "Picking canceled")
 
     def _finish_line(self):
         pts = list(getattr(self, "_line_pts", []))
@@ -605,7 +606,7 @@ class MainWindow(QMainWindow):
             inst = DriverInstance(label=label, driver_id=payload, center=center, axis=[float(x) for x in n],
                                   cut_hole=not snapped and p.enclosure.kind != "stl")
             p.drivers.append(inst)
-            self._changed(f"mounted {label}" + (f" centred on an existing cut-out (Ø {2 * op['radius'] * 1000:.0f} mm)"
+            self._changed(f"mounted {label}" + (f" centered on an existing cut-out (Ø {2 * op['radius'] * 1000:.0f} mm)"
                                                 if snapped else ""))
             self.tree.select("driver", inst.id)
         elif mode == "move_driver":
@@ -807,7 +808,7 @@ class MainWindow(QMainWindow):
 
     def _move_driver_to(self, payload, pos, normal):
         """Put an existing driver on a clicked panel: square to it, either seated in it (firing out) or behind it
-        (firing through it). Clicking inside an existing cut-out centres it there."""
+        (firing through it). Clicking inside an existing cut-out centers it there."""
         from speakersim.geometry.placement import mount_on_surface
         from speakersim.geometry.tessellate import nearest_opening
         from speakersim.project.pipeline import stl_plug_thickness
@@ -906,7 +907,7 @@ class MainWindow(QMainWindow):
     def _damping_changed(self, d):
         from speakersim.materials import damping
         self.doc.project.sweep.damping = d
-        self._changed(f"box damping: {damping.summary(self.doc.project)}")
+        self._changed(f"box damping: {damping.full_summary(self.doc.project)}")
 
     def _role_changed(self, role, band):
         from speakersim.project import role as R
@@ -1157,7 +1158,7 @@ class MainWindow(QMainWindow):
         keep = self.mode if self.mode in ("simulate", "analysis") else "design"
         self.set_mode("welcome" if empty else keep, keep=True)
         p = self.doc.project
-        self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
+        self.sb_info.setText(f"{plural(len(p.drivers), 'driver')} · {plural(len(p.runs), 'stored run')}")
         self.a_run.setEnabled(bool(p.drivers) and not self.runner.running)
         self.log_panel.set_progress(None, "Ready" if p.drivers else "")
         self.setup.refresh(self.doc, self.runner.running)
@@ -1243,7 +1244,9 @@ class MainWindow(QMainWindow):
         xo_view = self.design_view == "crossover"
         self.design_area.setCurrentWidget(self.crossover if xo_view else self.viewport)
         n_runs = len(self.doc.project.runs) if self.doc else 0
-        self.mode_btns["analysis"].setText(f"Analysis ({n_runs})" if has_runs else "Analysis")
+        self.mode_btns["analysis"].setText("Analysis")
+        self.mode_btns["analysis"].setToolTip(f"Graphs of the {plural(n_runs, 'stored run')}" if has_runs
+                                              else "Run a simulation first")
         self.mode_btns["analysis"].setToolTip("" if has_runs else "Run a simulation first: its results open here")
         for d in (self.d_tree, self.d_insp):
             d.setVisible(mode == "design")
@@ -1353,7 +1356,7 @@ class MainWindow(QMainWindow):
         total = est.fmt_duration(seconds * runs)
         what = f"These {runs} simulations are" if runs > 1 else "This simulation is"
         cut = float(getattr(self.doc.project.sweep, "fem_fmax", 0) or 0)
-        now = f"{cut:.0f} Hz" if cut else "everything"
+        now = f"{fmt_hz(cut)}" if cut else "everything"
         tips = [f"lower the <b>3D FEM limit</b> (now {now}). The time grows roughly with its cube: halving it makes "
                 "the run about 8 times faster",
                 "choose a coarser <b>3D FEM mesh</b>", "use fewer <b>points per octave</b>", "choose a faster <b>Solver</b>"]
@@ -1434,7 +1437,7 @@ class MainWindow(QMainWindow):
         self._mark_dirty()
         self.tree.populate(self.doc)
         p = self.doc.project
-        self.sb_info.setText(f"{len(p.drivers)} driver(s) · {len(p.runs)} run(s)")
+        self.sb_info.setText(f"{plural(len(p.drivers), 'driver')} · {plural(len(p.runs), 'stored run')}")
         self.tree.select("run", rec.id)
         self.analysis.set_document(self.doc, rec.id)
         self.viewport.field.set_document(self.doc, rec.id)
@@ -1451,7 +1454,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ misc
     def help_center(self, key="guide:start"):
-        """The Help Center: every ELI5 page, the theory guides and the glossary, in one window."""
+        """The Help Center: every help page, the theory guides and the glossary, in one window."""
         from .helpcenter import HelpCenter
         HelpCenter.open(self, key)
 
@@ -1516,7 +1519,7 @@ class MainWindow(QMainWindow):
         ToleranceDialog(self.doc, rid, self.inspector._lib, self).exec()
 
     def large_signal(self, kind=None):
-        """Analysis ▸ Large-signal behaviour on the shown run (post/large_signal.py; no new solve)."""
+        """Analysis ▸ Large-signal behavior on the shown run (post/large_signal.py; no new solve)."""
         got = self._export_run()
         if not got:
             return
@@ -1556,7 +1559,7 @@ class MainWindow(QMainWindow):
         self._export_done(f"{len(files)} VituixCAD files", out)
 
     def export_cea2034(self):
-        """The CEA-2034 curves of the shown run (current drive and crossover) as CSV."""
+        """The CTA-2034-A curves of the shown run (current drive and crossover) as CSV."""
         got = self._export_run()
         if not got:
             return
@@ -1566,14 +1569,14 @@ class MainWindow(QMainWindow):
         res = evaluate_run(self.doc, rid)
         why = cea2034_check(res)
         if why:
-            QMessageBox.information(self, "CEA-2034 export", why)
+            QMessageBox.information(self, "CTA-2034-A export", why)
             return
-        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{safe_filename(p.name)} CEA-2034.csv")
-        path, _ = QFileDialog.getSaveFileName(self, "Export CEA-2034 curves", start, "CSV (*.csv)")
+        start = str(Path(self.settings.value("lastDir", str(Path.home()))) / f"{safe_filename(p.name)} CTA-2034-A.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Export CTA-2034-A curves", start, "CSV (*.csv)")
         if not path:
             return
         write_cea2034_csv(res, path)
-        self._export_done("CEA-2034 curves", path)
+        self._export_done("CTA-2034-A curves", path)
 
     def export_wav(self):
         """Impulse responses (on axis, 30 and 60 degrees each way) as 32-bit float WAV files."""

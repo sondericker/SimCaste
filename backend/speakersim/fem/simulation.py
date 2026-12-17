@@ -37,10 +37,10 @@ class Observation:
     """Far-field observation set: on-axis point, horizontal/vertical polar arcs
     and (optionally) a full sphere for sound power / directivity index.
 
-    ref: acoustic reference point (e.g. baffle or horn mouth centre)
+    ref: acoustic reference point (e.g. baffle or horn mouth center)
     forward/up: unit vectors defining on-axis and the vertical plane.
     r_eval: evaluation radius (must be outside the FEM sphere); results are
-        normalised to 1 m by spherical spreading (far-field convention).
+        normalized to 1 m by spherical spreading (far-field convention).
     sphere_n: number of quasi-uniform (Fibonacci) points on the full sphere;
         equal-area, so sound power is the plain mean of |p|^2.
     """
@@ -193,7 +193,7 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     """probes: list of fem.probes.ProbeSpec, sampled at every frequency (drive-independent).
 
     method: "direct" = one LU per frequency; "cluster" = one factorisation per CLUSTER_OCTAVES group at its
-    geometric centre, every member solved by GMRES preconditioned with it (the same accuracy; a factorisation costs
+    geometric center, every member solved by GMRES preconditioned with it (the same accuracy; a factorisation costs
     as much as hundreds of preconditioned solves, so few factorisations is what makes a sweep fast);
     "auto" = cluster when there are enough frequencies to benefit."""
     from .probes import build_probe_operator

@@ -5,12 +5,12 @@ Coordinates are the cone's (geometry/cone.py): r from the axis, z along the axis
 the cone below it (z < 0). Records are in mm (keys ending _mm), like the cone shape.
 
 Mounts:
-- "pole": on the pole piece, through the open centre of a cone without a dust cap (the classic bullet plug). Its
+- "pole": on the pole piece, through the open center of a cone without a dust cap (the classic bullet plug). Its
   base sits on the pole top; its sides must clear the cone's inner edge as the cone moves +-Xmax.
-- "front": held in front of the cone (from the frame or the baffle; supports are thin and not modelled). Its
+- "front": held in front of the cone (from the frame or the baffle; supports are thin and not modeled). Its
   base must stay clear of the cone, dust cap and surround at +Xmax.
 - "conformal": its underside follows the cone (dust cap, cone) at `gap` out to base_radius, so the cone drives a
-  thin layer of air; with `slots` > 0 annular slots of `slot_width` cut through it (at the centres of equal cone
+  thin layer of air; with `slots` > 0 annular slots of `slot_width` cut through it (at the centers of equal cone
   areas, or at `slot_radii`), the classic compression plug for a cone: every part of the cone reaches a slot after
   about the same short path.
 
@@ -119,7 +119,7 @@ class PhasePlug:
         return np.c_[r, [geom.z_front(x) + self.gap for x in r]]
 
     def slot_centres(self, geom) -> np.ndarray:
-        """Centre radii of the slots: given, or the centres of equal shares of the cone's area under the plug."""
+        """Center radii of the slots: given, or the centers of equal shares of the cone's area under the plug."""
         if not self.slots:
             return np.zeros(0)
         if self.slot_radii:
@@ -218,7 +218,7 @@ class PhasePlug:
         margin = 0.0005
         if self.mount == "pole":
             if geom.r_hole <= 0:
-                out.append("a pole-mounted plug needs a cone with an open centre (no dust cap); this cone has a "
+                out.append("a pole-mounted plug needs a cone with an open center (no dust cap); this cone has a "
                            "dust cap: mount the plug in front instead")
                 return out
             # the cone's inner edge sweeps z_inner -+ xmax at r_hole: the plug must be thinner there
@@ -257,7 +257,7 @@ def from_record(d: dict | None):
 
 
 def bullet_for(geom, xmax: float = 0.0) -> PhasePlug:
-    """A starting bullet plug for this cone: on the pole through an open centre, or in front of the dust cap."""
+    """A starting bullet plug for this cone: on the pole through an open center, or in front of the dust cap."""
     a = math.sqrt(geom.Sd / math.pi)
     if geom.r_hole > 0:
         rb = geom.r_pole if geom.r_pole > 0 else 0.8 * geom.r_hole      # flush with the pole piece
@@ -320,7 +320,7 @@ def _front_air(geom, plug, cells: int = 160, z_top: float | None = None):
 
 def _path_spread(geom, plug, z_top: float | None = None) -> float:
     """Spread (max - min, m) of the shortest air paths from the moving surface to the mouth plane, around the plug:
-    a 16-neighbour Dijkstra on the section grid (paths in the meridional plane; < 1 % from the exact length)."""
+    a 16-neighbor Dijkstra on the section grid (paths in the meridional plane; < 1 % from the exact length)."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import dijkstra
     r, z, air, h, zf = _front_air(geom, plug, z_top=z_top)
@@ -435,7 +435,7 @@ TEMPLATES = {
 PLUG_TYPES = {
     "woofer": [
         ("bullet", "Bullet plug on the pole piece",
-         "The classic mid-woofer plug: a fixed bullet through the open centre of the cone, in place of the dust "
+         "The classic mid-woofer plug: a fixed bullet through the open center of the cone, in place of the dust "
          "cap. Removes the cavity of the cap and smooths the top of the response."),
         ("cap", "Dust-cap plug",
          "A rounded plug held just in front of the dust cap: fills the dip the cap's cavity makes at the top of "
@@ -448,8 +448,8 @@ PLUG_TYPES = {
          "path: the plug used in cone mid horns."),
     ],
     "tweeter": [
-        ("dome_center", "Centre plug in front of the dome",
-         "A small bullet held in front of the dome's centre (from the faceplate): it blocks the centre's late "
+        ("dome_center", "Center plug in front of the dome",
+         "A small bullet held in front of the dome's center (from the faceplate): it blocks the center's late "
          "path and widens the top octave."),
         ("dome_ring", "Ring-slot plug over the dome",
          "A conformal plug over the dome with a ring slot: a short horn throat for the dome, as on horn-loaded "

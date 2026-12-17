@@ -33,6 +33,8 @@ class ViewOptions:
     difference: bool = False  # overlays drawn as (overlay - primary)
     show_contributions: bool = True
     db_range: float = 0.0  # 0 = auto, else fixed span below the max
+    ref_distance: float = 1.0  # m: absolute levels at this distance (the run's far field scaled by 1/r)
+    phase_ref: str = "tof"  # "tof": time of flight removed (phase at the reference point) | "raw"
 
 
 class AnalysisSession(QObject):
@@ -49,10 +51,16 @@ class AnalysisSession(QObject):
         self.overlays: list[str] = []
         self.opts = AnalysisOptions()
         self.view = ViewOptions()
+        try:  # the smoothing the user picked in Preferences
+            from ..panels.preferences import default_smoothing_oct
+            self.view.smoothing_oct = default_smoothing_oct()
+        except Exception:  # noqa: BLE001
+            pass
         self.markers: list[dict] = []  # {graph, label, x, y, curve}
         self.hidden: set[str] = set()  # trace keys hidden on EVERY graph (see GraphPanel._trace_key)
         self.shown: set[str] = set()   # trace keys the user turned on (each graph starts with its first curve only)
         self._cache: dict = {}
+        self._ls: dict = {}  # run id -> (stamp, stored large-signal results)
         self.cameras: dict = {}  # 3D analysis views: camera per kind of view, kept while the user is elsewhere
 
     # ------------------------------------------------------------------ setup
@@ -62,6 +70,7 @@ class AnalysisSession(QObject):
             self.hidden.clear()      # hidden traces belong to one project
             self.shown.clear()
             self.cameras = {}        # remembered 3D view cameras too (another box)
+            self._ls = {}
         self.doc = doc
         self._cache.clear()
         runs = [r.id for r in doc.project.runs] if doc else []
@@ -150,8 +159,25 @@ class AnalysisSession(QObject):
                     got[1]["has_movie"] = (self.doc.results_dir(rid) / "fdtd_movie.npz").exists()
                 except Exception:  # noqa: BLE001
                     pass
+                got[1]["large_signal"] = self._large_signal(rid)
                 out.append(Dataset(rid, self.run_name(rid), got[0], got[1], i == 0, i))
         return out
+
+    def _large_signal(self, rid) -> dict:
+        """The run's stored stepped-sine results (distortion graph), re-read only when the files change."""
+        try:
+            folder = self.doc.results_dir(rid) / "large_signal"
+            files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+            stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files)
+        except Exception:  # noqa: BLE001
+            return {}
+        got = self._ls.get(rid)
+        if got is None or got[0] != stamp:
+            from speakersim.post.large_signal import load_results
+            res = {k: v for k, v in load_results(self.doc.results_dir(rid)).items()
+                   if v.get("analysis") in ("sine", "levels")}
+            got = self._ls[rid] = (stamp, res)
+        return got[1]
 
     def primary_data(self) -> Dataset | None:
         ds = self.datasets()

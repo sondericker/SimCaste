@@ -1,7 +1,7 @@
 """Baffle layout editor for the design wizard: a to-scale front (or back) view of the box where drivers and the
 port can be dragged into place, with snapping, alignment tools, exact X/Y entry and live clearance checks.
 
-Positions are in metres from the OUTER left and bottom edges of the box, seen from the front (the back view shows
+Positions are in meters from the OUTER left and bottom edges of the box, seen from the front (the back view shows
 the same coordinates mirrored, as you would see the back panel from behind)."""
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ class BaffleEditor(QWidget):
         bar.addStretch(1)
         v.addLayout(bar)
         tools = QHBoxLayout(); tools.setSpacing(6)
-        for txt, fn, tip in (("Centre", self._centre, "Line everything up on the centre line"),
+        for txt, fn, tip in (("Centre", self._centre, "Line everything up on the center line"),
                              ("Space evenly", self._space, "Equal gaps top to bottom"),
                              ("Mirror", self._mirror, "Flip left/right (for the other speaker of a pair)"),
                              ("Reset", lambda: self.resetRequested.emit(), "Back to the arrangement's layout")):
@@ -96,7 +96,7 @@ class BaffleEditor(QWidget):
         self.sx, self.sy = QDoubleSpinBox(), QDoubleSpinBox()
         for sp, name in ((self.sx, "X"), (self.sy, "Y")):
             sp.setDecimals(2); sp.setRange(0, 9999); sp.setKeyboardTracking(False); sp.setEnabled(False)
-            sp.setToolTip(f"{name}: centre of the selected hole, from the outer {'left' if name == 'X' else 'bottom'} edge")
+            sp.setToolTip(f"{name}: center of the selected hole, from the outer {'left' if name == 'X' else 'bottom'} edge")
             sp.valueChanged.connect(self._typed)
             tools.addWidget(QLabel(name)); tools.addWidget(sp)
         tools.addStretch(1)
@@ -238,7 +238,7 @@ class BaffleEditor(QWidget):
             h.setBrush(QBrush(col.darker(140)))
             h.setPen(QPen(col, 2.0))
         self.msg.setText(("  ·  ".join(probs)) if probs else
-                         "Drag to place. Holes snap to the grid and to the centre line; red means too close.")
+                         "Drag to place. Holes snap to the grid and to the center line; red means too close.")
 
     # ---------------------------------------------------------------- selection + typed values
     def _selection(self):

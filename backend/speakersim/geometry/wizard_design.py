@@ -115,10 +115,8 @@ def wiring_factor(nw: int, wiring: str) -> tuple[float, float]:
     return 1.0, 1.0 / nw
 XO_TYPES = {"bw1": ("bw", 1), "bw2": ("bw", 2), "bw3": ("bw", 3), "bw4": ("bw", 4), "lr2": ("lr", 2),
             "lr4": ("lr", 4), "lr8": ("lr", 8)}
-XO_NAMES = {"bw1": "Butterworth 1st (6 dB/oct)", "bw2": "Butterworth 2nd (12 dB/oct)",
-            "bw3": "Butterworth 3rd (18 dB/oct)", "bw4": "Butterworth 4th (24 dB/oct)",
-            "lr2": "Linkwitz-Riley 2nd (12 dB/oct)", "lr4": "Linkwitz-Riley 4th (24 dB/oct)",
-            "lr8": "Linkwitz-Riley 8th (48 dB/oct)"}
+XO_NAMES = {"bw1": "BW1 · 6 dB/oct", "bw2": "BW2 · 12 dB/oct", "bw3": "BW3 · 18 dB/oct", "bw4": "BW4 · 24 dB/oct",
+            "lr2": "LR2 · 12 dB/oct", "lr4": "LR4 · 24 dB/oct", "lr8": "LR8 · 48 dB/oct"}   # as crossover/design
 GAP = 0.015       # minimum wood between two holes on the baffle (m)
 EDGE = 0.012      # minimum wood between a hole and the inside of the side walls
 
@@ -795,7 +793,7 @@ def layout_items(c: Choice, drv: Driver, tw: Driver | None = None, port_r: float
 
 
 def _face_frame(face, w, h, d, t):
-    """(U, V) outer size of a panel, the 3D centre of a hole at (u, v) on it and its outward axis. Front / back: u = x,
+    """(U, V) outer size of a panel, the 3D center of a hole at (u, v) on it and its outward axis. Front / back: u = x,
     v = y (the back seen from the front); sides: u = z (front at u = D), v = y; top / bottom: u = x, v = z."""
     W, H, D = w + 2 * t, h + 2 * t, d + 2 * t
     return {"front": (W, H, lambda u, v: [u, v, D - t / 2], [0.0, 0.0, 1.0]),
@@ -807,7 +805,7 @@ def _face_frame(face, w, h, d, t):
 
 
 def layout_rows(items) -> list:
-    """Rows of holes, top to bottom. One centred column, except three or more woofers without a tweeter (a
+    """Rows of holes, top to bottom. One centered column, except three or more woofers without a tweeter (a
     subwoofer), which sit two abreast so a big multi-woofer box stays a sensible shape."""
     woofers = [it for it in items if it[0].startswith("W")]
     rads = [it for it in items if it[0].startswith("R")]
@@ -841,7 +839,7 @@ def stack_width(items) -> float:
 
 def default_positions(items, W: float, H: float, t: float, bottom_reserved: float = 0.0) -> dict:
     """Rows top to bottom, spread evenly over the free baffle height; the holes of a row spread evenly across the
-    width (outer coordinates). A single column is centred."""
+    width (outer coordinates). A single column is centered."""
     free_lo, free_hi = t + bottom_reserved + EDGE, H - t - EDGE
     rows = layout_rows(items)
     n = len(rows)

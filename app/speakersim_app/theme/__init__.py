@@ -3,7 +3,7 @@
 Brand: pink / white / black. The accent (#F2449A) started as the logo red (#E60D0B) and was
 shifted toward pink twice at the user's request (less red, more pink). The logo, monogram and
 app icons are recoloured to the same pink by tools/make_brand_assets.py (the master artwork is red).
-Colours are defined once here and reused by the 3D viewport and the plots so
+Colors are defined once here and reused by the 3D viewport and the plots so
 the whole app reads as one system. Dark is the primary (brand) theme.
 """
 from __future__ import annotations
@@ -196,7 +196,7 @@ class _CalmStyle(QProxyStyle):
         return super().styleHint(hint, option, widget, returnData)
 
     def drawPrimitive(self, element, option, painter, widget=None):
-        """Tick boxes with a visible box: Fusion draws its box in the panel colour, so an unticked box (in a
+        """Tick boxes with a visible box: Fusion draws its box in the panel color, so an unticked box (in a
         list of runs, a display option) is invisible on the dark theme and nobody knows it can be ticked."""
         if element in (QStyle.PE_IndicatorCheckBox, QStyle.PE_IndicatorItemViewItemCheck):
             draw_check_box(painter, option.rect, bool(option.state & QStyle.State_On),

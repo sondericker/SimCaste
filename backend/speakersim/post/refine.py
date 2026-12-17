@@ -14,8 +14,8 @@ Detection (any output that shows it):
   within three points. For one
   resonance of half-width g that is 2 (spacing / g)^2 at the peak, so it flags resonances with fewer than about four
   points across their half-power band, also when the peak falls between two points and neither shows it;
-* the on-axis level: a point more than STEP_DB above or below both neighbours.
-Extra points: SIDE per side, evenly in log f between the feature and each neighbour.
+* the on-axis level: a point more than STEP_DB above or below both neighbors.
+Extra points: SIDE per side, evenly in log f between the feature and each neighbor.
 """
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def sharp_features(freqs, Za=None, H=None, limit: int | None = None) -> list[int
 
 
 def extra_points(freqs, idx, side: int = SIDE, lo: float = 0.0, hi: float = np.inf) -> np.ndarray:
-    """New frequencies around the features at idx: `side` per side, evenly in log f towards each neighbour, only
+    """New frequencies around the features at idx: `side` per side, evenly in log f towards each neighbor, only
     where lo < f < hi and not already on the grid."""
     f = np.asarray(freqs, float)
     out = []
@@ -93,7 +93,7 @@ def merge(a, b):
 
 
 def log_weights(f) -> np.ndarray:
-    """Weight of each point in a log-frequency average (half the log distance to each neighbour), so averages and
+    """Weight of each point in a log-frequency average (half the log distance to each neighbor), so averages and
     smoothing stay right where extra points were added."""
     lf = np.log(np.asarray(f, float))
     if len(lf) < 2:

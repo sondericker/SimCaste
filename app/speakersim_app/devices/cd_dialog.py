@@ -26,7 +26,7 @@ PREVIEW_F = np.geomspace(400, 20000, 56)
 # the designer's starting motor: example design values for a 1.75 in diaphragm (inputs, not a product's data)
 MOTOR = {"Re_ohm": 6.0, "Le_mH": 0.05, "Bl_Tm": 12.0, "Mms_g": 1.2, "Fs_Hz": 700.0, "Qms": 4.0,
          "rear_chamber_cm3": 15.0, "nominal_impedance_ohm": 8.0}
-MOTOR_FIELDS = (("Re_ohm", "Re", "Ω", 0.5, 64, 2), ("Le_mH", "Le", "mH", 0.0, 2, 3), ("Bl_Tm", "BL", "T·m", 1, 40, 2),
+MOTOR_FIELDS = (("Re_ohm", "Re", "Ω", 0.5, 64, 2), ("Le_mH", "Le", "mH", 0.0, 2, 3), ("Bl_Tm", "Bl", "T·m", 1, 40, 2),
                 ("Mms_g", "Moving mass", "g", 0.1, 20, 2), ("Fs_Hz", "Fs", "Hz", 100, 3000, 0),
                 ("Qms", "Qms", "", 0.3, 30, 2), ("rear_chamber_cm3", "Rear chamber", "cm³", 0, 500, 1),
                 ("nominal_impedance_ohm", "Nominal Z", "Ω", 1, 32, 0))
@@ -85,7 +85,7 @@ class CDDialog(QDialog, PreviewProgress):
         gf.addRow("Name", self.name)
         self.diam = spin(2 * design.radius, 0.01, 0.2)
         self.dome = spin(design.dome_height, 0.0, cd.DOME_MAX * 0.1, 2)
-        self.dome.setToolTip("Dome rise at the centre; 0 = a flat diaphragm")
+        self.dome.setToolTip("Dome rise at the center; 0 = a flat diaphragm")
         self.depth = spin(design.depth, 0.0001, 0.005, 3)
         self.depth.setSingleStep(0.002 if units == "in" else 0.05)
         self.depth.setToolTip("Air gap between the diaphragm and the plug")

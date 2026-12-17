@@ -1,4 +1,4 @@
-"""Large-signal behaviour of a stored run (improvement plan C1-b, B2): distortion, compression, DC offset, heating.
+"""Large-signal behavior of a stored run (improvement plan C1-b, B2): distortion, compression, DC offset, heating.
 
 The acoustics stay linear (sound pressure in a box is tiny next to atmospheric pressure); only the drivers (and the
 air jet in a port) are nonlinear. A run already holds the exact linear load on every cone, Za(f), the pressure each
@@ -931,7 +931,7 @@ def multitone(sysm, spec, lo, hi, progress=None, cancel=None):
 # ------------------------------------------------------------------------------------------------------ noise
 def pink_noise(n, fs, lo, hi, seed=3, crest=2.0):
     """Pink noise band-limited to [lo, hi] (2nd-order edges), unit rms, peaks clipped at crest x rms (IEC
-    60268-1's programme simulation noise has a crest factor of about 2)."""
+    60268-1's program simulation noise has a crest factor of about 2)."""
     rng = np.random.default_rng(seed)
     nfft = int(2 ** math.ceil(math.log2(n)))
     F = np.fft.rfftfreq(nfft, 1.0 / fs)
@@ -1129,7 +1129,7 @@ def _jsonable(o):
 
 
 def run(doc, run_id: str, spec: LSSpec, lib=None, name: str | None = None, progress=None, cancel=None) -> tuple:
-    """Build the system of a stored run, analyse, store the result in the run's folder. (result, path)"""
+    """Build the system of a stored run, analyze, store the result in the run's folder. (result, path)"""
     sysm = from_run(doc, run_id, lib, spec.nonlin, spec.port_k, estimate_missing=spec.estimate_missing,
                     progress=progress)
     res = analyse(sysm, spec, progress, cancel)

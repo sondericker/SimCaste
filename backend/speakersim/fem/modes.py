@@ -5,7 +5,7 @@ boundary, the PML) is singular at the complex resonance frequencies w = w_r + j 
 cabinet (e^{+jwt}: a mode rings as e^{j w_r t} e^{-w_i t}). Its quality factor is Q = w_r / (2 w_i).
 
 Near a target frequency s the frequency-dependent parts are frozen at s and the quadratic eigenproblem is
-linearised (first companion form, z = [x; w x]):
+linearized (first companion form, z = [x; w x]):
 
     [K_s  0] z = w [-jC  M] z,       K_s = A(s) - j s C + s^2 M  (so the pencil is exact at w = s)
     [0    I]       [ I   0]
@@ -14,7 +14,7 @@ and solved by shift-invert Arnoldi around s (ARPACK). The shifted solve reduces 
 (the same factorisation the frequency sweep uses):  A(s) u1 = r1 + s M r2,  u2 = r2 + s u1.
 
 Modes are kept when they ring (Q >= Q_MIN) and most of their energy is inside the cabinet (the air ball around it
-has its own heavily damped "modes", which are artefacts of the truncation).
+has its own heavily damped "modes", which are artifacts of the truncation).
 """
 from __future__ import annotations
 

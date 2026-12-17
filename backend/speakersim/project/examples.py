@@ -103,7 +103,7 @@ PARAFLEX_NOTE = ("Para-flex after Hovorka (TU Graz, 2023): two quarter-wave line
                  "back the long Low Tuned Resonator that winds through the rear and joins the front column just "
                  "before the mouth. "
                  "Two resonances (LTR low, HTR about 1.5-2 octaves higher) combine like a high-order bandpass; "
-                 "expect response ripple that wants DSP equalisation.")
+                 "expect response ripple that wants DSP equalization.")
 
 
 def _paraflex(name, params, driver_id, f_range, step_asset=None):

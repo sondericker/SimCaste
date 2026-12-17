@@ -42,10 +42,18 @@ class ProjectTree(QTreeWidget):
         e = QTreeWidgetItem(root, [etxt]); e.setIcon(0, icon("box", t.text_dim)); e.setData(0, ROLE, ("enclosure", None))
         drv = QTreeWidgetItem(root, [f"Drivers ({len(p.drivers)})"]); drv.setIcon(0, icon("driver", t.text_dim))
         drv.setData(0, ROLE, ("drivers", None))
+        from speakersim.drivers import DriverLibrary
+        lib = DriverLibrary()
         for d in p.drivers:
-            it = QTreeWidgetItem(drv, [f"{d.label}  ·  {d.driver_id}"]); it.setData(0, ROLE, ("driver", d.id))
+            try:                    # the maker and model, as on the datasheet (the library id as a tooltip)
+                rec = lib.get(d.driver_id)
+                name = f"{rec.manufacturer} {rec.model}".strip() or d.driver_id
+            except Exception:  # noqa: BLE001  (a driver missing from this library)
+                name = d.driver_id
+            it = QTreeWidgetItem(drv, [f"{d.label}  ·  {name}"]); it.setData(0, ROLE, ("driver", d.id))
+            it.setToolTip(0, f"Library id: {d.driver_id}")
         from speakersim.materials import damping as _damp
-        dm = QTreeWidgetItem(root, [f"Box damping · {_damp.summary(p)}"]); dm.setData(0, ROLE, ("damping", None))
+        dm = QTreeWidgetItem(root, [f"Box damping · {_damp.full_summary(p)}"]); dm.setData(0, ROLE, ("damping", None))
         ax = QTreeWidgetItem(root, ["Listening axis"]); ax.setData(0, ROLE, ("axis", None))
         pr = QTreeWidgetItem(root, [f"Probes ({len(p.sweep.probes)} + automatic)" if p.enclosure.kind == "wizard"
                                     else f"Probes ({len(p.sweep.probes)})"])

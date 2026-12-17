@@ -1,4 +1,4 @@
-"""Scene description shared by all geometry routes (SI units, metres)."""
+"""Scene description shared by all geometry routes (SI units, meters)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -11,19 +11,19 @@ import numpy as np
 class DriverPlacement:
     """Where a driver's radiating surface sits in the enclosure.
 
-    center: centre of the piston disc (m). For a woofer this is the cone plane in
-        the mounting hole; for a compression driver, the centre of the throat
+    center: center of the piston disc (m). For a woofer this is the cone plane in
+        the mounting hole; for a compression driver, the center of the throat
         entrance.
     axis: unit vector of the driver's FRONT (the direction the cone pushes air
         when moving forward). For a compression driver it points into the horn.
     radius: piston radius (m). Woofer: sqrt(Sd/pi). CD: throat radius.
     seal_radius: outer radius of the solid frame ring that seals the mounting
         hole around the piston (m). Should be >= hole radius.
-    thickness: thickness of the modelled piston plug (m).
+    thickness: thickness of the modeled piston plug (m).
     one_sided: True for compression drivers (back face is the sealed driver body).
     behind: imported STL models only: the driver is mounted behind a panel and fires through its openings (slots,
         holes). Its frame face lies at center + thickness / 2 along the axis, against the panel, and the panel is
-        left as modelled (stl_repair._layout).
+        left as modeled (stl_repair._layout).
     """
 
     label: str

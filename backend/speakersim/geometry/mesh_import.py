@@ -281,7 +281,7 @@ def suggest_role(g: Group, mf: MeshFile) -> str:
 
 
 def _sphere_fit(X):
-    """(centre, radius, max relative deviation) of the least-squares sphere through points X."""
+    """(center, radius, max relative deviation) of the least-squares sphere through points X."""
     if len(X) < 4:
         return np.zeros(3), 0.0, np.inf
     A = np.c_[2 * X, np.ones(len(X))]
@@ -520,7 +520,7 @@ def mesh_top_frequency(mesh, c0: float = 343.2, per_wavelength: float = 5.0) -> 
 
 
 def port_probes(mf: MeshFile, roles: dict) -> list[dict]:
-    """ProbeSpec dicts (disc, role "port") for the port-mouth groups: centre, normal and the radius of a disc of
+    """ProbeSpec dicts (disc, role "port") for the port-mouth groups: center, normal and the radius of a disc of
     the same area."""
     out = []
     for g in mf.groups:
@@ -587,7 +587,7 @@ def setup_project(doc, path, units: str, roles: dict, driver_of: dict, lib=None,
 
 
 def porous_material(key: str):
-    """A porous zone's material: a built-in foam id or "fill-<kg/m3>" (polyester fibre fill)."""
+    """A porous zone's material: a built-in foam id or "fill-<kg/m3>" (polyester fiber fill)."""
     from ..materials.damping import _material, polyester_fill
     if key.startswith("fill-"):
         return polyester_fill(float(key.split("-", 1)[1]))
@@ -596,7 +596,7 @@ def porous_material(key: str):
 
 def porous_choices() -> list[tuple[str, str]]:
     from ..materials.porous import BUILTIN_FOAMS
-    return [(m.id, m.name) for m in BUILTIN_FOAMS] + [(f"fill-{d:g}", f"Polyester fibre fill, {d:g} kg/m³")
+    return [(m.id, m.name) for m in BUILTIN_FOAMS] + [(f"fill-{d:g}", f"Polyester fiber fill, {d:g} kg/m³")
                                                      for d in (8, 16, 24)]
 
 

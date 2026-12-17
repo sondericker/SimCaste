@@ -1,6 +1,6 @@
 """Reference curves: measured (or datasheet) responses loaded from FRD / ZMA text files, kept in the project and
 drawn over the simulated SPL and impedance for comparison and calibration. Nothing is captured here; the files come
-from the user's own measurement software or from a digitised datasheet graph.
+from the user's own measurement software or from a digitized datasheet graph.
 
 File format (the common one written by REW, ARTA, VituixCAD, XSim, Dayton/SEAS/Purifi downloads...): one point per
 line, "frequency  magnitude  [phase in degrees]", separated by spaces, tabs, commas or semicolons. Lines that don't

@@ -201,6 +201,20 @@ def voltage_for_power(drv: Driver, watts: float) -> float:
     return float(np.sqrt(watts * (drv.nominal_impedance or drv.Re * 1.25)))
 
 
+def rated_impedance(f, Z, f_lo=None) -> float:
+    """Rated (nominal) impedance as IEC 60268-5 sets it: the largest of 2, 4, 6, 8, 16 ohm whose 80 % the modulus
+    never falls below in the speaker's range (from f_lo, e.g. its F3, up)."""
+    f, z = np.asarray(f, float), np.abs(np.asarray(Z))
+    m = f >= (f_lo or f[0])
+    zmin = float(np.min(z[m] if m.any() else z))
+    return max([r for r in (2.0, 4.0, 6.0, 8.0, 16.0) if 0.8 * r <= zmin + 1e-9] or [2.0])
+
+
+def spl_1w(spl_283, rated_ohm) -> float:
+    """Sensitivity at 1 W into the rated impedance from the level at 2.83 V (2.83 V is 1 W into 8 ohm)."""
+    return float(spl_283 + 20 * np.log10(np.sqrt(rated_ohm) / 2.83))
+
+
 def f3(f, spl, fs_driver):
     """(-3 dB frequency, reference level): reference = mean SPL from 3x to 6x the
     driver's Fs (above any sensible alignment's roll-off), searched downward."""

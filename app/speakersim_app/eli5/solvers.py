@@ -136,7 +136,7 @@ runs ("across the height", "across the width and depth").
 
 ## Using it
 - Match a peak or notch in the SPL graph to a resonance at the same frequency.
-- Damping material works best where the colour is strongest (high pressure for absorbent on the walls, high air
+- Damping material works best where the color is strongest (high pressure for absorbent on the walls, high air
   speed between the pressure maxima for fill).
 - A brace or a different box proportion moves the resonances; compare runs to see them move.
 

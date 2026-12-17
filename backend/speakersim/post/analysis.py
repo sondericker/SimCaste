@@ -10,7 +10,7 @@ Sections
   directivity  CTA-2034-A spinorama (On-axis, Listening Window, Early
              Reflections, Sound Power, Predicted In-Room, SP DI / ER DI),
              true sound power + DI from the full sphere, -6 dB beamwidth,
-             normalised polar maps
+             normalized polar maps
   electrical  impedance (mag, phase, R, X), current, real/apparent power,
              acoustic power, efficiency
   mechanical  excursion, velocity, acceleration, Xmax margin
@@ -151,7 +151,7 @@ def spinorama(res: dict) -> dict:
 
 
 def beamwidth(f, angles, arc, level_db=-6.0):
-    """Full angle where the response (normalised to on-axis) first drops below level_db, per frequency."""
+    """Full angle where the response (normalized to on-axis) first drops below level_db, per frequency."""
     ang = np.asarray(angles)
     i0 = _arc_index(ang, 0.0)
     on = np.abs(arc[i0])
@@ -180,7 +180,7 @@ def beamwidth(f, angles, arc, level_db=-6.0):
 
 
 def polar_map(angles, arc):
-    """Normalised (to on-axis) SPL map, angles x freq, dB."""
+    """Normalized (to on-axis) SPL map, angles x freq, dB."""
     i0 = _arc_index(np.asarray(angles), 0.0)
     return 20 * np.log10(np.abs(arc) / (np.abs(arc[i0])[None] + 1e-30) + 1e-30)
 

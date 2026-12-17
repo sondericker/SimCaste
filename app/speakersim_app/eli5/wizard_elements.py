@@ -31,7 +31,7 @@ Some enclosure types need certain parts: a transmission line, para-flex or bandp
 Those three are one family here: a box with a port is ported, a box with radiators is a passive-radiator box, a box with neither is sealed. Add or remove ports and radiators and the type follows.
 
 ## The predicted response
-The graph beside the list shows the **Total** and one curve per element, each in its own colour: what each driver's
+The graph beside the list shows the **Total** and one curve per element, each in its own color: what each driver's
 cone, each port and each radiator contributes. Untick an element's check box above the graph to hide its curve (the
 Total stays the sum of everything); tick **Total** off to look at the parts alone. Where a port and the cone are
 out of phase, their curves can each be louder than the Total: that is the port taking over from the cone.
@@ -113,7 +113,7 @@ remind you that the woofers' bass (and the port's) moves the mid's cone too: mor
 which the 3D and 1D solvers include. The quick prediction treats the mid as if it had the whole box to itself.
 
 ## Its size
-**Automatic** sizes it for a Qtc of about 0.7 from the driver's data (clamped between about 0.6 and 15 litres). Untick it to set the volume yourself: bigger is lower and softer, smaller is tighter with a higher resonance.
+**Automatic** sizes it for a Qtc of about 0.7 from the driver's data (clamped between about 0.6 and 15 liters). Untick it to set the volume yourself: bigger is lower and softer, smaller is tighter with a higher resonance.
 
 ## In the box
 The chamber takes room inside the cabinet, so the box grows to keep the net volume for the woofer. It is drawn in the 3D view, simulated in 3D and in the box & line model, and stuffed like the rest of the box.

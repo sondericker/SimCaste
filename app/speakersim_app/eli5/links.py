@@ -87,7 +87,7 @@ The details of whatever you selected in the Project tree (or clicked in 3D), sho
 - **Driver**: its label, the driver model, and which way it fires (with presets, or a custom direction picked from a face).
 - **Axis, probes**: positions and directions.
 
-Every field has its own ELI5 page: click it and press F1.
+Every field has its own help page: click it and press F1.
 """)
 related("panel:properties", "panel:tree", "setup:simulation")
 
@@ -108,7 +108,7 @@ Where the results live: tiles of graphs, with tools on every graph, and live dri
 ## The parts
 - **Left**: the [[view:run|Run]] selector, [[view:compare|Compare with]] and the list of all graphs.
 - **Top**: [[view:layout|Layout]] (how many tiles) and [[view:preset|Preset]] (ready-made sets).
-- **Centre**: the graph tiles. Click one to select it; choose its graph from the list or its own drop-down.
+- **Center**: the graph tiles. Click one to select it; choose its graph from the list or its own drop-down.
 - **Right**: Display options ([[view:smoothing]], [[view:normalize]], [[view:range]], [[view:contrib]], [[view:diff]]), [[drive:voltage|Drive & crossover]] per driver, and [[view:markers|Markers]].
 
 ## Everything is instant
@@ -208,7 +208,7 @@ Geometry → mesh → solve at every frequency → store. See [[guide:theory]]. 
     ("act:save", "## Tip\nRuns are saved inside the project, so a project with many runs can get large. Delete runs you no longer need.", ("act:open", "item:run")),
     ("act:iso", "## Other views\n[[act:front]] (1) · [[act:side]] (3) · [[act:top]] (7) · [[act:fit]] (F)", ("act:front", "act:side", "act:top", "panel:viewport")),
     ("act:front", "## Tip\nThe best view for checking driver and port positions on the baffle.", ("act:iso", "act:side", "act:top")),
-    ("act:top", "## Tip\nUseful for checking that drivers and probes are centred left-right.", ("act:iso", "act:front", "act:side")),
+    ("act:top", "## Tip\nUseful for checking that drivers and probes are centered left-right.", ("act:iso", "act:front", "act:side")),
     ("act:side", "## Tip\nThe pressure field's side section is seen best from here.", ("act:section", "field:mode", "act:iso")),
     ("act:fit", "## Tip\nPress it whenever you lose the model after zooming or panning.", ("panel:viewport", "act:iso")),
     ("act:cancel", "## Tip\nCancelling is safe: your design is untouched. If runs take too long, choose a coarser 3D FEM mesh, a lower 3D FEM limit or a faster solver.", ("act:run", "mesh:quality")),
@@ -286,7 +286,7 @@ Open an example, change one thing (a port length, the driver, the placement), ru
     ("act:import", """
 ## Preparing your model
 - Model the **air** spaces as empty, with solid walls around them (as you would build it).
-- Include driver cut-outs. SimCaste centres drivers on them when you click inside a hole.
+- Include driver cut-outs. SimCaste centers drivers on them when you click inside a hole.
 - STEP (or IGES) is exact and preferred; STL works and is repaired automatically.
 """, ("act:orient", "setup:enclosure", "act:add_driver")),
     ("act:library", "## See also\nThe [[panel:driver_library]] page explains every part of the library window.", ("panel:driver_library", "guide:drivers")),
@@ -307,14 +307,14 @@ if "act:plans" not in _T:
         "and one dimensioned drawing for every panel you have to cut.", "", "")
 add("act:plans", "PDF to build it: cut list, dimensioned enclosure and exploded drawings, one drawing per panel (Ctrl+Shift+B).", """
 ## In plain words
-Design it, simulate it, analyse it, then **build it**. File ▸ **Export build plans (PDF)…** turns your design into drawings a carpenter can cut from.
+Design it, simulate it, analyze it, then **build it**. File ▸ **Export build plans (PDF)…** turns your design into drawings a carpenter can cut from.
 
 ## What's in the PDF
 - **Cover and cut list**: every part with a letter, quantity, length, width and thickness, plus what is on it (driver cut-out, port hole, opening). Identical boards are listed once with their quantity, for example "Side ×2".
 - **Port tubes** for round ports: inside and outside diameter and length.
 - **Assembled box**: front, side (cut through the middle) and top views with the overall sizes, the driver and port holes dimensioned from the outside edges, and a 3D view.
 - **Internal layout** (lines, bandpass, para-flex, slot ports): where each internal panel goes, measured from the inside faces.
-- **Exploded view**: every part pulled apart and labelled.
+- **Exploded view**: every part pulled apart and labeled.
 - **One page per panel**: a dimensioned drawing with every hole and opening located from the edges, and which edge is the front.
 
 @img plans_assembled | The assembled-box page of a para-flex: front, side cut, top and a 3D view.
@@ -339,7 +339,7 @@ The plans use the units chosen in the status bar: inches to the nearest 1/16" (w
 Every driver with a horn ([[device:horn]]) adds three things, for wizard boxes and imported CAD alike:
 - **Section**: the horn cut through its axis with the throat, mouth, outside diameter and depth, and a table of the inside diameter every few millimetres.
 - **Disc stack**: rings cut from boards (3/4" or 18 mm), glued from the baffle up. Each ring's hole is listed at its back face (small) and front face (large): cut the small hole, then shape the bevel to the line.
-- **Template 1:1**: the half section at true size, spread over as many sheets as it needs. Print at **100 %**, check the scale bar, trim the sheets on their frames and butt them together; the labelled crosses check the alignment. Use it to check a turned horn or to make a router or lathe gauge.
+- **Template 1:1**: the half section at true size, spread over as many sheets as it needs. Print at **100 %**, check the scale bar, trim the sheets on their frames and butt them together; the labeled crosses check the alignment. Use it to check a turned horn or to make a router or lathe gauge.
 
 The whole profile at 1 mm steps is saved as a CSV next to the PDF, for a CNC lathe or a revolve in CAD.
 

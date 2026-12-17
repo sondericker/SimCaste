@@ -77,10 +77,10 @@ def new_block(t: str) -> dict:
 def describe(b: dict) -> str:
     """One line for the block list."""
     t = b["type"]
-    if t == "xover":
-        return (f"{XOVER_KINDS.get(b.get('kind', 'lr'), b.get('kind'))} {int(b.get('order', 4))}th order "
-                f"{'high' if b.get('high') else 'low'} pass at {b['fc']:.0f} Hz").replace("1th", "1st").replace(
-            "2th", "2nd").replace("3th", "3rd")
+    if t == "xover":     # the app's short names: LR4, BW2, Bessel 3
+        k = b.get("kind", "lr")
+        short = {"lr": "LR", "bw": "BW"}.get(k, f"{XOVER_KINDS.get(k, k)} ")
+        return (f"{short}{int(b.get('order', 4))} {'high' if b.get('high') else 'low'}-pass {b['fc']:.0f} Hz")
     if t == "lt":
         return f"Linkwitz transform {b['f0']:.0f} Hz Q {b['q0']:.2f} to {b['fp']:.0f} Hz Q {b['qp']:.2f}"
     if t == "delay":
@@ -102,7 +102,7 @@ def describe(b: dict) -> str:
 
 # ------------------------------------------------------------------ analog sections
 def _prototype_poles(kind: str, n: int) -> np.ndarray:
-    """Poles of the normalised (1 rad/s) low-pass prototype: Butterworth (-3 dB at 1), Bessel (-3 dB at 1)."""
+    """Poles of the normalized (1 rad/s) low-pass prototype: Butterworth (-3 dB at 1), Bessel (-3 dB at 1)."""
     from scipy import signal
     if kind == "bessel":
         _z, p, _k = signal.bessel(n, 1.0, analog=True, output="zpk", norm="mag")
@@ -112,7 +112,7 @@ def _prototype_poles(kind: str, n: int) -> np.ndarray:
 
 
 def _pair(poles: np.ndarray) -> list:
-    """Real-coefficient factors of prod (s - p): [(a2, a1, a0)] normalised so a0 = 1 at w = 1 (s^2 + s/Q + 1 or
+    """Real-coefficient factors of prod (s - p): [(a2, a1, a0)] normalized so a0 = 1 at w = 1 (s^2 + s/Q + 1 or
     s + 1 forms)."""
     out, used = [], np.zeros(len(poles), bool)
     order = np.argsort(np.abs(poles.imag))

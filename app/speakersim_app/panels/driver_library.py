@@ -11,6 +11,7 @@ import json
 import re
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QGridLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem,
@@ -27,7 +28,7 @@ GROUPS = [
     ("Thiele-Small", [("Fs_Hz", "Fs", "Hz"), ("Re_ohm", "Re", "Ω"), ("Le_mH", "Le", "mH"), ("L2_mH", "L2", "mH"),
                       ("R2_ohm", "R2", "Ω"), ("Qms", "Qms", ""),
                       ("Qes", "Qes", ""), ("Qts", "Qts", ""), ("Vas_L", "Vas", "L"), ("Sd_cm2", "Sd", "cm²"),
-                      ("Mms_g", "Mms", "g"), ("Cms_mm_per_N", "Cms", "mm/N"), ("Bl_Tm", "BL", "T·m"),
+                      ("Mms_g", "Mms", "g"), ("Cms_mm_per_N", "Cms", "mm/N"), ("Bl_Tm", "Bl", "T·m"),
                       ("Rms_kg_s", "Rms", "kg/s"), ("nominal_impedance_ohm", "Nominal Z", "Ω")]),
     ("Physical and limits", [("nominal_diameter_mm", "Nominal diameter", "mm"), ("cutout_diameter_mm", "Cutout", "mm"),
                            ("mounting_depth_mm", "Mounting depth", "mm"), ("displacement_volume_L", "Displacement", "L"),
@@ -51,8 +52,32 @@ CONE_CHOICES = [("cap", "Dust cap", ["dome", "inverted", "flat", "none"]),
 KINDS = ["woofer", "tweeter", "passive", "compression"]      # Driver.kind values (drivers/model.py)
 
 
+# (header, tooltip, number format; None: text, "small": a volume that can be tiny). Sizes in the datasheet's units.
+COLUMNS = [("Maker", "Manufacturer", None), ("Model", "Model", None),
+           ("Size", "Nominal size (inches)", "{:.1f}\""), ("Z", "Nominal impedance (Ω)", "{:.0f} Ω"),
+           ("Re", "Voice coil DC resistance (Ω)", "{:.2f}"), ("Fs", "Free-air resonance (Hz)", "{:.1f}"),
+           ("Qts", "Total Q at Fs", "{:.2f}"), ("Qes", "Electrical Q at Fs", "{:.2f}"),
+           ("Vas L", "Equivalent compliance volume (liters)", "small"),
+           ("Sd cm²", "Effective piston area (cm²)", "{:.0f}"), ("Xmax mm", "Linear excursion, one way (mm)", "{:.1f}"),
+           ("Bl T·m", "Force factor (T·m)", "{:.1f}"), ("Mms g", "Moving mass incl. air load (g)", "{:.1f}"),
+           ("SPL dB", "Sensitivity from the datasheet (2.83 V or 1 W, 1 m)", "{:.1f}"),
+           ("Pe W", "Rated power, AES / IEC (W)", "{:.0f}"), ("Data", "Where the data comes from", None)]
+
+
+class _NumItem(QTableWidgetItem):
+    """Sorts by the number behind the text when there is one."""
+
+    def __lt__(self, other):
+        a, b = self.data(Qt.UserRole + 1), other.data(Qt.UserRole + 1)
+        if a is not None and b is not None:
+            return float(a) < float(b)
+        if (a is None) != (b is None):
+            return a is not None
+        return self.text().lower() < other.text().lower()
+
+
 def _fmt_small(v) -> str:
-    """A volume in litres that can be tiny (a tweeter's Vas is a few hundredths of a litre)."""
+    """A volume in liters that can be tiny (a tweeter's Vas is a few hundredths of a liter)."""
     v = float(v)
     return f"{v:.0f}" if abs(v) >= 10 else (f"{v:.1f}" if abs(v) >= 0.1 else f"{v:.2f}")
 
@@ -87,9 +112,10 @@ class DriverLibraryDialog(QDialog):
         lv.addLayout(frow)
         frow2 = QHBoxLayout(); frow2.addWidget(self.maker, 1); frow2.addWidget(self.quality, 1)
         lv.addLayout(frow2)
-        self.table = QTableWidget(0, 10)
-        self.table.setHorizontalHeaderLabels(["Maker", "Model", "Size", "Fs", "Qts", "Vas L", "Sd cm²", "Xmax",
-                                              "Power", "Data"])
+        self.table = QTableWidget(0, len(COLUMNS))
+        self.table.setHorizontalHeaderLabels([c[0] for c in COLUMNS])
+        for i, c in enumerate(COLUMNS):
+            self.table.horizontalHeaderItem(i).setToolTip(c[1])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -286,27 +312,29 @@ class DriverLibraryDialog(QDialog):
             r = self.table.rowCount()
             self.table.insertRow(r)
             size = rec.get("nominal_diameter_mm")
+            g = (lambda a, k=1.0: (getattr(d, a) * k if d is not None and getattr(d, a, None) else None))  # noqa: E731
             vals = [rec.get("manufacturer", ""), rec.get("model", ""),
-                    (size / 25.4 if size else None), d and d.Fs, d and d.Qts, d and (d.Vas * 1e3 if d.Vas else None),
-                    rec.get("Sd_cm2"), rec.get("Xmax_mm"), rec.get("power_aes_W"),
+                    (size / 25.4 if size else None), rec.get("nominal_impedance_ohm") or g("nominal_impedance"),
+                    g("Re"), g("Fs"), g("Qts"), g("Qes"), g("Vas", 1e3), rec.get("Sd_cm2") or g("Sd", 1e4),
+                    rec.get("Xmax_mm") or g("Xmax", 1e3), g("Bl"), g("Mms", 1e3),
+                    rec.get("sensitivity_db") or g("sensitivity_db"), rec.get("power_aes_W") or g("power_aes"),
                     ["", "datasheet", "unverified", "placeholder"][self._quality(rec)] + ("" if rec.get("builtin") else " · mine")]
-            fmts = [None, None, "{:.1f}\"", "{:.1f}", "{:.2f}", "{:.0f}", "{:.0f}", "{:.1f}", "{:.0f} W", None]
-            for col, (v, fm) in enumerate(zip(vals, fmts)):
-                it = QTableWidgetItem()
+            tq = theme.current()
+            for col, (v, (_h, _tip, fm)) in enumerate(zip(vals, COLUMNS)):
                 if fm and v is not None:
-                    it.setData(Qt.DisplayRole, float(v)) if col not in (2, 8) else it.setText(fm.format(v))
-                    if col in (3, 4, 5, 6, 7):
-                        it.setText(_fmt_small(v) if col == 5 else fm.format(v)); it.setData(Qt.UserRole + 1, float(v))
+                    it = _NumItem(_fmt_small(v) if fm == "small" else fm.format(float(v)))
+                    it.setData(Qt.UserRole + 1, float(v))
+                    it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 else:
-                    it.setText("" if v is None else str(v))
+                    it = _NumItem("" if v is None else str(v))
                 it.setData(Qt.UserRole, rec["id"])
-                if col == 9:
-                    it.setForeground({1: Qt.green, 2: Qt.yellow, 3: Qt.gray}.get(self._quality(rec), Qt.white))
+                if col == len(COLUMNS) - 1:
+                    it.setForeground(QColor({1: tq.ok, 2: tq.warn, 3: tq.text_dim}.get(self._quality(rec), tq.text)))
                 self.table.setItem(r, col, it)
             shown += 1
         self.table.setSortingEnabled(True)
         self.table.resizeColumnsToContents()
-        self.table.setColumnWidth(1, max(self.table.columnWidth(1), 190))
+        self.table.setColumnWidth(1, min(max(self.table.columnWidth(1), 150), 230))
         self.table.setColumnWidth(0, min(self.table.columnWidth(0), 120))
         self.count.setText(f"{shown} of {len(recs)} drivers")
         for r in range(self.table.rowCount()):
@@ -473,7 +501,7 @@ class DriverLibraryDialog(QDialog):
             eb = d.Fs / d.Qes
             fit = "sealed" if eb < 50 else ("ported" if eb > 90 else "sealed or ported")
             txt = (f"<b>Derived:</b> Qts {d.Qts:.3f} · Vas {_fmt_small(d.Vas * 1e3)} L · Mms {d.Mms * 1e3:.1f} g · "
-                   f"Cms {d.Cms * 1e3:.3f} mm/N · BL {d.Bl:.2f} T·m · Rms {d.Rms:.2f} kg/s · "
+                   f"Cms {d.Cms * 1e3:.3f} mm/N · Bl {d.Bl:.2f} T·m · Rms {d.Rms:.2f} kg/s · "
                    f"piston radius {d.piston_radius * 1e3:.0f} mm")
             if d.kind == "woofer":     # box alignment only means something for a cone in a box (not a sealed dome)
                 txt += f" · EBP {eb:.0f} (suits {fit})"

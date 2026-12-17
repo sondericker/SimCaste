@@ -29,7 +29,7 @@ from speakersim.project import DriverInstance, EnclosureSpec, Project
 from .. import theme
 from ..analysis import plotkit as pk
 from ..explain import tag
-from ..units import LENGTH, fmt_len, fmt_vol
+from ..units import LENGTH, fmt_hz, fmt_len, fmt_vol, plural, vol_unit
 from .element_dialog import ElementDialog, driver_name
 from .sketch import EXAMPLES, SectionView
 
@@ -39,7 +39,7 @@ TYPE_TEXT = {
     "sealed": ("Sealed enclosure",
                "An air-tight box. The trapped air acts like a spring that controls the cone.",
                "Tight, accurate bass · small enclosures · easiest to build",
-               "Less deep bass per litre; needs more power down low"),
+               "Less deep bass per liter; needs more power down low"),
     "ported": ("Ported enclosure (bass reflex)",
                "A tuned port reuses the sound from the back of the cone to boost the deep bass.",
                "More output and deeper bass from a moderate-size enclosure",
@@ -59,7 +59,7 @@ TYPE_TEXT = {
     "paraflex": ("Para-flex (two quarter-wave lines)",
                  "The cone's front feeds a short line, its back a long folded line; both share one mouth.",
                  "Very high output over two tuned bands · deep bass from a compact sub",
-                 "Complex to build; response ripple that wants DSP equalisation"),
+                 "Complex to build; response ripple that wants DSP equalization"),
 }
 STEPS = ["Type", "Drivers", "Enclosure", "Review"]
 ROLE_TEXT = {"woofer": "Woofer", "mid": "Midrange", "tweeter": "Tweeter", "radiator": "Radiator", "port": "Port"}
@@ -121,6 +121,10 @@ class ValueSlider(QWidget):
         return self.lo * (self.hi / self.lo) ** x if self.log else self.lo + x * (self.hi - self.lo)
 
     def set_value(self, v, emit=False):
+        if v < self.lo or v > self.hi:      # a value from elsewhere (the box's real size): widen, never clamp
+            self.lo, self.hi = min(self.lo, v), max(self.hi, v)
+            self.spin.blockSignals(True); self.spin.setRange(self.lo / self.scale, self.hi / self.scale)
+            self.spin.blockSignals(False)
         for w in (self.slider, self.spin):
             w.blockSignals(True)
         self.slider.setValue(self._pos(v))
@@ -264,9 +268,8 @@ def _clear_form(f: QFormLayout):
 
 
 def _hz_spin(val, lo=20.0, hi=20000.0):
-    sp = QDoubleSpinBox(); sp.setDecimals(0); sp.setSuffix(" Hz"); sp.setRange(lo, hi); sp.setValue(float(val))
-    sp.setKeyboardTracking(False); sp.setSingleStep(10)
-    return sp
+    from ..freqspin import FreqSpin
+    return FreqSpin(lo, hi, float(val))
 
 
 def _db_spin(val):
@@ -847,7 +850,7 @@ class DesignWizard(QDialog):
                       fillLevel=float(np.nanmin(pr["spl"])) - 30, brush=pg.mkBrush(br.red(), br.green(), br.blue(), 22))
         if pr.get("f3"):
             plot.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
-                                         label=f"F3 {pr['f3']:.0f} Hz",
+                                         label=f"F3 {fmt_hz(pr['f3'])}",
                                          labelOpts={"color": t.text, "position": 0.92, "fill": pg.mkBrush(0, 0, 0, 55)}))
         plot.setYRange(pr["ref"] - 30, max(pr["ref"] + 8, float(np.nanmax(pr["spl"])) + 3))
         pi.setXRange(np.log10(10 if pr.get("n_woofers") else 100), np.log10(20000), padding=0)
@@ -918,7 +921,7 @@ class DesignWizard(QDialog):
         sv.addWidget(self.spl_traces)
         tag(self.p_spl, "graph:spl")
         for wdg, n, k in ((spl_box, "Response", "graph:spl"), (self.p_x, "Cone excursion", "graph:x"),
-                          (self.p_v, "Port air speed", "graph:port_v"), (self.p_z, "Impedance", "graph:z"),
+                          (self.p_v, "Port air velocity", "graph:port_v"), (self.p_z, "Impedance", "graph:z"),
                           (self.section, "Side cut", "wiz:preview")):
             self.tune_tabs.addTab(wdg, n)
             tag(wdg, k)
@@ -1030,8 +1033,10 @@ class DesignWizard(QDialog):
         self.ctl = {}
         self.dim_ctl = {}
         if bk in wd.MULTI_KINDS:
-            self.ctl["volume"] = self._slider(f, "volume", "Net volume (target)", max(c.volume / 8, 0.0005),
-                                              max(c.volume * 10, 8.0), c.volume, " L", 1e-3, "Air inside the box")
+            vs, vl, vd = vol_unit(u)
+            self.ctl["volume"] = self._slider(f, "volume", "Net volume", max(c.volume / 8, 2e-5),
+                                              max(c.volume * 10, 8.0), c.volume, f" {vl}", vs, "Air inside the box",
+                                              dec=vd)
             for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
                 sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if u == "in" else 1)
                 lab = QLabel(label); lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
@@ -1056,10 +1061,11 @@ class DesignWizard(QDialog):
             self._slider(f, "line_area_ratio", "Line area", 0.5, 3.0, c.line_area_ratio, " × cone", 1,
                          "Line width vs cone area", log_=False, dec=2)
         if bk == "bandpass4":
+            vs, vl, vd = vol_unit(u)
             self._slider(f, "rear_volume", "Rear chamber", max(c.rear_volume / 8, 0.002), max(c.rear_volume * 10, 0.6),
-                         c.rear_volume, " L", 1e-3, "Sealed chamber volume")
+                         c.rear_volume, f" {vl}", vs, "Sealed chamber volume", dec=vd)
             self._slider(f, "front_volume", "Front chamber", max(c.front_volume / 8, 0.002),
-                         max(c.front_volume * 10, 0.6), c.front_volume, " L", 1e-3, "Ported chamber volume")
+                         max(c.front_volume * 10, 0.6), c.front_volume, f" {vl}", vs, "Ported chamber volume", dec=vd)
             self._slider(f, "fb", "Tuning", 20, 200, c.fb, " Hz", 1, "Port tuning frequency")
         if bk == "paraflex":
             self._slider(f, "fb", "Low tuning", 12, 200, c.fb, " Hz", 1, "Long line (LTR) tuning")
@@ -1085,7 +1091,8 @@ class DesignWizard(QDialog):
             po.setCurrentIndex(("down", "up").index(c.pf_orientation))
             po.currentIndexChanged.connect(lambda i: self._set("pf_orientation", ("down", "up")[i]))
             f.addRow("Orientation", po); tag(po, "wiz:pf_orientation")
-        self._slider(f, "power_w", "Power", 1, 5000, c.power_w, " W", 1, "Amplifier power for the checks", dec=0)
+        self._slider(f, "power_w", "Amplifier power", 1, 5000, c.power_w, " W", 1,
+                     "Continuous amplifier power into the rated impedance", dec=0)
 
     def _build_tune_controls(self):
         f = self.f_tune
@@ -1154,7 +1161,8 @@ class DesignWizard(QDialog):
             auto = QCheckBox("Automatic"); auto.setChecked(e.get("chamber") is None)
             auto.setToolTip("Sized for a Qtc of about 0.7")
             vol = we.mid_chamber_volume(e, d)
-            sl = ValueSlider(0.0003, 0.03, vol, " L", 1e-3, decimals=2)
+            vs, vl, vd = vol_unit(self.units)
+            sl = ValueSlider(0.0003, 0.03, vol, f" {vl}", vs, decimals=vd + 1)
             sl.setEnabled(e.get("chamber") is not None)
             auto.toggled.connect(lambda on, e=e, sl=sl: self._mid_auto(e, on, sl))
             sl.valueChanged.connect(lambda v, e=e: self._el_set(e, "chamber", v))
@@ -1434,18 +1442,23 @@ class DesignWizard(QDialog):
         if pr.get("port_v") is not None:
             self.p_v.plot(f, pr["port_v"], pen=pk.pen(0, 2.4), name=f"At {c.power_w:.0f} W")
             pk.add_xmax_line(self.p_v.getPlotItem(), wd.PORT_NOISE, "noise onset ≈ 17 m/s")
-        self.tune_tabs.setTabEnabled(2, pr.get("port_v") is not None)
+        has_port = pr.get("port_v") is not None
+        if not has_port and self.tune_tabs.currentIndex() == 2:      # no port: its graph goes, not just greys out
+            self.tune_tabs.setCurrentIndex(0)
+        self.tune_tabs.setTabVisible(2, has_port)
         self.p_z.getPlotItem().clear()
         self.p_z.plot(f, np.abs(pr["Z"]), pen=pk.pen(0, 2.2), name="|Z|")
-        f3 = f"{pr['f3']:.0f} Hz" if pr.get("f3") else "—"
+        f3 = fmt_hz(pr["f3"]) if pr.get("f3") else "—"
         size = fmt_vol(self.info.get("net_volume", c.volume), self.units) if self.info else "—"
         ways = len(we.ways(c))
+        w1 = (f'<br><span style="color:{t.text_dim}">{pr["ref_1w"]:.1f} dB at 1 W ({pr["z_rated"]:g} Ω rated)</span>'
+              if pr.get("ref_1w") is not None and abs(pr.get("z_rated", 8.0) - 8.0) > 0.1 else "")
         self.big_numbers.setText(
             f'<table cellspacing="18"><tr>'
-            f'<td><span style="color:{t.text_dim}">{"PLAYS DOWN TO" if pr.get("top_only") else "BASS DOWN TO"} (−3 dB)</span><br>'
+            f'<td><span style="color:{t.text_dim}">F3 (−3 dB)</span><br>'
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{f3}</span></td>'
-            f'<td><span style="color:{t.text_dim}">SENSITIVITY</span><br>'
-            f'<span style="font-family:{theme.SERIF};font-size:22pt">{pr["ref"]:.1f} dB</span></td>'
+            f'<td><span style="color:{t.text_dim}">SENSITIVITY · 2.83 V / 1 m</span><br>'
+            f'<span style="font-family:{theme.SERIF};font-size:22pt">{pr["ref"]:.1f} dB</span>{w1}</td>'
             f'<td><span style="color:{t.text_dim}">NET VOLUME</span><br>'
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{size}</span></td>'
             f'<td><span style="color:{t.text_dim}">WAYS</span><br>'
@@ -1606,9 +1619,9 @@ class DesignWizard(QDialog):
             + ("<p style='color:%s'>Fix these before creating:<br>%s</p><p>Use <b>Back</b> (or click a step on the "
                "left) to change the design.</p>" % (t.error, "<br>".join(errors)) if errors else
                ("<p>Next, set up the crossover on the <b>Crossover</b> page (the wizard's filters are already in "
-                "it). Then the 3D simulation on the <b>Simulation</b> page computes the real acoustic behaviour.</p>"
+                "it). Then the 3D simulation on the <b>Simulation</b> page computes the real acoustic behavior.</p>"
                 if len(self.insts or []) > 1 else
-                "<p>Next, on the <b>Simulation</b> page, the 3D simulation computes the real acoustic behaviour "
+                "<p>Next, on the <b>Simulation</b> page, the 3D simulation computes the real acoustic behavior "
                 "(enclosure resonances, baffle and port effects, directivity).</p>")))
 
     def _role_text(self) -> str:
@@ -1692,14 +1705,17 @@ class DesignWizard(QDialog):
         u = self.units
         names = we.labels(c)
         drivers = ", ".join(f"{names[e['uid']]}" for e in c.elements if e["role"] != "port")
-        rows = [("Elements", drivers + (f", {len(we.of_role(c, 'port'))} port(s)" if we.of_role(c, "port") else "")),
+        rows = [("Elements", drivers + (f", {plural(len(we.of_role(c, 'port')), 'port')}" if we.of_role(c, "port") else "")),
                 ("Outside (W × H × D)", " × ".join(fmt_len(x, u) for x in wizard.frame(params)["outer"])),
                 ("Net volume", fmt_vol(info["net_volume"], u))]
         if "fb" in info and np.isfinite(info.get("fb", np.nan)):
             rows.append(("Tuning", f"{info['fb']:.1f} Hz"))
         if pred is not None:
-            rows += [("Down to (−3 dB)", f"{pred['f3']:.0f} Hz" if pred.get("f3") else "—"),
-                     ("Sensitivity", f"{pred['ref']:.1f} dB")]
+            rows += [("F3 (−3 dB)", fmt_hz(pred["f3"]) if pred.get("f3") else "—"),
+                     ("Sensitivity (2.83 V / 1 m)", f"{pred['ref']:.1f} dB SPL")]
+            if pred.get("ref_1w") is not None:
+                rows.append(("Sensitivity (1 W / 1 m)", f"{pred['ref_1w']:.1f} dB SPL ({pred['z_rated']:g} Ω rated, "
+                                                           f"minimum {pred.get('z_min', 0):.1f} Ω)"))
         if len(we.ways(c)) > 1:
             rows.append(("Crossover", f"{c.xo_type.upper()} at " + ", ".join(f"{x:.0f}" for x in we.xo_points(c))
                          + " Hz"))
@@ -1753,6 +1769,8 @@ class DesignWizard(QDialog):
                     enclosure=EnclosureSpec(kind="wizard", params=self.params), drivers=insts)
         xo = we.crossover(self.c, insts)
         if xo:
+            from ..panels.preferences import default_drive_voltage
+            xo["voltage"] = default_drive_voltage()      # Settings ▸ General ▸ Drive level
             p.crossover = xo
         from speakersim.project import estimate
         from speakersim.project.pipeline import fem_top

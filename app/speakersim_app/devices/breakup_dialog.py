@@ -30,7 +30,7 @@ def describe(shape, geom=None) -> str:
     if shape.flex_source:
         who = "datasheet" if shape.flex_source == "datasheet" else "your measurement"
         return f"Calibrated to the {who}: {shape.flex_note}"
-    onset = f", flexes from about {geom.flex_onset() / 1000:.1f} kHz" if geom is not None else ""
+    onset = f", breakup from about {geom.flex_onset() / 1000:.1f} kHz" if geom is not None else ""
     return f"Physics only ({shape.material} cone{onset})"
 
 
@@ -134,7 +134,7 @@ class BreakupDialog(QDialog):
         self.fit_btn.setEnabled(bool(self.refs))
         if not self.refs:
             self.status.setText("Add the driver's SPL curve first: a graph's ⋯ menu ▸ Add a measured curve, or "
-                                "Digitise a datasheet graph.")
+                                "Digitize a datasheet graph.")
 
     def selected(self) -> list:
         """The ticked curves, each with its angle from the table."""

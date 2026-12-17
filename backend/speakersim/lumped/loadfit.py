@@ -82,7 +82,7 @@ class LoadModel:
 
     def max_db_error(self, f, Z) -> tuple[float, float]:
         """Worst |level| (dB) and phase (degrees) difference to Z over the given points, entries weighted as in the
-        fit (off-diagonal entries relative to their diagonal neighbours)."""
+        fit (off-diagonal entries relative to their diagonal neighbors)."""
         Zf = self(f)
         sc = _scale(np.asarray(Z))
         ok = np.abs(Z) > 0.05 * sc
@@ -588,7 +588,7 @@ def fit_best(f, Z, zself=None, orders=(80, 120)) -> LoadModel:
 def _enforce(model, f, Z, sc_band, zself, rounds: int = 30):
     """The free fit with its residues and D changed by the least weighted amount (relative to the cones' whole
     impedance on the band, a tenth of that weight off it) that makes Re(Za + Zself) >= 0 on the check grid
-    (Gustavsen & Semlyen 2001: residue perturbation; a quadratic programme per round, SLSQP, adding the frequencies
+    (Gustavsen & Semlyen 2001: residue perturbation; a quadratic program per round, SLSQP, adding the frequencies
     still violating each round). None when it does not get there."""
     from scipy.optimize import minimize
     n = model.n

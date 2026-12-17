@@ -118,7 +118,7 @@ deep("param:Rms_kg_s", """
 The cone's suspension is not perfectly springy: some of the energy is lost as heat every time it flexes, and the air rubbing past adds a little drag. Rms measures that "friction". It is the damper in the mass-spring picture.
 
 ## What it is
-The mechanical resistance, in newton-seconds per metre (= kg/s): the force opposing the cone per metre per second of velocity. It turns motion into heat in the surround, spider and cone material.
+The mechanical resistance, in newton-seconds per meter (= kg/s): the force opposing the cone per meter per second of velocity. It turns motion into heat in the surround, spider and cone material.
 
 ## How it relates to the other numbers
 - **Qms = 2π · Fs · Mms / Rms**: a large Rms means a low Qms (well damped mechanically).
@@ -188,7 +188,7 @@ In the Driver library and on driver cards. SimCaste itself always uses the full 
 
 ## Why you should care
 - Amplifiers are rated for minimum loads (for example "stable to 4 Ω"). Two 8 Ω drivers in parallel make 4 Ω; in series, 16 Ω.
-- At the same voltage, a 4 Ω driver draws twice the current (and power) of an 8 Ω one. That's why sensitivity "per 2.83 V" favours lower impedances.
+- At the same voltage, a 4 Ω driver draws twice the current (and power) of an 8 Ω one. That's why sensitivity "per 2.83 V" favors lower impedances.
 """)
 related("param:nominal_impedance_ohm", "param:Re_ohm", "metric:zmin", "graph:z", "param:sensitivity_dB")
 
@@ -237,7 +237,7 @@ The baffle cut-out diameter from the datasheet, in millimetres, for front mounti
 ## Where you'll see it in SimCaste
 - **Build plans** ([[act:plans]]): the driver hole on the panel drawings is cut to exactly this diameter. If it is missing, the plans fall back to the cone diameter and warn you to measure the driver first, so fill it in from the datasheet.
 - **The simulation** doesn't use it: the simulated piston is sized from [[param:Sd_cm2|Sd]], and a solid frame ring seals around it.
-- **Click-to-place**: when you click inside an existing hole of an imported model, SimCaste centres the driver on that hole.
+- **Click-to-place**: when you click inside an existing hole of an imported model, SimCaste centers the driver on that hole.
 
 ## Why you should care
 - Too small and the driver doesn't fit; too big and it won't seal.
@@ -267,10 +267,10 @@ deep("param:displacement_volume_L", """
 The driver itself takes up space inside the box: its magnet, basket and the back of the cone. That space is no longer air, so the box has a little less "spring" than its inside dimensions suggest.
 
 ## What it is
-The volume the driver occupies behind the baffle, in litres. Typical values are 0.3-1 L for 6-8-inch woofers, 2-4 L for 12-15-inch, and more for big subwoofers.
+The volume the driver occupies behind the baffle, in liters. Typical values are 0.3-1 L for 6-8-inch woofers, 2-4 L for 12-15-inch, and more for big subwoofers.
 
 ## Where you'll see it in SimCaste
-A stored datasheet value. SimCaste's 3D model leaves the space behind the cone as air (the driver's body is not modelled as a solid), so the simulated box is the **net** air volume. When you build the box, **add** the displacement (and any bracing) to the inside volume so the real air volume matches the simulation.
+A stored datasheet value. SimCaste's 3D model leaves the space behind the cone as air (the driver's body is not modeled as a solid), so the simulated box is the **net** air volume. When you build the box, **add** the displacement (and any bracing) to the inside volume so the real air volume matches the simulation.
 
 ## Why you should care
 In a small box with a big driver, the displacement can be 5-10% of the volume, which is enough to raise the tuning and Q noticeably. Bracing and ports take volume too.
@@ -366,7 +366,7 @@ deep("param:manufacturer", """
 Who makes the driver.
 
 ## What it is
-The manufacturer's name, as printed on the datasheet. Placeholder drivers that are not real products are labelled as generic.
+The manufacturer's name, as printed on the datasheet. Placeholder drivers that are not real products are labeled as generic.
 
 ## Where you'll see it in SimCaste
 - **Driver library**: the "All makers" filter, and the first column of the table.

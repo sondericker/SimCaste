@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushBu
 from speakersim.post.field import balloon_triangles, load_mesh, snapshot_pressures
 
 from .. import theme
+from ..units import fmt_hz
 
 log = logging.getLogger("speakersim.app.field")
 
@@ -111,7 +112,7 @@ class _Base(QWidget):
 
     # ------------------------------------------------------------------ draggable pressure range
     def _pressure_mesh(self, mesh, title, auto, peak, **kw):
-        """Add `mesh` coloured by its "value" with the diverging map; the draggable legend sets the range."""
+        """Add `mesh` colored by its "value" with the diverging map; the draggable legend sets the range."""
         div, _seq = _cmaps()
         self.crange.set_title(title)
         self.crange.set_auto(auto, peak)
@@ -180,7 +181,7 @@ class FieldView(_Base):
     """Pressure on a section plane through the air domain, animated in time.
 
     Row 1: what to show, the plane and its position, the cabinet.  Row 2: a fine frequency slider (blended between
-    simulated frequencies, labelled).  Row 3: the cone-cycle slider (0-359 deg) that holds the animation at any
+    simulated frequencies, labeled).  Row 3: the cone-cycle slider (0-359 deg) that holds the animation at any
     moment and moves the cone with it, plus Play/Pause."""
 
     def __init__(self, session, parent=None):
@@ -429,7 +430,7 @@ class FieldView(_Base):
 
 
 class BalloonView(_Base):
-    """3D directivity balloon from the full-sphere far field, with the cabinet drawn at its centre (shrunk to fit,
+    """3D directivity balloon from the full-sphere far field, with the cabinet drawn at its center (shrunk to fit,
     oriented as in the room) and the listening axis as an arrow."""
 
     def __init__(self, session, parent=None):
@@ -483,7 +484,7 @@ class BalloonView(_Base):
         self._draw()
 
     def _load_cabinet(self, run_id):
-        """The cabinet's wall surface (from the run's mesh), centred on the far-field reference point and scaled so
+        """The cabinet's wall surface (from the run's mesh), centered on the far-field reference point and scaled so
         it sits inside the balloon. The balloon is direction-only, so the cabinet is not to scale with it."""
         self._cabinet, self._cones = None, []
         doc = self.session.doc
@@ -544,7 +545,7 @@ class BalloonView(_Base):
                 self.plotter.add_mesh(c, color=theme.BRAND_RED, name=f"cone{k}")
         self.plotter.add_mesh(pv.Arrow(start=(0, 0, 0), direction=tuple(self._fwd * 1.25), scale=1.0),
                               color="#ffffff", opacity=0.6, name="axis")
-        self.flab.setText(f"{self.f[j]:.0f} Hz")
+        self.flab.setText(f"{fmt_hz(self.f[j])}")
         if not hasattr(self, "_cam"):
             def default():
                 self.plotter.camera_position = [(2.4, 1.6, 3.0), (0, 0, 0), (0, 1, 0)]
@@ -557,7 +558,7 @@ class BalloonView(_Base):
 
 class SurfaceView(_Base):
     """A level landscape in 3D (waterfall, directivity, line pressure): x = frequency (log), depth = the second axis,
-    height and colour = level. Labelled axes with units, a level-range slider, a height slider and Reset view."""
+    height and color = level. Labeled axes with units, a level-range slider, a height slider and Reset view."""
 
     LX, LY, LZ = 1.6, 1.0, 0.55    # scene box (the data are normalised into it; the labels carry the real values)
 
@@ -662,7 +663,7 @@ class SurfaceView(_Base):
             pl.render()
 
     def _axes(self, sp, f, y):
-        """Floor frame, tick labels with units, and axis titles (the scene is normalised; labels carry real values)."""
+        """Floor frame, tick labels with units, and axis titles (the scene is normalized; labels carry real values)."""
         t = theme.current()
         pl = self.plotter
         LX, LY, lz = self.LX, self.LY, self._lz
@@ -844,7 +845,7 @@ class ModeView(_Base):
         ring = "rings for a long time" if q > 50 else ("rings clearly" if q > 10 else "is well damped")
         self.info.setText(f"Resonance {k + 1} of {len(self.ms.freqs)}: {f:.1f} Hz, Q {q:.0f} (it {ring})"
                           + (f", standing wave {wh}" if wh and wh.startswith("across") else (f", {wh}" if wh else ""))
-                          + ". Black bands are pressure nodes; damping material works best where the colour is "
+                          + ". Black bands are pressure nodes; damping material works best where the color is "
                             "strongest.")
         self.plotter.render()
 
@@ -863,7 +864,7 @@ class ModeView(_Base):
 class MovieView(_Base):
     """Sound in motion: the transient solver's own time frames. Each driver's cone gives one short pulse; the
     picture shows the pressure on a section plane as the wave leaves the cone, wraps round the cabinet, bounces
-    off the edges and rings inside the box. Colours use a square-root scale so the weaker reflections stay
+    off the edges and rings inside the box. Colors use a square-root scale so the weaker reflections stay
     visible next to the strong wave at the cone."""
 
     def __init__(self, session, parent=None):

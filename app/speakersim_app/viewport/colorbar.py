@@ -1,4 +1,4 @@
-"""Pressure colour legend you can drag: black is zero in the middle, pink compression above, blue suction below.
+"""Pressure color legend you can drag: black is zero in the middle, pink compression above, blue suction below.
 
 Grab the bar anywhere and drag: the end of the scale moves with the mouse, so pulling toward the middle narrows the
 range (weak pressures become visible, strong ones saturate) and pulling outward widens it. The mouse
@@ -123,7 +123,7 @@ class _Bar(QWidget):
 
 
 class ColorRangeBar(QWidget):
-    """Draggable symmetric colour legend. rangeChanged(R) with R = the half-range (the colours span -R..+R);
+    """Draggable symmetric color legend. rangeChanged(R) with R = the half-range (the colors span -R..+R);
     R = 0 means automatic. set_auto(R, peak) tells it the automatic range and the data's largest value."""
     rangeChanged = Signal(float)
 
@@ -144,7 +144,7 @@ class ColorRangeBar(QWidget):
         self.b_auto.setText("Auto")
         self.b_auto.setCheckable(True)
         self.b_auto.setChecked(True)
-        self.b_auto.setToolTip("Automatic colour range")
+        self.b_auto.setToolTip("Automatic color range")
         self.b_auto.clicked.connect(lambda: self.set_manual(0.0))
         v.addWidget(self.b_auto, 0, Qt.AlignHCenter)
         self.bar.dragged.connect(self.set_manual)

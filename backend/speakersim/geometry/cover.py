@@ -100,7 +100,7 @@ class Cover:
         return self.chamber_radius + self.rim
 
     def ring_radii(self) -> np.ndarray:
-        """Centre radii of the ring slots: evenly spread, the outer one's edge on open_radius."""
+        """Center radii of the ring slots: evenly spread, the outer one's edge on open_radius."""
         n = self.count
         R = self.open_radius - 0.5 * self.slot_width
         return R * (np.arange(n) + 1.0) / n if n > 1 else np.array([R])

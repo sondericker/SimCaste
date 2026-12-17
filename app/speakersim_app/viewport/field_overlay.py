@@ -78,7 +78,7 @@ PHASE_STEP_DEG = 2  # animation step per frame (2 deg at ~33 ms = one cycle in a
 class FieldBar(QWidget):
     """Controls under the Design 3D view. Hidden until the project has a run with stored fields.
 
-    Row 1: show / run / display / cut / colour scale.  Row 2: the fine frequency slider.
+    Row 1: show / run / display / cut / color scale.  Row 2: the fine frequency slider.
     Row 3: the cycle (phase) slider that steps the cone through its 360 degree motion, Play/Pause and Sweep."""
     toggled = Signal(bool)
     phaseMoved = Signal(int)   # degrees, from the user dragging the cycle slider
@@ -331,7 +331,7 @@ class PressureField:
             self.vp.plotter.render()
 
     def _range_changed(self, R):
-        """The colour legend was dragged: recolour without rebuilding."""
+        """The color legend was dragged: recolour without rebuilding."""
         if self._actor is None or not self.active:
             return
         try:

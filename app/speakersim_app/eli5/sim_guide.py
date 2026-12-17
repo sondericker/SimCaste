@@ -15,7 +15,7 @@ for key, title, plain in (
         _t(key, title, plain, "", "")
 
 add("panel:simulate", "Set the frequencies, check the job's size, run it (CPU or GPU), watch the console, then "
-                      "analyse the runs.", "")
+                      "analyze the runs.", "")
 deep("panel:simulate", """
 The Simulation workspace is where your design is turned into physics. You choose which frequencies to calculate,
 SimCaste tells you how big the job is, you press **Run simulation** and watch it work in the console. When it
@@ -52,7 +52,7 @@ The [[sim:estimate|This simulation]] card measures the real mesh for your settin
 Next to the Run button, **Use the GPU** runs the heavy step (the factorisation of each frequency group) on an NVIDIA graphics card. The results are identical; the speed is typically 5-100 times higher for that step. The switch is greyed out, with the reason in its tooltip, when there is no compatible card or the GPU component isn't installed. It is the same switch as in Settings ▸ Simulation. The [[eng:fdtd|transient solver]] uses the GPU whenever one is usable (an NVIDIA card, or the GPU of an Apple Silicon Mac), and all CPU cores otherwise. See [[sim:gpu]].
 
 ## While it runs
-The [[sim:progress|progress bar]] shows the stage and the time left, and the [[sim:console|console]] lists each step as it happens. You can keep working in Design while a simulation runs. **Cancel** stops it; nothing from a cancelled run is kept.
+The [[sim:progress|progress bar]] shows the stage and the time left, and the [[sim:console|console]] lists each step as it happens. You can keep working in Design while a simulation runs. **Cancel** stops it; nothing from a canceled run is kept.
 
 ## After it finishes
 The run appears in the [[sim:runs|Runs]] list and Analysis opens on it. From the Runs list you can **Analyze** any run again, **Compare** it with the others (overlaid in Analysis), **Rename** it or **Delete** it. Change the design and run again to build up a set of versions to compare, or use a [[sweep:param|parameter sweep]] to let SimCaste step one value for you.
@@ -80,7 +80,7 @@ Every step of the simulation as it happens, with the clock time and the time sin
 - **sweep finished …** and **finished 'Run N'**: done, with the total time.
 
 ## Why you should care
-It tells you the simulation is alive and how it is progressing, and it explains slow runs: a huge number of unknowns, the CPU instead of the GPU, or hybrid memory. Warnings and errors appear in colour.
+It tells you the simulation is alive and how it is progressing, and it explains slow runs: a huge number of unknowns, the CPU instead of the GPU, or hybrid memory. Warnings and errors appear in color.
 """)
 related("sim:console", "panel:simulate", "sim:gpu", "sim:progress")
 
@@ -127,7 +127,7 @@ add("act:analysis", "Analysis: the analysis of the finished runs (graphs, compar
 Results is part of the Simulate workspace: the **Results** button at the top of Simulate, or **Analyze** on a run in
 the Runs list. See [[sim:results]].
 """)
-add("act:simulate", "The Simulate workspace: set up and run the simulation, then analyse the runs (Ctrl+3).", """
+add("act:simulate", "The Simulate workspace: set up and run the simulation, then analyze the runs (Ctrl+3).", """
 ## What it is
 Everything after the design: the frequencies and mesh, the size estimate, Run (on the CPU or the GPU), the live
 console, the list of runs and Analysis. See [[panel:simulate]].

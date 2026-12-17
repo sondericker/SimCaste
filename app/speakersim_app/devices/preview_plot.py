@@ -142,8 +142,8 @@ class SetupDialog(QDialog):
         self.width = length(setup.width or 0.25, 0.05, 5.0, "Width of the box front")
         self.height = length(setup.height or 0.4, 0.05, 5.0, "Height of the box front")
         self.depth = length(setup.depth or 0.25, 0.02, 5.0, "Depth of the box behind the front")
-        self.x = number(100 * setup.x, 1, 99, " %", 0, "Driver centre from the left, % of the width")
-        self.y = number(100 * setup.y, 1, 99, " %", 0, "Driver centre from the bottom, % of the height")
+        self.x = number(100 * setup.x, 1, 99, " %", 0, "Driver center from the left, % of the width")
+        self.y = number(100 * setup.y, 1, 99, " %", 0, "Driver center from the bottom, % of the height")
         self.box_rows = [self.width, self.height, self.depth, self.x, self.y]
         form.addRow("Width", self.width)
         form.addRow("Height", self.height)
@@ -370,7 +370,7 @@ class PreviewView:
 
     def set_curves(self, f, curves):
         """curves: [(H [n] complex: pressure per unit acceleration at 1 m, H of the bare driver at the same angle,
-        name, colour, width, style, is_bare[, angle in degrees, 0 when missing])]."""
+        name, color, width, style, is_bare[, angle in degrees, 0 when missing])]."""
         self._data = (np.asarray(f, float), curves)
         self.draw()
 

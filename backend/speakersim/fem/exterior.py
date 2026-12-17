@@ -41,7 +41,7 @@ DTN_L_CAP = 22            # highest spherical-harmonic order kept exactly (rank 
 
 # ------------------------------------------------------------------ domain sizes
 def margins(exterior: str, h: float) -> tuple[float, float]:
-    """(clearance between the cabinet's bounding sphere and the physical ball, PML thickness) in metres.
+    """(clearance between the cabinet's bounding sphere and the physical ball, PML thickness) in meters.
 
     h = the mesh cell size. The exact boundary needs only enough clearance for well-shaped cells between the
     cabinet's corners and the sphere; the PML needs a few cells of thickness to absorb smoothly."""

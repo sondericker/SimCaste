@@ -99,7 +99,7 @@ extern "C" __global__ void scale_p(float* __restrict__ p, const long long* __res
 
 def _pml_profile(n, npml, h, dt, faces):
     """Per-index coefficients along one axis: (a, b) with a = (1 - s dt/2) / (1 + s dt/2), b = 1 / (1 + s dt/2).
-    faces=True: positions i (the face at the lower side of cell i); else cell centres i + 0.5."""
+    faces=True: positions i (the face at the lower side of cell i); else cell centers i + 0.5."""
     L = npml * h
     smax = -(PML_ORDER + 1) * C0 * np.log(PML_R) / (2 * L)
     x = np.arange(n) + (0.0 if faces else 0.5)

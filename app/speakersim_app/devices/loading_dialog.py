@@ -7,7 +7,7 @@ The combinations follow what can be built:
   as on pro mid horns; it always has a plug (ring slots unless another is picked);
 - slotted cover: its plate and chamber already squeeze the sound into the slots, so it takes no plug and no horn;
 - phase plug types by driver: cone drivers (woofers, mid-woofers) take a bullet, dust-cap, conformal or ring-slot
-  plug; a dome tweeter a centre plug or a ring-slot plug over the dome; a compression driver's plug is inside it:
+  plug; a dome tweeter a center plug or a ring-slot plug over the dome; a compression driver's plug is inside it:
   the one it was bought with, or a central exit / ring slots at Smith's radii in a driver you design (the compression
   driver designer saves it to the library and the placement switches to it).
 
