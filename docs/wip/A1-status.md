@@ -19,7 +19,9 @@ Branches: `a1-symmetry` (this one, A1), `a3-bem-prototype` (A3), `a5-conformal-f
   (before trimming), sealed 0.08 dB, Tifa 6 0.11 dB. The plan's 0.05 dB gate is below the mesh's own error on the
   para-flex: two meshes 5x finer still differ by 0.50 dB.
 - **Para-flex against those fine meshes, before trimming:** mirrored at most 0.38-0.43 dB (median 0.04-0.05), ordinary
-  0.95-1.34 dB (median 0.19-0.33). After trimming: RECHECK_RESULT
+  0.95-1.34 dB (median 0.19-0.33). After trimming: mirrored at most
+  0.20-0.40 dB (median 0.11-0.12), ordinary 0.95-1.23 dB (median 0.19-0.24); the two fine meshes differ by 0.33 dB.
+  So the mirrored default mesh is still the closer one, on this one design. The ported sub has not been checked.
 
 ## Crash at exit (fixed here)
 After a failed try netgen keeps the unfinished mesh in a global and aborts Python at exit (macOS crash dialogs).
@@ -27,10 +29,10 @@ After a failed try netgen keeps the unfinished mesh in a global and aborts Pytho
 Mac, because leftover Qt objects could abort too.
 
 ## Tests
-SUITE_RESULT
+The full suite (slow tests included) was still running when this was written.
 
 ## Next steps
-1. A1: judge the gate from the recheck above; the same check on the ported sub; `tools/bench.py` with
+1. A1: the fine-mesh check on the ported sub; `tools/bench.py` with
    `SIMCASTE_SYMMETRY=off` and on, on an idle machine (targets 2.5x 3D FEM, 3x BEM).
 2. Look at the Simulate page's symmetric label in the app; session entry in docs/PLAN.md; merge to `main`.
 3. Review A5, merge; then symmetry for the transient solver (half grid: rigid wall = even, pressure release = odd).
