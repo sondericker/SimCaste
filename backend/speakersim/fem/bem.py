@@ -32,6 +32,7 @@ log = logging.getLogger("speakersim.bem")
 ELEMS_PER_WAVELENGTH = 7.0
 MIN_CAP, MAX_CAP, NO_RAM_CAP = 3200, 80000, 20000    # limits of max_elements(); the last when the RAM is unknown
 RAM_SHARE = 0.4          # share of the computer's RAM one solve may use
+FAST_MIN = 2000          # elements above which a surface without mirror planes uses the H-matrix (bem_fast.py)
 WORK_BYTES = 1.3e9       # the threads' blocks of rows while the matrices are filled (measured at 41,000 elements)
 
 # Dunavant degree-5 rule on the reference triangle (barycentric coordinates, weights summing to 1)
@@ -306,7 +307,8 @@ def solve_surface(s: Surface, f: float, vn: np.ndarray):
     """Surface pressure (N, ncols) for normal velocities vn (N, ncols) (outward, m/s).
 
     On a surface with mirror planes the equations separate exactly into one system per combination of even / odd
-    about each plane: 8 systems of N / 8 unknowns for a box, with only N / 8 rows to evaluate."""
+    about each plane: 8 systems of N / 8 unknowns for a box, with only N / 8 rows to evaluate. Without mirror planes,
+    or when those systems would not fit in memory, the compressed solver (bem_fast.py) takes over."""
     import itertools
     from concurrent.futures import ThreadPoolExecutor
     import scipy.linalg as sla
@@ -316,6 +318,14 @@ def solve_surface(s: Surface, f: float, vn: np.ndarray):
     q = -1j * w * RHO0 * np.asarray(vn, complex)
     N, nc = q.shape
     maps = mirror_maps(s)
+    if _use_fast(N, len(maps)):
+        try:
+            from . import bem_fast
+            return bem_fast.solve_surface(s, f, vn)
+        except Exception as e:  # noqa: BLE001 - no Numba, or GMRES gave up: the dense solver, if it fits
+            if not _dense_fits(N, len(maps)):
+                raise
+            log.warning("compressed BEM failed (%s: %s); solving with dense matrices", type(e).__name__, e)
     group = [(np.arange(N), ())]
     for p, m in enumerate(maps):
         group += [(m[g], t + (p,)) for g, t in group]
@@ -368,6 +378,15 @@ def field(s: Surface, f: float, p_s: np.ndarray, vn: np.ndarray, pts: np.ndarray
 
 def mesh_size(f: float) -> float:
     return C0 / (ELEMS_PER_WAVELENGTH * f)
+
+
+def _dense_fits(n: int, planes: int) -> bool:
+    """Whether the dense systems of n elements with this many mirror planes fit in this computer's share of RAM."""
+    return n <= max_elements() / 2 ** (0.5 * (3 - planes))
+
+
+def _use_fast(n: int, planes: int) -> bool:
+    return (planes == 0 and n > FAST_MIN) or not _dense_fits(n, planes)
 
 
 def box_bytes(n: int) -> float:

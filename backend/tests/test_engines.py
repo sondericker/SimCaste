@@ -125,6 +125,53 @@ def test_bem_pulsating_and_oscillating_sphere_including_irregular_frequency():
         assert abs(c1 - dip) / abs(dip) < 0.05
 
 
+def test_compressed_bem_matches_the_dense_solver(monkeypatch):
+    """A cabinet without mirror planes: the H-matrix solver gives the dense one's surface pressure and far field, for
+    two sources at once; solve_surface picks it above FAST_MIN elements and falls back to dense when it fails."""
+    pytest.importorskip("numba")
+    from speakersim.fem import bem as B
+    from speakersim.fem import bem_fast as F
+    disc = {"kind": "disc", "center": np.array([0.1, 0.27, 0.283]), "normal": np.array([0, 0, 1.0]), "radius": 0.06,
+            "area": np.pi * 0.06 ** 2}
+    s = B.box_surface([0, 0, 0], [0.224, 0.399, 0.283], 0.025, [disc])
+    V = s.V.copy()
+    V[:, 0] += 0.07 * V[:, 1] + 0.05 * V[:, 2]
+    s = B.Surface(V, s.F, s.patch)
+    assert not B.mirror_maps(s) and s.N < B.FAST_MIN
+    vn = np.zeros((s.N, 2), complex)
+    vn[s.patch == 0, 0] = 1.0
+    vn[s.n[:, 1] > 0.9, 1] = 1.0
+    f = 1500.0
+    dense = B.solve_surface(s, f, vn)
+    fast = F.solve_surface(s, f, vn)
+    assert np.linalg.norm(fast - dense, axis=0) == pytest.approx(0, abs=1e-4 * np.linalg.norm(dense, axis=0).min())
+    pts = np.array([[0.1, 0.2, 2.0], [1.5, 0.2, 1.0], [0.1, 0.2, -2.0]])
+    a, b = (B.field(s, f, p, vn, pts) for p in (dense, fast))
+    assert np.abs(20 * np.log10(np.abs(b / a))).max() < 0.005
+    calls = []
+    monkeypatch.setattr(B, "FAST_MIN", 100)
+    monkeypatch.setattr(F, "solve_surface", lambda *_a: calls.append(1) or fast)
+    assert B.solve_surface(s, f, vn) is fast and calls
+    def fail(*_a):
+        raise RuntimeError("no convergence")
+    monkeypatch.setattr(F, "solve_surface", fail)
+    assert np.allclose(B.solve_surface(s, f, vn), dense)
+
+
+def test_overlapping_compressed_bem_solves():
+    """Two solves at once from different threads (the GUI and a run) give the same answer as one."""
+    pytest.importorskip("numba")
+    from concurrent.futures import ThreadPoolExecutor
+    from speakersim.fem import bem as B
+    from speakersim.fem import bem_fast as F
+    s = B.box_surface([0, 0, 0], [0.2, 0.3, 0.25], 0.035, [])
+    vn = (s.n[:, 2] > 0.9).astype(complex)[:, None]
+    one = F.solve_surface(s, 1000.0, vn)
+    with ThreadPoolExecutor(3) as ex:
+        for p in ex.map(lambda _i: F.solve_surface(s, 1000.0, vn), range(6)):
+            assert np.allclose(p, one, atol=1e-5 * np.abs(one).max())
+
+
 def test_bem_element_cap_follows_the_memory(monkeypatch):
     """The cap grows with the RAM, stays within its share of it, and sets the highest BEM frequency."""
     from speakersim.fem import bem as B
