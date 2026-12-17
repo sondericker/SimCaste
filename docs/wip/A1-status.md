@@ -29,7 +29,12 @@ After a failed try netgen keeps the unfinished mesh in a global and aborts Pytho
 Mac, because leftover Qt objects could abort too.
 
 ## Tests
-The full suite (slow tests included) was still running when this was written.
+The full suite (slow tests included) has no recorded result on this branch: it was still running after 37 minutes when
+work stopped. Run it first next time, with `-v` to a file so its progress shows. After the mesh trimming only
+`test_symmetry.py` was run by itself (8 passed).
+
+Still open: a child process started by the suite (`python -c`) crashed at 11:30 while destroying Qt objects (SIGSEGV in
+`QObject::~QObject`). That is a third source of crash dialogs, not covered by the fixes above.
 
 ## Next steps
 1. A1: the fine-mesh check on the ported sub; `tools/bench.py` with
