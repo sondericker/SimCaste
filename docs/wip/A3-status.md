@@ -1,5 +1,12 @@
 # A3 BEM-at-scale prototype: hand-off (2026-12-17, stopped part-way)
 
+## Update 2026-12-17, later: D6 decided (own BEM: C, then B)
+- C: `bem.max_elements()` from the RAM (done). B: `fem/bem_fast.py`, picked by `bem.solve_surface` (done; checked to
+  4,080 elements, 0.0006 dB from dense). `geometry/outer.py`: outside of convex imported cabinets (done, no caller).
+- Next: use `outer.py` in `project/engines.py` (`plan`, `_bem_surface`) and on the Simulate page; time B at 10,000+
+  elements without symmetry; cabinet against the 3D FEM; freeze test; help texts; full test suite.
+- The prototype code and tools named below were removed (see git history).
+
 Branch `a3-bem-prototype` (worktree `.claude/worktrees/a3-bem-prototype`, from main f86ccd5). Not pushed, not merged.
 Draft memo: `docs/benchmarks/2026-12-17-A3-bem-prototype.md`. Raw results: `docs/benchmarks/a3/*.jsonl`.
 
