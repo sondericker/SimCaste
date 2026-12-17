@@ -96,8 +96,8 @@ decisions D3 / D10: published data and physics gates only).
   CLF, SOFA, mesh import, active DSP.
 - [ ] Improvement plan Phase 3 (speed), started 2026-12-17: **A2 reduced-order sweeps done** (see the session
   entry of 2026-12-17). Still open: A1 symmetry, A3 BEM at scale, A4 adaptive mesh, A5 conformal FDTD walls.
-  **A1 mirror symmetry done and merged to `main` (2026-12-17).** Unmerged work on `a3-bem-prototype` and
-  `a5-conformal-fdtd`: see their `docs/wip/*-status.md`.
+  **A1 mirror symmetry done and merged to `main` (2026-12-17).** **A5 conformal FDTD walls merged to `main`
+  (2026-12-17), on by default.** Unmerged work on `a3-bem-prototype`: see its `docs/wip/A3-status.md`.
 
 **Professional review (2026-12-16, user: "go ahead with all of them").** A senior-engineer pass over the whole app
 for consistency and industry wording; help stays as extensive and plain-spoken as before.
@@ -1547,3 +1547,12 @@ operation for the whole simulation, and how FEM works.
   Limit now 0.6 dB, with the reason in the test.
 - **To look at:** that case on a 6x finer ordinary mesh (symmetry off, about 58,000 unknowns) did not finish in 6
   minutes, where the mirrored one took 5 s for 8 frequencies.
+
+## Session 2026-12-17 (Mac + Windows): A5 conformal FDTD walls merged
+- Cut-cell walls with cell linking in the transient solver (`fdtd/conformal.py`), on by default;
+  `SIMCASTE_CONFORMAL=off` gives the plain staircase. Details and all numbers: `docs/wip/A5-status.md`.
+- Against the finest FEM (max on-axis error, 4 mm cubes, staircase / cut cells): plain baffle 0.17 / 0.15 dB, horn
+  0.33 / 0.34, parallel slots 2.89 / 0.52, centre-hole cover 4.28 / 3.98. Covers with small holes still miss the ~0.2 dB
+  target (finer cubes help more than cut cells there). Cost about +20 % at 4 mm, about +1 % at 3 mm.
+- Windows (RTX 4070 Ti): the CUDA kernels compile and match the CPU; the 7 slow transient tests pass on the GPU.
+- Full test suite on the Mac before merging: 68 files, 0 failures, 48 min.

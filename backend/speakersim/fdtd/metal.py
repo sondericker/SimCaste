@@ -117,6 +117,27 @@ kernel void set_z(device float* v [[buffer(0)]], device const float* p [[buffer(
     if (t < m) v[idx[t]] = w[t] * (u * dd[t] - 0.5f * p[air[t]]);
 }
 
+// conformal walls: a cut cell's pressure to the finite-volume update (engine._Stepper._cut_p): CSR rows over the
+// velocity array (face = component * n + cell)
+kernel void cut_p(device float* p [[buffer(0)]], device const float* v [[buffer(1)]],
+                  device const uint* idx [[buffer(2)]], device const uint* ptr [[buffer(3)]],
+                  device const uint* face [[buffer(4)]], device const float* c [[buffer(5)]],
+                  constant uint& m [[buffer(6)]], uint t [[thread_position_in_grid]])
+{
+    if (t >= m) return;
+    float s = 0.f;
+    for (uint q = ptr[t]; q < ptr[t + 1]; q++) s += c[q] * v[face[q]];
+    p[idx[t]] += s;
+}
+
+// a linked small cube takes its master's pressure exactly (engine._Stepper._cut_p says why)
+kernel void copy_p(device float* p [[buffer(0)]], device const uint* dst [[buffer(1)]],
+                   device const uint* src [[buffer(2)]], constant uint& m [[buffer(3)]],
+                   uint t [[thread_position_in_grid]])
+{
+    if (t < m) p[dst[t]] = p[src[t]];
+}
+
 kernel void scale_p(device float* p [[buffer(0)]], device const uint* idx [[buffer(1)]],
                     device const float* f [[buffer(2)]], constant uint& m [[buffer(3)]],
                     uint t [[thread_position_in_grid]])
@@ -210,7 +231,7 @@ kernel void kirch(device float2* out [[buffer(0)]], device const float4* xq [[bu
 }
 """
 
-_KERNEL_NAMES = ("upd_v", "upd_p", "set_v", "set_v_ring", "set_z", "scale_p", "spmv", "acc", "lowpass", "frame", "kirch")
+_KERNEL_NAMES = ("upd_v", "upd_p", "set_v", "set_v_ring", "set_z", "cut_p", "copy_p", "scale_p", "spmv", "acc", "lowpass", "frame", "kirch")
 
 
 class _Device:
@@ -347,6 +368,18 @@ class Stepper:
         self.src = None
         self.ring = None
         self.thr = None
+        cut = getattr(g, "cut", None)
+        self.cut = None
+        if cut is not None and len(cut["idx"]):
+            m = len(cut["idx"])
+            nq = len(cut["face"])
+            self.cut = (Buf(d, (m,), np.uint32, cut["idx"]), Buf(d, (m + 1,), np.uint32, cut["indptr"]),
+                        Buf(d, (nq,), np.uint32, cut["face"]),
+                        Buf(d, (nq,), np.float32, (cut["coef"] * self.kappa).astype(np.float32)),
+                        np.uint32(m).tobytes(), m)
+            ml = len(cut["slave"])
+            self.link = (Buf(d, (ml,), np.uint32, cut["slave"]), Buf(d, (ml,), np.uint32, cut["slave_of"]),
+                         ml) if ml else None
         self._keep = []                      # buffers a queued command still reads
         self._flight = []
         self._cb = None
@@ -365,8 +398,9 @@ class Stepper:
 
     def set_p(self, p):
         """Start from this pressure field (NumPy, one value per cube)."""
+        from .engine import linked_p
         self.finish()
-        self.P.a[...] = np.asarray(p, np.float32)
+        self.P.a[...] = linked_p(self.g, p)
 
     # ---- command encoding
     def _encoder(self):
@@ -444,10 +478,14 @@ class Stepper:
 
     def set_throats(self, throats, driven=None):
         from ..constants import C0, RHO0
+        from .engine import cut_phi
         self.finish()
         self.thr = None
         if not throats:
             return
+        from .engine import cut_groups, group_cells
+        phi = cut_phi(self.g)
+        grp = cut_groups(self.g)
         n = self.n
         h = self.g.h
         rc = RHO0 * C0
@@ -463,8 +501,10 @@ class Stepper:
                 w.append(s.wv[sel] / rc)
                 dd.append(np.full(int(sel.sum()), 1.0 if t == driven else 0.0))
             kc = np.where(mc[s.air] >= 2, kap[mc[s.air]], float(self.kappa))
+            kc = kc / np.array([phi.get(int(a_), 1.0) for a_ in s.air])       # a cut cell's air volume
             for a_, b_ in zip(s.air, kc * s.wf / (h * h) / (2 * rc)):
                 cells[int(a_)] = cells.get(int(a_), 0.0) + float(b_)
+        cells = group_cells(cells, grp)
         idx, air, w, dd = (np.concatenate(x) for x in (idx, air, w, dd))
         ci = np.array(list(cells), np.int64)
         cf = 1.0 / (1.0 + np.maximum(np.array([cells[c] for c in ci]), -0.5))
@@ -492,6 +532,12 @@ class Stepper:
             uf = np.float32(u if np.ndim(u) == 0 else 0.0).tobytes()
             self._dispatch("set_z", [self.V, self.P, ti, ta, tw, td], {6: uf, 7: np.uint32(m).tobytes()}, m)
         self._dispatch("upd_p", [self.P, self.PC, self.V, self.mat, self.prof, self.tab], {6: dims}, n)
+        if self.cut is not None:
+            ci_, cp_, cf_, cc_, cb_, cm_ = self.cut
+            self._dispatch("cut_p", [self.P, self.V, ci_, cp_, cf_, cc_], {6: cb_}, cm_)
+            if self.link is not None:
+                dst, src, ml = self.link
+                self._dispatch("copy_p", [self.P, dst, src], {3: np.uint32(ml).tobytes()}, ml)
         if self.thr is not None:
             self._dispatch("scale_p", [self.P, ci, cf], {3: np.uint32(mc).tobytes()}, mc)
 

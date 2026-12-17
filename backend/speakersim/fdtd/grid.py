@@ -7,12 +7,16 @@ separates cell c - e_k from cell c.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
 import scipy.sparse as sp
 
 log = logging.getLogger("speakersim.fdtd")
+
+# cut-cell walls by default (fdtd/conformal.py); SIMCASTE_CONFORMAL=off keeps the plain staircase, for comparisons
+CONFORMAL = os.environ.get("SIMCASTE_CONFORMAL", "").strip().lower() not in ("off", "0", "no")
 
 
 @dataclass
@@ -27,6 +31,7 @@ class ConeSide:
     wf: np.ndarray
     area_vox: float        # projected area of the voxel faces (before scaling to Sd)
     rad: np.ndarray = None  # distance of each face from the driver axis (cone flex rings)
+    layer: np.ndarray = None  # conformal grids: air between the moving surface and its cell's pressure node (m)
 
 
 @dataclass
@@ -42,6 +47,7 @@ class Grid:
     log: list = field(default_factory=list)
     mat: np.ndarray = None             # uint8 material code per cell: 0 air, 1 solid, 2.. porous (media.py)
     media: list = field(default_factory=list)   # fitted porous media, code 2 + i
+    cut: dict = None                   # conformal walls: cut cells {idx, coef, phi, alpha} (conformal.table)
 
     def __post_init__(self):
         if self.mat is None:
@@ -137,8 +143,9 @@ def _pad_to(solid, origin, h, lo, hi):
 
 
 def _cabinet_voxels(doc, placements, h, log_):
-    """(solid, origin) of the enclosure walls at cube size h, with the drivers' mounting holes cut (wizard / STEP
-    boxes) or the STL repair's walls (imported STL models)."""
+    """(solid, origin, mesh) of the enclosure walls at cube size h, with the drivers' mounting holes cut (wizard /
+    STEP boxes: mesh = their tessellation, for the conformal walls) or the STL repair's walls (imported STL models:
+    mesh = None, the walls stay a staircase)."""
     from ..geometry import stl_repair as sr
     from ..project.pipeline import enclosure_geometry
     p = doc.project
@@ -156,12 +163,12 @@ def _cabinet_voxels(doc, placements, h, log_):
             hi = np.maximum(hi, pl.center + pl.seal_radius + 4 * h)
         solid, origin = sr.voxelize(m, h, pad_cells=2, bounds=(lo, hi))
         log_.append(f"wizard / CAD enclosure on {h * 1000:.1f} mm cubes")
-        return solid, origin
+        return solid, origin, m
     m = sr._clean(geo)
     holes = [(pl.center, pl.axis, pl.seal_radius - 0.005, inst.hole_depth)
              for inst, pl in zip(p.drivers, placements) if inst.cut_hole]
     solid, origin = sr._model_solid(m, h, placements, holes, p.enclosure.max_wall_thickness, log_)
-    return solid, origin
+    return solid, origin, None
 
 
 def _cell_axes(origin, h, shape):
@@ -214,49 +221,14 @@ def _driver(solid, origin, h, pl, log_):
         b = np.searchsorted(ax[k], pl.center[k] + ext)
         sl.append(slice(max(0, a), min(len(ax[k]), b)))
     X, Y, Z = np.meshgrid(ax[0][sl[0]], ax[1][sl[1]], ax[2][sl[2]], indexing="ij")
-    d = np.stack([X, Y, Z], -1) - pl.center
-    a = sr._unit(pl.axis)
-    s = d @ a
-    r = np.linalg.norm(d - s[..., None] * a, axis=-1)
-    plug = (r <= pl.seal_radius) & (s >= lay["frame"][0]) & (s <= lay["frame"][1])
-    pocket = np.zeros_like(plug)
-    dl = 0.3 * h
-    for side, depth in depths.items():
-        if side > 0 and lay["plane"] is not None:
-            s0, s1 = lay["front"], lay["pocket_end"]
-        elif side > 0:
-            s0, s1 = lay["front"], lay["front"] + dl + depth
-        else:
-            s0, s1 = lay["back"] - dl - depth, lay["back"]
-        if s1 > s0:
-            pocket |= (r <= pl.radius) & (s > s0) & (s <= s1)
+    shape_fn = _driver_shape(pl, lay, depths, h, g, exact=False)
+    plug, pocket, body, parts = shape_fn(np.stack([X, Y, Z], -1))
+    exact = _driver_shape(pl, lay, depths, h, g, exact=True)
+    lay = {**lay, "_shape": exact, "_box": (pl.center - ext, pl.center + ext), "_sealed": None}
     if g is not None:
-        # the real cone as cubes: the opening through the frame (radius r_sur) is cleared, then the frame ring, the
-        # cone shell (at least one cube thick) and the motor go in (geometry/cone.py, as on the 3D routes)
-        z = s - lay["front"]
-        pts = [q for n_, seg in g.segments(n_roll=9) if n_ != "pole" for q in seg]
-        zf = np.interp(r, [q[0] for q in pts], [q[1] for q in pts])
-        th = max(g.thickness, 1.01 * h)
-        r0 = pts[0][0]
-        lo_s = lay["back"] - dl - depths.get(-1, 0.0)
-        hi_s = lay["front"] + dl + depths.get(1, 0.0)
-        pocket = (r <= g.r_sur) & (s > lo_s) & (s <= hi_s)
-        hr = max(pl.thickness, 1.5 * g.thickness, 2 * h)
-        ring = (r > g.r_sur) & (r <= pl.seal_radius) & (z <= g.z_edge) & (z > g.z_edge - hr)
-        shell = (r <= g.r_sur + 0.5 * h) & (r >= r0) & (z <= zf) & (z > zf - th)
-        motor = (((r <= g.r_mag) & (z >= g.z_back) & (z <= g.z_mag_top))
-                 | ((r <= g.r_pole) & (z > g.z_mag_top) & (z <= g.z_pole_top)))
-        body = ring | shell | motor
-        dev = getattr(pl, "device", None)
-        if dev is not None:                                   # a phase plug as cubes
-            if dev.mount == "conformal":
-                plug_cells = dev.contains(g, r, z)
-            else:
-                zb = dev.base_z(g)
-                sz = z - zb
-                plug_cells = (sz >= 0) & (sz <= dev.length) & (r <= dev.radius_at(sz))
-            body |= plug_cells
-            log_.append(f"driver '{pl.label}': phase plug as {int(plug_cells.sum())} cubes")
+        shell = parts["shell"]
+        if parts["plug_cells"] is not None:
+            log_.append(f"driver '{pl.label}': phase plug as {int(parts['plug_cells'].sum())} cubes")
         block = solid[sl[0], sl[1], sl[2]]
         block |= plug
         block &= ~pocket
@@ -275,6 +247,9 @@ def _driver(solid, origin, h, pl, log_):
                 block |= sealed
                 body |= sealed
                 shell &= ~sealed
+                full_s = np.zeros(solid.shape, bool)
+                full_s[sl[0], sl[1], sl[2]] = sealed
+                lay["_sealed"] = full_s
                 log_.append(f"driver '{pl.label}': {int(sealed.sum())} cubes of air sealed in by the cone were "
                             "filled (gap under the dust cap narrower than a cube)")
         solid[sl[0], sl[1], sl[2]] = block
@@ -292,6 +267,71 @@ def _driver(solid, origin, h, pl, log_):
     full = np.zeros(solid.shape, bool)
     full[sl[0], sl[1], sl[2]] = plug & ~pocket
     return solid, full, lay
+
+
+def _driver_shape(pl, lay, depths, h, g, exact=False):
+    """The driver's solid pieces as a function of points P (..., 3): (plug, pocket, body, parts), the grid
+    composing them as ((solid | plug) & ~pocket) | body. parts: {"moving": the faces' solid (the flat disc, or the
+    real cone's shell), "shell", "plug_cells"}. exact=False is the staircase's (the frame and pocket stretched by
+    0.3 cube so that cube centres land on the right side); exact=True is the real shape (conformal walls), a real
+    cone's shell left out of body."""
+    from ..geometry import stl_repair as sr
+    dl = 0.0 if exact else 0.3 * h
+    fr = lay["frame"]
+    if exact and fr is not None:
+        fr = (fr[0] + 0.3 * h, fr[1] - (0.0 if lay["plane"] is not None else 0.3 * h))
+    a = sr._unit(pl.axis)
+    if g is not None:
+        pts = [q for n_, seg in g.segments(n_roll=9) if n_ != "pole" for q in seg]
+        prof = ([q[0] for q in pts], [q[1] for q in pts])
+        th = max(g.thickness, 1.01 * h)
+        r0 = pts[0][0]
+        hr = max(pl.thickness, 1.5 * g.thickness, 2 * h)
+
+    def shape(P):
+        d = np.asarray(P, float) - pl.center
+        s = d @ a
+        r = np.linalg.norm(d - s[..., None] * a, axis=-1)
+        plug = (r <= pl.seal_radius) & (s >= fr[0]) & (s <= fr[1])
+        if g is None:
+            pocket = np.zeros_like(plug)
+            for side, depth in depths.items():
+                if side > 0 and lay["plane"] is not None:
+                    s0, s1 = lay["front"], lay["pocket_end"]
+                elif side > 0:
+                    s0, s1 = lay["front"], lay["front"] + dl + depth
+                else:
+                    s0, s1 = lay["back"] - dl - depth, lay["back"]
+                if s1 > s0:
+                    pocket |= (r <= pl.radius) & (s > s0) & (s <= s1)
+            return plug, pocket, np.zeros_like(plug), {"moving": plug & ~pocket, "shell": None, "plug_cells": None}
+        # the real cone as cubes: the opening through the frame (radius r_sur) is cleared, then the frame ring, the
+        # cone shell (at least one cube thick) and the motor go in (geometry/cone.py, as on the 3D routes)
+        z = s - lay["front"]
+        zf = np.interp(r, *prof)
+        lo_s = lay["back"] - dl - depths.get(-1, 0.0)
+        hi_s = lay["front"] + dl + depths.get(1, 0.0)
+        pocket = (r <= g.r_sur) & (s > lo_s) & (s <= hi_s)
+        ring = (r > g.r_sur) & (r <= pl.seal_radius) & (z <= g.z_edge) & (z > g.z_edge - hr)
+        shell = (r <= g.r_sur + 0.5 * h) & (r >= r0) & (z <= zf) & (z > zf - th)
+        motor = (((r <= g.r_mag) & (z >= g.z_back) & (z <= g.z_mag_top))
+                 | ((r <= g.r_pole) & (z > g.z_mag_top) & (z <= g.z_pole_top)))
+        # the moving shell is about one cube thick, so hardly any cube lies wholly inside it: the conformal walls
+        # keep its staircase cubes (_conformal) and take only the fixed parts from here
+        body = (ring | motor) if exact else (ring | shell | motor)
+        dev = getattr(pl, "device", None)
+        plug_cells = None
+        if dev is not None:                                   # a phase plug as cubes
+            if dev.mount == "conformal":
+                plug_cells = dev.contains(g, r, z)
+            else:
+                zb = dev.base_z(g)
+                sz = z - zb
+                plug_cells = (sz >= 0) & (sz <= dev.length) & (r <= dev.radius_at(sz))
+            body = body | plug_cells
+        return plug, pocket, body, {"moving": shell, "shell": shell, "plug_cells": plug_cells}
+
+    return shape
 
 
 def _horn_cells(solid, origin, h, pl, lay, part=None, mod=None) -> int:
@@ -313,8 +353,10 @@ def _horn_cells(solid, origin, h, pl, lay, part=None, mod=None) -> int:
     return int(cells.sum())
 
 
-def _cone_faces(solid, plug, origin, h, pl, lay):
-    """The faces between this driver's plug and air within the cone radius, split into front and back."""
+def _cone_faces(solid, plug, origin, h, pl, lay, n_sub=0):
+    """The faces between this driver's plug and air within the cone radius, split into front and back.
+    n_sub > 0 (conformal walls, flat discs): each face moves with the fraction of its area inside the cone radius
+    (n_sub x n_sub samples), so the moving area is the disc's, not a staircase of whole faces."""
     from ..geometry import stl_repair as sr
     a = sr._unit(pl.axis)
     s_mid = 0.5 * (lay["front"] + lay["back"])
@@ -348,17 +390,30 @@ def _cone_faces(solid, plug, origin, h, pl, lay):
             dd = fc - pl.center
             ss = dd @ a
             rad = np.linalg.norm(dd - ss[:, None] * a, axis=1)
-            inside = rad < r_lim
+            if n_sub and g is None:
+                o = [kk for kk in range(3) if kk != k]
+                off = ((np.arange(n_sub) + 0.5) / n_sub - 0.5) * h
+                U, V = np.meshgrid(off, off, indexing="ij")
+                Q = np.repeat(fc[:, None, :], n_sub * n_sub, axis=1)
+                Q[:, :, o[0]] += U.ravel()
+                Q[:, :, o[1]] += V.ravel()
+                dq = Q - pl.center
+                sq = dq @ a
+                rq = np.linalg.norm(dq - sq[..., None] * a, axis=-1)
+                frac = (rq < r_lim).mean(axis=1)
+            else:
+                frac = (rad < r_lim).astype(float)
+            inside = frac > 0
             if not inside.any():
                 continue
-            idx, upper, ss, rad = idx[inside], upper[inside], ss[inside], rad[inside]
+            idx, upper, ss, rad, frac = idx[inside], upper[inside], ss[inside], rad[inside], frac[inside]
             aircell = upper if nsign > 0 else idx
             if g is not None:
                 mid = lay["front"] + np.interp(rad, *prof) - 0.5 * th
                 wt = g.taper(rad)
             else:
                 mid = np.full(len(ss), s_mid)
-                wt = np.ones(len(ss))
+                wt = frac
             for side in (1, -1):
                 sel = (ss > mid) if side > 0 else (ss <= mid)
                 sel &= wt > 0
@@ -391,6 +446,82 @@ def _cone_faces(solid, plug, origin, h, pl, lay):
         out[side] = ConeSide(ax_, face, np.array([a[k] for k in ax_]) * wt * scale, air_,
                              an * wt * h * h * scale, abs(A_proj), rr)
     return out
+
+
+def _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, log_):
+    """Cut cells of the built grid (fdtd/conformal.py): the same geometry tests as the staircase above (the cabinet's
+    winding number, the drivers' exact discs, pockets and cones, horns, covers, plugs), super-sampled in every cube
+    near a wall. Returns (Cut, new solid, cones with their moving cubes on the new solid)."""
+    from . import conformal as cf
+    from ..geometry.cover import front_parts
+    from ..geometry import stl_repair as sr
+    n = cf.N_SUB
+    shape = solid.shape
+    cand = cf.candidates(solid, pml + 2)
+    if cab_mesh is not None:
+        cab = cf.mesh_oracle(cab_mesh, origin, h, n, cand, shape)
+    else:
+        cabf = cab_solid.reshape(-1)
+
+        def cab(P):                     # imported STL models: the repaired voxels' staircase
+            ijk = np.clip(np.floor((P - origin) / h).astype(np.int64), 0, np.array(shape) - 1)
+            return cabf[np.ravel_multi_index(ijk.T, shape)]
+    parts = []
+    for pl, (plug, lay) in zip(placements, cones):
+        fronts = []
+        for part, mod in front_parts(pl):
+            front = pl.center + lay["front"] * sr._unit(pl.axis)
+            lo, hi = mod.extent(part, front, pl.axis)
+            fronts.append((part, mod, front, np.asarray(lo) - h, np.asarray(hi) + h))
+        parts.append((pl, lay, fronts))
+
+    def in_box(P, lo, hi):
+        return np.all((P >= lo) & (P <= hi), axis=1)
+
+    def oracle(P):
+        s = cab(P)
+        tag = np.full(len(P), -1, np.int8)
+        for j, (pl, lay, _) in enumerate(parts):
+            q = in_box(P, *lay["_box"])
+            if not q.any():
+                continue
+            plug, pocket, body, pp = lay["_shape"](P[q])
+            sj = ((s[q] | plug) & ~pocket) | body
+            moving = pp["moving"]
+            if "shell" in lay:                  # a real cone moves as whole cubes
+                ijk = np.clip(np.floor((P[q] - origin) / h).astype(np.int64), 0, np.array(shape) - 1)
+                cell = np.ravel_multi_index(ijk.T, shape)
+                moving = lay["shell"].reshape(-1)[cell]
+                sj |= moving
+                if lay["_sealed"] is not None:
+                    sj |= lay["_sealed"].reshape(-1)[cell]
+            s[q] = sj
+            t = tag[q]
+            t[moving & sj] = j
+            tag[q] = t
+        for pl, lay, fronts in parts:
+            for part, mod, front, lo, hi in fronts:
+                q = in_box(P, lo, hi)
+                if q.any():
+                    s[q] |= mod.contains_world(part, P[q], front, pl.axis, cell=h)
+        return s, tag
+
+    cut = cf.fractions(oracle, solid, origin, h, n, tags=range(len(placements)), margin=pml + 2)
+    candm = np.zeros(solid.size, bool)
+    candm[cand] = True
+    candm = candm.reshape(shape)
+    new = []
+    for j, (plug, lay) in enumerate(cones):
+        mv = cut.owner[j] & cut.solid
+        if "shell" in lay:
+            lay = {**lay, "shell": (lay["shell"] & ~candm) | mv}
+        plug = (plug & ~candm) | mv
+        new.append((plug, lay))
+    st = cut.stats
+    log_.append(f"conformal walls: {st['cut']} cut cubes ({st['candidates']} checked, {n}^3 samples each), "
+                f"{st['linked']} small ones linked, {st['split']} split by thin walls, {st['raised']} volumes raised "
+                f"(+{st['added_volume_cubes']:.1f} cubes) for the time step")
+    return cut, cut.solid, new
 
 
 def _kh_surface(shape, origin, h, lo_c, hi_c):
@@ -449,11 +580,14 @@ def _kh_surface(shape, origin, h, lo_c, hi_c):
     return {"Sp": Sp, "Sv": Sv, "xq": np.vstack(xq), "nq": np.vstack(nq), "aq": np.concatenate(aq)}
 
 
-def build_grid(doc, placements, h: float, margin: float | None = None, pml: int = 16, damping_band=None) -> Grid:
+def build_grid(doc, placements, h: float, margin: float | None = None, pml: int = 16, damping_band=None,
+               conformal: bool | None = None) -> Grid:
     """The project's enclosure and drivers on an FDTD grid of cube size h (m).
-    damping_band: (f_lo, f_hi) to include the box damping (lining, fill) fitted over that band; None = none."""
+    damping_band: (f_lo, f_hi) to include the box damping (lining, fill) fitted over that band; None = none.
+    conformal: cut-cell walls (fdtd/conformal.py); None = CONFORMAL. False gives the plain staircase."""
     log_ = []
-    solid0, o0 = _cabinet_voxels(doc, placements, h, log_)
+    conformal = CONFORMAL if conformal is None else bool(conformal)
+    solid0, o0, cab_mesh = _cabinet_voxels(doc, placements, h, log_)
     # the cabinet's extent (walls + drivers)
     idx = np.argwhere(solid0)
     cab_lo = o0 + idx.min(axis=0) * h
@@ -469,6 +603,7 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
     lo = cab_lo - margin - (pml + 1) * h
     hi = cab_hi + margin + (pml + 1) * h
     solid, origin = _pad_to(solid0, o0, h, lo, hi)
+    cab_solid = solid.copy() if conformal else None
     cones = []
     for pl in placements:      # a compression driver is one-sided: its front faces are the throat (engine.run)
         solid, plug, lay = _driver(solid, origin, h, pl, log_)
@@ -478,9 +613,12 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
         for part, mod in front_parts(pl):
             n = _horn_cells(solid, origin, h, pl, lay, part, mod)
             log_.append(f"driver '{pl.label}': {dict(cover='slotted cover', plug='phase plug').get(getattr(part, 'kind', ''), 'horn')} as {n} cubes")
+    cut = None
+    if conformal:
+        cut, solid, cones = _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, log_)
     out = []
     for pl, (plug, lay) in zip(placements, cones):
-        f = _cone_faces(solid, plug, origin, h, pl, lay)
+        f = _cone_faces(solid, plug, origin, h, pl, lay, cut.stats["n_sub"] if cut is not None else 0)
         out.append({"front": f[1], "back": f[-1]})
         log_.append(f"driver '{pl.label}': {len(f[1].face)} front faces"
                     + (f", {len(f[-1].face)} back faces" if f[-1] is not None else ""))
@@ -488,6 +626,10 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
     if damping_band is not None:
         from .media import add_damping
         log_ += add_damping(g, doc, [c[0] for c in cones], float(damping_band[0]), float(damping_band[1]))
+    if cut is not None:
+        from .conformal import source_layers, table
+        g.cut = table(g, cut)
+        source_layers(g)
     # far-field surface halfway between the cabinet and the PML
     lo_c = np.floor((cab_lo - 0.5 * margin - origin) / h).astype(int)
     hi_c = np.ceil((cab_hi + 0.5 * margin - origin) / h).astype(int)
