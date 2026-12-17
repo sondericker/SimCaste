@@ -506,6 +506,11 @@ def to_acoustic_mesh(mf: MeshFile, roles: dict, drivers: dict, porous: dict | No
     h = np.linalg.norm(mf.points[tets[:, _TET_EDGES[:, 0]]] - mf.points[tets[:, _TET_EDGES[:, 1]]], axis=-1)
     info = {"route": "mesh import", "format": mf.info.get("format"), "h_max": float(h.max()),
             "h_mean": float(h.mean()), "mirrored": bool(mf.info.get("mirrored"))}
+    if mf.info.get("mirrored"):       # an imported half: the solver can split the system (fem/symmetry.py)
+        n_ = np.asarray(mf.info["symmetry_normal"], float)
+        ax = int(np.argmax(np.abs(n_)))
+        if abs(n_[ax]) > 1 - 1e-12:
+            info["mirror"] = [(ax, float(mf.info["symmetry_point"][ax]))]
     m = AcousticMesh(mf.points[used], remap[tets], remap[faces], tag, names, np.asarray(c, float), float(R),
                      tet_region=region, foam_materials=mats, info=info, edge_nodes=edge_nodes,
                      edge_points=edge_points)

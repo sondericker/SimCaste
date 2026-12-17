@@ -86,8 +86,10 @@ def box_surface(lo, hi, h, patches):
     V, F = [], []
     for ax in range(3):
         u, v = [i for i in range(3) if i != ax]
-        nu = max(2, int(np.ceil((hi[u] - lo[u]) / h)))
-        nv = max(2, int(np.ceil((hi[v] - lo[v]) / h)))
+        # even counts: with the alternating diagonals the surface is then its own mirror image about the box's three
+        # centre planes, element by element (mirror_maps)
+        nu = 2 * max(1, int(np.ceil((hi[u] - lo[u]) / h / 2)))
+        nv = 2 * max(1, int(np.ceil((hi[v] - lo[v]) / h / 2)))
         us, vs = np.linspace(lo[u], hi[u], nu + 1), np.linspace(lo[v], hi[v], nv + 1)
         for side, val in ((-1, lo[ax]), (1, hi[ax])):
             base = len(V)
@@ -214,56 +216,139 @@ def _kern_fast(x, nx, y, ny, k):
     return G, H, K, W
 
 
-def assemble(s: Surface, k: float, block: int = 256):
-    """G, H, K', W (N x N complex)."""
-    from concurrent.futures import ThreadPoolExecutor
-    import os
-    N = s.N
-    G = np.empty((N, N), complex); H = np.empty((N, N), complex)
-    K = np.empty((N, N), complex); W = np.empty((N, N), complex)
-    P = s.V[s.F]
-    q7 = np.einsum("qv,nvd->nqd", _DUN_L, P)          # (N, 7, 3)
-    qn = np.einsum("qv,nvd->nqd", _NEAR_L, P)         # (N, 112, 3)
+class _Rows:
+    """The rows of G, H, K', W for chosen collocation elements, a block at a time (threads can share one)."""
 
-    def rows(i0):
-        i1 = min(N, i0 + block)
-        g, hy, kx, w = _kern_fast(s.c[i0:i1], s.n[i0:i1], s.c, s.n, k)
+    def __init__(self, s: Surface, k: float):
+        self.s, self.k = s, k
+        P = s.V[s.F]
+        self.q7 = np.einsum("qv,nvd->nqd", _DUN_L, P)          # (N, 7, 3)
+        self.qn = np.einsum("qv,nvd->nqd", _NEAR_L, P)         # (N, 112, 3)
+        self.Gii, self.Wii = _self_terms(s, k)
+
+    def __call__(self, r):
+        """(G, H, K', W), each (len(r), N), for the collocation elements r."""
+        s, k = self.s, self.k
         A = s.A[None, :]
-        G[i0:i1], H[i0:i1], K[i0:i1], W[i0:i1] = g * A, hy * A, kx * A, w * A
-        dist = np.linalg.norm(s.c[i0:i1, None, :] - s.c[None, :, :], axis=2)
-        hh = np.maximum(s.h[i0:i1, None], s.h[None, :])
-        for (lim_lo, lim_hi, Wq, qp) in ((2.2, 6.0, _DUN_W, q7), (0.0, 2.2, _NEAR_W, qn)):
+        G, H, K, W = (m * A for m in _kern_fast(s.c[r], s.n[r], s.c, s.n, k))
+        dist = np.linalg.norm(s.c[r][:, None, :] - s.c[None, :, :], axis=2)
+        hh = np.maximum(s.h[r][:, None], s.h[None, :])
+        for (lim_lo, lim_hi, Wq, qp) in ((2.2, 6.0, _DUN_W, self.q7), (0.0, 2.2, _NEAR_W, self.qn)):
             ii, jj = np.where((dist >= lim_lo * hh) & (dist < lim_hi * hh))
-            sel = (ii + i0) != jj
+            sel = r[ii] != jj
             ii, jj = ii[sel], jj[sel]
             for c0 in range(0, len(ii), 3000):
                 a, b = ii[c0:c0 + 3000], jj[c0:c0 + 3000]
-                g, hy, kx, w = _kern(s.c[a + i0][:, None, :], s.n[a + i0][:, None, :], qp[b], s.n[b][:, None, :], k)
+                g, hy, kx, w = _kern(s.c[r[a]][:, None, :], s.n[r[a]][:, None, :], qp[b], s.n[b][:, None, :], k)
                 wq = Wq[None, :] * s.A[b][:, None]
-                G[a + i0, b] = (g * wq).sum(1); H[a + i0, b] = (hy * wq).sum(1)
-                K[a + i0, b] = (kx * wq).sum(1); W[a + i0, b] = (w * wq).sum(1)
-    with ThreadPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2)))) as ex:
-        list(ex.map(rows, range(0, N, block)))
-    Gii, Wii = _self_terms(s, k)
-    idx = np.arange(N)
-    G[idx, idx], W[idx, idx] = Gii, Wii
-    H[idx, idx] = 0.0
-    K[idx, idx] = 0.0
-    return G, H, K, W
+                G[a, b] = (g * wq).sum(1); H[a, b] = (hy * wq).sum(1)
+                K[a, b] = (kx * wq).sum(1); W[a, b] = (w * wq).sum(1)
+        i = np.arange(len(r))
+        G[i, r], W[i, r] = self.Gii[r], self.Wii[r]
+        H[i, r] = K[i, r] = 0.0
+        return G, H, K, W
+
+
+def _threads():
+    import os
+    return max(1, min(8, os.cpu_count() or 2))
+
+
+def assemble(s: Surface, k: float, block: int = 256):
+    """G, H, K', W (N x N complex)."""
+    from concurrent.futures import ThreadPoolExecutor
+    N = s.N
+    out = [np.empty((N, N), complex) for _ in range(4)]
+    rows = _Rows(s, k)
+
+    def fill(i0):
+        r = np.arange(i0, min(N, i0 + block))
+        for M, m in zip(out, rows(r)):
+            M[r] = m
+    with ThreadPoolExecutor(max_workers=_threads()) as ex:
+        list(ex.map(fill, range(0, N, block)))
+    return tuple(out)
+
+
+def mirror_maps(s: Surface):
+    """One element permutation per centre plane of the surface's bounding box about which it is its own mirror image
+    (kept on the surface). A box has all three, wherever its drivers sit: they are in the right-hand side only."""
+    if not hasattr(s, "_mirror"):
+        from scipy.spatial import cKDTree
+        lo, hi = s.V.min(0), s.V.max(0)
+        tree = cKDTree(s.c)
+        tol = 1e-7 * float((hi - lo).max())
+        s._mirror = []
+        for ax in range(3):
+            c, n = s.c.copy(), s.n.copy()
+            c[:, ax] = lo[ax] + hi[ax] - c[:, ax]
+            n[:, ax] *= -1
+            d, j = tree.query(c)
+            if (d.max() < tol and np.array_equal(j[j], np.arange(s.N)) and (j != np.arange(s.N)).all()
+                    and np.abs(s.n[j] - n).max() < 1e-6 and np.abs(s.A[j] / s.A - 1).max() < 1e-6
+                    and _same_shape(s, j, ax, lo[ax] + hi[ax], tol)):
+                s._mirror.append(j)
+    return s._mirror
+
+
+def _same_shape(s, j, ax, two_c, tol):
+    """The mirrored triangles have their partners' corners (not just the same centroid, area and normal)."""
+    P = s.V[s.F]
+    M = P.copy()
+    M[..., ax] = two_c - M[..., ax]
+    d = np.linalg.norm(M[:, :, None, :] - P[j][:, None, :, :], axis=-1)
+    return bool((d.min(axis=2) < 10 * tol).all())
 
 
 def solve_surface(s: Surface, f: float, vn: np.ndarray):
-    """Surface pressure (N, ncols) for normal velocities vn (N, ncols) (outward, m/s)."""
+    """Surface pressure (N, ncols) for normal velocities vn (N, ncols) (outward, m/s).
+
+    On a surface with mirror planes the equations separate exactly into one system per combination of even / odd
+    about each plane: 8 systems of N / 8 unknowns for a box, with only N / 8 rows to evaluate."""
+    import itertools
+    from concurrent.futures import ThreadPoolExecutor
     import scipy.linalg as sla
     w = 2 * np.pi * f
     k = w / C0
-    G, H, K, W = assemble(s, k)
     a = -1j / k
-    N = s.N
-    A = 0.5 * np.eye(N) - H - a * W
     q = -1j * w * RHO0 * np.asarray(vn, complex)
-    rhs = -(G @ q) - a * (K @ q + 0.5 * q)
-    return sla.lu_solve(sla.lu_factor(A, check_finite=False), rhs, check_finite=False)
+    N, nc = q.shape
+    maps = mirror_maps(s)
+    group = [(np.arange(N), ())]
+    for p, m in enumerate(maps):
+        group += [(m[g], t + (p,)) for g, t in group]
+    reps = np.where(np.min([g for g, _t in group], axis=0) == np.arange(N))[0]
+    orbit = np.array([g[reps] for g, _t in group])                     # (|G|, n): the images of each representative
+    n, ng = len(reps), len(group)
+    chars = np.array([[np.prod([sg[p] for p in t]) if t else 1.0 for _g, t in group]
+                      for sg in itertools.product((1, -1), repeat=len(maps))])          # (sectors, |G|)
+    qs = np.einsum("sg,gnc->snc", chars, q[orbit]) / ng                  # each sector's share of the velocities
+    live = [i for i in range(ng) if np.abs(qs[i]).max() > 1e-13 * max(np.abs(q).max(), 1e-300)]
+    A = {i: np.empty((n, n), complex) for i in live}
+    rhs = {i: np.empty((n, nc), complex) for i in live}
+    rows = _Rows(s, k)
+    block = max(16, min(256, int(4e6 // N)))
+
+    def fill(i0):
+        i1 = min(n, i0 + block)
+        G, H, K, W = rows(reps[i0:i1])
+        B = H + a * W
+        C = G + a * K
+        Bo, Co = [B[:, o] for o in orbit], [C[:, o] for o in orbit]
+        for i in live:
+            A[i][i0:i1] = -sum(c * m for c, m in zip(chars[i], Bo))
+            rhs[i][i0:i1] = -(sum(c * m for c, m in zip(chars[i], Co)) @ qs[i])
+    with ThreadPoolExecutor(max_workers=_threads()) as ex:
+        list(ex.map(fill, range(0, n, block)))
+    out = np.zeros((N, nc), complex)
+    for i in live:
+        M = A.pop(i)
+        M[np.arange(n), np.arange(n)] += 0.5
+        b = rhs[i] - 0.5 * a * qs[i]
+        y = sla.lu_solve(sla.lu_factor(M, overwrite_a=True, check_finite=False), b, check_finite=False)
+        for c, o in zip(chars[i], orbit):
+            out[o] += c * y
+    return out
 
 
 def field(s: Surface, f: float, p_s: np.ndarray, vn: np.ndarray, pts: np.ndarray):
