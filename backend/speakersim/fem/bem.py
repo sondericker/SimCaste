@@ -116,7 +116,11 @@ def box_surface(lo, hi, h, patches):
     Vm = np.zeros((inv.max() + 1, 3))
     Vm[inv.ravel()] = V
     F = inv.ravel()[np.array(F)]
-    s = Surface(Vm, F, -np.ones(len(F), int))
+    return assign_patches(Surface(Vm, F, -np.ones(len(F), int)), h, patches)
+
+
+def assign_patches(s, h, patches):
+    """Give the surface its velocity patches (see box_surface): s.patch per triangle and s.scale per patch."""
     patch = -np.ones(s.N, int)
     for k, pt in enumerate(patches):
         nrm = np.asarray(pt["normal"], float)
