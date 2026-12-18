@@ -23,9 +23,22 @@ LABELS = {
     "bandpass.port.radius": "Port radius", "bandpass.port.fb": "Port tuning", "bandpass.port.length": "Port length",
     "paraflex.front_depth": "Front column depth (HTR)", "paraflex.junction_height": "Junction / mouth height",
     "paraflex.htr_length": "Driver panel height (HTR length)", "paraflex.folds": "Long-line folds",
-    "paraflex.panel": "Partition thickness",
+    "paraflex.panel": "Partition thickness", "ports_fb": "Port tuning", "tl.first_channel": "First channel width",
 }
 SKIP = {"type", "port.x", "port.y", "bandpass.port.x", "bandpass.port.y"}
+# positions, directions and inner layout boxes: placed by the wizard, not values to step
+SKIP_PARTS = {"axis", "u_axis", "center", "lo", "hi", "open", "chambers"}
+PORT_WORDS = {"radius": "radius", "length": "length", "width": "width", "height": "height", "fb": "tuning"}
+
+
+def _label(key: str, n_ports: int) -> str:
+    if key in LABELS:
+        return LABELS[key]
+    parts = key.split(".")
+    if len(parts) == 3 and parts[0] == "ports" and parts[1].isdigit():
+        word = PORT_WORDS.get(parts[2], parts[2].replace("_", " "))
+        return f"Port {word}" if n_ports <= 1 else f"Port {int(parts[1]) + 1} {word}"
+    return key.replace(".", " ").replace("_", " ")
 
 
 def _kind(key: str) -> str:
@@ -56,12 +69,13 @@ def sweepable(project: Project) -> list[dict]:
     if enc.kind == "wizard" and enc.params:
         found = []
         _walk("", enc.params, found)
+        n_ports = len(enc.params.get("ports") or []) if isinstance(enc.params.get("ports"), list) else 0
         for key, v in found:
-            if key in SKIP or key.split(".")[-1] in ("type",):
+            if key in SKIP or key.split(".")[-1] in ("type",) or SKIP_PARTS & set(key.split(".")):
                 continue
-            if key.endswith(("length", "radius")) and v <= 0:
+            if key.endswith(("length", "radius", "width", "height")) and v <= 0:
                 continue
-            out.append({"path": f"enclosure.params.{key}", "label": LABELS.get(key, key.replace(".", " ")),
+            out.append({"path": f"enclosure.params.{key}", "label": _label(key, n_ports),
                         "value": v, "kind": _kind(key)})
     pl = project.sweep.placement or {}
     need = {"floor": ("floor",), "floor_back": ("floor", "back"), "corner": ("floor", "back", "side")}
