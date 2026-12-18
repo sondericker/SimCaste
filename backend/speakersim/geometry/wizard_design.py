@@ -161,7 +161,10 @@ def _cd_preview(tw: Driver, f):
     fl, fh = float(tw.f_low or 500.0), float(tw.f_high or 18000.0)
     hp = (s / fl) ** 2 / ((s / fl) ** 2 + math.sqrt(2) * s / fl + 1)
     lp = 1.0 / ((s / fh) ** 2 + math.sqrt(2) * s / fh + 1)
-    pt = 2e-5 * 10 ** (sens / 20) * math.sqrt(2.83 ** 2 / Zn) * hp * lp
+    from ..constants import C0
+    # at 1 m, with the flight time the cone and dome previews carry (lumped/preview: exp(-jk r), r = 1 m); without
+    # it a CD summed 2.9 ms ahead of the mid or woofer and every crossover with it showed a deep false dip
+    pt = 2e-5 * 10 ** (sens / 20) * math.sqrt(2.83 ** 2 / Zn) * hp * lp * np.exp(-2j * math.pi * f / C0)
     return {"Z": np.full(len(f), float(Zn))}, pt   # |Z|, like the dome preview
 
 def recommended_xo(woofer: Driver, tweeter: Driver) -> float:

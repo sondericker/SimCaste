@@ -1080,6 +1080,7 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
         x = pb * filt[role] * 10 ** (gdb / 20) * (1 if pol >= 0 else -1)
         total += x
         out["spl_bands"][role] = 20 * np.log10(np.abs(x) / 2e-5 + 1e-30)
+        out.setdefault("p_bands", {})[role] = x
     out["spl"] = 20 * np.log10(np.abs(total) / 2e-5 + 1e-30)
     out["spl_elements"] = {}
     for uid, (role, pe) in parts.items():
@@ -1131,6 +1132,36 @@ def match_levels(c: Choice, lib=None, info=None) -> None:
             c.mid_level_db = val
         else:
             c.tweeter_level_db = val
+
+
+def _dip_fix(pred: dict, lo: str, hi: str, band, ps) -> str:
+    """What fixes a dip at a crossover: inverting the upper way, or (when neither polarity helps: one way's sound
+    arrives late, e.g. a compression driver deep behind its horn) a delay on the earlier way."""
+    pb = pred.get("p_bands") or {}
+    up = ROLE_NAMES[hi].lower()
+    if lo not in pb or hi not in pb:
+        return f"try inverting the {up} polarity or another crossover point."
+    f = pred["f"][band]
+    a, b = pb[lo][band], pb[hi][band]
+
+    def dip(x):
+        return float(max(0.0, np.max(ps - 20 * np.log10(np.abs(x) / 2e-5 + 1e-30))))
+    if dip(a - b) <= 3.0:
+        return f"try inverting the {up} polarity or another crossover point."
+    w = 2j * np.pi * f
+    best = None
+    for tau in np.linspace(-1e-3, 1e-3, 401):      # + delays the upper way, - the lower way
+        for sg in (1, -1):
+            d = dip(a + sg * b * np.exp(-w * tau)) + 0.5 * abs(tau) * 1e3
+            if best is None or d < best[0]:
+                best = (d, tau, sg)
+    d, tau, sg = best
+    if abs(tau) < 2e-5 or d - 0.5 * abs(tau) * 1e3 > 3.0:
+        return f"neither {up} polarity fixes it; try another crossover point or a steeper filter."
+    late, early = (ROLE_NAMES[lo].lower(), up) if tau > 0 else (up, ROLE_NAMES[lo].lower())
+    return (f"the {late}'s sound arrives about {abs(tau) * 1e3:.2f} ms after the {early}'s (a horn, a compression "
+            f"driver or a line sets it back), so neither polarity fixes it. Delay the {early} by that much (active "
+            "crossover)" + (f" with the {up} inverted" if sg < 0 else "") + ", or try another crossover point.")
 
 
 def xo_dips(c: Choice, pred: dict) -> list[float]:
@@ -1254,8 +1285,8 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
                 ps = 10 * np.log10(10 ** (a[band] / 10) + 10 ** (b[band] / 10))
                 dip = float(max(0.0, np.max(ps - pred["spl"][band])))
                 if dip > 6.0:
-                    out.append(("warn", f"The sum dips {dip:.0f} dB at the {fx:.0f} Hz crossover: try inverting the "
-                                        f"{ROLE_NAMES[ws[i]].lower()} polarity or another crossover point."))
+                    out.append(("warn", f"The sum dips {dip:.0f} dB at the {fx:.0f} Hz crossover: "
+                                        + _dip_fix(pred, ws[i - 1], ws[i], band, ps)))
     if "woofer" not in ws:
         out.append(("ok", f"No woofer: the lowest way gets a protective high-pass at {c.top_hp:.0f} Hz."))
     woof = of_role(c, "woofer")
