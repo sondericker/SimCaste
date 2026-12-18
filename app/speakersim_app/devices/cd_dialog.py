@@ -177,6 +177,11 @@ class CDDialog(QDialog, PreviewProgress):
 
     def _edited(self, *_):
         t = theme.current()
+        top = cd.DOME_MAX * self.diam.value() / 2          # the highest dome for this diameter (display units)
+        if abs(self.dome.maximum() - top) > 1e-12:
+            self.dome.blockSignals(True)
+            self.dome.setMaximum(top)
+            self.dome.blockSignals(False)
         d = self.design()
         try:
             d.check()
@@ -192,7 +197,10 @@ class CDDialog(QDialog, PreviewProgress):
                 slots = ", ".join(f"{ri / s:.{dec}f}" for ri in r)
                 rule = "Smith for this dome" if d.sphere() else "Smith"
                 sl = (f"Slots at {slots} {lab} ({rule}: {', '.join(f'{x:.3f}' for x in r / d.radius)} of the radius), "
-                      f"{', '.join(f'{wi * 1e3:.2f}' for wi in w)} mm wide")
+                      f"{', '.join(f'{wi / s:.{dec + 2}f}' for wi in w)} {lab} wide")
+                if float(np.min(w)) < 2e-4:
+                    sl += (f" <span style='color:{t.warn}'>(a slot under {2e-4 / s:.{dec + 2}f} {lab} is too fine to "
+                           "build, and beyond what the slit model covers: fewer slots or a lower ratio)</span>")
             else:
                 sl = f"One central exit, {2 * d.central_radius() / s:.{dec + 1}f} {lab} across"
             self.readout.setText(

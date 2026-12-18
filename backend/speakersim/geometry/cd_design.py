@@ -275,7 +275,7 @@ class CDDesign:
             raise ValueError("the compression ratio must be at least 1")
         if not 0 <= self.slots <= len(MODE_ZEROS):
             raise ValueError(f"0 to {len(MODE_ZEROS)} slots")
-        if not 0 <= self.dome_height <= DOME_MAX * self.radius:
+        if not 0 <= self.dome_height <= DOME_MAX * self.radius * (1 + 1e-9) + 1e-12:   # (exactly 0.6 x is fine)
             raise ValueError(f"the dome's height must be 0 (flat) to {DOME_MAX:.1f} x its radius")
         if self.slot_radii and len(self.slot_radii) != self.slots:
             raise ValueError("give one radius per slot (or none for Smith's positions)")
