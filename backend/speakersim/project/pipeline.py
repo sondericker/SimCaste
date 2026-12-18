@@ -573,6 +573,13 @@ def run(doc: ProjectDocument, name: str | None = None, progress=_noop, workers: 
     mesh = build_mesh(doc, placements, progress)
     log.info("mesh ready in %.1f s: %s tetrahedra, %s vertices", time.time() - tm, f"{len(mesh.tets):,}",
              f"{len(mesh.points):,}")
+    shut = mesh.sealed_in(len(placements))
+    if shut:
+        names = [p.drivers[i].label for i in shut]
+        raise ValueError(f"{', '.join(names)} can't be heard: no air path leads from either side of "
+                         f"{'its' if len(names) == 1 else 'their'} cone to the outside, so "
+                         f"{'its' if len(names) == 1 else 'their'} sound would stay inside the box. A chamber, a "
+                         "part or a blocked port closes it in: check Edit design (Fix these before applying).")
     from ..materials import damping
     if damping.is_active(p):
         dm = damping.apply(p, mesh)

@@ -43,6 +43,51 @@ class AcousticMesh:
         p = self.points
         return 0.5 * np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1).sum()
 
+    def air_regions(self) -> np.ndarray:
+        """(M,) label of the connected air region of each tetrahedron (tets that share a face)."""
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        T = np.asarray(self.tets)[:, :4]
+        keys = _face_keys(np.vstack([T[:, [0, 1, 2]], T[:, [0, 1, 3]], T[:, [0, 2, 3]], T[:, [1, 2, 3]]]),
+                          len(self.points))
+        owner = np.tile(np.arange(len(T)), 4)
+        o = np.argsort(keys, kind="stable")
+        k, ow = keys[o], owner[o]
+        same = k[1:] == k[:-1]
+        g = coo_matrix((np.ones(int(same.sum())), (ow[:-1][same], ow[1:][same])), shape=(len(T), len(T)))
+        return connected_components(g, directed=False)[1]
+
+    def sealed_in(self, n_sources: int) -> list[int]:
+        """Sources (0..n_sources-1) with no air path from either side of the cone to the outer boundary: whatever
+        they do stays inside the box (a chamber, a part or a blocked port closes them in). [] when the mesh has no
+        'outer' boundary to reach (nothing to check against)."""
+        if "outer" not in self.tag_names or not len(self.tets):
+            return []
+        lab = self.air_regions()
+        T = np.asarray(self.tets)[:, :4]
+        npts = len(self.points)
+        fk = _face_keys(np.vstack([T[:, [0, 1, 2]], T[:, [0, 1, 3]], T[:, [0, 2, 3]], T[:, [1, 2, 3]]]), npts)
+        flab = np.tile(lab, 4)
+        o = np.argsort(fk, kind="stable")
+        fk, flab = fk[o], flab[o]
+
+        def regions(tag):
+            t = self.tris_with_tag(tag)
+            if not len(t):
+                return set()
+            q = _face_keys(t, npts)
+            i = np.clip(np.searchsorted(fk, q), 0, len(fk) - 1)
+            return set(flab[i[fk[i] == q]].tolist())
+        out = regions("outer")
+        if not out:
+            return []
+        bad = []
+        for s in range(n_sources):
+            mine = regions(f"cone_front_{s}") | regions(f"cone_back_{s}")
+            if mine and not (mine & out):
+                bad.append(s)
+        return bad
+
     def summary(self) -> dict:
         return {
             "nodes": int(len(self.points)),
@@ -57,6 +102,15 @@ class AcousticMesh:
         np.savez_compressed(path, points=self.points, tets=self.tets, tris=self.tris, tri_tag=self.tri_tag,
                             tag_names=np.array(self.tag_names), domain_center=self.domain_center,
                             domain_radius=self.domain_radius, tet_region=self.tet_region)
+
+
+def _face_keys(tri, n_points: int) -> np.ndarray:
+    """One int64 key per triangle (its sorted vertex ids), equal for the same face seen from either side."""
+    t = np.sort(np.asarray(tri, dtype=np.int64), axis=1)
+    if n_points < 2 ** 21:
+        return (t[:, 0] << 42) | (t[:, 1] << 21) | t[:, 2]
+    _u, inv = np.unique(t, axis=0, return_inverse=True)
+    return inv.ravel().astype(np.int64)
 
 
 def from_netgen(ngmesh, domain_center, domain_radius, info=None, curved: bool = False) -> AcousticMesh:
