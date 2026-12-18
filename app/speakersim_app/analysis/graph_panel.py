@@ -474,7 +474,11 @@ class GraphPanel(QFrame):
         ranging = self._curves or hidden_curves   # axes keep their range when every curve is hidden
         _keep, self._curves = self._curves, ranging
         # decorations
-        for (yv, lab, col) in spec.hlines:
+        showing = {c.name for c, _r in _keep}
+        for h in spec.hlines:
+            yv, lab, col = h[:3]
+            if len(h) > 3 and h[3] and h[3] not in showing:
+                continue          # belongs to a curve that is off
             pk.add_xmax_line(pi, yv, lab, col or t.text_dim)
         xunit = spec.xlabel[spec.xlabel.find("(") + 1:spec.xlabel.rfind(")")] if "(" in spec.xlabel else ""
         xs = [X(np.asarray(c.x, float)[np.isfinite(c.x)]) for c, _r in self._curves if len(c.x)]

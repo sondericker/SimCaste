@@ -41,7 +41,7 @@ class XY:
     yunit: str | None = None
     xlog: bool = True
     xlabel: str = "Frequency (Hz)"
-    hlines: list = field(default_factory=list)  # (y, label, colour)
+    hlines: list = field(default_factory=list)  # (y, label, colour[, curve name: drawn only while it shows])
     vlines: list = field(default_factory=list)  # (x, label, colour)
     yrange: tuple | None = None
     ylabel_right: str | None = None
@@ -403,9 +403,10 @@ def _cones(ds):
 def g_x(ds, o):
     cs, hl = [], []
     for i, (lab, d, pr) in enumerate(_cones(ds)):
-        cs.append(Curve(f"Excursion {lab}" + (" (radiator)" if pr else ""), _f(ds), d["excursion_mm"], i, 2.4))
-        if d["xmax_mm"]:
-            hl.append((d["xmax_mm"], f"Xmax {lab} {d['xmax_mm']:g} mm", theme.current().error))
+        name = f"Excursion {lab}" + (" (radiator)" if pr else "")
+        cs.append(Curve(name, _f(ds), d["excursion_mm"], i, 2.4))
+        if d["xmax_mm"]:   # with its curve: a hidden radiator's 15 mm line would squash the woofer's 2 mm
+            hl.append((d["xmax_mm"], f"Xmax {lab} {d['xmax_mm']:g} mm", theme.current().error, name))
     return XY(cs, "Excursion (peak)", "mm", hlines=hl)
 
 
