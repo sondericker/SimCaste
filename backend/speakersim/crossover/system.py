@@ -20,6 +20,59 @@ def is_passive(xo: dict) -> bool:
     return (xo or {}).get("type") == "passive"
 
 
+def headline(xo: dict) -> str:
+    """'Passive 2-way, Passive hi-fi 2-way, LR2 (complete) at 2 kHz' / 'Active 3-way' / 'none' (reports)."""
+    xo = xo or {}
+    if not xo.get("enabled"):
+        return "none"
+    n = len(xo.get("channels", []))
+    out = f"{'Passive' if is_passive(xo) else 'Active'} {n}-way" if n > 1 else "Filters on one channel"
+    from .design import XO_BY_ID
+    t = XO_BY_ID.get(xo.get("template", ""))
+    if t is not None:
+        fc = xo.get("fc")
+        out += f" · {t.title}" + (f" at {fc / 1000:g} kHz" if fc and fc >= 1000 else
+                                          f" at {fc:.0f} Hz" if fc else "")
+    elif xo.get("template") == "custom":
+        out += ", edited by hand"
+    return out
+
+
+def channel_lines(xo: dict) -> list:
+    """[(channel name, [line, ...])]: a passive way's parts in order from the amplifier, an active way's filters
+    and DSP blocks, then its level, delay and polarity (reports and exports)."""
+    from . import dsp
+    passive = is_passive(xo)
+    out = []
+    for ch in (xo or {}).get("channels", []):
+        lines = []
+        if passive:
+            for i, p in enumerate(ch.get("network") or []):
+                if p.get("on", True):
+                    lines.append(f"{i + 1}. {network.describe(p)}")
+            if not lines:
+                lines.append("no parts (driver straight on the amplifier)")
+        else:
+            for spec, name in ((ch.get("hp"), "high-pass"), (ch.get("lp"), "low-pass")):
+                if spec:
+                    k = {"bw": "Butterworth", "lr": "Linkwitz-Riley"}.get(spec[0], str(spec[0]))
+                    lines.append(f"{k} order {int(spec[1])} {name} at {float(spec[2]):.0f} Hz")
+            lines += [dsp.describe(b) for b in ch.get("dsp") or [] if b.get("on", True)]
+            if not lines:
+                lines.append("no filters")
+        extra = []
+        if ch.get("gain_db"):
+            extra.append(f"level {float(ch['gain_db']):+.1f} dB")
+        if ch.get("delay_s"):
+            extra.append(f"delay {float(ch['delay_s']) * 1000:.3f} ms")
+        if int(ch.get("polarity", 1)) < 0:
+            extra.append("driver wired with inverted polarity")
+        if extra:
+            lines.append(", ".join(extra))
+        out.append((ch.get("name", "Channel"), lines))
+    return out
+
+
 def filter_tf(ch: dict, f: np.ndarray) -> np.ndarray:
     """Active channel: the ideal high-pass x low-pass transfer, then the channel's DSP blocks (crossover/dsp.py)."""
     from ..post.response import _filter

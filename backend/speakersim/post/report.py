@@ -204,9 +204,14 @@ def write_report(doc, run_id: str, path: str, opts=None):
             except Exception:  # noqa: BLE001 - a driver missing from this library still gets its id
                 txt = d.driver_id
             rows.append((f"Driver: {d.label}", txt if len(txt) <= 72 else txt[:71] + "…"))
+        from ..crossover import system as xsys
+        xo = doc.project.crossover or {}          # the results below are evaluated with the current crossover
+        xo_on = bool(xo.get("enabled")) and bool(xo.get("channels"))
         rows += [("Simulation", f"{dict(sim['rows'])['Solver'].split(' (')[0]} · {len(f)} frequencies "
                                 f"{_hz(f[0])}–{_hz(f[-1])} · {rec.timings.get('wall_s', 0):.0f} s (details on the last page)"),
-                 ("Drive", f"{m.get('drive_voltage', 0):.2f} V rms per driver")]
+                 ("Crossover", xsys.headline(xo) + (" · page 3" if xo_on else "")),
+                 ("Drive", f"{m.get('drive_voltage', 0):.2f} V rms "
+                           + ("at the amplifier" if xo_on else "per driver"))]
         from ..project.role import describe
         role = m.get("role", "")
         rows.insert(1, ("Speaker role", describe(doc.project)))
@@ -254,6 +259,10 @@ def write_report(doc, run_id: str, path: str, opts=None):
         # ------------------------------------------------ 2 electrical & mechanical
         fig = _page(pdf, "Electrical, mechanical and limits", sub)
         axs = [fig.add_axes([0.1, 0.66 - i * 0.29, 0.83, 0.22]) for i in range(3)]
+        if A.get("amp_load") is not None:     # passive crossover: what the amplifier sees, all ways in parallel
+            al = A["amp_load"]
+            axs[0].plot(f, al["Z_mag"], color=INK, lw=2.4, ls="--", label="|Z| amplifier load (whole speaker)")
+            axs[0].set_ylim(0, max(4 * float(np.nanmedian(al["Z_mag"])), 16.0))
         for i, (lab, d) in enumerate(A["drivers"].items()):
             axs[0].plot(f, d["Z_mag"], color=SERIES[i], label=f"|Z| {lab}")
             axs[1].plot(f, d["excursion_mm"], color=SERIES[i], label=f"Excursion {lab}")
@@ -273,6 +282,38 @@ def write_report(doc, run_id: str, path: str, opts=None):
             _freq_axis(ax); ax.legend(loc="best")
         pdf.savefig(fig)
         plt.close(fig)
+
+        # ------------------------------------------------ crossover (when there is one)
+        if xo_on:
+            fig = _page(pdf, "Crossover", sub)
+            y = 0.88
+            fig.text(0.07, y, xsys.headline(xo), color=INK, fontsize=10)
+            y -= 0.035
+            for name, lines in xsys.channel_lines(xo):
+                if y < 0.42:
+                    break
+                fig.text(0.07, y, name.upper(), color=BRAND, fontsize=7.5, fontweight="bold")
+                y -= 0.022
+                for ln in lines:
+                    for part in _wrap(ln, 88):
+                        fig.text(0.09, y, part, color=INK, fontsize=9)
+                        y -= 0.019
+                y -= 0.012
+            if xsys.is_passive(xo):
+                fig.text(0.07, y, "Values as designed; Design ▸ Filters & crossover ▸ Standard part values rounds "
+                         "them to parts you can buy.", color=DIM, fontsize=7.5)
+            ax = fig.add_axes([0.1, 0.07, 0.83, 0.28])
+            spl_tot = A["frequency"]["spl"]
+            ax.plot(f, spl_tot, color=BRAND, lw=2.2, label="Whole speaker")
+            from .response import spl as _spl
+            off = float(np.nanmedian(spl_tot - _spl(res["on_axis"])))   # the analysis's distance and scaling
+            for i, (lab, c) in enumerate((res.get("contrib_on_axis") or {}).items()):
+                ax.plot(f, _spl(np.asarray(c)) + off, color=SERIES[(i + 1) % len(SERIES)], lw=1.1, label=lab)
+            _freq_axis(ax)
+            ax.set_ylim(np.nanmax(spl_tot) - 40, np.nanmax(spl_tot) + 5)
+            ax.set_ylabel("SPL (dB, 1 m)"); ax.set_title("Each source through its filters"); ax.legend(loc="lower right")
+            pdf.savefig(fig)
+            plt.close(fig)
 
         # ------------------------------------------------ 3 directivity & ports
         D = A["directivity"]
