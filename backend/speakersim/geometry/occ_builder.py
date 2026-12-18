@@ -246,10 +246,17 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
         extra["curvaturesafety"] = 1.0
     # netgen now and then gives up on one exact geometry ("boundary mesh is overlapping": spline walls of a horn
     # meeting the box's edges at an awkward size) and meshes it with slightly different cells
-    tries = [(settings.h_max, extra), (settings.h_max, {}), (0.85 * settings.h_max, extra), (0.7 * settings.h_max, {})]
+    # the last try halves the parts' own face sizes (plugs, slots, vanes): the global size never reaches them
+    tries = [(settings.h_max, extra), (settings.h_max, {}), (0.85 * settings.h_max, extra),
+             (0.7 * settings.h_max, {"_finer_parts": True})]
 
     def generate(shape, tries=tries):
         for k, (hmax, ex) in enumerate(tries):
+            ex = dict(ex)
+            if ex.pop("_finer_parts", False):
+                for f in shape.faces:
+                    if f.maxh < hmax:
+                        f.maxh = max(0.5 * f.maxh, 2.5e-4)
             try:
                 if isolate and ng_isolate.enabled():
                     ng = ng_isolate.generate(shape, maxh=hmax, grading=settings.grading, **ex)
@@ -257,7 +264,8 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
                     ng = generate_mesh(shape, maxh=hmax, grading=settings.grading, **ex)
                 break
             except Exception as err:            # netgen's NgException
-                if k == len(tries) - 1:
+                # a face OCC can't triangulate is the geometry itself, whatever the cell size: no use trying again
+                if k == len(tries) - 1 or "could not be built" in str(err):
                     raise
                 log.warning("netgen failed (%s); meshing again with other cell sizes", err)
         return from_netgen(ng, domain.center, domain.radius, info={"route": "occ", "h_max": settings.h_max},
