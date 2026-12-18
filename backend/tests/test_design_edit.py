@@ -258,3 +258,25 @@ def test_a_driver_moved_by_hand_keeps_its_spot_in_edit_design():
     _p2, insts2, _ = we.build(c, LIB)
     t2 = next(i for i in insts2 if i["id"] == tw.id)
     assert abs(t2["center"][1] - tw.center[1]) < 1e-6
+
+@pytest.mark.parametrize("new", ["sbacoustics-sb17nrx2c35-8", "bc-15sw115"])
+def test_a_woofer_swap_keeps_the_box(new):
+    """Swapping the woofer in Edit design reset the box to the new driver's recommendation (9.7 x 40 x 29 in
+    became 16 x 25 x 18 in). The box now stays; it only grows where the new driver doesn't fit."""
+    from speakersim.geometry import wizard_elements as we
+    old = "dayton-rs225-8"
+    c = we.template("ported", LIB.get(old), LIB)
+    we.sync(c, LIB)
+    p0, _i, i0 = we.build(c, LIB)
+    for e in we.of_role(c, "woofer"):
+        e["driver_id"] = new
+    we.sync(c, LIB)
+    assert we.keep_box(c, old, LIB)
+    p1, _i, i1 = we.build(c, LIB)
+    assert all(b >= a - 1e-6 for a, b in zip(p0["inner"], p1["inner"]))   # never smaller
+    assert abs(p1["inner"][2] - p0["inner"][2]) < 1e-6                        # the depth holds
+    assert abs(i1["fb"] - i0["fb"]) < 0.05                                    # the tuning holds
+    if new.startswith("sb"):                                                  # a smaller driver: the same box
+        assert all(abs(a - b) < 1e-6 for a, b in zip(p0["inner"], p1["inner"]))
+    else:                                                                     # a 15 in one: wider to hold it
+        assert p1["inner"][0] > p0["inner"][0] + 0.05

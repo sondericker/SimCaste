@@ -915,6 +915,51 @@ def outer_dims(c: Choice, lib=None) -> tuple[float, float, float]:
     return tuple(float(x) for x in wizard.frame(p)["outer"])
 
 
+def keep_box(c: Choice, old_id: str, lib=None) -> bool:
+    """Another woofer model in a box the user already has: the box stays (its sides, tunings and line sizes) and
+    only grows where the new driver doesn't fit. Sealed / ported / passive: the sides the box had with the old
+    woofer are held (they only grow to hold the new one). Lines keep their cross-section (the ratio to Sd is
+    rescaled). False when the box can't take the new driver (the caller then uses the recommendation)."""
+    lib = lib or _lib()
+    woof = of_role(c, "woofer")
+    if not woof or not old_id or old_id == woof[0]["driver_id"]:
+        return False
+    try:
+        old, new = lib.get(old_id), lib.get(woof[0]["driver_id"])
+    except KeyError:
+        return False
+    bk = base_kind(c)
+    before = copy.deepcopy(c)
+    was = copy.deepcopy(c)                 # the box as it was, with the old woofer
+    for e in of_role(was, "woofer"):
+        e["driver_id"] = old_id
+    sync(was, lib)
+    try:
+        p_old, _i, info_old = build(was, lib)
+    except Exception:  # noqa: BLE001
+        return False
+    if old.Sd > 0 and new.Sd > 0:
+        c.line_area_ratio = float(c.line_area_ratio) * old.Sd / new.Sd
+    if bk in wd.MULTI_KINDS:
+        c.proportions, c.prop_preset, c.fixed_dims = [float(x) for x in p_old["inner"]], None, True
+    try:
+        _p, _i, info = build(copy.deepcopy(c), lib)
+    except Exception:  # noqa: BLE001
+        if bk == "paraflex" and c.fixed_dims:          # the set size can't hold it: the tunings size the box
+            c.fixed_dims, c.pf_free_dims = False, []
+            try:
+                _p, _i, info = build(copy.deepcopy(c), lib)
+            except Exception:  # noqa: BLE001
+                c.__dict__.update(before.__dict__)
+                return False
+        else:
+            c.__dict__.update(before.__dict__)
+            return False
+    if bk in wd.MULTI_KINDS and info.get("net_volume"):
+        c.volume = float(info["net_volume"])
+    return True
+
+
 def min_outer(c: Choice, lib=None) -> tuple[float, float, float]:
     """The smallest outside size that still holds every element."""
     _p, _i, info = build(c, lib)

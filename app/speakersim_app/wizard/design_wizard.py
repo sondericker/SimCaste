@@ -312,6 +312,7 @@ class DesignWizard(QDialog):
         self.rec_pred = None
         self.before = None
         self._wsig = None          # woofer model / count the box values were recommended for
+        self._box_set = False      # the user set the box (volume, sides, tunings): a woofer swap keeps it
         self._pf_moved = None      # the para-flex side the user just moved (held for the next solve)
         self._esig = None          # element set the reference curve was made for
         self._cam = None
@@ -481,6 +482,7 @@ class DesignWizard(QDialog):
         self.c = we.from_legacy(c, self.lib)
         we.recommend_crossover(self.c, self.lib)
         self._wsig = self._woofer_sig()
+        self._box_set = False
         self.name.setText(d.title)
         self._published_note = d
         self._goto(2)
@@ -500,6 +502,7 @@ class DesignWizard(QDialog):
             we.recommend_crossover(self.c, self.lib)
             self._wsig = self._woofer_sig()
             self._esig = None
+            self._box_set = False
 
     # ================================================================ 2 drivers
     def _build_driver_page(self):
@@ -634,13 +637,19 @@ class DesignWizard(QDialog):
         return (w[0]["driver_id"] if w else None, len(w))
 
     def _rebox(self):
-        """The woofers changed (model or count): the box values follow the recommendation for them."""
+        """The woofers changed (model or count): the box values follow the recommendation for them. Another
+        model in a box the user already has (editing a project, or a box they sized) keeps that box; it only
+        grows where the new driver doesn't fit."""
         c = self.c
         sig = self._woofer_sig()
         if sig == self._wsig:
             return False
-        self._wsig = sig
+        old, self._wsig = self._wsig, sig
         bk = we.base_kind(c)
+        if (old is not None and old[0] and sig[0] and old[1] == sig[1]
+                and (self.before is not None or c.fixed_dims or self._box_set)
+                and we.keep_box(c, old[0], self.lib)):
+            return True
         if sig[0] is None:                   # no woofer: the box only as big as the drivers need
             c.volume, c.fixed_dims = 0.002, False
             return True
@@ -1296,6 +1305,7 @@ class DesignWizard(QDialog):
         if self.c is None:
             return
         setattr(self.c, key, value)
+        self._box_set = True
         if key == "volume":            # a new volume: the box scales again (keeping its proportions)
             self.c.fixed_dims = False
         self._debounce.start()
@@ -1399,6 +1409,7 @@ class DesignWizard(QDialog):
         """Custom: the side you set stays exactly, the others don't move. Named proportions: the other two follow
         so the shape keeps its proportions. Either way the box never goes below what holds every part."""
         keys = ("w", "h", "d")
+        self._box_set = True
         outer = [self.dim_ctl[k].value() for k in keys]
         preset = getattr(self.c, "prop_preset", None)
         if preset in wd.PROPORTIONS:
@@ -1459,7 +1470,7 @@ class DesignWizard(QDialog):
         self._refresh_enclosure()
 
     def _reset_box(self):
-        self._wsig = None
+        self._wsig, self._box_set = None, False
         self._rebox()
         for e in self.c.elements:
             if e["role"] == "port":
