@@ -97,7 +97,9 @@ decisions D3 / D10: published data and physics gates only).
 - [ ] Improvement plan Phase 3 (speed), started 2026-12-17: **A2 reduced-order sweeps done** (see the session
   entry of 2026-12-17). Still open: A1 symmetry, A3 BEM at scale, A4 adaptive mesh, A5 conformal FDTD walls.
   **A1 mirror symmetry done and merged to `main` (2026-12-17).** **A5 conformal FDTD walls merged to `main`
-  (2026-12-17), on by default.** Unmerged work on `a3-bem-prototype`: see its `docs/wip/A3-status.md`.
+  (2026-12-17), on by default.** **A3 BEM at scale merged to `main` (2026-12-17).** The rest of Phase 3 (A2 GPU
+  benchmarks on Windows, A4 adaptive mesh, symmetry for the transient solver, the slow unsymmetric solve) is parked:
+  back to bug testing.
 
 **Professional review (2026-12-16, user: "go ahead with all of them").** A senior-engineer pass over the whole app
 for consistency and industry wording; help stays as extensive and plain-spoken as before.
@@ -1556,3 +1558,14 @@ operation for the whole simulation, and how FEM works.
   target (finer cubes help more than cut cells there). Cost about +20 % at 4 mm, about +1 % at 3 mm.
 - Windows (RTX 4070 Ti): the CUDA kernels compile and match the CPU; the 7 slow transient tests pass on the GPU.
 - Full test suite on the Mac before merging: 68 files, 0 failures, 48 min.
+
+## Session 2026-12-17 (Mac): A3 BEM at scale merged
+- C: the BEM size cap follows the computer's RAM (`bem.max_elements()`); box surfaces split into 8 mirror systems.
+- B: compressed (H-matrix) BEM `fem/bem_fast.py` for large surfaces, within 0.004 dB of dense; 47,000 elements in
+  28 s and 4.6 GB on the M2. Imported cabinets with a convex outside now get BEM radiation (`geometry/outer.py`,
+  checked in the mesh-measuring worker; the Simulation page says why when a cabinet isn't suitable).
+- Imported wedge cabinet against all-3D FEM: rms over angles 0.3-0.9 dB to 690 Hz (piston 2-7 dB); above ~700 Hz
+  the level reads low (2.6 dB at 1.2 kHz at every angle), cause not found: an open bug. Numbers in
+  `docs/wip/A3-status.md`.
+- Not done: the PyInstaller check of `bem_fast` (Numba) in the built app; do it with the next Windows build.
+- Full test suite on the Mac before merging (with A5 merged in): 69 files, 0 failures, 46 min.
