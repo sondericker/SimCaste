@@ -1116,9 +1116,22 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Choose another folder", "The example projects that come with SimCaste "
                                     "can't be overwritten. Save your copy somewhere else, e.g. in Documents.")
             start = str(Path.home() / Path(path).name)
+        # a name that came from the old file (or was the suggested file name) follows the new file name, so a copy
+        # saved as "My sub.ssim" isn't still called "Ported example" in the tree, the title and the report
+        old = Path(self.doc.path).stem if self.doc.path else None
+        nm = self.doc.project.name or ""
+        new = Path(path).stem
+        renamed = bool(new and new != old and new != safe_filename(nm)      # kept the suggestion: keep the name
+                       and (old is None or _is_example(self.doc.path)
+                            or safe_filename(nm) == old))
+        if renamed:
+            self.doc.project.name = new
         self.doc.path = Path(path)
         self.settings.setValue("lastDir", str(Path(path).parent))
-        return self.save()
+        ok = self.save()
+        if ok and renamed:
+            self.tree.populate(self.doc)
+        return ok
 
     def _add_recent(self, path):
         rec = [p for p in (self.settings.value("recent", []) or []) if p != path]
