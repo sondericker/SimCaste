@@ -42,6 +42,20 @@ def _is_example(path) -> bool:
         return False
 
 
+def _new_driver_label(driver_id: str, taken: set) -> str:
+    """A placed driver's name from the job it's bought for ("Woofer", "Midrange", "Tweeter"...), numbered when that
+    name is taken ("Woofer 2"), as the wizard names them; "Driver n" if the library doesn't know it."""
+    from speakersim.drivers import DriverLibrary
+    from speakersim.drivers.library import typical_role
+    names = {"sub": "Subwoofer", "woofer": "Woofer", "midbass": "Mid-bass", "mid": "Midrange", "tweeter": "Tweeter",
+             "horn": "Compression driver", "radiator": "Radiator"}
+    rec = next((r for r in DriverLibrary().records() if r.get("id") == driver_id), None)
+    base = names.get(typical_role(rec), "Driver") if rec else "Driver"
+    if base != "Driver" and base not in taken:
+        return base
+    return next(f"{base} {k}" for k in range(2 if base != "Driver" else 1, 500) if f"{base} {k}" not in taken)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -602,7 +616,7 @@ class MainWindow(QMainWindow):
             n = op["normal"] if snapped else normal
             center = (c - n * wall / 2).tolist()
             labels = {d.label for d in p.drivers}
-            label = next(f"Driver {k}" for k in range(1, 200) if f"Driver {k}" not in labels)
+            label = _new_driver_label(payload, labels)
             inst = DriverInstance(label=label, driver_id=payload, center=center, axis=[float(x) for x in n],
                                   cut_hole=not snapped and p.enclosure.kind != "stl")
             p.drivers.append(inst)

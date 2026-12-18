@@ -198,9 +198,12 @@ class Viewport(QWidget):
         self._actors["enclosure"] = a
         edges = pd.extract_feature_edges(feature_angle=35, boundary_edges=True, non_manifold_edges=False,
                                          manifold_edges=False)
-        self._actors["edges"] = self.plotter.add_mesh(edges, name="edges", color=t.edge,
-                                                      line_width=1.2, opacity=0.9 if not self.xray else 0.5,
-                                                      pickable=False)
+        self.plotter.remove_actor("edges")
+        self._actors.pop("edges", None)
+        if edges.n_points:        # a smooth model (sphere, bowl) has no sharp edges to outline
+            self._actors["edges"] = self.plotter.add_mesh(edges, name="edges", color=t.edge,
+                                                          line_width=1.2, opacity=0.9 if not self.xray else 0.5,
+                                                          pickable=False)
 
     def _add_overlays(self, doc, placements):
         """Listening-axis arrow and probe markers."""

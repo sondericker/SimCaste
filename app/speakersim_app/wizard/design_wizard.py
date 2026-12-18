@@ -1644,8 +1644,9 @@ class DesignWizard(QDialog):
         pd = pv.PolyData(s.points, faces).compute_normals(split_vertices=True, feature_angle=30)
         from ..viewport.lighting import CABINET
         v.add_mesh(pd, color=t.enclosure, opacity=0.6, smooth_shading=True, pickable=False, **CABINET)
-        v.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False),
-                   color=t.edge, line_width=1.2, pickable=False)
+        fe = pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False)
+        if fe.n_points:
+            v.add_mesh(fe, color=t.edge, line_width=1.2, pickable=False)
         fr = wizard.frame(self.params)
         outer = fr["outer"]
         pos = (self.info or {}).get("positions", {})

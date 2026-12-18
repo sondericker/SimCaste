@@ -247,8 +247,9 @@ class ImportDialog(QDialog):
         if repaired:
             v.add_mesh(pd.extract_all_edges(), color=t.edge, line_width=1, opacity=0.35)
         else:
-            v.add_mesh(pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False,
-                                                non_manifold_edges=False), color=t.edge, line_width=1)
+            fe = pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False)
+            if fe.n_points:       # a smooth model (a sphere) has no sharp edges: nothing to outline
+                v.add_mesh(fe, color=t.edge, line_width=1)
             sl = getattr(self, "_slivers", None)
             if sl is not None and len(sl):
                 v.add_mesh(pd.extract_cells(sl).extract_all_edges(), color=theme.BRAND_RED, line_width=3)
