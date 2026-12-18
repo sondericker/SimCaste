@@ -379,11 +379,13 @@ class Viewport(QWidget):
             self.plotter.add_mesh(surf, name=f"{name}_{piece}", color=col, specular=0.5, specular_power=25,
                                   smooth_shading=True, pickable=False)
         dev = getattr(pl, "device", None)
-        if dev is not None:                                      # phase plug: its outline revolved, a fixed solid
-            P = np.array([r * e + z * ax for r, z in dev.polygon(g, n=24)])
-            surf = pv.lines_from_points(P).extrude_rotate(resolution=96, rotation_axis=ax, capping=False)
-            self.plotter.add_mesh(surf.translate(front), name=f"{name}_plug", color="#2b2b2f", specular=0.8,
-                                  specular_power=40, smooth_shading=True, pickable=False)
+        if dev is not None:              # phase plug: each piece's outline revolved (the slots show the cone)
+            for k, Q in enumerate(dev.polygons(g, n=24)):
+                P = np.array([r * e + z * ax for r, z in Q])
+                P = np.vstack([P, P[:1]])
+                surf = pv.lines_from_points(P).extrude_rotate(resolution=96, rotation_axis=ax, capping=False)
+                self.plotter.add_mesh(surf.translate(front), name=f"{name}_plug{k}", color="#2b2b2f", specular=0.8,
+                                      specular_power=40, smooth_shading=True, pickable=False)
         self.plotter.add_mesh(_ring(front + ax * 1e-4, ax, g.r_sur, pl.seal_radius), name=name + "_frame",
                               color="#0d0d0e", specular=0.7, specular_power=40, pickable=False)
         self.plotter.add_point_labels([front + ax * pl.radius * 0.35], [pl.label], font_size=11,
