@@ -1474,9 +1474,11 @@ class MainWindow(QMainWindow):
 
     def _on_run_failed(self, msg, tb):
         self.a_run.setEnabled(True); self.a_cancel.setEnabled(False)
-        self.simulate.run_failed(msg)
+        from .jobs import CANCELED
+        level = "INFO" if msg == CANCELED and not tb else "ERROR"     # the user stopped it: not an error
+        self.simulate.run_failed(msg, level)
         self.log_panel.set_progress(None, msg)
-        self.log_panel.append("ERROR", msg)
+        self.log_panel.append(level, msg)
         if tb:
             log.debug(tb)
             QMessageBox.warning(self, "Simulation failed", msg)

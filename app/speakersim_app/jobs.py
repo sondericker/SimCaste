@@ -7,6 +7,8 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from speakersim.project.jobs import ParamSweepJob, SimulationJob
 
+CANCELED = "Simulation canceled"      # the failed() message of a run the user stopped (not an error)
+
 STAGE_WEIGHT = {"geometry": (0.00, 0.03), "mesh": (0.03, 0.12), "assemble": (0.12, 0.15),
                 "solve": (0.15, 0.98), "extend": (0.98, 0.98), "save": (0.98, 1.00)}
 
@@ -69,7 +71,7 @@ class JobRunner(QObject):
         if self.job:
             self.timer.stop()
             self.job.cancel()
-            self.failed.emit("Simulation canceled", "")
+            self.failed.emit(CANCELED, "")
             self.job = None
 
     def _poll(self):

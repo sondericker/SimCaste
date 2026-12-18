@@ -1134,8 +1134,8 @@ class SimulatePage(QScrollArea):
         self._set_running(False)
         self._update_estimate()
 
-    def run_failed(self, msg):
-        self.console_line("ERROR", msg)
+    def run_failed(self, msg, level="ERROR"):
+        self.console_line(level, msg)
         self._clock.stop()
         self.p_stage.setText(msg)
         self.p_time.setText("")
