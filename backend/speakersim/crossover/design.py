@@ -149,11 +149,12 @@ def _new_part(t, drv, R, fc, baffle_w):
     if t == "lpad":
         return lpad_for(3.0, R)
     if t == "zobel":
-        return zobel_for(drv) if drv is not None else {"type": t, "R": R, "C": 10e-6}
+        return zobel_for(drv) if drv is not None and getattr(drv, "Re", None) else {"type": t, "R": R, "C": 10e-6}
     if t == "bsc":
         return bsc_for(R, baffle_w)
     if t == "notch":
-        return notch_for(drv) if drv is not None else {"type": t, "R": R, "L": 1e-3, "C": 10e-6, "dcr": 0.0}
+        return (notch_for(drv) if drv is not None and all(getattr(drv, k, None) for k in ("Re", "Fs", "Qes", "Qms"))
+                else {"type": t, "R": R, "L": 1e-3, "C": 10e-6, "dcr": 0.0})
     raise ValueError(t)
 
 
@@ -244,9 +245,11 @@ def apply_template(tpl: XOTemplate, fc: float, channels: list, drivers: dict, lo
                 net = passive_filter(kind, order, f_low, R, False)
             if not high and not mid and "bsc_low" in tpl.extras:
                 net = [bsc_for(R, baffle_w)] + net
-            if not high and "zobel_low" in tpl.extras and drv is not None:
+            # a Zobel needs the voice coil's Re, a notch the resonance: a compression driver has no T/S data
+            if not high and "zobel_low" in tpl.extras and drv is not None and getattr(drv, "Re", None):
                 net = net + [zobel_for(drv)]
-            if high and "notch_high" in tpl.extras and drv is not None:
+            if high and "notch_high" in tpl.extras and drv is not None and getattr(drv, "Re", None) \
+                    and getattr(drv, "Fs", None) and getattr(drv, "Qes", None) and getattr(drv, "Qms", None):
                 net = net + [notch_for(drv)]
             if (high or mid) and "lpad_high" in tpl.extras:
                 net = net + [lpad_for(0.0, R)]

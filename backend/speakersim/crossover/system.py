@@ -151,15 +151,27 @@ def summary(res: dict, band=(200.0, 15000.0)) -> dict:
     return out
 
 
-def match_level(res: dict, low: str, high: str, fc: float) -> float:
-    """dB to ADD to the high channel so its passband (1.6-4 x fc) matches the low channel's (fc/4 - fc/1.6)."""
+def mid_band(fc_lo: float, fc: float) -> tuple:
+    """Where a band-pass mid plays at full level: between its two crossover points (their middle third-octave when
+    they're close)."""
+    if fc / fc_lo > 1.6 ** 2:
+        return fc_lo * 1.25, fc / 1.25
+    c = float(np.sqrt(fc_lo * fc))
+    return c / 1.12, c * 1.12
+
+
+def match_level(res: dict, low: str, high: str, fc: float, low_band=None, high_band=None) -> float:
+    """dB to ADD to the high channel so its passband (1.6-4 x fc) matches the low channel's (fc/4 - fc/1.6).
+    low_band / high_band (Hz, Hz): a way's own passband instead, for a mid that stops at the next crossover."""
     f = res["f"]
     lo = res["channels"].get(low)
     hi = res["channels"].get(high)
     if lo is None or hi is None:
         return 0.0
-    wb = (f > fc / 4) & (f < fc / 1.6)
-    tb = (f > fc * 1.6) & (f < min(fc * 4, 15000))
+    a, b = low_band or (fc / 4, fc / 1.6)
+    wb = (f > a) & (f < b)
+    a, b = high_band or (fc * 1.6, min(fc * 4, 15000))
+    tb = (f > a) & (f < b)
     if not wb.any() or not tb.any():
         return 0.0
     from ..post.refine import log_weights

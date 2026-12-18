@@ -752,22 +752,23 @@ class CrossoverWorkspace(QWidget):
         xo = self.doc.project.crossover
         mid = self._mid()
         # each way up to the one below it, bottom first (a 3-way: the mid to the woofer, then the tweeter to the mid)
-        pairs = ([(low, mid, float(xo.get("fc_lo") or self.fc_lo.value())),
-                  (mid, high, float(xo.get("fc") or self.fc.value()))] if mid else
-                 [(low, high, float(xo.get("fc") or self.fc.value()))])
-        for a, b, f0 in pairs:
+        f_lo, f_hi = float(xo.get("fc_lo") or self.fc_lo.value()), float(xo.get("fc") or self.fc.value())
+        mb = xs.mid_band(f_lo, f_hi) if mid else None     # the mid is judged where it plays, not past its low-pass
+        pairs = ([(low, mid, f_lo, None, mb), (mid, high, f_hi, mb, None)] if mid else
+                 [(low, high, f_hi, None, None)])
+        for a, b, f0, lb, hb in pairs:
             for _ in range(4):      # an L-pad change also shifts the network's response: converge in a few passes
-                if not self._match_once(xo, a, b, f0):
+                if not self._match_once(xo, a, b, f0, lb, hb):
                     break
         if rebuild:
             self.changed.emit()
             self._rebuild_channels()
 
-    def _match_once(self, xo, low, high, fc) -> bool:
+    def _match_once(self, xo, low, high, fc, low_band=None, high_band=None) -> bool:
         res = self._evaluate()
         if res is None:
             return False
-        d = xs.match_level(res, low, high, fc)       # dB to add to the high way
+        d = xs.match_level(res, low, high, fc, low_band, high_band)       # dB to add to the high way
         if abs(d) < 0.25:
             return False
         ch = next(c for c in xo["channels"] if c["name"] == high)

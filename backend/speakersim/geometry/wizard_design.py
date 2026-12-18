@@ -174,6 +174,9 @@ def recommended_xo(woofer: Driver, tweeter: Driver) -> float:
         lo = 2.2 * tweeter.Fs
     else:   # a compression driver: no Fs; about twice its rated lower limit (BMS 4550: 500 Hz -> 1 kHz)
         lo = 2.0 * (getattr(tweeter, "f_low", None) or 500.0)
+    if woofer.kind == "compression":   # a compression mid on its horn doesn't beam like a cone: give it an octave
+        # above the woofer-to-mid point (recommended_xo_low: twice its rated lower limit), at least
+        return round(max(lo, 4.0 * (getattr(woofer, "f_low", None) or 500.0)) / 100.0) * 100.0
     hi = 343.0 / (2 * woofer.piston_radius)          # wavelength = cone diameter: the usual upper limit
     f = float(np.clip(max(lo, 0.75 * hi), lo, max(hi, lo)))
     return round(f / 100.0) * 100.0
