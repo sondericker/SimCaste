@@ -164,6 +164,10 @@ def freq_plot(title=None, ylabel=None, yunit=None, log=True) -> pg.PlotWidget:
     style_plot(pi, title, "Frequency", ylabel, yunit, "Hz" if not log else None)
     if log:
         pi.setLabel("bottom", "Frequency (Hz)", color=t.text_dim)
+        # an empty graph (before a preview or run) shows the audio band, not bare "2 ... 9" ticks; the data's own
+        # range takes over as soon as there is any
+        pi.setXRange(np.log10(20.0), np.log10(20000.0), padding=0)
+        pi.enableAutoRange(x=True)
     pi.getViewBox().setMouseMode(pg.ViewBox.RectMode)
     add_legend(pi)
     return pw
