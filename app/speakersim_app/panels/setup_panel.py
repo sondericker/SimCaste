@@ -119,11 +119,11 @@ class SetupPanel(QScrollArea):
         v.setSpacing(10)
         A = lambda key: (lambda: self.action.emit(key))  # noqa: E731
         self.c_enc = _Card(1, "Enclosure")
-        self.b_orient = self.c_enc.add_button("Units & orientation…", A("orient"))
+        self.b_orient = self.c_enc.add_button("Units && orientation…", A("orient"))
         self.b_newenc = self.c_enc.add_button("Design wizard…", A("wizard"))
         self.b_import = self.c_enc.add_button("Import CAD…", A("import"))
         self.c_drv = _Card(2, "Drivers")
-        self.c_drv.add_button("Add driver", A("add_driver"), tip="Pick a model, then click a panel")
+        self.b_adddrv = self.c_drv.add_button("Add driver", A("add_driver"), tip="Pick a model, then click a panel")
         self.c_drv.add_button("Driver library…", A("library"))
         self.c_axis = _Card(3, "Listening axis (on-axis)")
         self.c_axis.add_button("From a driver", A("axis_driver"), tip="Use a driver's axis")
@@ -235,8 +235,11 @@ class SetupPanel(QScrollArea):
         items = preflight.checks(p, self._lib)
         enc = p.enclosure
         has_enc = not (enc.kind == "wizard" and not enc.params)
-        imported = enc.kind in ("step", "stl")
+        imported = enc.kind in ("step", "stl", "iges")
         self.b_orient.setVisible(imported)
+        # imported models: drivers go on with the design wizard (its Drivers, Placement and Review steps)
+        self.b_adddrv.setText("Drivers && placement…" if imported else "Add driver")
+        self.b_adddrv.setToolTip("Design wizard: drivers on your model" if imported else "Pick a model, then click a panel")
         self.b_newenc.setVisible(not has_enc)
         self.b_import.setVisible(not has_enc)
         if imported:
@@ -248,8 +251,12 @@ class SetupPanel(QScrollArea):
             self.c_enc.set_state("error", "Start with the design wizard or import a CAD model.")
         if p.drivers:
             names = ", ".join(f"{d.label}" for d in p.drivers)
-            self.c_drv.set_state("ok", f"{len(p.drivers)} placed: {names}. Select one in the project tree to "
-                                       "move or change it.")
+            self.c_drv.set_state("ok", f"{len(p.drivers)} placed: {names}. "
+                                 + ("Drivers & placement opens the design wizard to change them."
+                                    if imported else "Select one in the project tree to move or change it."))
+        elif imported:
+            self.c_drv.set_state("error", "Drivers & placement opens the design wizard: pick drivers, put them on "
+                                          "your model's openings or panels, set the crossover.")
         else:
             self.c_drv.set_state("error" if has_enc else "todo", "Click a panel in the 3D view to mount each driver.")
         ref, fwd, up, src = preflight.listening_axis(p)

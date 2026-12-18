@@ -96,6 +96,96 @@ def nearest_opening(s: DisplaySurface, point, max_dist: float = 0.05):
     return best[1] if best else None
 
 
+def _free_path(m, origin, direction, skip: float, far: float) -> float:
+    """How far a ray runs from `origin` before it meets the model, ignoring hits nearer than `skip` (the wall the
+    ray starts in); `far` when it leaves without a hit."""
+    try:
+        locs, _r, _i = m.ray.intersects_location([origin], [direction], multiple_hits=True)
+    except Exception:  # noqa: BLE001
+        return far
+    if not len(locs):
+        return far
+    d = (locs - origin) @ direction
+    d = d[d > skip]
+    return float(d.min()) if len(d) else far
+
+
+def opening_spots(s: DisplaySurface, min_radius: float = 0.012, merge: float = 0.12,
+                  max_wall: float = 0.06) -> list[dict]:
+    """Places on an imported model where a driver can go: the openings of each wall grouped into one spot (a
+    cut-out and the slots in front of it, both faces of the wall). Largest first. Each spot:
+
+    center    middle of the wall at the spot (m)
+    fire      unit vector the driver fires along: toward the side with the longer free path (out of the model,
+              or into a horn), so a driver behind a horn wall fires into the horn
+    front     point on the wall face the driver fires out of; back: on the face behind it
+    diameter  equivalent diameter of the larger side's openings (m)
+    largest   equivalent diameter of the largest single opening (m)
+    count     openings in the group; slots: True when the openings in front are not one round hole"""
+    import trimesh
+    ops = []
+    for fid in np.unique(s.face_id):
+        if fid < 0:
+            continue
+        ops += [o for o in face_openings(s, int(fid)) if o["radius"] >= min_radius]
+    ops.sort(key=lambda o: -o["area"])
+    groups = []
+    for o in ops:
+        c, n = np.asarray(o["center"], float), np.asarray(o["normal"], float)
+        for g in groups:
+            n0, c0 = g["n"], g["c0"]
+            if abs(n0 @ n) < 0.97:
+                continue
+            dc = c - c0
+            along = dc @ n0
+            if abs(along) < max_wall and np.linalg.norm(dc - along * n0) < merge:
+                g["ops"].append(o)
+                break
+        else:
+            groups.append({"n": n / (np.linalg.norm(n) or 1.0), "c0": c, "ops": [o]})
+    if not groups:
+        return []
+    m = trimesh.Trimesh(np.asarray(s.points, float), np.asarray(s.tris), process=False)
+    far = float(np.linalg.norm(s.points.max(0) - s.points.min(0))) * 2 + 1.0
+    out = []
+    for g in groups:
+        n = g["n"]
+        big = g["ops"][0]
+        depth = [np.asarray(o["center"], float) @ n for o in g["ops"]]
+        c = np.asarray(big["center"], float)
+        c = c + ((min(depth) + max(depth)) / 2 - c @ n) * n
+        # the wall's two faces along n through the spot (rays from either side, nearest hits)
+        try:
+            locs, _r, _i = m.ray.intersects_location([c - n * max_wall * 2, c + n * max_wall * 2], [n, -n],
+                                                     multiple_hits=True)
+            t = (locs - c) @ n if len(locs) else np.zeros(0)
+            t = t[np.abs(t) < max_wall]
+        except Exception:  # noqa: BLE001
+            t = np.zeros(0)
+        hi = float(t.max()) if len(t) and t.max() > 1e-4 else 0.009
+        lo = float(t.min()) if len(t) and t.min() < -1e-4 else -0.009
+        if hi - lo > max_wall:
+            hi, lo = 0.009, -0.009
+        c = c + (hi + lo) / 2 * n
+        half = (hi - lo) / 2
+        fwd = _free_path(m, c, n, half + 1e-3, far)
+        bwd = _free_path(m, c, -n, half + 1e-3, far)
+        fire = n if fwd >= bwd else -n
+        on_front = [bool((np.asarray(o["center"], float) - c) @ fire > 0) for o in g["ops"]]
+        side = [o for o, f in zip(g["ops"], on_front) if f]
+        other = [o for o, f in zip(g["ops"], on_front) if not f]
+        a_front, a_back = sum(o["area"] for o in side), sum(o["area"] for o in other)
+        main = side if a_front >= a_back else other     # centred on the larger side's openings (a pair of slots)
+        cm = sum(np.asarray(o["center"], float) * o["area"] for o in main) / max(sum(o["area"] for o in main), 1e-12)
+        c = c + (cm - c) - ((cm - c) @ n) * n
+        out.append({"center": c, "fire": fire, "front": c + fire * half, "back": c - fire * half,
+                    "wall": 2 * half, "diameter": float(2 * np.sqrt(max(a_front, a_back) / np.pi)),
+                    "largest": float(2 * big["radius"]), "count": len(g["ops"]),
+                    "slots": not (len(side) == 1 and side[0]["circular"])})
+    out.sort(key=lambda sp: -sp["diameter"])
+    return out
+
+
 def tessellate_occ(shape, maxh: float | None = None) -> DisplaySurface:
     import netgen.occ as occ
     from netgen.meshing import MeshingStep

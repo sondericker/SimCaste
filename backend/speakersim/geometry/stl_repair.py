@@ -78,7 +78,9 @@ def check(m) -> dict:
     if r["degenerate"]:
         probs.append(f"{r['degenerate']} zero-area triangles")
     if r["slivers"]:
-        probs.append(f"{r['slivers']} long, thin triangles (up to {r['worst_aspect']:,.0f}:1); typical of CAD and "
+        worst = r["worst_aspect"]           # near-zero-area triangles give absurd ratios: cap what is shown
+        worst = "over 10,000:1" if not np.isfinite(worst) or worst > 1e4 else f"up to {worst:,.0f}:1"
+        probs.append(f"{r['slivers']} long, thin triangles ({worst}); typical of CAD and "
                      "SketchUp exports, and the 3D mesher can't build cells against them")
     r["problems"] = probs
     r["ok"] = not probs

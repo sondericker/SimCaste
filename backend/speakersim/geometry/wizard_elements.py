@@ -103,13 +103,13 @@ def ways(c: Choice) -> list:
 
 
 def labels(c: Choice) -> dict:
-    """uid -> "Woofer", "Tweeter 2", "Port 1", ..."""
+    """uid -> "Woofer", "Tweeter 2", "Port 1", ... (or the element's own "name": a driver named in the project)"""
     out = {}
     for r in ROLES:
         els = of_role(c, r)
         name = {"radiator": "Radiator", "mid": "Midrange"}.get(r, ROLE_NAMES[r])
         for k, e in enumerate(els):
-            out[e["uid"]] = name if len(els) == 1 else f"{name} {k + 1}"
+            out[e["uid"]] = e.get("name") or (name if len(els) == 1 else f"{name} {k + 1}")
     return out
 
 

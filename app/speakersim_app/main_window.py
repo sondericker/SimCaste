@@ -540,6 +540,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(hint, 10000)
 
     def add_driver(self):
+        p = self.doc.project if self.doc else None
+        if p is not None and p.enclosure.kind in ("stl", "step", "iges") and self.viewport.surface is not None:
+            self._edit_imported("driver")          # the wizard's driver step: library, roles, devices, placement
+            return
         from PySide6.QtWidgets import QInputDialog
         from speakersim.drivers import DriverLibrary
         recs = DriverLibrary().records()
@@ -745,6 +749,10 @@ class MainWindow(QMainWindow):
                       reset_camera=True)
         self.set_mode("design")
         self.d_setup.raise_()
+        if not reopen and not p.drivers and self.viewport.surface is not None:
+            # a fresh model: straight on to its drivers, in the same wizard as a designed box
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.edit_design("driver"))
 
     def import_mesh(self):
         """File ▸ Import volume mesh: a tetrahedral air mesh from another mesher, its groups mapped to roles."""
@@ -1217,9 +1225,12 @@ class MainWindow(QMainWindow):
         """Reopen the design wizard on the open design (same pages as when it was made; box type fixed) and apply
         the result: drivers and box settings change, the filters/crossover, simulation settings and runs stay."""
         p = self.doc.project if self.doc else None
+        if p is not None and p.enclosure.kind in ("stl", "step", "iges") and self.viewport.surface is not None:
+            self._edit_imported(start)
+            return
         if not self._is_wizard_design():
-            QMessageBox.information(self, "Edit design", "Edit design works on wizard designs. For an imported "
-                                    "model, change drivers in the Properties panel and the box in your CAD program.")
+            QMessageBox.information(self, "Edit design", "Edit design works on wizard designs and imported models. "
+                                    "For an imported volume mesh, change drivers in the Properties panel.")
             return
         from .wizard.design_wizard import DesignWizard
         dlg = DesignWizard(units=p.units, parent=self, edit=p, start=start)
@@ -1230,6 +1241,17 @@ class MainWindow(QMainWindow):
         notes = apply_wizard_edit(p, dlg.edit_result, DriverLibrary())   # drivers matched by role; crossover kept
         self._changed("design updated with the wizard" + (f" ({', '.join(notes)})" if notes else ""),
                       reset_camera=True)
+
+    def _edit_imported(self, start="driver"):
+        """The design wizard on an imported model: its drivers, their placement on the model, the crossover."""
+        p = self.doc.project
+        from .wizard.imported_wizard import ImportedDesignWizard, apply_imported_edit
+        dlg = ImportedDesignWizard(p, self.viewport.surface, units=p.units, parent=self, start=start)
+        if not dlg.exec() or not dlg.edit_result:
+            return
+        from speakersim.drivers import DriverLibrary
+        notes = apply_imported_edit(p, dlg.edit_result, DriverLibrary())
+        self._changed("drivers placed with the wizard" + (f" ({', '.join(notes)})" if notes else ""))
 
     def _build_areas(self):
         """The Design area (3D model | crossover editor), the Simulation page and the Analysis workspace."""

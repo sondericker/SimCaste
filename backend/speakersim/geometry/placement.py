@@ -33,6 +33,30 @@ def seat_on_wall(points, tris, center, axis, reach=1.0, default_wall=0.018):
     return (origin + a * (t[k] - depth / 2)).tolist()
 
 
+def seat_from_outside(points, tris, outside, axis, max_wall=0.06, default_wall=0.018):
+    """(center, depth) for a driver coming in from `outside` against its axis (it fires along `axis`): the first
+    surface met is the panel's outer face, the next one within `max_wall` its inner face, and the driver's centre
+    sits halfway (a thin or one-sided panel: `default_wall`). Face directions are not used, so a mesh with faces
+    wound either way (common in STL exports) seats the same. depth: how far the outer face is from `outside`.
+    None if the ray meets nothing."""
+    import trimesh
+    m = trimesh.Trimesh(np.asarray(points, float), np.asarray(tris), process=False)
+    a = np.asarray(axis, float)
+    a = a / np.linalg.norm(a)
+    o = np.asarray(outside, float)
+    locs, _ray, _idx = m.ray.intersects_location([o], [-a], multiple_hits=True)
+    if not len(locs):
+        return None
+    t = np.unique(np.round((locs - o) @ -a, 6))
+    t = t[t > 0]
+    if not len(t):
+        return None
+    t0 = t[0]
+    inner = [x for x in t[1:] if 1e-4 < x - t0 <= max_wall]
+    wall = (inner[0] - t0) if inner else default_wall
+    return (o - a * (t0 + wall / 2)).tolist(), float(t0)
+
+
 def mount_on_surface(point, normal, how, plug_thickness, points=None, tris=None, default_wall=0.018):
     """(center, axis) for a driver put on a clicked surface (normal pointing out of the material, into the air the
     user sees).
