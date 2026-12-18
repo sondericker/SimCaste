@@ -387,6 +387,7 @@ class DriverLibraryDialog(QDialog):
                 w.setEnabled(not read_only)
             else:
                 w.setText("" if v is None else (f"{v:g}" if isinstance(v, (int, float)) else str(v)))
+                w.setCursorPosition(0)              # show a long name from its start ("DE250…", not "E250…")
                 w.setReadOnly(read_only)
         cone = rec.get("cone") or {}
         for key, label, unit, k in CONE_FIELDS:
@@ -401,6 +402,7 @@ class DriverLibraryDialog(QDialog):
             w.blockSignals(False)
             w.setEnabled(not read_only)
         self.source.setText(rec.get("source", "")); self.notes.setText(rec.get("notes", ""))
+        self.source.setCursorPosition(0); self.notes.setCursorPosition(0)
         self.source.setReadOnly(read_only); self.notes.setReadOnly(read_only)
         self._pwt = rec.get("pwt_curve")
         self.b_pwt.setEnabled(not read_only)
