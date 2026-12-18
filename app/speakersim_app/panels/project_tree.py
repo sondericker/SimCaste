@@ -65,8 +65,20 @@ class ProjectTree(QTreeWidget):
                 name = f"{rec.manufacturer} {rec.model}".strip() or d.driver_id
             except Exception:  # noqa: BLE001  (a driver missing from this library)
                 name = d.driver_id
-            it = QTreeWidgetItem(drv, [f"{d.label}  ·  {name}"]); it.setData(0, ROLE, ("driver", d.id))
-            it.setToolTip(0, f"Library id: {d.driver_id}")
+            parts = [w for w, rec_ in (("horn", d.horn), ("cover", d.cover), ("plug", d.device)) if rec_]
+            extra = f" ({', '.join(parts)})" if parts else ""     # its loading parts, so twins can be told apart
+            it = QTreeWidgetItem(drv, [f"{d.label}{extra}  ·  {name}"]); it.setData(0, ROLE, ("driver", d.id))
+            tip = f"Library id: {d.driver_id}"
+            if d.device:
+                try:
+                    from speakersim.geometry import device as _dev
+                    q = _dev.from_record(d.device)
+                    kind = "tweeter" if getattr(rec, "kind", "") == "tweeter" else "woofer"
+                    key = _dev.plug_type_of(q, kind)
+                    tip += "\nPhase plug: " + next((n for k, n, _w in _dev.plug_types(kind) if k == key), key or "")
+                except Exception:  # noqa: BLE001 - the tooltip is extra
+                    pass
+            it.setToolTip(0, tip)
         from speakersim.materials import damping as _damp
         dm = QTreeWidgetItem(root, [f"Box damping · {_damp.full_summary(p)}"]); dm.setData(0, ROLE, ("damping", None))
         ax = QTreeWidgetItem(root, ["Listening axis"]); ax.setData(0, ROLE, ("axis", None))
