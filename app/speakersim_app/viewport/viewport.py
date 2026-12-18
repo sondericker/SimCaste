@@ -133,7 +133,8 @@ class Viewport(QWidget):
         from .lighting import studio_lighting
         studio_lighting(self.plotter)
         self.plotter.enable_anti_aliasing("ssaa")
-        self.plotter.add_axes(interactive=False, line_width=2, color=theme.current().text_dim)
+        self.plotter.add_axes(interactive=False, line_width=2, color=theme.current().text_dim,
+                              xlabel="X right", ylabel="Y up", zlabel="Z front")
         from .viewcube import ViewCube, turn_camera
         self._turn_camera = turn_camera
         self.cube = ViewCube(self.plotter, self._look, self.turn)

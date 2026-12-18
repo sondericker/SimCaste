@@ -1,9 +1,9 @@
 """Import an enclosure from CAD: file report, units, mesh check & repair (STL) and ORIENTATION.
 
 SimCaste's frame is +Y up and +Z = front (toward the listener). CAD exports are
-often Z-up or face another way, so the dialog shows a live 3D preview with UP and
-FRONT arrows and one-click 90° rotations. Drivers, listening axis and probes are
-set up afterwards in the main 3D view (Setup checklist).
+often Z-up or face another way, so the dialog shows a live 3D preview with the three
+axes named (X = right, Y = up, Z = front) and one-click 90° turns in plain words. The
+axes stay put; the model turns. Drivers are added afterwards in the design wizard.
 """
 from __future__ import annotations
 
@@ -18,6 +18,15 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDoubleSpinBox,
                                QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from .. import theme
+
+
+# what -90, +90 and 180 degrees about each fixed axis do to the model, seen by the listener: (button, tooltip)
+TURNS = {"x": (("Tip back", "The front turns up"), ("Tip forward", "The top turns to the front"),
+               ("Flip over", "Upside down, back to front")),
+         "y": (("Turn left", "The front turns to the left"), ("Turn right", "The front turns to the right"),
+               ("Turn around", "The back turns to the front")),
+         "z": (("Roll right", "The top turns to the right"), ("Roll left", "The top turns to the left"),
+               ("Upside down", "The front stays in front"))}
 
 
 def guess_units(extent: float) -> str:
@@ -85,15 +94,17 @@ class ImportDialog(QDialog):
             self.pitch.valueChanged.connect(self._invalidate_repair)
         eb = QLabel(("3" if self.kind == "stl" else "2") + " · ORIENTATION"); eb.setObjectName("eyebrow")
         left.addWidget(eb)
-        tip = QLabel("Rotate the model until the <b>UP</b> arrow points to the top of the speaker and the "
-                     "<b>FRONT</b> arrow comes out of the baffle (toward the listener).")
+        tip = QLabel("The arrows stay put and your model turns. Turn it until its top is at <b>Y&nbsp;·&nbsp;UP</b> and its "
+                     "front (baffle or horn mouth) faces <b>Z&nbsp;·&nbsp;FRONT</b>, where the listener is. "
+                     "<b>X&nbsp;·&nbsp;RIGHT</b> is the right side as the listener sees it.")
         tip.setWordWrap(True); tip.setTextFormat(Qt.RichText); tip.setObjectName("dim")
         left.addWidget(tip)
         g = QGridLayout()
-        for r, axis in enumerate("xyz"):
+        for r, (axis, names) in enumerate(TURNS.items()):
             lab = QLabel(f"Around {axis.upper()}"); lab.setObjectName("dim"); g.addWidget(lab, r, 0)
-            for c, deg in enumerate((-90, 90, 180)):
-                b = QPushButton(f"{deg:+d}°" if deg != 180 else "180°"); b.setAutoDefault(False)
+            for c, (deg, (txt, what)) in enumerate(zip((-90, 90, 180), names)):
+                b = QPushButton(txt); b.setAutoDefault(False)
+                b.setToolTip(f"{what} ({'180' if deg == 180 else f'{deg:+d}'}° around {axis.upper()})")
                 b.clicked.connect(lambda _=False, a=axis, d=deg: self._rotate(a, d))
                 g.addWidget(b, r, c + 1)
         left.addLayout(g)
@@ -102,8 +113,7 @@ class ImportDialog(QDialog):
         self.rot_label = QLabel("No rotation"); self.rot_label.setObjectName("dim")
         rr.addWidget(reset); rr.addWidget(self.rot_label, 1)
         left.addLayout(rr)
-        nxt = QLabel("Next: mount drivers, set the listening axis and mark ports in the main 3D view "
-                     "(the Setup checklist guides you).")
+        nxt = QLabel("For a new model, the design wizard opens next to add and place the drivers.")
         nxt.setWordWrap(True); nxt.setObjectName("dim")
         left.addSpacing(8); left.addWidget(nxt)
         left.addStretch(1)
@@ -255,14 +265,14 @@ class ImportDialog(QDialog):
                 v.add_mesh(pd.extract_cells(sl).extract_all_edges(), color=theme.BRAND_RED, line_width=3)
         c = P.mean(axis=0)
         L = size * 0.75
-        up = pv.Arrow(start=c, direction=(0, 1, 0), scale=L, tip_length=0.18, shaft_radius=0.02, tip_radius=0.06)
-        fr = pv.Arrow(start=c, direction=(0, 0, 1), scale=L, tip_length=0.18, shaft_radius=0.02, tip_radius=0.06)
-        v.add_mesh(up, color="#ffffff")
-        v.add_mesh(fr, color=theme.BRAND_RED)
-        v.add_point_labels([c + [0, L * 1.05, 0], c + [0, 0, L * 1.05]], ["UP", "FRONT"], font_size=14,
+        dirs = np.eye(3)
+        for d, col in zip(dirs, (t.text_dim, "#ffffff", theme.BRAND_RED)):
+            v.add_mesh(pv.Arrow(start=c, direction=d, scale=L, tip_length=0.18, shaft_radius=0.02, tip_radius=0.06),
+                       color=col)
+        v.add_point_labels(c + dirs * L * 1.05, ["X · RIGHT", "Y · UP", "Z · FRONT (listener)"], font_size=14,
                            text_color="#ffffff", shape_color="#000000", shape_opacity=0.7, show_points=False,
                            always_visible=True)
-        v.camera_position = [tuple(c + np.array([1.1, 0.8, 1.6]) * size * 1.4), tuple(c), (0, 1, 0)]
+        v.camera_position = [tuple(c + np.array([1.1, 0.8, 1.6]) * size * 1.85), tuple(c), (0, 1, 0)]
         v.render()
 
     # ------------------------------------------------------------------ repair preview
