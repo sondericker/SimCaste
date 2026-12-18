@@ -158,6 +158,27 @@ class ConeGeometry:
     def depth_total(self) -> float:
         return -self.z_back
 
+    @property
+    def r_seal(self) -> float:
+        """Outer radius of the motor's top. An open centre: a little past the cone's inner rim, under it, so the fixed
+        pole closes the opening (a real driver leaks there only through the narrow, lossy voice-coil gap; an open
+        annulus between pole and cone made a 'sealed' box behave like a ported one). Else the pole radius."""
+        if self.r_hole <= 0:
+            return self.r_pole
+        tau = self.thickness
+        for k in (0.5, 0.35, 0.2):            # the seal's outer top corner must lie inside the cone shell
+            r = self.r_hole + k * tau
+            if self.z_front(r) - tau < self.z_pole_top - 0.1 * tau:
+                return r
+        return self.r_hole + 0.2 * tau
+
+    def motor_profile(self) -> list:
+        """The fixed motor as a closed (r, z) polygon (counter-clockwise from the back on the axis): magnet, then the
+        pole up to z_pole_top, widened to r_seal under an open centre's inner rim."""
+        rt = self.r_seal
+        return [(0.0, self.z_back), (self.r_mag, self.z_back), (self.r_mag, self.z_mag_top),
+                (rt, self.z_mag_top), (rt, self.z_pole_top), (0.0, self.z_pole_top)]
+
     # ------------------------------------------------------------------ taper
     def taper(self, r):
         """Velocity weight at radius r: 1 on cone and cap, linear 1 -> 0 across the surround, 0 outside and in an
@@ -308,7 +329,7 @@ class ConeGeometry:
         """Box air the driver takes up compared with a flat disc in the panel: the cone's cavity (that air is in
         front of the cone, outside the box) plus the motor."""
         motor = math.pi * self.r_mag ** 2 * max(self.z_mag_top - self.z_back, 0.0) + \
-            math.pi * self.r_pole ** 2 * max(self.z_pole_top - self.z_mag_top, 0.0)
+            math.pi * self.r_seal ** 2 * max(self.z_pole_top - self.z_mag_top, 0.0)
         return self.cavity_volume() + motor
 
     def cavity_volume(self) -> float:
@@ -350,7 +371,7 @@ def resolve(shape: ConeShape, Sd: float, max_outer: float | None = None, min_dep
     vc = s.vc_radius or 0.29 * a
     if s.cap == "none":
         g.r_pole = max(rh - max(0.0015, 0.02 * a), 0.3 * rh)      # the pole face shows in the open centre
-        g.z_pole_top = z_inner
+        g.z_pole_top = z_inner - 0.4 * tau     # just under the inner rim: the seal (r_seal) cuts the rim cleanly
     else:
         g.r_pole = min(vc, 0.8 * g.r_cap)
         under = min(g.z_front(r) for r in np.linspace(0.0, 1.15 * g.r_pole, 13)) - tau
@@ -413,9 +434,10 @@ def occ_body(geom: ConeGeometry, front_center, axis, index: int, maxh_cone: floa
         shell = shell.Reversed()
     # motor: pole + magnet (fixed)
     mp = occ.WorkPlane()
-    mp.MoveTo(0.0, geom.z_back).LineTo(geom.r_mag, geom.z_back, name="wall")
-    mp.LineTo(geom.r_mag, geom.z_mag_top, name="wall").LineTo(geom.r_pole, geom.z_mag_top, name="wall")
-    mp.LineTo(geom.r_pole, geom.z_pole_top, name="wall").LineTo(0.0, geom.z_pole_top, name="wall")
+    mpts = geom.motor_profile()
+    mp.MoveTo(*mpts[0])
+    for q in mpts[1:]:
+        mp.LineTo(*q, name="wall")
     mp.Close(name="wall")
     motor = mp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
     if motor.mass < 0:
@@ -471,8 +493,7 @@ def profile_polygons(geom: ConeGeometry, step: float, rim_overlap: float = 0.0):
         front += _resample(p, step)[1:]
     back = [(r, z - tau) for r, z in reversed(front)]
     shell = front + [(geom.r_sur + rim_overlap, geom.z_edge), (geom.r_sur + rim_overlap, geom.z_edge - tau)] + back
-    motor = [(0.0, geom.z_back), (geom.r_mag, geom.z_back), (geom.r_mag, geom.z_mag_top),
-             (geom.r_pole, geom.z_mag_top), (geom.r_pole, geom.z_pole_top), (0.0, geom.z_pole_top)]
+    motor = geom.motor_profile()
 
     def ccw(P):
         P = [(float(r), float(z)) for r, z in P]

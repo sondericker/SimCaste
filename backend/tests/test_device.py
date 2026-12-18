@@ -123,6 +123,10 @@ def test_plug_in_a_3d_run_leaves_the_bass_alone():
     for plug in (False, True):
         doc = _sealed_with_plug()
         doc.project.mesh.cone_model = "real"
+        # 12 elements per wavelength: on the default (~4.4k nodes) the two meshes differ by up to 0.3 dB of
+        # discretisation alone (the frame ring reaching the panel face moved it from 0.14 to 0.28 dB); here the
+        # difference is the plug's (0.05-0.09 dB)
+        doc.project.mesh.elements_per_wavelength = 12.0
         if not plug:
             doc.project.drivers[0].device = None
         rec = pp.run(doc, "r")
@@ -134,7 +138,7 @@ def test_plug_in_a_3d_run_leaves_the_bass_alone():
     lo = f < 400
     # a constant ~0.1 dB: the axisymmetric solver puts ~0.04 dB of it on the air the plug adds to the cone's load
     # (0.07 g on 13.9 g Mms); the rest is the different 3D mesh round the plug
-    assert np.max(np.abs(20 * np.log10(s1[lo] / s0[lo]))) < 0.25
+    assert np.max(np.abs(20 * np.log10(s1[lo] / s0[lo]))) < 0.15
 
 
 def test_stl_route_with_a_plug():

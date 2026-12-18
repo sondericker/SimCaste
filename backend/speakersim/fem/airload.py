@@ -138,8 +138,7 @@ def _mass_correction(key, geom) -> float:
     if geom.r_hole > 0:
         back = [[(0.0, -(geom.z_inner - ze)), (geom.r_hole, -(geom.z_inner - ze))]] + back
     zp = lambda z: -(z - (ze - tau))          # noqa: E731 - motor coordinates, mirrored like the back surface
-    motor = [(0.0, zp(geom.z_back)), (geom.r_mag, zp(geom.z_back)), (geom.r_mag, zp(geom.z_mag_top)),
-             (geom.r_pole, zp(geom.z_mag_top)), (geom.r_pole, zp(geom.z_pole_top)), (0.0, zp(geom.z_pole_top))]
+    motor = [(r, zp(z)) for r, z in geom.motor_profile()]
     taper = geom.taper
     flat = [[(0.0, 0.0), (a, 0.0)]]
     flat_taper = lambda r: np.where(np.asarray(r) <= a * (1 + 1e-6), 1.0, 0.0)   # noqa: E731

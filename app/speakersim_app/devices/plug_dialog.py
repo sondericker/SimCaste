@@ -385,8 +385,7 @@ class PlugDialog(QDialog, PreviewProgress):
                 for dz in (-self.xmax, self.xmax):
                     pi.plot(fr[:, 0] / s, (fr[:, 1] + dz) / s, pen=plotkit.pen(color=t.text_dim, width=1, style="dot"))
             # motor
-            mot = np.array([(0, g.z_back), (g.r_mag, g.z_back), (g.r_mag, g.z_mag_top), (g.r_pole, g.z_mag_top),
-                            (g.r_pole, g.z_pole_top), (0, g.z_pole_top)])
+            mot = np.array(g.motor_profile())
             pi.plot(mot[:, 0] * sign / s, mot[:, 1] / s, pen=pg.mkPen(t.text_dim, width=1),
                     fillLevel=None)
         # frame plane

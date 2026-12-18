@@ -315,7 +315,7 @@ def _driver_shape(pl, lay, depths, h, g, exact=False):
         ring = (r > g.r_sur) & (r <= pl.seal_radius) & (z <= g.z_edge) & (z > g.z_edge - hr)
         shell = (r <= g.r_sur + 0.5 * h) & (r >= r0) & (z <= zf) & (z > zf - th)
         motor = (((r <= g.r_mag) & (z >= g.z_back) & (z <= g.z_mag_top))
-                 | ((r <= g.r_pole) & (z > g.z_mag_top) & (z <= g.z_pole_top)))
+                 | ((r <= g.r_seal) & (z > g.z_mag_top) & (z <= g.z_pole_top)))
         # the moving shell is about one cube thick, so hardly any cube lies wholly inside it: the conformal walls
         # keep its staircase cubes (_conformal) and take only the fixed parts from here
         body = (ring | motor) if exact else (ring | shell | motor)

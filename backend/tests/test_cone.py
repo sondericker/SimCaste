@@ -103,10 +103,13 @@ def test_fem_weighted_cone_areas_equal_sd():
     assert fem.areas["back_0"] == pytest.approx(drv.Sd, rel=0.01)
 
 
-def test_frame_ring_seals_a_deep_roll_on_a_thin_baffle():
-    """The frame ring reaches the frame face: a B&C 18in (14.7 mm roll) mounted as the wizard mounts it (frame face
-    4.5 mm under the surface of a 19 mm baffle) left a 0.2 mm slit under the panel, and the sealed box leaked like a
-    port (two impedance peaks, the lower one under Fs). The inside air and the outside air must stay apart."""
+@pytest.mark.parametrize("drv_id,box", [("bc-18sw115", (0.449, 0.449, 0.262)),
+                                        ("dayton-rs180p-8", (0.17, 0.25, 0.155))])
+def test_real_cone_seals_a_sealed_box(drv_id, box):
+    """The inside air and the outside air must stay apart. B&C 18in: the frame ring reaches the frame face (its
+    14.7 mm roll, mounted as the wizard mounts it, frame face 4.5 mm under the surface of a 19 mm baffle, left a
+    0.2 mm slit under the panel). RS180P (open centre, fixed phase plug): the pole was narrower than the cone's
+    inner rim, an open annulus to the back of the cone. Both made the sealed box leak like a port."""
     pytest.importorskip("netgen.occ")
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -114,9 +117,9 @@ def test_frame_ring_seals_a_deep_roll_on_a_thin_baffle():
     from speakersim.geometry import occ_builder as ob
     from speakersim.geometry.scene import DriverPlacement, MeshSettings
 
-    drv = DriverLibrary().get("bc-18sw115")
+    drv = DriverLibrary().get(drv_id)
     a = drv.piston_radius
-    W, H, D, t = 0.449, 0.449, 0.262, 0.019
+    (W, H, D), t = box, 0.019
     c = np.array([W / 2 + t, H / 2 + t, D + 2 * t - 0.0095])
     pl = DriverPlacement("w", drv.id, c, [0, 0, 1], a, a + 0.015, 0.01)
     box = ob.cut_hole(ob.sealed_box((W, H, D), t), c, [0, 0, 1], pl.seal_radius - 0.005, 0.06)
