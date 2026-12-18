@@ -113,15 +113,28 @@ def _chain(drv, f):
     return p1, Z1, _channel(drv, f)
 
 
+# rear chamber fill (ESTIMATED, typical values for loosely packed fiber / open-cell foam): the air's compression
+# moves toward isothermal (the chamber acts bigger) and the fill takes energy out (a loss factor on its stiffness)
+REAR_FILL = {None: (1.0, 0.0), "none": (1.0, 0.0), "light": (1.15, 0.12), "dense": (1.3, 0.3)}
+REAR_FILL_NAMES = {"none": "None (air)", "light": "Light (fiber)", "dense": "Dense (foam)"}
+
+
+def rear_chamber_z(drv, w):
+    """The rear chamber's mechanical impedance on the diaphragm (N s/m), with its fill; 0 without a rear chamber."""
+    Vr = getattr(drv, "rear_chamber", None)
+    if not Vr:
+        return 0.0
+    k, eta = REAR_FILL.get(getattr(drv, "rear_fill", None), (1.0, 0.0))
+    return drv.Sd ** 2 * RHO0 * C0 ** 2 * (1 + 1j * eta) / (1j * w * Vr * k)
+
+
 def _two_port(drv, f):
     """(P_d, Z_d, Z_c, Zeb, Zm): the diaphragm side as an acoustic source per 1 V (P_d = Bl / (Zeb Sd), Z_d =
     (Zm + Bl^2 / Zeb) / Sd^2), the front chamber's compliance Z_c (shunt), the blocked coil and the mechanics."""
     w = 2 * np.pi * np.asarray(f, float)
     Zeb = drv.Ze(w)
     Zm = drv.Rms + 1j * w * drv.Mmd + 1.0 / (1j * w * drv.Cms)
-    Vr = getattr(drv, "rear_chamber", None)
-    if Vr:
-        Zm = Zm + drv.Sd ** 2 * RHO0 * C0 ** 2 / (1j * w * Vr)
+    Zm = Zm + rear_chamber_z(drv, w)
     Sd = drv.Sd
     P_d = drv.Bl / (Zeb * Sd)
     Z_d = (Zm + drv.Bl ** 2 / Zeb) / Sd ** 2

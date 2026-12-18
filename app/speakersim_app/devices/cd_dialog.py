@@ -10,8 +10,11 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel, QLineEdit,
-                               QPushButton, QSpinBox, QSplitter, QVBoxLayout, QHBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QLabel,
+                               QLineEdit, QPushButton, QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QHBoxLayout,
+                               QWidget)
+from speakersim.drivers.compression import REAR_FILL_NAMES
+from ..explain import tag
 
 from speakersim.constants import P_REF
 from speakersim.fem.axisym import Cancelled
@@ -44,6 +47,9 @@ def run(design: cd.CDDesign, motor: dict, progress=None, cancel=None):
     out = cd.with_motor(drv, res, V)
     ideal = cd.ideal(design, PREVIEW_F, cd.throat_ratio(design)) * np.abs(out["velocity"])
     out["ideal_spl"] = 20 * np.log10(ideal / P_REF)
+    # peak excursion at 1 W into the nominal impedance (the preview runs at 1 mW: the motor is linear)
+    V1 = math.sqrt(1.0 * (drv.nominal_impedance or drv.Re))
+    out["x_peak_1w"] = np.abs(out["excursion"]) * V1 / V * math.sqrt(2)
     return res, tp, out
 
 
@@ -114,6 +120,13 @@ class CDDialog(QDialog, PreviewProgress):
             sp.setValue(float(motor[key]))
             self.motor[key] = sp
             mf.addRow(txt, sp)
+        self.fill = QComboBox()
+        for k, txt in REAR_FILL_NAMES.items():
+            self.fill.addItem(txt, k)
+        self.fill.setCurrentIndex(max(0, self.fill.findData(rec.get("rear_fill") or "none")))
+        self.fill.setToolTip("Damping in the rear chamber (estimated effect)")
+        mf.addRow("Rear chamber fill", self.fill)
+        tag(self.fill, "device:cd_rear_fill")
         lv.addWidget(mot)
         self.readout = QLabel(""); self.readout.setWordWrap(True); self.readout.setTextFormat(Qt.RichText)
         lv.addWidget(self.readout)
@@ -140,10 +153,15 @@ class CDDialog(QDialog, PreviewProgress):
         rv.addWidget(self.status)
         self.graph = plotkit.freq_plot("In an endless plane-wave tube at 1 mW", "Level", "dB SPL")
         self.zgraph = plotkit.freq_plot("Impedance", "Impedance", "Ω")
-        for g in (self.graph, self.zgraph):
-            g.setMinimumHeight(170)
+        self.xgraph = plotkit.freq_plot("Excursion at 1 W", "Peak excursion", LENGTH[self.units][1])
+        for g in (self.graph, self.zgraph, self.xgraph):
+            g.setMinimumHeight(150)
+        tag(self.xgraph, "device:cd_excursion")
         rv.addWidget(self.graph, 3)
-        rv.addWidget(self.zgraph, 2)
+        low = QTabWidget()
+        low.addTab(self.zgraph, "Impedance")
+        low.addTab(self.xgraph, "Excursion")
+        rv.addWidget(low, 2)
         split.addWidget(right)
         split.setSizes([380, 680])
 
@@ -157,7 +175,7 @@ class CDDialog(QDialog, PreviewProgress):
         for w in (self.diam, self.dome, self.depth, self.ratio, self.plug, self.throat, self.bore, *self.motor.values()):
             w.valueChanged.connect(self._edited)
         self.slots.valueChanged.connect(self._edited)
-        from ..explain import tag
+        self.fill.currentIndexChanged.connect(self._edited)
         for w in (intro, self.diam, self.dome, self.depth, self.ratio, self.slots, self.plug, self.throat, self.bore,
                   self.run_btn, self.graph, self.zgraph):
             tag(w, "device:compression_driver")
@@ -174,7 +192,11 @@ class CDDialog(QDialog, PreviewProgress):
                            dome_height=self.dome.value() * s)
 
     def motor_record(self) -> dict:
-        return {k: w.value() for k, w in self.motor.items()}
+        out = {k: w.value() for k, w in self.motor.items()}
+        fill = self.fill.currentData()
+        if fill and fill != "none":
+            out["rear_fill"] = fill
+        return out
 
     def _edited(self, *_):
         t = theme.current()
@@ -276,12 +298,23 @@ class CDDialog(QDialog, PreviewProgress):
         pi.plot(PREVIEW_F, out["spl"], pen=plotkit.pen(color=theme.BRAND_RED, width=2.4), name="This design")
         zi = self.zgraph.getPlotItem(); zi.clear()
         zi.plot(PREVIEW_F, np.abs(out["impedance"]), pen=plotkit.pen(color=theme.BRAND_RED, width=2.2), name="|Z|")
+        xi = self.xgraph.getPlotItem(); xi.clear()
+        s, lab, dec = LENGTH[self.units]
+        xi.plot(PREVIEW_F, out["x_peak_1w"] / s, pen=plotkit.pen(color=theme.BRAND_RED, width=2.2),
+                name="Peak excursion, 1 W")
+        xi.plot(PREVIEW_F[[0, -1]], [d.depth / s] * 2, pen=plotkit.pen(color=t.text_dim, width=1.6, style="dash"),
+                name="Chamber depth (the diaphragm hits the plug)")
+        xmax = float(out["x_peak_1w"].max())
+        # the power at which the peak excursion reaches half the chamber depth (excursion goes as sqrt(P))
+        p_half = (0.5 * d.depth / xmax) ** 2 if xmax > 0 else float("inf")
         band = (PREVIEW_F > 1000) & (PREVIEW_F < 0.8 * d.mode_frequency(1))
         lvl = float(np.median(out["spl"][band])) if band.any() else float(np.median(out["spl"]))
         dev = out["spl"] - out["ideal_spl"]
         self.status.setText(
             f"PWT sensitivity about {lvl:.0f} dB at 1 mW. Largest dip below the ideal "
-            f"{-dev.min():.1f} dB at {PREVIEW_F[np.argmin(dev)] / 1000:.1f} kHz. Saving keeps this solved design.")
+            f"{-dev.min():.1f} dB at {PREVIEW_F[np.argmin(dev)] / 1000:.1f} kHz. Peak excursion at 1 W "
+            f"up to {xmax / s:.{dec + 2}f} {lab} (at {PREVIEW_F[int(np.argmax(out['x_peak_1w']))]:.0f} Hz); it reaches half the "
+            f"chamber depth at about {p_half:.0f} W. Saving keeps this solved design.")
         self.bb.button(QDialogButtonBox.Save).setEnabled(self.design() == d and self.motor_record() == m)
 
     def _save(self):

@@ -66,6 +66,7 @@ class Driver:
     f_high: Optional[float] = None  # Hz, -3 dB low-pass corner
     front_chamber: Optional[float] = None  # m^3, air between the diaphragm and the phase plug (with T/S: motor model)
     rear_chamber: Optional[float] = None  # m^3, sealed air behind the diaphragm (if Cms is the bare suspension)
+    rear_fill: Optional[str] = None  # what fills the rear chamber: None / "light" (fiber) / "dense" (foam); ESTIMATED
     plug_length: Optional[float] = None  # m, length of the phase plug's channels (a tube of the throat's area)
     chamber_exit_radius: Optional[float] = None  # m, a central exit's radius (adds the chamber's radial-flow mass)
     # datasheet plane-wave-tube response {"f": [Hz], "db": [dB SPL], "watts": input power into the nominal impedance}

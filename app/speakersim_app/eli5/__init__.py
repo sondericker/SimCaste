@@ -145,3 +145,4 @@ from . import roles  # noqa: E402,F401  (speaker role, its metrics, the load gra
 from . import exchange  # noqa: E402,F401  (Phase 5: DSP blocks and export, SOFA / CLF exports, mesh import)
 from . import large_signal  # noqa: E402,F401  (Phase 2: large-signal analysis, data, port compression, cavities)
 from . import wizard_elements  # noqa: E402,F401  (the wizard's element list, ways, ports, placement)
+from . import devices_theory  # noqa: E402,F401  (loading devices: theory pages, designer read-outs)

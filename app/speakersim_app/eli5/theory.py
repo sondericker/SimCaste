@@ -472,7 +472,7 @@ Measured FRD and ZMA files, or curves traced off a datasheet picture, are drawn 
 - **Not modeled yet:**
   - leaks through the voice-coil gap and pole vent;
   - plugs that aren't round (sector or Centauri types);
-  - rear-chamber foam in designed compression drivers.
+  - ring (annular) diaphragms; rear-chamber fill is an estimate ([[device:cd_rear_fill]]).
 
 See also [[guide:accuracy]].
 """)

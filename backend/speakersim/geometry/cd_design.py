@@ -493,8 +493,8 @@ def with_motor(drv, res: CDResult, V: float = 2.83) -> dict:
     w = 2 * np.pi * res.f
     Zeb = drv.Ze(w)
     Zm = drv.Rms + 1j * w * (drv.Mmd or drv.Mms) + 1.0 / (1j * w * drv.Cms)
-    if getattr(drv, "rear_chamber", None):
-        Zm = Zm + drv.Sd ** 2 * RHO0 * C0 ** 2 / (1j * w * drv.rear_chamber)
+    from ..drivers.compression import rear_chamber_z
+    Zm = Zm + rear_chamber_z(drv, w)
     u = drv.Bl * V / Zeb / (Zm + drv.Bl ** 2 / Zeb + res.Za)
     p = res.Pt * u
     return {"p": p, "spl": 20 * np.log10(np.maximum(np.abs(p), 1e-30) / P_REF),

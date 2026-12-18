@@ -187,3 +187,18 @@ def test_cd_dialog_previews_and_saves():
     rec = dlg.saved
     assert rec["kind"] == "compression" and "not a product" in rec["source"] and rec.get("cd_twoport")
     assert cd.CDDesign.from_record(rec["cd_design"]).dome_height == pytest.approx(0.008)
+
+
+def test_rear_chamber_fill_softens_and_damps_the_spring():
+    """Fill in the rear chamber (an estimate): the chamber acts bigger (a softer spring) and takes energy out."""
+    import numpy as np
+    from types import SimpleNamespace
+    from speakersim.drivers.compression import rear_chamber_z
+    w = 2 * np.pi * 1000.0
+    base = dict(Sd=1.5e-3, rear_chamber=15e-6)
+    air = rear_chamber_z(SimpleNamespace(**base, rear_fill=None), w)
+    for fill in ("light", "dense"):
+        z = rear_chamber_z(SimpleNamespace(**base, rear_fill=fill), w)
+        assert abs(z.imag) < abs(air.imag)          # softer
+        assert z.real > 0 and air.real == 0         # lossy
+    assert rear_chamber_z(SimpleNamespace(Sd=1e-3, rear_chamber=None), w) == 0.0
