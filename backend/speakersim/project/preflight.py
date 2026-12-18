@@ -13,11 +13,13 @@ from .model import Project
 
 
 def _units(msg: str, units: str) -> str:
-    """The engine's device messages give lengths as "N.N mm"; in an inch project say them in inches."""
+    """The engine's device messages give lengths as "N.N mm"; in an inch project say them in inches, and volumes
+    given as "N L (M ft³)" cubic feet first."""
     if units != "in":
         return msg
     import re as _re
-    return _re.sub(r"(\d+(?:\.\d+)?) mm\b", lambda m_: f"{float(m_.group(1)) / 25.4:.3f} in", msg)
+    msg = _re.sub(r"(\d+(?:\.\d+)?) mm\b", lambda m_: f"{float(m_.group(1)) / 25.4:.3f} in", msg)
+    return _re.sub(r"(\d+(?:\.\d+)?) L \((\d+(?:\.\d+)?) ft³\)", r"\2 ft³ (\1 L)", msg)
 
 
 def listening_axis(p: Project):
