@@ -180,7 +180,10 @@ def _cmd_largesignal(a):
 
     def prog(x, msg=None):
         print(f"\r{100 * x:5.1f} %  {(msg or '')[:90]:<90}", end="", flush=True)
-    res, path = ls.run(doc, rid, spec, progress=prog)
+    try:
+        res, path = ls.run(doc, rid, spec, progress=prog)
+    except ValueError as e:
+        sys.exit(f"\nlargesignal: {e}")
     print(f"\nstored {path}")
     for w in dict.fromkeys(res.get("warnings") or []):
         print(f"  note: {w}")
@@ -200,6 +203,27 @@ def _cmd_largesignal(a):
         m = res["maxspl"]
         for f_, s_, v_ in zip(m["f"], m["spl"], m["v"]):
             print(f"{f_:8.1f} Hz  {s_:6.1f} dB at {v_:6.1f} V")
+    elif a.analysis == "twotone" and res.get("twotone"):
+        t = res["twotone"]
+        print(f"f1 {t['f1']:.0f} Hz, f2 swept; worst IMD2 {np.nanmax(t['imd2']):.2f} %, "
+              f"worst IMD3 {np.nanmax(t['imd3']):.2f} %")
+    elif a.analysis == "multitone" and res.get("multitone"):
+        m = res["multitone"]
+        print(f"{m['n_tones']} tones; distortion below the tones per band (dB): "
+              + ", ".join(f"{f_:.0f} Hz {d_:.1f}" for f_, d_ in zip(m["band_f"], m["mtnd_db"])))
+    elif a.analysis == "noise" and res.get("noise"):
+        n = res["noise"]
+        if n.get("Tv"):
+            rise = np.asarray(n["Tv"], float)[-1]
+            parts = [f"{lab} {r:.0f} K" for lab, k, r in zip(res["labels"], res["kinds"], rise)
+                     if k not in ("plug", "passive")]
+            print(f"coil temperature rise after {n['t'][-1]:.0f} s of use: " + ", ".join(parts)
+                  + ("  (0 K: no thermal data for the driver)" if not np.any(rise > 0) else ""))
+        if n.get("compression_db"):
+            print("power compression per band (dB): " + ", ".join(
+                f"{f_:.0f} Hz {c_:.2f}" for f_, c_ in zip(n["band_f"], n["compression_db"])))
+    elif a.analysis == "wav" and res.get("wav"):
+        print(f"WAV files (linear, all nonlinearities, each alone) in {Path(path).parent}")
 
 
 def main(argv=None):

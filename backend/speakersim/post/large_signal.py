@@ -1027,7 +1027,7 @@ def noise(sysm, spec, lo, hi, progress=None, cancel=None):
         nfft = int(2 ** math.ceil(math.log2(m)))
         F = np.fft.rfftfreq(nfft, 1.0 / fs)
         S = np.fft.rfft(sig[-m:], nfft)
-        _, pl = sysm.linear(np.clip(F, sysm.f[0], sysm.f[-1]), 1.0)
+        _, pl = sysm.linear(np.clip(F, sysm.f[0], sysm.f[-1]), 1.0, fitted=True)    # the stepper's own load
         pl = np.where((F >= sysm.f[0]) & (F <= sysm.f[-1]), pl, 0)
         plin = np.fft.irfft(S * pl, nfft)[:m]
         fc = 1000 * 2.0 ** (np.arange(-30, 13) / 3)
@@ -1037,7 +1037,8 @@ def noise(sysm, spec, lo, hi, progress=None, cancel=None):
         for c in fc:
             sel = (F >= c / 2 ** (1 / 6)) & (F < c * 2 ** (1 / 6))
             if sel.any() and Pl[sel].sum() > 0:
-                comp.append(float(10 * np.log10(Pn[sel].sum() / Pl[sel].sum())))
+                # positive = output below the linear prediction, as in the level study
+                comp.append(float(10 * np.log10(Pl[sel].sum() / max(Pn[sel].sum(), 1e-300))))
             else:
                 comp.append(float("nan"))
         out.update({"band_f": fc.tolist(), "compression_db": comp,
@@ -1160,6 +1161,12 @@ def _jsonable(o):
 
 def run(doc, run_id: str, spec: LSSpec, lib=None, name: str | None = None, progress=None, cancel=None) -> tuple:
     """Build the system of a stored run, analyze, store the result in the run's folder. (result, path)"""
+    if spec.analysis == "wav":         # before the slow load fit: a missing clip is the user's to fix
+        wp = (spec.wav_path or "").strip()
+        if not wp:
+            raise ValueError("pick a music clip (a WAV file) to play through the model first")
+        if not Path(wp).is_file():
+            raise ValueError(f"the music clip {wp} is not there (moved or renamed?)")
     sysm = from_run(doc, run_id, lib, spec.nonlin, spec.port_k, estimate_missing=spec.estimate_missing,
                     progress=progress)
     res = analyse(sysm, spec, progress, cancel)
