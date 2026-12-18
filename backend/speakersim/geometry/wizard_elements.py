@@ -1478,9 +1478,16 @@ def apply_edit(p, result: dict, lib) -> list[str]:
     p.drivers = out
     notes = []
     same_ways = old is not None and getattr(old, "elements", None) and ways(old) == ways(c)
-    same_xo = same_ways and all(getattr(old, k, None) == getattr(c, k, None) for k in XO_KEYS)
+    # a setting never stored (a design saved before it existed) that the wizard now fills with its default is no
+    # change: an old passive design lost its whole network to a plain tweeter swap that way
+    same_xo = same_ways and all(getattr(old, k, None) is None or getattr(old, k, None) == getattr(c, k, None)
+                                for k in XO_KEYS)
     xo = p.crossover or {}
-    if same_xo and xo.get("channels"):
+    passive = xo.get("type") == "passive" and bool(xo.get("channels"))
+    if passive and same_ways and not same_xo:
+        notes.append("passive crossover kept (its parts don't follow the wizard's crossover settings: apply its "
+                     "template again under Filters & crossover)")
+    if (same_xo or (passive and same_ways)) and xo.get("channels"):
         ids = {i.id for i in p.drivers}
         role_of = {e["uid"]: e["role"] for e in c.elements}
         by = {CH_NAMES[r][0]: r for r in WAYS}
@@ -1501,5 +1508,7 @@ def apply_edit(p, result: dict, lib) -> list[str]:
     else:
         new = crossover(c, p.drivers)
         p.crossover = new or {}
-        notes.append("crossover set from the wizard" if new else "crossover removed (one driver)")
+        notes.append(("passive crossover replaced by the wizard's filters (the ways changed: pick a passive "
+                      "template again under Filters & crossover)" if passive else "crossover set from the wizard")
+                     if new else "crossover removed (one driver)")
     return notes

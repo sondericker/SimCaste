@@ -196,3 +196,46 @@ def test_wizard_waveguide_control(tmp_path):
     apply_wizard_edit(trial, dlg.edit_result, LIB)
     assert next(d for d in trial.drivers if d.id == tw_p.id).horn["kind"] == "rect"
     dlg.done(0)
+
+
+
+def test_element_edit_keeps_a_passive_crossover():
+    """A tweeter swap on a design saved before the newer crossover settings existed (stored as None) kept nothing
+    of its passive network: the wizard's defaults counted as a change and the crossover was rebuilt as active
+    filters. Never-set settings are no change, and a passive network stays while the ways stay."""
+    from speakersim.geometry import wizard_elements as we
+    c = we.template("ported", LIB.get(W), LIB)
+    c.elements.append(we.new_element("tweeter", T, face="front"))
+    we.sync(c, LIB)
+    params, insts, _ = we.build(c, LIB)
+    drivers = [DriverInstance(**i) for i in insts]
+    choice = wd.choice_to_dict(c)
+    for k in ("xo_freq2", "top_hp", "mid_level_db", "mid_polarity"):   # as an older file stored them
+        choice[k] = None
+    p = Project(name="passive", enclosure=EnclosureSpec(kind="wizard", params=params, wizard_choice=choice),
+                drivers=drivers)
+    xo = we.crossover(c, drivers)
+    xo["type"], xo["template"] = "passive", "passive_hifi"
+    for ch in xo["channels"]:
+        ch["network"] = [{"kind": "C", "value": 4.7e-6}]               # stands for its parts
+    p.crossover = xo
+    other = next(r["id"] for r in LIB.records() if r.get("kind") == "tweeter" and r["id"] != T)
+    c2 = wd.choice_from_dict(choice)
+    for e in c2.elements:
+        if e["role"] == "tweeter":
+            e["driver_id"] = other
+    we.sync(c2, LIB)
+    params2, insts2, _ = we.build(c2, LIB)
+    for d in insts2:                                     # the wizard keeps each element's id
+        d["id"] = next((o.id for o in p.drivers if o.label == d["label"]), d.get("id"))
+    notes = we.apply_edit(p, {"params": params2, "insts": insts2, "name": "", "choice": wd.choice_to_dict(c2)}, LIB)
+    assert p.crossover["type"] == "passive" and p.crossover["template"] == "passive_hifi"
+    assert all(ch.get("network") for ch in p.crossover["channels"])
+    assert not any("set from the wizard" in n for n in notes)
+    c3 = wd.choice_from_dict(wd.choice_to_dict(c2))
+    c3.xo_freq = 3000.0                                  # a real change of the wizard's crossover: parts still kept
+    params3, insts3, _ = we.build(c3, LIB)
+    for d in insts3:
+        d["id"] = next((o.id for o in p.drivers if o.label == d["label"]), d.get("id"))
+    notes = we.apply_edit(p, {"params": params3, "insts": insts3, "name": "", "choice": wd.choice_to_dict(c3)}, LIB)
+    assert p.crossover["type"] == "passive" and any("passive crossover kept" in n for n in notes)
