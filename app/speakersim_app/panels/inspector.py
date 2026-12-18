@@ -159,7 +159,9 @@ class Inspector(QScrollArea):
             from speakersim.geometry.wizard import TYPES, describe, frame
             pr = enc.params
             info = describe(pr)
-            lay, form = self._page("Enclosure", TYPES.get(pr["type"], pr["type"]) + " · the type is fixed for this "
+            wk = (getattr(enc, "wizard_choice", None) or {}).get("kind") or pr["type"]   # what was chosen
+            name = {"passive": "Passive radiator"}.get(wk, TYPES.get(wk, wk))
+            lay, form = self._page("Enclosure", name + " · the type is fixed for this "
                                                 "design; sizes, port and tuning can be changed")
             from PySide6.QtWidgets import QPushButton as _QPB
             eb = _QPB("Edit box…"); eb.setObjectName("primary")

@@ -36,7 +36,12 @@ class ProjectTree(QTreeWidget):
         ro.setIcon(0, icon("chart", t.text_dim))
         ro.setData(0, ROLE, ("role", None))
         enc = p.enclosure
-        etxt = {"wizard": f"Enclosure · {enc.params.get('type', 'none')} (wizard)",
+        # the wizard's own kind (a ported box is built as a sealed box plus its ports, a passive one as a sealed box
+        # plus radiators): what the user chose, not the build type
+        wk = (getattr(enc, "wizard_choice", None) or {}).get("kind") or enc.params.get("type", "none")
+        wk = {"passive": "passive radiator", "tl": "transmission line", "bandpass4": "4th-order bandpass",
+              "paraflex": "para-flex"}.get(wk, wk)
+        etxt = {"wizard": f"Enclosure · {wk} (wizard)",
                 "step": f"Enclosure · {enc.asset} ({'IGES' if str(enc.asset).lower().endswith(('.iges', '.igs')) else 'STEP'})", "stl": f"Enclosure · {enc.asset} (STL)",
                 "mesh": f"Enclosure · {enc.asset} (imported mesh)"}.get(enc.kind, "Enclosure")
         e = QTreeWidgetItem(root, [etxt]); e.setIcon(0, icon("box", t.text_dim)); e.setData(0, ROLE, ("enclosure", None))

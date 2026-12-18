@@ -201,7 +201,7 @@ class LoadingDialog(QDialog):
         try:
             if f in HORNS:
                 txt = (pt.describe_horn(hornmod.from_record(self.rec["horn"]), self.units) if self.rec["horn"]
-                       else f"No {f} designed yet: press Design.")
+                       else f"No {'slotted horn' if f == 'slotted' else f} designed yet: press Design.")
             elif f == "cover":
                 txt = (pt.describe_cover(covmod.from_record(self.rec["cover"]), self.units) if self.rec["cover"]
                        else "No slotted cover designed yet: press Design.")

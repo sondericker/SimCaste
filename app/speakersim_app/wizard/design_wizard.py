@@ -372,6 +372,15 @@ class DesignWizard(QDialog):
         self._goto(0)
 
     # ================================================================ navigation
+    def keyPressEvent(self, ev):
+        # Enter in a number or text field commits that value (as in the Properties panel); it must not also press
+        # Next, which stepped on to Review after a couple of edits
+        from PySide6.QtWidgets import QAbstractSpinBox, QLineEdit
+        if ev.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(self.focusWidget(), (QAbstractSpinBox, QLineEdit)):
+            ev.accept()
+            return
+        super().keyPressEvent(ev)
+
     def _goto(self, i):
         """Show step i. Preparing a step must never leave the wizard stuck: if it fails, the step still opens and
         says what went wrong."""
@@ -1693,9 +1702,9 @@ class DesignWizard(QDialog):
         self.name = QLineEdit()
         form.addRow("Project name", self.name)
         v.addLayout(form)
-        self.review_hint = _dim("After you create the design, the next steps follow the bar at the top: Crossover "
-                                "(when the speaker has more than one driver), then Simulation, where you set the "
-                                "frequency range and run the 3D simulation.")
+        self.review_hint = _dim("After you create the design: with more than one driver, tune the crossover under "
+                                "Filters & crossover in the Design list; then Simulation (the bar at the top), "
+                                "where you set the frequency range and run the 3D simulation.")
         v.addWidget(self.review_hint)
         tag(self.name, "wiz:project_name")
         v.addSpacing(10)
@@ -1738,8 +1747,9 @@ class DesignWizard(QDialog):
             + self.dims.text() + self._role_text()
             + ("<p style='color:%s'>Fix these before creating:<br>%s</p><p>Use <b>Back</b> (or click a step on the "
                "left) to change the design.</p>" % (t.error, "<br>".join(errors)) if errors else
-               ("<p>Next, set up the crossover on the <b>Crossover</b> page (the wizard's filters are already in "
-                "it). Then the 3D simulation on the <b>Simulation</b> page computes the real acoustic behavior.</p>"
+               ("<p>Next, tune the crossover under <b>Filters &amp; crossover</b> in the Design list (the wizard's "
+                "filters are already in it). Then the 3D simulation on the <b>Simulation</b> page computes the real "
+                "acoustic behavior.</p>"
                 if len(self.insts or []) > 1 else
                 "<p>Next, on the <b>Simulation</b> page, the 3D simulation computes the real acoustic behavior "
                 "(enclosure resonances, baffle and port effects, directivity).</p>")))
