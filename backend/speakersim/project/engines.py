@@ -180,6 +180,14 @@ def exterior(project) -> str:
     return e if e in ("sphere", "dtn", "pml") else "dtn"
 
 
+def transient_only(project) -> bool:
+    """The Transient configuration with its 3D FEM limit at (or below) Start: no 3D FEM band, the transient solver
+    covers the whole sweep."""
+    s = project.sweep
+    cut = float(getattr(s, "fem_fmax", 0) or 0)
+    return settings(project)["preset"] == "fdtd" and 0 < cut <= float(s.f_min) * (1 + 1e-6)
+
+
 def plan(project, lib=None, extent=None) -> dict:
     """What each engine will do for this project: availability, reason when unavailable, and its range."""
     from .pipeline import fem_top
@@ -189,13 +197,14 @@ def plan(project, lib=None, extent=None) -> dict:
     kind = p.get("type") if p else None
     cut = float(getattr(s, "fem_fmax", 0) or 0)
     instant = st["preset"] == "instant"
-    if instant:
+    fdtd_only = transient_only(project)
+    if instant or fdtd_only:
         cut = float(s.f_min)
-    hybrid = instant or (cut > 0 and s.f_max > cut * BLEND)
+    hybrid = instant or fdtd_only or (cut > 0 and s.f_max > cut * BLEND)
     out = {"fem": {"top": fem_top(project), "exterior": exterior(project),
                    "exterior_setting": getattr(s, "exterior", "auto") or "auto"},
-           "hybrid": hybrid, "cut": cut, "f_max": float(s.f_max), "preset": st["preset"], "no_fem": instant,
-           "device_forced": st["device_forced"]}
+           "hybrid": hybrid, "cut": cut, "f_max": float(s.f_max), "preset": st["preset"],
+           "no_fem": instant or fdtd_only, "transient_only": fdtd_only, "device_forced": st["device_forced"]}
     # 1D box & line model
     line = {"available": False, "forced": False, "on": False, "fmax": 0.0, "auto_fmax": 0.0, "reason": ""}
     if not p:
@@ -278,7 +287,9 @@ def fdtd_plan(project, lib=None, on=False, extent=None) -> dict:
     gap_note = ""
     if gap is not None and gap / FDTD_GAP_CUBES < h:       # resolve the device's narrowest gap
         h = max(gap / FDTD_GAP_CUBES, FDTD_GAP_MIN_H)
-        gap_note = (f"cubes of {h * 1000:.1f} mm for the {gap * 1000:.1f} mm gap at the loading device"
+        def ln(x):                                       # in the user's units (the engine itself is SI)
+            return f"{x / 0.0254:.3f} in" if getattr(project, "units", "mm") == "in" else f"{x * 1000:.1f} mm"
+        gap_note = (f"cubes of {ln(h)} for the {ln(gap)} gap at the loading device"
                     + ("" if gap / h >= FDTD_GAP_CUBES - 1e-9 else
                        f" (only {gap / h:.1f} cubes across: finer cubes would not fit; the gap is approximate)"))
     out = {"available": True, "on": bool(on), "reason": "", "gpu": False, "h": h, "top": top,
@@ -373,7 +384,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
     lo, hi = cut / BLEND, cut * BLEND
     no_fem = bool(pl_.get("no_fem"))
     fd = pl_.get("fdtd") or {}
-    use_fdtd = bool(fd.get("on")) and doc is not None and not no_fem
+    use_fdtd = bool(fd.get("on")) and doc is not None and (pl_.get("transient_only") or not no_fem)
     seam_lo = cut / SEAM_RANGE / BLEND if use_fdtd else lo
     f_an = freqs if no_fem else freqs[freqs >= min(lo, seam_lo)]
     kinds = list(sweep.source_kinds)
@@ -525,15 +536,22 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             Pt[i] = w * fd_res["Pt"][k] + (1 - w) * Pt[i]
             H[i] = w * fd_res["H"][k] + (1 - w) * H[i]
             G_a[i] = w * fd_res["G"][k] + (1 - w) * G_a[i]
-        seam, agree = smart_seam(sweep, f_an, H, Za, cut, widx)
-        lo, hi = seam / BLEND, seam * BLEND
-        if fd_extra is not None:
-            keep = fd_extra["f"] > hi
-            fd_extra = {k: v[keep] for k, v in fd_extra.items()} if keep.any() else None
-        timings.update(seam_f=float(seam), **agree)
-        log.info("smart seam: the 3D and transient results agree best at %.0f Hz (%.2f dB there, %.2f dB median "
-                 "over the overlap %.0f-%.0f Hz)", seam, agree["seam_db"], agree["overlap_db"], agree["overlap_lo"],
-                 agree["overlap_hi"])
+        if no_fem:                      # transient only: no 3D band to join
+            log.info("transient solver over the whole sweep (%.0f - %.0f Hz): no 3D FEM band", f_an[0], f_an[-1])
+            if f_an[0] < 1.0 / float(fd.get("window") or 0.015):
+                log.warning("the transient solver's window (%.0f ms) is short for %.0f Hz: below about %.0f Hz the "
+                            "bass is smoothed (a 3D FEM limit above Start solves the bass exactly)",
+                            1000 * float(fd.get("window") or 0.015), f_an[0], 1.0 / float(fd.get("window") or 0.015))
+        else:
+            seam, agree = smart_seam(sweep, f_an, H, Za, cut, widx)
+            lo, hi = seam / BLEND, seam * BLEND
+            if fd_extra is not None:
+                keep = fd_extra["f"] > hi
+                fd_extra = {k: v[keep] for k, v in fd_extra.items()} if keep.any() else None
+            timings.update(seam_f=float(seam), **agree)
+            log.info("smart seam: the 3D and transient results agree best at %.0f Hz (%.2f dB there, %.2f dB median "
+                     "over the overlap %.0f-%.0f Hz)", seam, agree["seam_db"], agree["overlap_db"],
+                     agree["overlap_lo"], agree["overlap_hi"])
 
     # ---- blend with the FEM across the cut-over
     nf = len(freqs)
@@ -579,7 +597,7 @@ def extend(sweep, freqs, project, placements, obs, mesh, progress=None, doc=None
             G_o = np.concatenate([G_o, fd_extra["G"]])[o]
         timings["refined_fdtd"] = int(len(fd_extra["f"]))
     if timings.get("fdtd"):
-        engines_used = ["fem", "fdtd"] + (["piston"] if fd["piston_above"] else [])
+        engines_used = ([] if no_fem else ["fem"]) + ["fdtd"] + (["piston"] if fd["piston_above"] else [])
     else:
         engines_used = (([] if no_fem else ["fem"]) + (["line"] if net is not None else [])
                         + (["bem"] if surfaces else []) + ["piston"])
@@ -664,7 +682,15 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
         free = FB.free_memory_gb()
         ext = _extent(project)
         if ext is not None:
-            h = max(h, FP.fit_memory(ext, top, len(f_an), 0.6 * free))
+            # start from the planned cubes (fine ones for narrow gaps: covers, plugs, slots) and coarsen only as far
+            # as the GPU's memory needs; starting from the default size for Stop threw the fine cubes away
+            fit = FP.fit_memory(ext, top, len(f_an), 0.6 * free, start=h)
+            if fit > h * 1.001:
+                log.warning("FDTD: cubes %.1f mm instead of the planned %.1f mm to fit the GPU's memory",
+                            fit * 1000, h * 1000)
+                say(f"transient solver: {fit * 1000:.1f} mm cubes instead of {h * 1000:.1f} mm, to fit the "
+                    f"GPU's memory (narrow gaps are resolved more coarsely)")
+            h = fit
     t0 = _time.time()
     say(f"transient solver: building the {h * 1000:.1f} mm grid")
     from ..materials import damping

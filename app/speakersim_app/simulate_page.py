@@ -194,7 +194,7 @@ class SimulatePage(QScrollArea):
         from speakersim.project.engines import PRESETS
         c1 = self._card("Simulation setup")
         self.f_min = _hz(1, 20000, 1)
-        self.cut = _hz(20, 20000, 0, 50)
+        self.cut = _hz(1, 20000, 0, 50)
         self.cut.setToolTip("3D FEM below this, a faster solver above")
         self.f_max = _hz(20, 40000, 0, 1000)
         self.f_max.setToolTip("End of the sweep")
@@ -420,6 +420,7 @@ class SimulatePage(QScrollArea):
         self.solver.setCurrentIndex(max(self.solver.findData(preset), 0))
         self.f_min.setValue(s.f_min)
         self.f_max.setValue(s.f_max)
+        self._last_fmin = float(s.f_min)
         self._last_cut = cut or getattr(self, "_last_cut", 0.0) or _eng.plan(p)["fem"]["top"] or 250.0
         self.cut.setValue(self._last_cut)
         self.ext.setCurrentIndex(max(self.ext.findData(getattr(s, "exterior", "auto") or "auto"), 0))
@@ -459,12 +460,22 @@ class SimulatePage(QScrollArea):
             self.solver.blockSignals(True)
             self.solver.setCurrentIndex(max(self.solver.findData(preset), 0))
             self.solver.blockSignals(False)
-        # the fast solver must start above the start (at or above the stop, everything simply runs in 3D)
+        # the fast solver must start above the start (at or above the stop, everything simply runs in 3D). The
+        # transient solver may also take the whole sweep: a 3D FEM limit at Start means no 3D FEM band at all
         lo = s.f_min * 1.25
-        if preset not in ("all3d", "instant") and self.cut.value() < lo:
+        v = self.cut.value()
+        at_start = self._last_cut <= getattr(self, "_last_fmin", s.f_min) * (1 + 1e-6)   # was transient only
+        new = None
+        if preset == "fdtd" and at_start and self.sender() is not self.cut:
+            new = s.f_min                       # Start moved (or the solver changed): stay transient only
+        elif preset not in ("all3d", "instant") and v < lo:
+            # transient: stepping or typing down below Start + 25 % goes to Start (no 3D FEM); up from Start, to it
+            new = s.f_min if preset == "fdtd" and (v <= s.f_min or v < self._last_cut) else lo
+        if new is not None and abs(new - v) > 1e-9:
             self.cut.blockSignals(True)
-            self.cut.setValue(lo)
+            self.cut.setValue(new)
             self.cut.blockSignals(False)
+        self._last_fmin = s.f_min
         self._last_cut = float(self.cut.value())
         s.fem_fmax = 0.0 if preset == "all3d" else self._last_cut
         s.exterior = self.ext.currentData() or "auto"
@@ -575,6 +586,17 @@ class SimulatePage(QScrollArea):
         from .units import fmt_hz as hz
         p = self.doc.project
         s = p.sweep
+        if eng.get("transient_only"):
+            fd = eng.get("fdtd") or {}
+            from .units import fmt_len
+            where = "on the GPU" if fd.get("gpu") else "on the CPU (no usable GPU: much slower)"
+            rows = [f"{hz(s.f_min)} – {hz(s.f_max)}: the transient solver {where}, the whole cabinet on "
+                    f"{fmt_len(fd.get('h', 0.0), p.units)} cubes; no 3D FEM band (the 3D FEM limit is at Start)"]
+            win = float(fd.get("window") or 0.015)
+            if s.f_min < 1.0 / win:
+                rows.append(f"Below about {hz(1.0 / win)} the transient solver smooths the bass; raise the 3D FEM "
+                            "limit to solve it exactly.")
+            return "<br>".join(rows)
         if eng.get("no_fem"):
             return (f"{hz(s.f_min)} – {hz(s.f_max)}: the 1D box & line model inside the box (ports, lines, standing "
                     f"waves) and each cone as a piston on its baffle")
@@ -589,7 +611,7 @@ class SimulatePage(QScrollArea):
             from .units import fmt_len
             where = "on the GPU" if fd.get("gpu") else "on the CPU (no usable GPU: much slower)"
             rows.append(f"{hz(cut)} – {hz(s.f_max)}: the transient solver {where}, the whole cabinet on "
-                        f"{fmt_len(fd['h'], 'mm')} cubes (box resonances, ports and diffraction included)")
+                        f"{fmt_len(fd['h'], p.units)} cubes (box resonances, ports and diffraction included)")
             if fd.get("reason") and not fd.get("gpu"):
                 rows.append(fd["reason"].capitalize() + ".")
             if self.modes_cb.isChecked():
@@ -746,7 +768,10 @@ class SimulatePage(QScrollArea):
         self.plan_note.setText(self._solver_text(eng))
         self.air_note.setText(self._air_text())
         fd = eng.get("fdtd") or {}
-        if eng.get("no_fem"):
+        if eng.get("transient_only"):
+            self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the transient solver (3D, the whole cabinet)"
+                                 + (f"; the piston above {fd['top'] / 1000:.3g} kHz" if fd.get("piston_above") else ""))
+        elif eng.get("no_fem"):
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the 1D network and the baffled piston (no 3D)")
         elif pl["hybrid"] and fd.get("on"):
             self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
@@ -763,6 +788,31 @@ class SimulatePage(QScrollArea):
                                  f"{fmt_hz(pl['fem_top'])}), {pl['n_analytic']} above it ({', '.join(above)})")
         else:
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {fmt_hz(pl['fem_top'])})")
+        if eng.get("transient_only"):    # no FEM mesh: the transient solver's cubes and its own estimate
+            from .units import fmt_len
+            fe = fd.get("estimate") or {}
+            self._mem_need = None
+            self.e_mesh.setText(f"no FEM mesh · <b>{fe.get('cells', 0) / 1e6:.3g} million</b> cubes of "
+                                f"{fmt_len(fd.get('h', 0.0), p.units)}" if fe else "no FEM mesh · transient cubes")
+            if fe:
+                e = float(fe["seconds"])
+                self._est_total, self._est_after = e, 1.0
+                where = "" if fd.get("gpu") else " <span style='color:%s'>(on the CPU)</span>" % t.warn
+                self.e_time.setText(f"<b>about {est.fmt_duration(e)}</b>{where}")
+                mem = float(fe.get("memory_gb") or 0.0)
+                self.e_mem.setText(f"about {mem:.1f} GB" + (" on the GPU" if fd.get("gpu") else "")
+                                   if mem >= 1 else "under 1 GB")
+                lab, lvl = est.complexity(e)
+                self.e_cplx.setText(f'<span style="color:{ {"ok": t.ok, "warn": t.warn, "error": t.error}[lvl]}">●'
+                                    f'</span> {lab}')
+            else:
+                self._est_total = self._est_after = None
+                for w in (self.e_time, self.e_mem, self.e_cplx):
+                    w.setText("—")
+            self.e_note.setText("Transient only: no 3D FEM band. The estimate is for this computer's transient "
+                                "solver speed.")
+            self._update_ready()
+            return
         if eng.get("no_fem"):            # nothing to mesh or wait for
             self._est_total, self._mem_need, self._est_after = 5.0, None, None
             self.e_mesh.setText("none (no 3D)")

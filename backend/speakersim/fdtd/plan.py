@@ -68,9 +68,9 @@ def estimate(extent, f_top: float, n_drivers: int, n_freqs: int, gpu: bool, h: f
     return {"h": h, "cells": cells, "steps": st, "memory_gb": mem / 1e9, "seconds": secs}
 
 
-def fit_memory(extent, f_top: float, n_freqs: int, budget_gb: float) -> float:
-    """The finest cube size (from cell_size) whose run fits in budget_gb."""
-    h = cell_size(f_top)
+def fit_memory(extent, f_top: float, n_freqs: int, budget_gb: float, start: float | None = None) -> float:
+    """The finest cube size, from `start` (default cell_size(f_top)) up, whose run fits in budget_gb."""
+    h = float(start) if start else cell_size(f_top)
     while h < H_MAX and estimate(extent, f_top, 1, n_freqs, True, h)["memory_gb"] > budget_gb:
         h *= 1.1
     return h
