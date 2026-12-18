@@ -387,6 +387,9 @@ def occ_body(geom: ConeGeometry, front_center, axis, index: int, maxh_cone: floa
         if len(p) == 2 or name == "roll":
             for q in p[1:]:
                 wp.LineTo(*q, name=nm)
+        elif p[0][0] < 1e-9 and len(p) >= 4:    # dust cap from the axis: a straight first piece (a spline
+            wp.LineTo(*p[1], name=nm)             # leaving the axis gives a pole the symmetric cut can't mesh)
+            wp.Spline([occ.gp_Pnt2d(*q) for q in p[2:]], name=nm)
         else:
             wp.Spline([occ.gp_Pnt2d(*q) for q in p[1:]], name=nm)
     wp.LineTo(geom.r_sur, geom.z_edge - tau, name=rim)
@@ -396,6 +399,9 @@ def occ_body(geom: ConeGeometry, front_center, axis, index: int, maxh_cone: floa
         if len(q) == 2 or name == "roll":
             for x in q[1:]:
                 wp.LineTo(*x, name=nm)
+        elif q[-1][0] < 1e-9 and len(q) >= 4:    # back of the dust cap, ending on the axis: same
+            wp.Spline([occ.gp_Pnt2d(*x) for x in q[1:-1]], name=nm)
+            wp.LineTo(*q[-1], name=nm)
         else:
             wp.Spline([occ.gp_Pnt2d(*x) for x in q[1:]], name=nm)
     if r0 > 1e-9:

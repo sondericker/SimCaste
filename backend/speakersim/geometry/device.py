@@ -134,10 +134,12 @@ class PhasePlug:
             return [self.polygon(geom, n)]
         import manifold3d as mf
         P = self.polygon(geom, n)
-        cs = mf.CrossSection([[(float(a), float(b)) for a, b in P]])
         lo = min(q[1] for q in P) - 0.01
         hi = max(q[1] for q in P) + 0.01
         w = self.slot_width
+        edges = [e for rc in self.slot_centres(geom) for e in (rc - w / 2, rc + w / 2) if e > 0]
+        P = snap_to_edges(P, edges)
+        cs = mf.CrossSection([[(float(a), float(b)) for a, b in P]])
         for rc in self.slot_centres(geom):
             a, b = max(rc - w / 2, 0.0), rc + w / 2
             cs = cs - mf.CrossSection([[(a, lo), (b, lo), (b, hi), (a, hi)]])
@@ -292,6 +294,32 @@ def smooth_runs(pts, corner_deg: float = 25.0) -> list[list]:
         idx = list(range(i, j + 1)) if j > i else list(range(i, n)) + list(range(0, j + 1))
         runs.append([P[m] for m in idx])
     return runs
+
+
+def snap_to_edges(P, edges, tol: float = 6e-4):
+    """The outline P [(r, z)] with a vertex exactly where it crosses each r = edge (a slot's side) and none within
+    `tol` of it in r: a slot cut just past a sample leaves a stub of a fraction of a mm (a sliver face netgen can't
+    mesh). The dropped samples change the shape by less than the chord over 2*tol."""
+    if not edges:
+        return P
+    out = []
+    n = len(P)
+    for i in range(n):
+        a, b = P[i], P[(i + 1) % n]
+        out.append(a)
+        lo, hi = sorted((a[0], b[0]))
+        cross = [e for e in edges if lo < e < hi]
+        cross.sort(reverse=b[0] < a[0])
+        for e in cross:                               # in order along the segment
+            t = (e - a[0]) / (b[0] - a[0])
+            out.append((float(e), float(a[1] + t * (b[1] - a[1]))))
+    keep = []
+    for q in out:
+        on_edge = any(abs(q[0] - e) < 1e-12 for e in edges)
+        near = any(abs(q[0] - e) < tol for e in edges)
+        if on_edge or not near or q[0] < 1e-12:
+            keep.append(q)
+    return [q for i, q in enumerate(keep) if i == 0 or q != keep[i - 1]]
 
 
 def merge_tiny_steps(out) -> list:
