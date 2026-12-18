@@ -51,6 +51,7 @@ class AnalysisSession(QObject):
         self.overlays: list[str] = []
         self.opts = AnalysisOptions()
         self.view = ViewOptions()
+        self.errors: dict[str, str] = {}   # run id -> why its analysis failed (shown instead of "No results yet")
         try:  # the smoothing the user picked in Preferences
             from ..panels.preferences import default_smoothing_oct
             self.view.smoothing_oct = default_smoothing_oct()
@@ -143,8 +144,10 @@ class AnalysisSession(QObject):
         if k not in self._cache:
             try:
                 self._cache[k] = analyze_run(self.doc, run_id, self.opts, self.lib)
+                self.errors.pop(run_id, None)
             except Exception as e:  # noqa: BLE001
-                log.error("analysis of %s failed: %s", self.run_name(run_id), e)
+                log.exception("analysis of %s failed: %s", self.run_name(run_id), e)
+                self.errors[run_id] = f"{type(e).__name__}: {e}"
                 self._cache[k] = None
         return self._cache[k]
 

@@ -354,14 +354,20 @@ def _polar(ds, o, key, plane):
 # ============================================================ electrical
 def g_z(ds, o):
     cs = []
+    al = ds.A.get("amp_load")
+    if al is not None:      # passive crossover: what the amplifier sees, first (the curve shown at the start)
+        cs.append(Curve("|Z| Amplifier load (whole speaker)", _f(ds), al["Z_mag"], 0, 3.0))
+        cs.append(Curve("Phase Amplifier load", _f(ds), al["Z_phase_deg"], 0, 1.4, "dash", right=True, main=False))
+    o0 = 1 if al is not None else 0
     for i, (lab, d) in enumerate(_drv(ds).items()):
-        cs.append(Curve(f"|Z| {lab}", _f(ds), d["Z_mag"], i * 2, 2.4))
-        cs.append(Curve(f"Phase {lab}", _f(ds), d["Z_phase_deg"], i * 2 + 1, 1.4, "dash", right=True, main=False))
+        cs.append(Curve(f"|Z| {lab}", _f(ds), d["Z_mag"], o0 + i * 2, 2.4))
+        cs.append(Curve(f"Phase {lab}", _f(ds), d["Z_phase_deg"], o0 + i * 2 + 1, 1.4, "dash", right=True,
+                        main=False))
     hl = []
     for lab, d in _drv(ds).items():
         hl.append((d["Re"], f"Re {lab}", None))
     chans = ds.A.get("channels") or {}
-    n = 2 * len(_drv(ds))
+    n = 2 * len(_drv(ds)) + o0
     for k, (name, ch) in enumerate(chans.items()):   # what the amplifier channel sees (drivers as wired)
         cs.append(Curve(f"|Z| {name} channel ({ch['wiring']})", _f(ds), ch["Z_mag"], n + k, 3.0))
     note = "Amplifier channels are drawn thicker" if chans else ""
@@ -658,6 +664,9 @@ def g_dashboard(ds, o):
         if role in ("mid", "top") and m.get("max_spl_low_edge") is not None:
             cards.append(("Max SPL at low edge", *fmt(m["max_spl_low_edge"], "dB"),
                           f"at {ub[0]:.0f} Hz, where excursion or power runs out first"))
+    if A.get("amp_load") is not None:
+        al = A["amp_load"]
+        cards.append(("Zmin amplifier", *fmt(al["Z_min"], "Ω", 2), f"whole speaker, at {al['Z_min_f']:.0f} Hz"))
     for lab, d in A["drivers"].items():
         cards.append((f"Zmin {lab}", *fmt(d["Z_min"], "Ω", 2), f"at {d['Z_min_f']:.0f} Hz"))
         if m.get("fb_" + lab):

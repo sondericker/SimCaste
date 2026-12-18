@@ -303,7 +303,9 @@ class GraphPanel(QFrame):
             self.freq_spin.blockSignals(False)
         self._sync_tools()
         if not dsets or gd is None:
-            self._show_message("No results yet. Run a simulation to analyze it here.")
+            err = self.session.errors.get(self.session.primary) if self.session.primary else None
+            self._show_message(f"This run could not be analyzed: {err}. The Log has the details; please report it."
+                               if err else "No results yet. Run a simulation to analyze it here.")
             return
         if not available(gd, dsets[0]):
             need = {"sphere": "a full-sphere far field (Simulation ▸ More options ▸ Full-sphere points)",

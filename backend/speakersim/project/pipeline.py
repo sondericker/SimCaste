@@ -783,7 +783,7 @@ def apply_networks(sweep, drv, drives, channels, evaluate):
         c["current"] = Vamp * sol["I_in"]
         c["voltage"] = Vamp
     out["amp_impedance"] = 1.0 / Yamp if sols else None
-    out["passive"] = True
+    out["passive_network"] = True             # (not "passive": that key holds the passive radiators)
     return out
 
 

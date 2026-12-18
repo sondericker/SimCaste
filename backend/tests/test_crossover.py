@@ -218,3 +218,30 @@ def test_big_published_subs_have_channels():
     p = pb.project_for(pb.BY_ID["bc-21ds115-x4"], _lib())
     ch = p.crossover["channels"]
     assert len(p.drivers) == 4 and ch[0]["wiring"] == "series_parallel" and len(ch[0]["drivers"]) == 4
+
+
+def test_passive_network_analysis_of_a_stored_run(tmp_path):
+    """Analysis of a stored run through a passive network: every graph needs analyze_run to work (the passive
+    path's flag once overwrote res["passive"], the radiators, and all graphs showed 'No results yet')."""
+    import shutil
+    from pathlib import Path
+    from speakersim.post.analysis import AnalysisOptions
+    from speakersim.project import pipeline
+    from speakersim.project.io import ProjectDocument
+    ex = Path(__file__).resolve().parents[2] / "app" / "speakersim_app" / "examples" / "bookshelf_tifa6" / "bookshelf_tifa6.ssim"
+    p = tmp_path / "t.ssim"
+    shutil.copy(ex, p)
+    doc = ProjectDocument.open(p)
+    xo = doc.project.crossover
+    xo["type"] = "passive"
+    for ch in xo["channels"]:
+        hi = ch.get("role") == "high"
+        ch["hp"] = ch["lp"] = None
+        ch["network"] = ([{"type": "series_C", "C": 8e-6}, {"type": "shunt_L", "L": 8e-4, "dcr": 0.3}] if hi
+                         else [{"type": "series_L", "L": 6.4e-4, "dcr": 0.22}, {"type": "shunt_C", "C": 1e-5}])
+    rid = doc.project.runs[0].id
+    res = pipeline.evaluate_run(doc, rid)
+    assert isinstance(res.get("passive", {}), dict) and res["passive_network"]
+    _f, A = pipeline.analyze_run(doc, rid, AnalysisOptions())
+    al = A["amp_load"]                       # what the amplifier sees: both ways in parallel
+    assert 1.0 < al["Z_min"] < 8.0 and al["Z_mag"].shape == A["freqs"].shape

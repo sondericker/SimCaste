@@ -315,6 +315,12 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
         A["channels"][name] = {"Z_mag": np.abs(Zc), "Z_phase_deg": np.degrees(np.angle(Zc)),
                                "current_A": np.abs(np.asarray(ch["current"])), "wiring": ch.get("wiring", ""),
                                "drivers": list(ch.get("drivers", []))}
+    if res.get("amp_impedance") is not None:    # passive crossover: every way on one amplifier, in parallel
+        Za = np.asarray(res["amp_impedance"])
+        za = np.abs(Za)
+        k = int(np.nanargmin(np.where(np.isfinite(za), za, np.inf)))
+        A["amp_load"] = {"Z_mag": za, "Z_phase_deg": np.degrees(np.angle(Za)), "Z_min": float(za[k]),
+                         "Z_min_f": float(f[k])}
 
     # ---- frequency response ---------------------------------------------------
     spl_on = spl(on)
