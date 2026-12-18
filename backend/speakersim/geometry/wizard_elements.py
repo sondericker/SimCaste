@@ -1192,9 +1192,7 @@ def recommend_crossover(c: Choice, lib=None) -> None:
         if hi == "tweeter":
             pts.append(wd.recommended_xo(a, b))
         else:          # woofer -> mid: low, below where the woofer beams, above twice the mid's resonance
-            fmid = 2.2 * b.Fs if b.Fs else 2.0 * (getattr(b, "f_low", None) or 300.0)
-            beam = 343.0 / (2 * a.piston_radius)
-            pts.append(float(round(np.clip(max(fmid, 0.5 * beam), fmid, max(fmid, beam)) / 10) * 10))
+            pts.append(wd.recommended_xo_low(a, b))
     if pts:
         c.xo_freq = pts[0]
     if len(pts) > 1:

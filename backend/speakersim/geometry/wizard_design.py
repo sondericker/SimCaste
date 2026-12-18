@@ -176,6 +176,14 @@ def recommended_xo(woofer: Driver, tweeter: Driver) -> float:
     return round(f / 100.0) * 100.0
 
 
+def recommended_xo_low(woofer: Driver, mid: Driver) -> float:
+    """A 3-way's woofer-to-mid crossover: low, below where the woofer beams (about half that), above twice the
+    mid's resonance, rounded to 10 Hz."""
+    fmid = 2.2 * mid.Fs if mid.Fs else 2.0 * (getattr(mid, "f_low", None) or 300.0)
+    beam = 343.0 / (2 * woofer.piston_radius)
+    return float(round(np.clip(max(fmid, 0.5 * beam), fmid, max(fmid, beam)) / 10) * 10)
+
+
 def recommended_hp(tweeter: Driver) -> float:
     """A top on its own: the high-pass that keeps the driver safe (about 2.2x Fs, or twice a compression driver's
     rated lower limit), rounded to 100 Hz."""

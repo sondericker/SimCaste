@@ -558,7 +558,7 @@ class CrossoverWorkspace(QWidget):
         mid = self._mid()
         m = self._channel_models()
         if low and mid and m.get(low, (None,))[0] and m.get(mid, (None,))[0]:
-            return wd.recommended_xo(m[low][0], m[mid][0])
+            return wd.recommended_xo_low(m[low][0], m[mid][0])
         return 400.0
 
     def _suggested_fc(self, lone: bool = False):
