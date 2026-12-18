@@ -215,6 +215,20 @@ def spl_1w(spl_283, rated_ohm) -> float:
     return float(spl_283 + 20 * np.log10(np.sqrt(rated_ohm) / 2.83))
 
 
+def rolloff_below(f, spl, level, i0, span=2.0):
+    """The frequency where the response, followed down from index i0, falls below level and stays below it for
+    the octave beneath (span: frequency ratio; or down to the first point): the low roll-off. A narrower dip that
+    comes back up (a line's half-wave notch, a port's dip) is stepped over; it is ripple, not the bass limit."""
+    f, spl = np.asarray(f, float), np.asarray(spl, float)
+    for i in range(int(i0), 0, -1):
+        if spl[i - 1] < level <= spl[i]:
+            fc = float(np.exp(np.interp(level, [spl[i - 1], spl[i]], np.log([f[i - 1], f[i]]))))
+            j = int(np.searchsorted(f, fc / span))
+            if np.all(spl[j:i] < level):
+                return fc
+    return None
+
+
 def f3(f, spl, fs_driver):
     """(-3 dB frequency, reference level): reference = mean SPL from 3x to 6x the
     driver's Fs (above any sensible alignment's roll-off), searched downward."""
@@ -227,7 +241,4 @@ def f3(f, spl, fs_driver):
     # below ref - 3 at the band's bottom, and a search from there found no crossing ("F3 -")
     idx = np.where(m)[0]
     i0 = int(idx[np.argmax(spl[m])])
-    for i in range(i0, 0, -1):
-        if spl[i - 1] < ref - 3 <= spl[i]:
-            return float(np.exp(np.interp(ref - 3, [spl[i - 1], spl[i]], np.log([f[i - 1], f[i]])))), ref
-    return None, ref
+    return rolloff_below(f, spl, ref - 3, i0), ref

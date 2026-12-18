@@ -101,3 +101,22 @@ def test_resonance_finder_survives_bad_axes():
     f = np.geomspace(10, 100, 50)
     y = np.ones(50); y[10] = np.nan
     assert isinstance(find_resonances(f, y, "max"), list)
+
+
+def test_low_corner_steps_over_a_notch():
+    """A transmission line's half-wave notch (17 dB deep, 2/3 octave wide, above the bass roll-off) is ripple: F3
+    is the bass roll-off below it, in the wizard's preview and in the run's metrics alike. The wizard said 'Bass
+    extends to about 267 Hz' for a TL that reaches 49 Hz."""
+    from speakersim.lumped import preview as pv
+    from speakersim.post.analysis import corner_frequencies
+    f = np.geomspace(20, 2000, 600)
+    x = f / 50.0
+    spl = 90 + 20 * np.log10(np.abs(x ** 2 / (1 - x ** 2 + 1j * np.sqrt(2) * x)))   # 2nd-order high-pass, 50 Hz
+    notch = 17 * np.exp(-0.5 * (np.log(f / 150) / 0.17) ** 2)
+    y = spl - notch
+    f3, _ref = pv.f3(f, y, 78.0)
+    assert 45 < f3 < 56
+    cf = corner_frequencies(f, y, (300, 1000))
+    assert 45 < cf["F3"] < 56 and cf["F6"] < cf["F3"]
+    # a real roll-off is still found where it is
+    assert 45 < pv.f3(f, spl, 78.0)[0] < 56

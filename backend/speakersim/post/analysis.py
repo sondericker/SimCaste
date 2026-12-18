@@ -239,16 +239,12 @@ def corner_frequencies(f, spl_db, ref_band, drops=(3, 6, 10)):
     ref = float(np.average(spl_db[m], weights=log_weights(f)[m])) if m.any() else float(np.max(spl_db))
     out = {"reference_db": ref}
     idx = np.where(m)[0] if m.any() else np.array([int(np.argmax(spl_db))])
+    from ..lumped.preview import rolloff_below
     for d in drops:
         level = ref - d
         above = idx[spl_db[idx] >= level]
-        fc = None
-        if len(above):
-            for i in range(int(above[0]), 0, -1):
-                if spl_db[i - 1] < level <= spl_db[i]:
-                    fc = float(np.exp(np.interp(level, [spl_db[i - 1], spl_db[i]], np.log([f[i - 1], f[i]]))))
-                    break
-        out[f"F{d}"] = fc
+        # the low roll-off: a dip under the band that comes back up within an octave is ripple, not the limit
+        out[f"F{d}"] = rolloff_below(f, spl_db, level, int(above[0])) if len(above) else None
         fc = None
         if len(above):   # the upper roll-off
             for i in range(int(above[-1]), len(f) - 1):
