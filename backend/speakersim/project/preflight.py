@@ -12,6 +12,14 @@ from ..drivers import DriverLibrary
 from .model import Project
 
 
+def _units(msg: str, units: str) -> str:
+    """The engine's device messages give lengths as "N.N mm"; in an inch project say them in inches."""
+    if units != "in":
+        return msg
+    import re as _re
+    return _re.sub(r"(\d+(?:\.\d+)?) mm\b", lambda m_: f"{float(m_.group(1)) / 25.4:.3f} in", msg)
+
+
 def listening_axis(p: Project):
     """(ref, forward, up, source) as the simulation will use them."""
     s = p.sweep
@@ -98,8 +106,10 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                 from ..geometry import front_plug as fpm
                 fp = fpm.for_driver(drv, dev, getattr(d, "seal_radius", None))
                 if fp is not None:
+                    assumed = "" if drv.Xmax else " (the library has no Xmax for it: 0.5 mm assumed)"
                     for msg in dev.fit(fp.geom, float(drv.Xmax or 0.0005)):
-                        out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+                        msg = msg.replace("the cone", "the dome")
+                        out.append(("warn", f"{d.label}: {_units(msg + assumed, p.units)}.", "edit_driver"))
                     out.append(("ok", f"{d.label}: phase plug placed over an estimated dome (the tweeter itself "
                                       "stays a flat piston).", "edit_driver"))
                 continue
@@ -109,11 +119,12 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                             "edit_driver"))
                 continue
             for msg in dev.fit(conemod.resolve(shape, drv.Sd), float(drv.Xmax or 0.0)):
-                out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+                out.append(("warn", f"{d.label}: {_units(msg, p.units)}.", "edit_driver"))
         except KeyError:
             pass                                  # an unknown driver: said above
         except ValueError as e:
-            out.append(("error", f"{d.label}: the phase plug can't be built ({e}): edit or remove it.", "edit_driver"))
+            out.append(("error", f"{d.label}: the phase plug can't be built ({_units(str(e), p.units)}): edit or "
+                                 "remove it.", "edit_driver"))
     for d in p.drivers:                       # horns: does the throat match the driver?
         if not getattr(d, "horn", None):
             continue
@@ -129,6 +140,7 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
             out.append(("warn", f"{d.label}: the horn can't be used ({e}).", "edit_driver"))
     out += _horn_overlaps(p, lib)
     out += _collisions(p, lib)
+    out += _wizard_layout(p, lib)
     for d in p.drivers:                       # slotted covers: chamber over the cone, plate clear of it
         if not getattr(d, "cover", None):
             continue
@@ -150,7 +162,7 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
             except (KeyError, ValueError):
                 pass
             for msg in c.fit(drv.piston_radius, covmod.cone_protrusion(geom)):
-                out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
+                out.append(("warn", f"{d.label}: {_units(msg, p.units)}.", "edit_driver"))
         except (KeyError, ValueError) as e:
             out.append(("warn", f"{d.label}: the slotted cover can't be used ({e}).", "edit_driver"))
     if p.drivers:
@@ -235,6 +247,47 @@ def _collisions(p, lib) -> list:
         if len(_COLLIDE_CACHE) > 16:
             _COLLIDE_CACHE.clear()
         _COLLIDE_CACHE[key] = list(out)
+    return out
+
+
+_LAYOUT_CACHE: dict = {}
+
+
+def _wizard_layout(p, lib) -> list:
+    """The wizard's own layout problems (a motor inside another driver's chamber, a line partition through a pod):
+    the wizard shows them while designing; they are said again here as warnings, so a design saved with one
+    doesn't run without a word. Only while the saved wizard choice still builds this very cabinet (after edits elsewhere it may
+    be stale)."""
+    import json
+    enc = p.enclosure
+    if enc.kind != "wizard" or not enc.params or not getattr(enc, "wizard_choice", None):
+        return []
+    try:
+        key = json.dumps([enc.wizard_choice, enc.params], sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        return []
+    if key in _LAYOUT_CACHE:
+        return list(_LAYOUT_CACHE[key])
+    out = []
+    try:
+        from ..geometry import wizard_design as wd
+        from ..geometry import wizard_elements as we
+        c = wd.choice_from_dict(enc.wizard_choice)
+        if c.elements:
+            params, _insts, info = we.build(c, lib)
+            same = json.dumps(params, sort_keys=True, default=str) == json.dumps(enc.params, sort_keys=True,
+                                                                                default=str)
+            if same:
+                # warnings: the wizard's check uses boxes around the parts, so some of these still mesh and
+                # run (the exact parts are checked by _collisions)
+                out = [("warn", "Design wizard: " + (m if m.endswith(".") else m + "."), "edit_box")
+                       for m in info.get("layout_problems", [])]
+    except Exception as err:  # noqa: BLE001 - a check that can't run says nothing
+        import logging
+        logging.getLogger(__name__).debug("wizard layout check skipped: %s", err)
+    if len(_LAYOUT_CACHE) > 16:
+        _LAYOUT_CACHE.clear()
+    _LAYOUT_CACHE[key] = list(out)
     return out
 
 

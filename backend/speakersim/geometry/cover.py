@@ -211,6 +211,9 @@ class Cover:
         if self.chamber_depth < protrusion + 1e-3:
             out.append(f"the plate is {self.chamber_depth * 1000:.1f} mm from the baffle, but the cone stands "
                        f"{protrusion * 1000:.1f} mm out: give the chamber at least {protrusion * 1000 + 1:.1f} mm")
+        if self.pattern == "annular" and self.bridges == 0 and self.count >= 1:
+            out.append("with no bridges the plate's rings between the slots float free: fine to simulate (exact "
+                       "in 2D), but a real cover needs bridges to hold them")
         return out
 
     # ------------------------------------------------------------------ axisymmetric equivalent
