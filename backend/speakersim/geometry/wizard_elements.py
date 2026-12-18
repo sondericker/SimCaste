@@ -49,6 +49,8 @@ def _uid() -> str:
 
 
 def new_element(role: str, driver_id: str | None = None, face: str = "front", **kw) -> dict:
+    if role not in ROLES:           # build() only places known roles: an unknown one would vanish without a word
+        raise ValueError(f"unknown element role {role!r} (one of {', '.join(ROLES)})")
     e = {"uid": _uid(), "role": role, "driver_id": driver_id, "face": face, "locked": False,
          "horn": None, "cover": None, "device": None, "pos": None}
     if role == "port":
@@ -1304,9 +1306,18 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
                                 f"maker allows ({pr.max_added_mass * 1e3:.0f} g)."))
     nv = (info or {}).get("net_volume")
     if nv and base_kind(c) in wd.MULTI_KINDS and nv > 1.05 * c.volume and not c.fixed_dims:
-        why = ("the tuned ports are long and the box grew so they fit: a higher Box tuning or narrower ports "
-               "let it shrink" if of_role(c, "port") else
-               "move drivers so they don't reach in from opposite panels")
+        faces = {e.get("face", "front") for e in c.elements if e["role"] in ("woofer", "mid", "tweeter", "radiator")}
+        if of_role(c, "port"):
+            why = ("the tuned ports are long and the box grew so they fit: a higher Box tuning or narrower ports "
+                   "let it shrink")
+        elif len(faces) > 1:
+            why = "move drivers so they don't reach in from opposite panels"
+        else:           # one baffle: it must be wide enough for every driver and horn, deep enough for the deepest
+            why = ("the baffle has to fit every driver" + (" and horn" if any(e.get("horn") for e in c.elements)
+                                                           else "") + (" and the midrange's own chamber"
+                                                                       if any(has_chamber(e) for e in of_role(c, "mid"))
+                                                                       else "")
+                   + ": smaller parts, or fewer on this panel, let it shrink")
         out.append(("warn", f"The parts need a bigger box than the {_vol(c.volume)} asked for: it holds "
                             f"{_vol(nv)} of air ({why})."))
     for e in of_role(c, "mid"):
