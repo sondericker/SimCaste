@@ -199,36 +199,61 @@ XO_BY_ID = {t.id: t for t in XO_TEMPLATES}
 
 
 def apply_template(tpl: XOTemplate, fc: float, channels: list, drivers: dict, loads: dict,
-                   baffle_w: float = 0.25, voltage: float = 2.83) -> dict:
+                   baffle_w: float = 0.25, voltage: float = 2.83, fc_lo: float | None = None) -> dict:
     """A crossover dict from a template.
 
-    channels: [{"name", "drivers": [instance ids], "wiring", "role": "low" | "high"}];
+    channels: [{"name", "drivers": [instance ids], "wiring", "role": "low" | "mid" | "high"}];
     drivers: {channel name: Driver (the channel's driver model)}; loads: {channel name: nominal ohms of the channel}.
+    fc: the crossover into the high way (a 2-way's only one); fc_lo: with a mid way, the woofer-to-mid crossover
+    (default fc / 6). The mid way is a band-pass (high-pass at fc_lo, low-pass at fc); with an alignment whose
+    tweeter is wired inverted (even orders) each crossover point inverts the way above it, so a 3-way is
+    woofer +, mid -, tweeter +.
     """
     kind, order = tpl.filt
+    has_mid = any(ch.get("role") == "mid" for ch in channels)
+    if has_mid:
+        fc_lo = float(fc_lo) if fc_lo else float(fc) / 6.0
+        fc_lo = min(fc_lo, float(fc) / 1.5)          # keep the band-pass a band
+    tp = int(tpl.tweeter_polarity)
     out_ch = []
     for ch in channels:
         role = ch.get("role", "low")
+        mid = has_mid and role == "mid"
         high = role == "high"
         name = ch["name"]
         R = float(loads.get(name, 8.0))
         drv = drivers.get(name)
+        pol = (tp * tp if has_mid else tp) if high else (tp if mid else 1)
         c = {"name": name, "drivers": list(ch["drivers"]), "wiring": ch.get("wiring", "parallel"), "role": role,
-             "gain_db": 0.0, "delay_s": 0.0, "polarity": tpl.tweeter_polarity if high else 1, "hp": None, "lp": None}
+             "gain_db": 0.0, "delay_s": 0.0, "polarity": pol, "hp": None, "lp": None}
+        f_low = fc_lo if has_mid else fc             # where the low way hands over
         if tpl.mode == "active":
-            spec = [kind, order, float(fc)]
-            c["hp" if high else "lp"] = spec
+            if high:
+                c["hp"] = [kind, order, float(fc)]
+            elif mid:
+                c["hp"] = [kind, order, float(fc_lo)]
+                c["lp"] = [kind, order, float(fc)]
+            else:
+                c["lp"] = [kind, order, float(f_low)]
         else:
-            net = passive_filter(kind, order, fc, R, high)
-            if not high and "bsc_low" in tpl.extras:
+            if high:
+                net = passive_filter(kind, order, fc, R, True)
+            elif mid:   # band-pass: the low-pass ladder from the amplifier, then the high-pass one
+                net = passive_filter(kind, order, fc, R, False) + passive_filter(kind, order, fc_lo, R, True)
+            else:
+                net = passive_filter(kind, order, f_low, R, False)
+            if not high and not mid and "bsc_low" in tpl.extras:
                 net = [bsc_for(R, baffle_w)] + net
             if not high and "zobel_low" in tpl.extras and drv is not None:
                 net = net + [zobel_for(drv)]
             if high and "notch_high" in tpl.extras and drv is not None:
                 net = net + [notch_for(drv)]
-            if high and "lpad_high" in tpl.extras:
+            if (high or mid) and "lpad_high" in tpl.extras:
                 net = net + [lpad_for(0.0, R)]
             c["network"] = net
         out_ch.append(c)
-    return {"enabled": True, "type": tpl.mode, "voltage": float(voltage), "template": tpl.id, "fc": float(fc),
-            "channels": out_ch}
+    out = {"enabled": True, "type": tpl.mode, "voltage": float(voltage), "template": tpl.id, "fc": float(fc),
+           "channels": out_ch}
+    if has_mid:
+        out["fc_lo"] = float(fc_lo)
+    return out

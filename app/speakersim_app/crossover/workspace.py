@@ -294,8 +294,12 @@ class CrossoverWorkspace(QWidget):
         self.tpl_note = _label("", "dim")
         f = QFormLayout(); f.setHorizontalSpacing(12)
         self.fc = _spin(40, 20000, 2500, " Hz", 0, 50, 110)
+        self.fc_lo = _spin(20, 10000, 400, " Hz", 0, 10, 110)     # a 3-way's woofer-to-mid crossover
         self.fc_hint = _label("", "dim")
-        f.addRow("Crossover at", self.fc)
+        self.fc_lo_lab = QLabel("Woofer to mid at")
+        self.fc_lab = QLabel("Crossover at")
+        f.addRow(self.fc_lo_lab, self.fc_lo)
+        f.addRow(self.fc_lab, self.fc)
         c.layout().addWidget(self.tpl)
         c.layout().addWidget(self.tpl_note)
         c.layout().addLayout(f)
@@ -425,7 +429,16 @@ class CrossoverWorkspace(QWidget):
         self._source_note()
         self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData(self._tpl_in_use()), 0))
         self.tpl.blockSignals(False)
-        self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc(lone=True)))
+        mid = self._mid()
+        if mid:     # 3-way: the mid way's own filters tell the two points when no template set them
+            mch = next(c for c in xo.get("channels", []) if c["name"] == mid)
+            self.fc.setValue(float(xo.get("fc") or (mch.get("lp") or [0, 0, 0])[2] or self._suggested_fc()))
+            self.fc_lo.setValue(float(xo.get("fc_lo") or (mch.get("hp") or [0, 0, 0])[2] or self._suggested_fc_lo()))
+        else:
+            self.fc.setValue(float(xo.get("fc") or self._xo_fc() or self._suggested_fc(lone=True)))
+        for w in (self.fc_lo, self.fc_lo_lab):
+            w.setVisible(bool(mid))
+        self.fc_lab.setText("Mid to tweeter at" if mid else "Crossover at")
         self.volt.setValue(float(xo.get("voltage", 2.83)))
         self.on.setChecked(bool(xo.get("enabled", True)))
         self._tpl_preview()
@@ -533,12 +546,30 @@ class CrossoverWorkspace(QWidget):
         high = next((c["name"] for c in chans if c.get("role") == "high"), None)
         return low, high
 
+    def _mid(self):
+        """The mid way's channel name (a 3-way), or None."""
+        chans = self.doc.project.crossover.get("channels", []) if self.doc else []
+        return next((c["name"] for c in chans if c.get("role") == "mid"), None)
+
+    def _suggested_fc_lo(self):
+        """A 3-way's woofer-to-mid crossover for these drivers (as the wizard picks it)."""
+        from speakersim.geometry import wizard_design as wd
+        low, _high = self._roles()
+        mid = self._mid()
+        m = self._channel_models()
+        if low and mid and m.get(low, (None,))[0] and m.get(mid, (None,))[0]:
+            return wd.recommended_xo(m[low][0], m[mid][0])
+        return 400.0
+
     def _suggested_fc(self, lone: bool = False):
-        """The crossover frequency to offer. lone: the crossover has one channel (a woofer group alone), so a
-        template only adds its low-pass: about 100 Hz for a subwoofer."""
+        """The crossover frequency to offer (a 3-way: the mid-to-tweeter one). lone: the crossover has one channel
+        (a woofer group alone), so a template only adds its low-pass: about 100 Hz for a subwoofer."""
         from speakersim.geometry import wizard_design as wd
         low, high = self._roles()
         m = self._channel_models()
+        mid = self._mid()
+        if mid and high and m.get(mid, (None,))[0] and m.get(high, (None,))[0]:
+            return wd.recommended_xo(m[mid][0], m[high][0])
         if low and high and m.get(low, (None,))[0] and m.get(high, (None,))[0]:
             return wd.recommended_xo(m[low][0], m[high][0])
         if lone and self._lone():
@@ -660,6 +691,7 @@ class CrossoverWorkspace(QWidget):
         sel = self.tpl.currentData()
         none = sel == "none"
         self.fc.setEnabled(sel not in ("none", "custom"))
+        self.fc_lo.setEnabled(sel not in ("none", "custom"))
         self.b_apply.setText("Remove the crossover" if none else "Apply template")
         # the button only when the choice would change something
         self.b_apply.setVisible(bool(self.doc) and sel != "custom" and sel != self._tpl_in_use())
@@ -675,6 +707,9 @@ class CrossoverWorkspace(QWidget):
         elif self._lone():
             self.fc_hint.setText(f"One driver group: a template adds a low-pass here (suggested "
                                  f"{fmt_hz(self._suggested_fc(lone=True))})")
+        elif self._mid():
+            self.fc_hint.setText(f"Suggested for these drivers: {fmt_hz(self._suggested_fc_lo())} and "
+                                 f"{fmt_hz(self._suggested_fc())}")
         else:
             self.fc_hint.setText(f"Suggested for these drivers: {fmt_hz(self._suggested_fc())}")
 
@@ -695,7 +730,8 @@ class CrossoverWorkspace(QWidget):
         chans = [{"name": c["name"], "drivers": c.get("drivers", []), "wiring": c.get("wiring", "parallel"),
                   "role": c.get("role", "low")} for c in p.crossover.get("channels", [])]
         xo = xd.apply_template(tp, self.fc.value(), chans, {k: v[0] for k, v in models.items()},
-                               {k: v[1] for k, v in models.items()}, xs.baffle_width(p), self.volt.value())
+                               {k: v[1] for k, v in models.items()}, xs.baffle_width(p), self.volt.value(),
+                               fc_lo=self.fc_lo.value() if self._mid() else None)
         xo["enabled"] = True
         if xo.get("type") != "passive":       # a template sets the filters; keep each way's own DSP blocks (EQ...)
             old = {c["name"]: c.get("dsp") for c in p.crossover.get("channels", []) if c.get("dsp")}
@@ -714,18 +750,23 @@ class CrossoverWorkspace(QWidget):
         if not (low and high):
             return
         xo = self.doc.project.crossover
-        for _ in range(4):      # an L-pad change also shifts the network's response: converge in a few passes
-            if not self._match_once(xo, low, high):
-                break
+        mid = self._mid()
+        # each way up to the one below it, bottom first (a 3-way: the mid to the woofer, then the tweeter to the mid)
+        pairs = ([(low, mid, float(xo.get("fc_lo") or self.fc_lo.value())),
+                  (mid, high, float(xo.get("fc") or self.fc.value()))] if mid else
+                 [(low, high, float(xo.get("fc") or self.fc.value()))])
+        for a, b, f0 in pairs:
+            for _ in range(4):      # an L-pad change also shifts the network's response: converge in a few passes
+                if not self._match_once(xo, a, b, f0):
+                    break
         if rebuild:
             self.changed.emit()
             self._rebuild_channels()
 
-    def _match_once(self, xo, low, high) -> bool:
+    def _match_once(self, xo, low, high, fc) -> bool:
         res = self._evaluate()
         if res is None:
             return False
-        fc = float(xo.get("fc") or self.fc.value())
         d = xs.match_level(res, low, high, fc)       # dB to add to the high way
         if abs(d) < 0.25:
             return False

@@ -245,3 +245,22 @@ def test_passive_network_analysis_of_a_stored_run(tmp_path):
     _f, A = pipeline.analyze_run(doc, rid, AnalysisOptions())
     al = A["amp_load"]                       # what the amplifier sees: both ways in parallel
     assert 1.0 < al["Z_min"] < 8.0 and al["Z_mag"].shape == A["freqs"].shape
+
+
+def test_template_on_a_three_way():
+    """A template on a 3-way: the mid way is a band-pass between the two points (it was given the woofer's
+    low-pass), and even orders invert each way above a crossover point (woofer +, mid -, tweeter +)."""
+    from speakersim.crossover import design as xd
+    chans = [{"name": n, "drivers": [n], "role": r} for n, r in (("W", "low"), ("M", "mid"), ("T", "high"))]
+    a = xd.apply_template(xd.XO_BY_ID["active_lr2"], 2700.0, chans, {}, {}, fc_lo=400.0)
+    by = {c["name"]: c for c in a["channels"]}
+    assert by["W"]["lp"][2] == 400.0 and by["W"]["hp"] is None
+    assert by["M"]["hp"][2] == 400.0 and by["M"]["lp"][2] == 2700.0
+    assert by["T"]["hp"][2] == 2700.0 and a["fc_lo"] == 400.0
+    assert [by[n]["polarity"] for n in "WMT"] == [1, -1, 1]
+    p = xd.apply_template(xd.XO_BY_ID["passive_hifi"], 2700.0, chans, {}, {"W": 8.0, "M": 8.0, "T": 6.0}, fc_lo=400.0)
+    by = {c["name"]: [q["type"] for q in c["network"]] for c in p["channels"]}
+    assert by["M"][:4] == ["series_L", "shunt_C", "series_C", "shunt_L"] and "lpad" in by["M"]
+    assert by["W"][0] == "bsc" and "bsc" not in by["M"]
+    two = xd.apply_template(xd.XO_BY_ID["active_lr2"], 2000.0, [chans[0], chans[2]], {}, {})
+    assert [c["polarity"] for c in two["channels"]] == [1, -1] and "fc_lo" not in two
