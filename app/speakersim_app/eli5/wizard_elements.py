@@ -15,6 +15,7 @@ NEW = [
     ("wiz:mid_chamber", "Midrange chamber", "The small sealed box a midrange gets inside the cabinet (by default), so the woofer's pressure can't move its cone."),
     ("wiz:placement", "Placement", "Where each driver and port sits on its panel: drag it in 3D, type its position, or let the wizard place it."),
     ("wiz:pf_size", "Para-flex size and locks", "Width, height, depth and the two tunings, each with a lock: what you lock stays, the rest follows."),
+    ("wiz:box_locks", "Box locks", "Lock the box values that must stay (a side, the volume, a tuning, a line length); the unlocked ones follow."),
     ("wiz:drag", "Drag to place", "Press on a driver or port in the 3D view and drag it across its panel; drag anywhere else to turn the view."),
 ]
 for key, title, plain in NEW:
@@ -178,6 +179,28 @@ With a side locked, the tuning sliders only go as far as the box allows. An unlo
 
 With vertical folds there can be a jump between two fold counts. Tunings in between need a different size, so the slider snaps to the nearest one. **Reset the box to the recommendation** unlocks the sides again.
 """),
+    "wiz:box_locks": ("Lock what must stay; the rest follows.", """
+## Locks on every box
+Every box value on the Box tab has a lock button beside its slider. A **locked** value stays put when you move something else; an **unlocked** one may change to make room. You can still move a locked slider yourself. With nothing locked the box behaves as before.
+
+- **Sealed, ported, passive radiator:** Width, Height, Depth, Net volume and Box tuning.
+- **Transmission line:** Width, Height, Depth, Line length and Line area.
+- **4th-order bandpass:** Width, Height, Depth, Rear chamber and Front chamber.
+- **Para-flex:** its own five locks (see *Para-flex size and locks*).
+
+## What moves when you change something
+The value you move and every locked value are held. The unlocked values change as little as they can: two free sides grow or shrink by the same factor, so the shape stays close to what it was. A value that the locks don't allow stops where the box can go and the slider snaps back to it; a lock is never broken to reach it.
+
+## Box tuning
+Locked (the default), the ports retune as the box changes: their length follows. Unlocked, the ports keep the length they have, so a bigger box tunes lower and a smaller one higher. Moving the tuning slider retunes the ports either way.
+
+## Examples
+- The speaker has to fit a shelf: lock **Height** and **Depth**, then move the **Net volume**. Only the width changes.
+- Keep the volume while trying shapes: lock **Net volume** and move the **Width**. The height and depth follow.
+- A transmission line for a fixed spot: lock **Height** and **Depth**, then move the **Line length**. The line gets more folds and narrower channels.
+
+With sealed and ported boxes, the unlocked sliders only span what the locked values allow.
+"""),
 }
 for key, (tip, body) in PAGES.items():
     add(key, tip, body)
@@ -193,4 +216,5 @@ related("wiz:radiator_fb", "type:passive", "wiz:fb")
 related("wiz:mid_chamber", "wiz:roles")
 related("wiz:placement", "wiz:drag", "wiz:faces")
 related("wiz:drag", "wiz:placement")
+related("wiz:box_locks", "wiz:dims", "wiz:volume", "wiz:fb", "wiz:line_length", "wiz:pf_size")
 related("wiz:pf_size", "type:paraflex", "wiz:fb", "wiz:line_area_ratio", "wiz:folds")

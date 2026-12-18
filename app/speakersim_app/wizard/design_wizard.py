@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 
 from speakersim.drivers import DriverLibrary
 from speakersim.geometry import wizard, wizard_design as wd, wizard_elements as we
+from speakersim.geometry import box_locks as bl
 from speakersim.project import DriverInstance, EnclosureSpec, Project
 
 from .. import theme
@@ -1081,6 +1082,46 @@ class DesignWizard(QDialog):
         sl.valueChanged.connect(setter or (lambda v, k=key: self._set(k, v)))
         return sl
 
+    def _dim_rows(self, f):
+        """Width / height / depth (outside), each with a lock (wiz:box_locks)."""
+        ls, lu = LENGTH[self.units][0], LENGTH[self.units][1]
+        for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
+            sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if self.units == "in" else 1)
+            sl.setProperty("pf_key", key)
+            sl.valueChanged.connect(lambda _v, k=key: self._dims_changed(k))
+            self._pf_row(f, label, sl, key, "Outside dimension", "wiz:dims")
+            self.dim_ctl[key] = sl
+
+    def _lock_slider(self, f, key, label, lo, hi, val, suffix, scale, tip, log_=True, dec=1):
+        sl = ValueSlider(lo, hi, val, suffix, scale, log=log_, decimals=dec)
+        sl.setProperty("pf_key", key)
+        sl.valueChanged.connect(self._lock_moved)
+        self._pf_row(f, label, sl, key, tip, f"wiz:{key}")
+        self.ctl[key] = sl
+        return sl
+
+    def _lock_moved(self, v, key=None):
+        """A lockable box value moved: with locks set, the locked values stay and the others follow."""
+        key = key or self.sender().property("pf_key")
+        c = self.c
+        if c is None:
+            return
+        self._box_set = True
+        if key == "fb" or bl.active(c) or key in ("w", "h", "d"):
+            try:
+                bl.solve(c, self.lib, key, v)
+            except Exception as e:  # noqa: BLE001
+                log.info("box locks: %s", e)
+            self._debounce.start()
+        else:
+            self._set(key, v)
+
+    def _volume_moved(self, v):
+        if bl.active(self.c):
+            self._lock_moved(v, "volume")
+        else:
+            self._set("volume", v)
+
     def _build_box_controls(self):
         f = self.f_box
         _clear_form(f)
@@ -1092,20 +1133,16 @@ class DesignWizard(QDialog):
         self.vol_note = None
         if bk in wd.MULTI_KINDS:
             vs, vl, vd = vol_unit(u)
-            self.ctl["volume"] = self._slider(f, "volume", "Net volume", max(c.volume / 8, 2e-5),
-                                              max(c.volume * 10, 8.0), c.volume, f" {vl}", vs, "Air inside the box",
-                                              dec=vd)
+            sl = ValueSlider(max(c.volume / 8, 2e-5), max(c.volume * 10, 8.0), c.volume, f" {vl}", vs, decimals=vd)
+            sl.setProperty("pf_key", "volume")
+            sl.valueChanged.connect(self._volume_moved)
+            self._pf_row(f, "Net volume", sl, "volume", "Air inside the box", "wiz:volume")
+            self.ctl["volume"] = sl
             # the box grows to hold its parts: say so under the volume asked for (the header shows the built one)
             self.vol_note = QLabel(""); self.vol_note.setObjectName("dim"); self.vol_note.setWordWrap(True)
             self.vol_note.setVisible(False)
             f.addRow("", self.vol_note)
-            for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
-                sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if u == "in" else 1)
-                lab = QLabel(label); lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
-                f.addRow(lab, sl)
-                tag(sl, "wiz:dims"); tag(lab, "wiz:dims")
-                sl.valueChanged.connect(lambda _v, k=key: self._dims_changed(k))
-                self.dim_ctl[key] = sl
+            self._dim_rows(f)
             prop = QComboBox(); prop.addItems(list(wd.PROPORTIONS))
             self.prop_box = prop
             prop.addItem(CUSTOM_PROP)
@@ -1116,18 +1153,27 @@ class DesignWizard(QDialog):
             f.addRow("Proportions", prop)
             tag(prop, "wiz:proportions")
             if we.of_role(c, "port") or we.of_role(c, "radiator"):
-                self.ctl["fb"] = self._slider(f, "fb", "Box tuning", 10, 200, c.fb, " Hz", 1,
-                                              "Ports and radiators tune to this")
+                sl = ValueSlider(10, 200, c.fb, " Hz", 1)
+                sl.setProperty("pf_key", "fb")
+                sl.valueChanged.connect(self._lock_moved)
+                self._pf_row(f, "Box tuning", sl, "fb", "Ports and radiators tune to this", "wiz:fb",
+                             lock_tip="Locked: the ports retune as the box changes")
+                self.ctl["fb"] = sl
         if bk == "tl":
-            self._slider(f, "line_length", "Line length", 0.4, 10.0, c.line_length, f" {lu}", ls, "Along the folds")
-            self._slider(f, "line_area_ratio", "Line area", 0.5, 3.0, c.line_area_ratio, " × cone", 1,
-                         "Line width vs cone area", log_=False, dec=2)
+            self._dim_rows(f)
+            self._lock_slider(f, "line_length", "Line length", 0.4, 10.0, c.line_length, f" {lu}", ls,
+                              "Along the folds")
+            self._lock_slider(f, "line_area_ratio", "Line area", 0.5, 3.0, c.line_area_ratio, " × cone", 1,
+                              "Line width vs cone area", log_=False, dec=2)
         if bk == "bandpass4":
             vs, vl, vd = vol_unit(u)
-            self._slider(f, "rear_volume", "Rear chamber", max(c.rear_volume / 8, 0.002), max(c.rear_volume * 10, 0.6),
-                         c.rear_volume, f" {vl}", vs, "Sealed chamber volume", dec=vd)
-            self._slider(f, "front_volume", "Front chamber", max(c.front_volume / 8, 0.002),
-                         max(c.front_volume * 10, 0.6), c.front_volume, f" {vl}", vs, "Ported chamber volume", dec=vd)
+            self._dim_rows(f)
+            self._lock_slider(f, "rear_volume", "Rear chamber", max(c.rear_volume / 8, 0.002),
+                              max(c.rear_volume * 10, 0.6), c.rear_volume, f" {vl}", vs, "Sealed chamber volume",
+                              dec=vd)
+            self._lock_slider(f, "front_volume", "Front chamber", max(c.front_volume / 8, 0.002),
+                              max(c.front_volume * 10, 0.6), c.front_volume, f" {vl}", vs, "Ported chamber volume",
+                              dec=vd)
             self._slider(f, "fb", "Tuning", 20, 200, c.fb, " Hz", 1, "Port tuning frequency")
         if bk == "paraflex":
             # five values, each with a lock: locked ones stay, the others follow (wiz:pf_size)
@@ -1343,13 +1389,13 @@ class DesignWizard(QDialog):
         self.c.fixed_dims = False
         self._debounce.start()
 
-    def _pf_row(self, form, label, sl, key, tip, topic):
-        """A para-flex slider row with its lock button."""
+    def _pf_row(self, form, label, sl, key, tip, topic, lock_tip="Locked: the wizard keeps this value"):
+        """A box value's slider row with its lock button (locked values stay, the others follow)."""
         lab = QLabel(label); lab.setToolTip(tip); sl.setToolTip(tip)
         lock = QToolButton(); lock.setCheckable(True); lock.setAutoRaise(True)
         lock.setProperty("pf_key", key)
         lock.setChecked(key in (self.c.pf_locks or []))
-        lock.setToolTip("Locked: the wizard keeps this value")
+        lock.setToolTip(lock_tip)
         lock.setIconSize(QSize(18, 18))
         self._pf_lock_icon(lock)
         lock.toggled.connect(self._pf_lock_toggled)
@@ -1358,7 +1404,7 @@ class DesignWizard(QDialog):
         form.addRow(lab, row)
         for w_ in (lab, sl, lock):
             tag(w_, topic)
-        tag(lock, "wiz:pf_size")
+        tag(lock, "wiz:pf_size" if we.base_kind(self.c) == "paraflex" else "wiz:box_locks")
 
     def _pf_lock_icon(self, b):
         on = b.isChecked()
@@ -1367,7 +1413,17 @@ class DesignWizard(QDialog):
     def _pf_lock_toggled(self, on):
         b = self.sender()
         key = b.property("pf_key")
-        self.c.pf_locks = [k for k in (self.c.pf_locks or []) if k != key] + ([key] if on else [])
+        if we.base_kind(self.c) == "paraflex":
+            self.c.pf_locks = [k for k in (self.c.pf_locks or []) if k != key] + ([key] if on else [])
+        else:
+            bl.set_lock(self.c, self.lib, key, on)
+            if on and getattr(self, "prop_box", None) is not None and bl.active(self.c):
+                try:                                    # locks and a named shape don't mix: from here, Custom
+                    self.prop_box.blockSignals(True); self.prop_box.setCurrentText(CUSTOM_PROP)
+                    self.prop_box.blockSignals(False)
+                    self.c.prop_preset = None
+                except RuntimeError:
+                    pass
         self._pf_lock_icon(b)
         self._debounce.start()
 
@@ -1410,6 +1466,9 @@ class DesignWizard(QDialog):
         so the shape keeps its proportions. Either way the box never goes below what holds every part."""
         keys = ("w", "h", "d")
         self._box_set = True
+        if bl.active(self.c) or we.base_kind(self.c) not in wd.MULTI_KINDS:
+            self._lock_moved(self.dim_ctl[key].value(), key)
+            return
         outer = [self.dim_ctl[k].value() for k in keys]
         preset = getattr(self.c, "prop_preset", None)
         if preset in wd.PROPORTIONS:
@@ -1547,6 +1606,37 @@ class DesignWizard(QDialog):
                     sl.set_value(getattr(self.c, key))
         if "volume" in getattr(self, "ctl", {}) and abs(self.ctl["volume"].value() - self.c.volume) > 1e-6:
             self.ctl["volume"].set_value(self.c.volume)
+        bk = we.base_kind(self.c)
+        got = {"line_length": info.get("line_length"), "line_area_ratio": self.c.line_area_ratio,
+               "rear_volume": info.get("rear_volume"), "front_volume": info.get("front_volume")}
+        if bk in wd.MULTI_KINDS and info.get("fb") is not None and np.isfinite(info["fb"]):
+            got["fb"] = info["fb"]
+        for k, v in got.items():
+            sl = getattr(self, "ctl", {}).get(k)
+            if sl is not None and v is not None and np.isfinite(v):
+                try:
+                    sl.set_value(float(v))
+                except RuntimeError:
+                    pass
+        if bk in wd.MULTI_KINDS and bl.active(self.c):
+            try:
+                rng = bl.ranges(self.c, self.lib)
+            except Exception:  # noqa: BLE001
+                rng = {}
+            for k, r in rng.items():
+                sl = self.dim_ctl.get(k) if k in ("w", "h", "d") else getattr(self, "ctl", {}).get(k)
+                if sl is not None and k not in bl.locks(self.c):
+                    try:
+                        sl.set_range(*r)
+                    except RuntimeError:
+                        pass
+        elif bk in wd.MULTI_KINDS:
+            for sl in self.dim_ctl.values():
+                if sl.lo != 0.08 or sl.hi != 2.5:
+                    try:
+                        sl.set_range(min(0.08, sl.value()), max(2.5, sl.value()))
+                    except RuntimeError:
+                        pass
         L = dict(zip(info.get("port_uids", []), info.get("port_lengths", [])))
         for uid, (auto, ln) in getattr(self, "port_ctl", {}).items():
             if auto.isChecked() and uid in L and np.isfinite(L[uid]):
