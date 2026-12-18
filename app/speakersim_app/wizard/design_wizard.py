@@ -633,12 +633,12 @@ class DesignWizard(QDialog):
         c = self.c
         sig = self._woofer_sig()
         if sig == self._wsig:
-            return
+            return False
         self._wsig = sig
         bk = we.base_kind(c)
         if sig[0] is None:                   # no woofer: the box only as big as the drivers need
             c.volume, c.fixed_dims = 0.002, False
-            return
+            return True
         r = wd.recommended(bk, self.lib.get(sig[0]))
         k = sig[1] if bk in wd.MULTI_KINDS else 1
         c.volume = r.volume * k
@@ -653,13 +653,16 @@ class DesignWizard(QDialog):
             for e in we.of_role(c, "port"):
                 if e.get("locked"):
                     e["diameter"] = float(r.port_diameter)
+        return True
 
     def _elements_changed(self, ways_before):
-        self._rebox()
+        woofer_changed = self._rebox()
         we.sync(self.c, self.lib)
         if we.ways(self.c) != ways_before:
             we.recommend_crossover(self.c, self.lib)
             self._match_levels(quiet=True, polarity=True)
+        elif woofer_changed and len(we.ways(self.c)) > 1:
+            self._match_levels(quiet=True)  # another woofer, another sensitivity: the other ways follow it
         self._fill_elements()
         self._build_xo_controls()
         self._dpre.start()
