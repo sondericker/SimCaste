@@ -1102,7 +1102,10 @@ def predict(c: Choice, lib=None, info: dict | None = None, inner_w: float | None
     out["f3"], out["ref"] = pv.f3(f, out["spl"], fs_low if fs_low else float(getattr(c, "top_hp", 1500.0)) / 1.5)
     # sensitivity is at 2.83 V; 1 W goes into the rated impedance (IEC 60268-5), which is 2.83 V only at 8 ohm
     out["z_rated"] = pv.rated_impedance(f, out["Z"], out["f3"])
-    out["ref_1w"] = pv.spl_1w(out["ref"], out["z_rated"])
+    # sensitivity: a woofer alone, its bass level (ref); woofers with mids / tweeters, the midband (the bass
+    # band sits under the baffle step there, ~6 dB below the datasheet figure)
+    out["sens"] = pv.midband(f, out["spl"]) if (fs_low and len(ws) > 1) else out["ref"]
+    out["ref_1w"] = pv.spl_1w(out["sens"], out["z_rated"])
     m = f >= (out["f3"] or f[0])
     out["z_min"] = float(np.min(np.abs(out["Z"])[m] if m.any() else np.abs(out["Z"])))
     return out

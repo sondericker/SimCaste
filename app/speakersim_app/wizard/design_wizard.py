@@ -1611,7 +1611,7 @@ class DesignWizard(QDialog):
             f'<td><span style="color:{t.text_dim}">F3 (−3 dB)</span><br>'
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{f3}</span></td>'
             f'<td><span style="color:{t.text_dim}">SENSITIVITY · 2.83 V / 1 m</span><br>'
-            f'<span style="font-family:{theme.SERIF};font-size:22pt">{pr["ref"]:.1f} dB</span>{w1}</td>'
+            f'<span style="font-family:{theme.SERIF};font-size:22pt">{pr.get("sens", pr["ref"]):.1f} dB</span>{w1}</td>'
             f'<td><span style="color:{t.text_dim}">NET VOLUME</span><br>'
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{size}</span></td>'
             f'<td><span style="color:{t.text_dim}">WAYS</span><br>'
@@ -1871,7 +1871,7 @@ class DesignWizard(QDialog):
             rows.append(("Tuning", f"{info['fb']:.1f} Hz"))
         if pred is not None:
             rows += [("F3 (−3 dB)", fmt_hz(pred["f3"]) if pred.get("f3") else "—"),
-                     ("Sensitivity (2.83 V / 1 m)", f"{pred['ref']:.1f} dB SPL")]
+                     ("Sensitivity (2.83 V / 1 m)", f"{pred.get('sens', pred['ref']):.1f} dB SPL")]
             if pred.get("ref_1w") is not None:
                 rows.append(("Sensitivity (1 W / 1 m)", f"{pred['ref_1w']:.1f} dB SPL ({pred['z_rated']:g} Ω rated, "
                                                            f"minimum {pred.get('z_min', 0):.1f} Ω)"))

@@ -215,6 +215,17 @@ def spl_1w(spl_283, rated_ohm) -> float:
     return float(spl_283 + 20 * np.log10(np.sqrt(rated_ohm) / 2.83))
 
 
+def midband(f, spl, lo: float = 500.0, hi: float = 2000.0) -> float:
+    """Log-frequency mean level over the midband (500 Hz to 2 kHz): a full-range speaker's sensitivity, above
+    its baffle step and around the woofer-to-tweeter handover."""
+    f, spl = np.asarray(f, float), np.asarray(spl, float)
+    m = (f >= lo) & (f <= hi)
+    if m.sum() < 2:
+        return float(np.interp(np.sqrt(lo * hi), f, spl))
+    lf = np.log(f[m])
+    return float(np.trapezoid(spl[m], lf) / (lf[-1] - lf[0]))
+
+
 def rolloff_below(f, spl, level, i0, span=2.0):
     """The frequency where the response, followed down from index i0, falls below level and stays below it for
     the octave beneath (span: frequency ratio; or down to the first point): the low roll-off. A narrower dip that
