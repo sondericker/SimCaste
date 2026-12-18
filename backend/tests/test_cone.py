@@ -103,6 +103,39 @@ def test_fem_weighted_cone_areas_equal_sd():
     assert fem.areas["back_0"] == pytest.approx(drv.Sd, rel=0.01)
 
 
+def test_frame_ring_seals_a_deep_roll_on_a_thin_baffle():
+    """The frame ring reaches the frame face: a B&C 18in (14.7 mm roll) mounted as the wizard mounts it (frame face
+    4.5 mm under the surface of a 19 mm baffle) left a 0.2 mm slit under the panel, and the sealed box leaked like a
+    port (two impedance peaks, the lower one under Fs). The inside air and the outside air must stay apart."""
+    pytest.importorskip("netgen.occ")
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from speakersim.drivers import DriverLibrary
+    from speakersim.geometry import occ_builder as ob
+    from speakersim.geometry.scene import DriverPlacement, MeshSettings
+
+    drv = DriverLibrary().get("bc-18sw115")
+    a = drv.piston_radius
+    W, H, D, t = 0.449, 0.449, 0.262, 0.019
+    c = np.array([W / 2 + t, H / 2 + t, D + 2 * t - 0.0095])
+    pl = DriverPlacement("w", drv.id, c, [0, 0, 1], a, a + 0.015, 0.01)
+    box = ob.cut_hole(ob.sealed_box((W, H, D), t), c, [0, 0, 1], pl.seal_radius - 0.005, 0.06)
+    pl.cone = cone.resolve(drv.cone_shape(), drv.Sd, max_outer=pl.seal_radius - 0.006, min_depth=0.01,
+                           mounting_depth=drv.mounting_depth)
+    mesh = ob.build_air_mesh(box, [pl], MeshSettings(f_max=200))
+    T = np.asarray(mesh.tets)[:, :4]
+    faces = np.sort(np.vstack([T[:, [0, 1, 2]], T[:, [0, 1, 3]], T[:, [0, 2, 3]], T[:, [1, 2, 3]]]), axis=1)
+    owner = np.tile(np.arange(len(T)), 4)
+    _u, inv, cnt = np.unique(faces, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    o = np.argsort(inv)
+    k, ow = inv[o], owner[o]
+    same = k[1:] == k[:-1]
+    g = coo_matrix((np.ones(int(same.sum())), (ow[:-1][same], ow[1:][same])), shape=(len(T), len(T)))
+    n, _lab = connected_components(g, directed=False)
+    assert n == 2
+
+
 def test_stl_route_builds_the_real_cone():
     """STL models: the rebuilt surface carries the curved cone (shell + motor) in a plain sealed box, and the tagged
     cone triangles, weighted by the surround taper and projected on the axis, add up to Sd on both sides."""

@@ -158,7 +158,11 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
             core, motor = occ_body(g, pl.front_center, pl.axis, i, maxh, settings.h_min)
             hr = max(pl.thickness, 1.5 * g.thickness)
             base = occ.Pnt(*(pl.front_center + (g.z_edge - hr) * pl.axis))
-            ring = occ.Cylinder(base, d, r=pl.seal_radius, h=hr) - occ.Cylinder(base, d, r=g.r_sur, h=hr)
+            # the ring reaches up to the frame face (z = 0) beside the roll: stopping at the clamping height left a
+            # slit between the ring and the panel when roll + recess came out deeper than the panel (B&C 18in on a
+            # 19 mm baffle: a 0.2 mm gap all round, the sealed box leaked like a port)
+            hz = hr - g.z_edge
+            ring = occ.Cylinder(base, d, r=pl.seal_radius, h=hz) - occ.Cylinder(base, d, r=g.r_sur, h=hz)
             obstacles.append(motor)
             if getattr(pl, "device", None) is not None:          # a phase plug in front of / through the cone
                 from .device import occ_solid
