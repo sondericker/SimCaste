@@ -598,6 +598,15 @@ def _surround_filter(f_s, dt, zeta):
     return bilinear([2 * zeta / w0, 1.0], [1.0 / w0 ** 2, 2 * zeta / w0, 1.0], fs=k / 2)
 
 
+def _left(elapsed: float, done: int, total: int) -> str:
+    """Time left for the progress line: none before the first steps are timed (step 0 gave "136254 s left"),
+    minutes once it's long."""
+    if done <= 0:
+        return "starting"
+    eta = elapsed / done * (total - done)
+    return f"{eta:.0f} s left" if eta < 90 else f"about {eta / 60:.0f} min left"
+
+
 def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015, progress=None,
         use_gpu=None, cancel=None, continuation=True, warp=True, field_freqs=(), field_points=400_000,
         movie_frames=0, movie_points=150_000, wall_losses=None, cabinet_loss=0.0, refine=False):
@@ -843,8 +852,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                 if progress and n % 200 == 0:
                     done = j * nsteps + n
                     el = time.time() - t_run
-                    eta = el / max(done, 1) * (total - done)
-                    progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({eta:.0f} s left)")
+                    progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({_left(el, done, total)})")
                 if cancel is not None and n % 500 == 0 and cancel():
                     st.finish()
                     raise RuntimeError("cancelled")
@@ -920,8 +928,7 @@ def run(grid, placements, kinds, freqs, obs, probes=(), f_top=None, window=0.015
                 if progress and n % 200 == 0:
                     done = j * nsteps + n
                     el = time.time() - t_run
-                    eta = el / max(done, 1) * (total - done)
-                    progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({eta:.0f} s left)")
+                    progress(done, total, f"driver {j + 1}/{ns}: step {n:,}/{nsteps:,} ({_left(el, done, total)})")
                 if cancel is not None and n % 500 == 0 and cancel():
                     raise RuntimeError("cancelled")
             if cuda:
