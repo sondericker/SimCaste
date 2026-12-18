@@ -41,7 +41,7 @@ out of phase, their curves can each be louder than the Total: that is the port t
     "wiz:add_driver": ("Add any driver from the library, in any role, on any panel.", """
 ## What you choose
 - **Driver**: from the library (search, filter, or add your own there).
-- **Plays**: woofer, midrange, tweeter or passive radiator. A compression driver can play the midrange or the treble. It decides which crossover channel the driver joins.
+- **Role**: woofer, midrange, tweeter or passive radiator. A compression driver can play the midrange or the treble. It decides which crossover channel the driver joins.
 - **Loading device**: a horn, waveguide, slotted horn (a horn with a slotted phase plug in its throat), slotted cover or phase plug in front of it (not for radiators). A compression driver always gets a horn or waveguide.
 - **Panel**: front, back, left, right, top or bottom.
 - **How many**: several identical ones at once.

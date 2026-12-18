@@ -78,7 +78,7 @@ class ElementDialog(QDialog):
             self.form.addRow("Driver", row)
             self.role = QComboBox()
             self.role.currentIndexChanged.connect(self._role_changed)
-            self.form.addRow("Plays", self.role)
+            self.form.addRow("Role", self.role)
             tag(self.role, "wiz:roles")
             self.mount = QComboBox()
             self.mount.addItem("In its own sealed chamber (recommended)", True)
@@ -225,8 +225,9 @@ class ElementDialog(QDialog):
 
     def _choose(self):
         from ..panels.driver_library import DriverLibraryDialog
-        # open on the kind of driver this element plays (a new element starts on every type)
-        cat = 6 if self.radiator else (0 if self.adding else {"tweeter": 5, "radiator": 6}.get(self.e["role"], 0))
+        # open on the kind of driver this element plays (a new element starts on every type until a role is picked)
+        cat = 6 if self.radiator else (0 if self.adding and not self._role_picked else
+                                       {"tweeter": 5, "radiator": 6, "mid": 3}.get(self.e["role"], 0))
         d0 = self._drv()
         if cat == 5 and d0 is not None and d0.kind == "compression":
             cat = 4
@@ -236,7 +237,7 @@ class ElementDialog(QDialog):
             self.lib = DriverLibrary()
             d = self.lib.get(dlg.chosen_id)
             self.e["driver_id"] = d.id
-            # keep a role the user picked under Plays if the new driver can play it
+            # keep a role the user picked under Role if the new driver can play it
             fresh = self.adding and not self._role_picked and not (self.radiator and d.kind == "passive")
             if fresh or self.e["role"] not in we.roles_for(d):
                 self.e["role"] = we.default_role(d)

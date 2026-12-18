@@ -96,6 +96,38 @@ def driver_to_record(d: Driver) -> dict:
     return rec
 
 
+# The job a driver is usually bought for, shown in the library ("Role" column) and used by its filter.
+# A record may set "typical_role" to one of these keys; otherwise it is guessed from the type, size and Fs.
+TYPICAL_ROLES = {"sub": "Subwoofer", "woofer": "Woofer", "midbass": "Mid-bass", "mid": "Midrange",
+                 "tweeter": "Tweeter", "horn": "Mid/high horn", "radiator": "Passive radiator"}
+
+
+def typical_role(rec: dict) -> str:
+    """Key into TYPICAL_ROLES for a library record (datasheet units)."""
+    r = rec.get("typical_role")
+    if r in TYPICAL_ROLES:
+        return r
+    kind = rec.get("kind", "woofer")
+    if kind == "compression":
+        return "horn"
+    if kind == "tweeter":
+        return "tweeter"
+    if kind == "passive":
+        return "radiator"
+    d = rec.get("nominal_diameter_mm")
+    if not d and rec.get("Sd_cm2"):
+        d = 2 * (rec["Sd_cm2"] / 3.1416) ** 0.5 * 10 * 1.25      # cone diameter -> frame size, roughly
+    d = float(d or 165)
+    fs = rec.get("Fs_Hz")
+    if d >= 290:
+        return "sub" if (fs is not None and fs < 35) or (d >= 375 and fs is not None and fs < 40) else "woofer"
+    if d >= 195:
+        return "midbass" if fs is not None and fs >= 60 else "woofer"
+    if d >= 150:
+        return "mid" if fs is not None and fs >= 80 else "midbass"
+    return "midbass" if fs is not None and fs < 50 else "mid"
+
+
 class DriverLibrary:
     def __init__(self, user_path: Path | None = None):
         self.user_path = Path(user_path) if user_path else user_data_dir() / "drivers.json"

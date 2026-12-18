@@ -18,13 +18,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
                                QVBoxLayout, QWidget)
 
 from speakersim.drivers import DriverLibrary
-from speakersim.drivers.library import record_to_driver
+from speakersim.drivers.library import TYPICAL_ROLES, record_to_driver, typical_role
 
 from .. import theme
 
 GROUPS = [
     ("Identity", [("manufacturer", "Manufacturer", None), ("model", "Model", None), ("id", "Library id", None),
-                  ("kind", "Type", None)]),
+                  ("kind", "Type", None), ("typical_role", "Typical role", None)]),
     ("Thiele-Small", [("Fs_Hz", "Fs", "Hz"), ("Re_ohm", "Re", "Ω"), ("Le_mH", "Le", "mH"), ("L2_mH", "L2", "mH"),
                       ("R2_ohm", "R2", "Ω"), ("Qms", "Qms", ""),
                       ("Qes", "Qes", ""), ("Qts", "Qts", ""), ("Vas_L", "Vas", "L"), ("Sd_cm2", "Sd", "cm²"),
@@ -41,7 +41,7 @@ GROUPS = [
                             ("rear_chamber_cm3", "Rear chamber", "cm³"), ("plug_length_mm", "Plug channel length", "mm"),
                             ("chamber_exit_radius_mm", "Central exit radius", "mm")]),
 ]
-TEXT_FIELDS = {"manufacturer", "model", "id", "kind"}
+TEXT_FIELDS = {"manufacturer", "model", "id", "kind", "typical_role"}
 # cone shape (geometry/cone.py ConeShape, stored as the record's "cone" dict in mm; radii shown as diameters)
 CONE_FIELDS = [("depth_mm", "Cone depth", "mm", 1.0), ("cap_radius_mm", "Dust cap diameter", "mm", 2.0),
                ("cap_height_mm", "Dust cap height", "mm", 1.0), ("surround_width_mm", "Surround width", "mm", 1.0),
@@ -54,7 +54,9 @@ KINDS = ["woofer", "tweeter", "passive", "compression"]      # Driver.kind value
 
 # (header, tooltip, number format; None: text, "small": a volume that can be tiny). Sizes in the datasheet's units.
 COLUMNS = [("Maker", "Manufacturer", None), ("Model", "Model", None),
-           ("Size", "Nominal size (inches)", "{:.1f}\""), ("Z", "Nominal impedance (Ω)", "{:.0f} Ω"),
+           ("Size", "Inches: cone, dome (tweeter) or throat (horn driver)", "{:.1f}\""),
+           ("Role", "What the driver is usually used for", None),
+           ("Z", "Nominal impedance (Ω)", "{:.0f} Ω"),
            ("Re", "Voice coil DC resistance (Ω)", "{:.2f}"), ("Fs", "Free-air resonance (Hz)", "{:.1f}"),
            ("Qts", "Total Q at Fs", "{:.2f}"), ("Qes", "Electrical Q at Fs", "{:.2f}"),
            ("Vas L", "Equivalent compliance volume (liters)", "small"),
@@ -99,9 +101,8 @@ class DriverLibraryDialog(QDialog):
         left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 6, 0)
         frow = QHBoxLayout()
         self.search = QLineEdit(); self.search.setPlaceholderText("Search model or maker…")
-        self.cat = QComboBox(); self.cat.addItems(["All types", "Subwoofers (12\" and up)", "Woofers (8-10\")",
-                                                    "Mid/bass (7\" and under)", "Compression drivers", "Tweeters",
-                                                    "Passive radiators"])
+        self.cat = QComboBox(); self.cat.addItems(["All types", "Subwoofers", "Woofers and mid-bass", "Midrange",
+                                                    "Compression drivers", "Tweeters", "Passive radiators"])
         self.maker = QComboBox()
         self.quality = QComboBox(); self.quality.addItems(["Any data", "Datasheet (verified)", "Unverified", "Placeholder"])
         for w in (self.search,):
@@ -158,6 +159,11 @@ class DriverLibraryDialog(QDialog):
             for key, label, unit in items:
                 if key == "kind":
                     w = QComboBox(); w.addItems(KINDS)
+                    w.currentTextChanged.connect(self._changed)
+                elif key == "typical_role":
+                    w = QComboBox(); w.addItem("Automatic (from type, size and Fs)", "")
+                    for rk, rname in TYPICAL_ROLES.items():
+                        w.addItem(rname, rk)
                     w.currentTextChanged.connect(self._changed)
                 else:
                     w = QLineEdit()
@@ -273,8 +279,7 @@ class DriverLibraryDialog(QDialog):
             return 5
         if rec.get("kind") == "passive":
             return 6
-        d = rec.get("nominal_diameter_mm") or (2 * (rec.get("Sd_cm2", 0) / 3.1416) ** 0.5 * 10 * 1.25)
-        return 1 if d >= 290 else (2 if d >= 195 else 3)
+        return {"sub": 1, "mid": 3}.get(typical_role(rec), 2)
 
     @staticmethod
     def _quality(rec):
@@ -312,9 +317,13 @@ class DriverLibraryDialog(QDialog):
             r = self.table.rowCount()
             self.table.insertRow(r)
             size = rec.get("nominal_diameter_mm")
+            if rec.get("kind") == "tweeter" and rec.get("Sd_cm2"):    # the dome, not the faceplate
+                size = 20 * (rec["Sd_cm2"] / 3.1416) ** 0.5
+            elif rec.get("kind") == "compression" and rec.get("throat_diameter_mm"):
+                size = rec["throat_diameter_mm"]
             g = (lambda a, k=1.0: (getattr(d, a) * k if d is not None and getattr(d, a, None) else None))  # noqa: E731
             vals = [rec.get("manufacturer", ""), rec.get("model", ""),
-                    (size / 25.4 if size else None), rec.get("nominal_impedance_ohm") or g("nominal_impedance"),
+                    (size / 25.4 if size else None), TYPICAL_ROLES[typical_role(rec)], rec.get("nominal_impedance_ohm") or g("nominal_impedance"),
                     g("Re"), g("Fs"), g("Qts"), g("Qes"), g("Vas", 1e3), rec.get("Sd_cm2") or g("Sd", 1e4),
                     rec.get("Xmax_mm") or g("Xmax", 1e3), g("Bl"), g("Mms", 1e3),
                     rec.get("sensitivity_db") or g("sensitivity_db"), rec.get("power_aes_W") or g("power_aes"),
@@ -357,7 +366,12 @@ class DriverLibraryDialog(QDialog):
         self.read_only = read_only
         for key, w in self.fields.items():
             v = rec.get(key)
-            if isinstance(w, QComboBox):
+            if key == "typical_role":
+                w.blockSignals(True)
+                w.setCurrentIndex(max(0, w.findData(v or "")))
+                w.blockSignals(False)
+                w.setEnabled(not read_only)
+            elif isinstance(w, QComboBox):
                 w.blockSignals(True)
                 if (v or "woofer") not in KINDS:          # an unknown kind from an imported file: keep it as is
                     w.addItem(v)
@@ -403,6 +417,10 @@ class DriverLibraryDialog(QDialog):
     def _record_from_form(self):
         rec = {}
         for key, w in self.fields.items():
+            if key == "typical_role":
+                if w.currentData():
+                    rec[key] = w.currentData()
+                continue
             if isinstance(w, QComboBox):
                 rec[key] = w.currentText()
                 continue

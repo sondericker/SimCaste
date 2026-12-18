@@ -134,6 +134,9 @@ _t("param:model", "Model", "The driver's model name or number.", "", "")
 _t("param:kind", "Driver type",
    "Woofer = a cone driver for the bass (and mids). Tweeter = a small dome driver for the treble. "
    "Compression driver = a small high-frequency driver that feeds a horn.", "", "")
+_t("param:typical_role", "Typical role", "What the driver is usually used for: subwoofer, woofer, mid-bass, midrange, tweeter...",
+   "Fills the library's Role column and type filter. Automatic guesses it from type, size and Fs.",
+   "A woofer-type driver can still play the midrange in your design.")
 _t("param:source", "Source", "Where the numbers came from: ideally a link to the manufacturer's datasheet.",
    "So you (and others) can always check them.", "")
 _t("param:EBP", "EBP (efficiency bandwidth product)",

@@ -499,7 +499,7 @@ class DesignWizard(QDialog):
         self.driver_title = _h("Drivers, radiators and ports", "h1")
         left.addWidget(self.driver_title)
         self.el_table = QTableWidget(0, 4)
-        self.el_table.setHorizontalHeaderLabels(["Plays", "Model / size", "Panel", "In front of it"])
+        self.el_table.setHorizontalHeaderLabels(["Role", "Model / size", "Panel", "In front of it"])
         self.el_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.el_table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.el_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
