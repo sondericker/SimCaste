@@ -103,3 +103,22 @@ def test_bare_piston_wider_than_the_default_ball():
     from speakersim.fem import axisym
     d = axisym.horn_in_baffle(None, a=0.0825)
     assert d.R > 0.0825
+
+
+def test_shaped_horn_is_seated_on_the_baffle_face():
+    """A horn-shaped shell starting inside the panel (the wizard seats drivers mid-wall) crashed netgen where the
+    panel's face cut it at a glancing angle: it is moved out onto the face; a block horn is left where it is."""
+    import dataclasses
+    box, zf = _box()
+    h = hm.starting_horn(0.0127, 90.0)
+    shaped = dataclasses.replace(h, shell=0.004)
+    assert shaped.shaped and not h.shaped
+    pl = _tweeter("T", 0.15, 0.2, zf - 0.0045, shaped)
+    sink = zf - float(pl.front_center[2])
+    assert 1e-4 < sink < 0.01
+    seat = [i for i in collide.check([pl], _holes(box, [pl])) if i.kind == "seat"]
+    assert seat and seat[0].nudge
+    collide.apply_nudges([pl], seat)
+    assert abs(float(pl.front_center[2]) - zf) < 1e-6          # (OCC boxes are 0.1 µm loose)
+    block = _tweeter("B", 0.15, 0.2, zf - 0.0045, h)
+    assert not [i for i in collide.check([block], _holes(box, [block])) if i.kind == "seat"]
