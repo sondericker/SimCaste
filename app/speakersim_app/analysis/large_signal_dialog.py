@@ -371,6 +371,9 @@ class LargeSignalDialog(QDialog):
     def _show(self, res, name):
         self._res, self._name = res, name
         a = res.get("analysis")
+        ki = self.kind.findData(a)
+        if ki >= 0:              # the settings on the left describe the result on the right (Run repeats it)
+            self.kind.setCurrentIndex(ki)
         items = {
             "sine": ["SPL: nonlinear vs linear", "THD", "Harmonics H2–H5", "DC offset of the cone",
                      "Peak excursion", "Coil current", "Port air velocity", "Coil temperature"],
@@ -490,12 +493,21 @@ class LargeSignalDialog(QDialog):
                                                                                          "position": 0.9}))
         elif a == "levels":
             vl = r["vs_level"]
+            from speakersim.post import large_signal as ls
             L = _arr(vl["level"])
             if c.startswith("Compression"):
                 pi = self._new_plot("loglevel", "Compression: output below the linear prediction", "Compression (dB)",
                                     "Amplifier voltage (V rms)")
+                ys = []
                 for n, fq in enumerate(vl["f"]):
-                    self._line(pi, L, _arr(vl["spl_lin"][n]) - _arr(vl["spl"][n]), i=n, name=plotkit.fmt_hz(fq))
+                    y = ls.compression_db(vl, n)
+                    ys.append(y)
+                    self._line(pi, L, y, i=n, name=plotkit.fmt_hz(fq))
+                # at least +-1 dB: a linear driver's 0.0003 dB of rounding is not drawn as if it were structure
+                fin = np.concatenate([np.asarray(y, float) for y in ys]) if ys else np.zeros(1)
+                fin = fin[np.isfinite(fin)]
+                lo_, hi_ = (float(fin.min()), float(fin.max())) if fin.size else (0.0, 0.0)
+                pi._y_floor = (min(lo_ - 0.2, -1.0), max(hi_ + 0.2, 1.0))     # applied after the auto range
             elif c.startswith("THD"):
                 pi = self._new_plot("loglevel", "THD vs level", "THD (%)", "Amplifier voltage (V rms)")
                 for n, fq in enumerate(vl["f"]):
@@ -570,6 +582,8 @@ class LargeSignalDialog(QDialog):
                                  "(Open the WAV folder) to play elsewhere.")
             return
         pi.autoRange()
+        if getattr(pi, "_y_floor", None):
+            pi.setYRange(*pi._y_floor, padding=0)
 
     def done(self, r):
         if self.plot is not None and hasattr(self.plot, "stop"):

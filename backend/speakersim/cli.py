@@ -193,7 +193,7 @@ def _cmd_largesignal(a):
     elif a.analysis == "levels":
         vl = res["vs_level"]
         for n, fq in enumerate(vl["f"]):
-            comp = np.array(vl["spl_lin"][n]) - np.array(vl["spl"][n])
+            comp = ls.compression_db(vl, n)
             print(f"{fq:.0f} Hz compression (dB) at " + ", ".join(f"{L:g} V: {c:.2f}" for L, c in
                                                                  zip(vl["level"], comp)))
     elif a.analysis == "maxspl":

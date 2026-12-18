@@ -211,11 +211,17 @@ class LSSystem:
                              "the fitted load)")
 
     # ------------------------------------------------------------------ linear reference
-    def linear(self, f, vrms=1.0):
+    def linear(self, f, vrms=1.0, fitted=False):
         """Small-signal cone velocities (nf, nc) and on-axis pressure (nf,) for vrms at the amplifier, with the
-        sampled (not the fitted) load: what evaluate() gives for the same drive."""
+        sampled (not the fitted) load: what evaluate() gives for the same drive. fitted: with the fitted load the
+        time stepping uses instead (what the stepper gives at a small level; the reference for compression, so
+        the fit's own small error near a deep null is not read as compression). Not for hybrid (port plug) fits,
+        whose plug rows are not an impedance: those fall back to the sampled load."""
         f = np.atleast_1d(np.asarray(f, float))
-        Za = _interp_c(self.f, self.Za, f, 0.0)
+        if fitted and not int(getattr(self.load, "hybrid", 0) or 0):
+            Za = np.asarray(self.load(f), complex)
+        else:
+            Za = _interp_c(self.f, self.Za, f, 0.0)
         T = _interp_c(self.f, self.T, f, 0.0)
         H = _interp_c(self.f, self.Hon, f, self.tau)
         pcd = _interp_c(self.f, self.p_cd, f, self.tau)
@@ -574,8 +580,10 @@ def _point_metrics(sysm, raw, X, U, I, P, fh, vrms):
     known = np.isfinite(harm)
     thd = float(np.sqrt(np.nansum(harm[known] ** 2))) * 100 if known.any() else float("nan")
     _, plin = sysm.linear([fh[1]], vrms)
+    _, pfit = sysm.linear([fh[1]], vrms, fitted=True)
     m = {"spl": 20 * np.log10(abs(P[1]) / SQ2 / P_REF + 1e-30),
          "spl_lin": float(20 * np.log10(abs(plin[0]) / P_REF + 1e-30)),
+         "spl_fit": float(20 * np.log10(abs(pfit[0]) / P_REF + 1e-30)),
          "harm_db": 20 * np.log10(np.abs(P[2:]) / SQ2 / P_REF + 1e-30),
          "harm_pct": harm * 100, "thd": thd,
          "x_dc": X[0].real * 1e3, "x_peak": np.abs(x).max(axis=0) * 1e3,
@@ -677,7 +685,8 @@ def _table(pts, sysm):
         return {}
     nc = sysm.nc
     out = {"f": np.array([p["f"] for p in pts]), "spl": np.array([p["spl"] for p in pts]),
-           "spl_lin": np.array([p["spl_lin"] for p in pts]), "thd": np.array([p["thd"] for p in pts]),
+           "spl_lin": np.array([p["spl_lin"] for p in pts]),
+           "spl_fit": np.array([p["spl_fit"] for p in pts]), "thd": np.array([p["thd"] for p in pts]),
            "harm_db": np.array([p["harm_db"] for p in pts]), "harm_pct": np.array([p["harm_pct"] for p in pts]),
            "x_dc": np.array([p["x_dc"] for p in pts]).reshape(len(pts), nc),
            "x_peak": np.array([p["x_peak"] for p in pts]).reshape(len(pts), nc),
@@ -701,6 +710,12 @@ def analyse(sysm: LSSystem, spec: LSSpec, progress=None, cancel=None) -> dict:
            "load": {"order": sysm.load.order, "max_err": sysm.load.max_err, "passive": sysm.load.passive},
            "band": [lo, hi]}
     a = spec.analysis
+    if a in ("sine", "levels", "maxspl") and 2 * hi > sysm.f[-1] * (1 + 1e-9):
+        res["warnings"].append(
+            f"Above {sysm.f[-1] / 2:.0f} Hz the 2nd harmonic is past the run's top frequency "
+            f"({sysm.f[-1]:.0f} Hz): distortion there is partly or not known"
+            + (" (max SPL there is set by the amplifier or the excursion only)" if a == "maxspl" else "")
+            + ". Run to a higher frequency for THD across the whole band")
     if a == "sine":
         pts = stepped_sine(sysm, _grid(lo, hi, spec.ppo), spec.level, spec, progress, cancel)
         res["sine"] = _table(pts, sysm)
@@ -736,15 +751,17 @@ def analyse(sysm: LSSystem, spec: LSSpec, progress=None, cancel=None) -> dict:
 
 
 def _driver_warnings(sysm):
-    out = []
+    out, bare = [], []
     for d, lab, kind in zip(sysm.drivers, sysm.labels, sysm.kinds):
         if kind == "plug":
             continue
         for w in dls.warnings(d):
             out.append(f"{lab}: {w}")
         if not getattr(d, "large_signal", None):
-            out.append(f"{lab}: no large-signal data: Bl, Kms and Le stay at their small-signal values (only "
-                       "heating and port compression can show)")
+            bare.append(lab)
+    if bare:          # one note for all of them (a box with two radiators would otherwise repeat it three times)
+        out.append(f"{', '.join(bare)}: no large-signal data: Bl, Kms and Le stay at their small-signal values "
+                   "(only heating and port compression can show)")
     return out
 
 
@@ -761,10 +778,10 @@ def auto_level_freqs(sysm: LSSystem, lo, hi):
 
 
 def _vs_level(levels, freqs):
-    out = {"f": list(freqs), "level": [L["level"] for L in levels], "spl": [], "spl_lin": [], "thd": [],
-           "x_peak": []}
+    out = {"f": list(freqs), "level": [L["level"] for L in levels], "spl": [], "spl_lin": [], "spl_fit": [],
+           "thd": [], "x_peak": []}
     for fq in freqs:
-        row = {"spl": [], "spl_lin": [], "thd": [], "x_peak": []}
+        row = {"spl": [], "spl_lin": [], "spl_fit": [], "thd": [], "x_peak": []}
         for L in levels:
             s = L["sine"]
             if not s:
@@ -774,6 +791,7 @@ def _vs_level(levels, freqs):
             q = int(np.argmin(np.abs(np.log(s["f"] / fq))))
             row["spl"].append(float(s["spl"][q]))
             row["spl_lin"].append(float(s["spl_lin"][q]))
+            row["spl_fit"].append(float((s.get("spl_fit") if s.get("spl_fit") is not None else s["spl_lin"])[q]))
             row["thd"].append(float(s["thd"][q]))
             row["x_peak"].append(float(np.max(s["x_peak"][q])))
         for k in row:
@@ -781,10 +799,22 @@ def _vs_level(levels, freqs):
     return out
 
 
+def compression_db(vl: dict, n: int) -> np.ndarray:
+    """Compression (dB, output below the small-signal prediction) of the level study's n-th frequency, per level.
+    Measured against the linear response with the fitted load the stepper uses ("spl_fit"), so a linear driver
+    reads 0 dB at every level; results stored before that field fall back to the sampled-load "spl_lin"."""
+    ref = vl.get("spl_fit") or vl["spl_lin"]
+    return np.asarray(ref[n], float) - np.asarray(vl["spl"][n], float)
+
+
 def max_spl(sysm, freqs, spec, progress=None, cancel=None):
     """Per frequency the amplifier level (bisection in log V) where THD reaches spec.thd_limit, capped at
     spec.v_max: the SPL there, the level, the THD, what limited it (THD / amplifier / excursion beyond the data)."""
     lim = spec.thd_limit
+
+    def ok(p):
+        # THD unknown (every harmonic above the run's top frequency): only the amplifier and the excursion limit
+        return (not np.isfinite(p["thd"]) or p["thd"] < lim) and not p["beyond"]
 
     def one(f0):
         def at(v):
@@ -792,13 +822,13 @@ def max_spl(sysm, freqs, spec, progress=None, cancel=None):
         v_lo, p_lo = None, None
         v = min(1.0, spec.v_max)
         p = at(v)
-        while p["thd"] < lim and v < spec.v_max and not p["beyond"]:
+        while ok(p) and v < spec.v_max:
             v_lo, p_lo = v, p
             v = min(v * 10 ** (3 / 20), spec.v_max)            # +3 dB steps
             p = at(v)
             if v >= spec.v_max:
                 break
-        if p["thd"] < lim and not p["beyond"]:
+        if ok(p):
             return {"f": f0, "v": v, "spl": p["spl"], "thd": p["thd"], "limit": "amplifier",
                     "x_peak": float(np.max(p["x_peak"]))}
         if v_lo is None:
@@ -808,7 +838,7 @@ def max_spl(sysm, freqs, spec, progress=None, cancel=None):
         for _ in range(5):
             vm = math.sqrt(v_lo * v_hi)
             pm = at(vm)
-            if pm["thd"] < lim and not pm["beyond"]:
+            if ok(pm):
                 v_lo, p_lo = vm, pm
             else:
                 v_hi = vm
