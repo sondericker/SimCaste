@@ -402,6 +402,13 @@ class SimulatePage(QScrollArea):
 
     # ------------------------------------------------------------------ document
     def set_document(self, doc):
+        if doc is not self.doc and not self._running:
+            # another project: the last run's status line and solver messages belonged to the old one
+            self.console.clear()
+            self.p_stage.setText("")
+            self.p_time.setText("")
+            self.bar.setValue(0)
+            self.bar.setVisible(False)
         self.doc = doc
         self.refresh()
 
