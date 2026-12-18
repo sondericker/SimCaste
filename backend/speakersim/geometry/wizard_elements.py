@@ -1347,6 +1347,9 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
                    "let it shrink")
         elif len(faces) > 1:
             why = "move drivers so they don't reach in from opposite panels"
+        elif sum(e["role"] in ("woofer", "mid", "tweeter", "radiator") for e in c.elements) == 1 \
+                and not any(e.get("horn") for e in c.elements):
+            why = "the baffle has to be wide and deep enough for the driver, so the box can't be smaller"
         else:           # one baffle: it must be wide enough for every driver and horn, deep enough for the deepest
             why = ("the baffle has to fit every driver" + (" and horn" if any(e.get("horn") for e in c.elements)
                                                            else "") + (" and the midrange's own chamber"

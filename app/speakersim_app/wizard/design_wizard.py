@@ -1080,11 +1080,16 @@ class DesignWizard(QDialog):
         bk = we.base_kind(c)
         self.ctl = {}
         self.dim_ctl = {}
+        self.vol_note = None
         if bk in wd.MULTI_KINDS:
             vs, vl, vd = vol_unit(u)
             self.ctl["volume"] = self._slider(f, "volume", "Net volume", max(c.volume / 8, 2e-5),
                                               max(c.volume * 10, 8.0), c.volume, f" {vl}", vs, "Air inside the box",
                                               dec=vd)
+            # the box grows to hold its parts: say so under the volume asked for (the header shows the built one)
+            self.vol_note = QLabel(""); self.vol_note.setObjectName("dim"); self.vol_note.setWordWrap(True)
+            self.vol_note.setVisible(False)
+            f.addRow("", self.vol_note)
             for key, label in (("w", "Width"), ("h", "Height"), ("d", "Depth")):
                 sl = ValueSlider(0.08, 2.5, 0.3, f" {lu}", ls, decimals=2 if u == "in" else 1)
                 lab = QLabel(label); lab.setToolTip("Outside dimension"); sl.setToolTip("Outside dimension")
@@ -1503,6 +1508,15 @@ class DesignWizard(QDialog):
 
     def _sync_controls(self, p, info, fr):
         """Show what the box really is: dimensions, tuned port lengths, radiator masses, positions."""
+        vn = getattr(self, "vol_note", None)
+        if vn is not None:
+            nv = info.get("net_volume") or 0.0
+            grew = nv > 1.05 * self.c.volume and not self.c.fixed_dims
+            try:
+                vn.setText(f"Built: {fmt_vol(nv, self.units)}, bigger to fit the parts (see Checks)" if grew else "")
+                vn.setVisible(bool(grew))
+            except RuntimeError:          # the form was rebuilt
+                self.vol_note = None
         for k, v in zip(("w", "h", "d"), fr["outer"]):
             if k in getattr(self, "dim_ctl", {}):
                 self.dim_ctl[k].set_value(v)
