@@ -40,6 +40,7 @@ class ElementDialog(QDialog):
             else:
                 element = we.new_element("woofer", self._default_driver(), face="front")
         self.e = copy.deepcopy(element)
+        self._role_picked = False
         what = "port" if mode == "port" else ("passive radiator" if self.radiator else "driver")
         self.setWindowTitle(("Add a " if self.adding else "Edit the ") + what)
         self.setMinimumWidth(520)
@@ -212,6 +213,7 @@ class ElementDialog(QDialog):
     def _role_changed(self, *_):
         r = self.role.currentData()
         if r:
+            self._role_picked = True
             self.e["role"] = r
             if r == "radiator":
                 self.e.update(horn=None, cover=None, device=None)
@@ -234,7 +236,9 @@ class ElementDialog(QDialog):
             self.lib = DriverLibrary()
             d = self.lib.get(dlg.chosen_id)
             self.e["driver_id"] = d.id
-            if (self.adding and not (self.radiator and d.kind == "passive")) or self.e["role"] not in we.roles_for(d):
+            # keep a role the user picked under Plays if the new driver can play it
+            fresh = self.adding and not self._role_picked and not (self.radiator and d.kind == "passive")
+            if fresh or self.e["role"] not in we.roles_for(d):
                 self.e["role"] = we.default_role(d)
             if d.kind == "passive":
                 self.e.update(horn=None, cover=None, device=None)
