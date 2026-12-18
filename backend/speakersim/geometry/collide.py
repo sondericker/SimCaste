@@ -385,10 +385,41 @@ def apply_nudges(placements, issues) -> list[str]:
     return said
 
 
-def summary(issues, limit: int = 3) -> str:
-    """The issues as one or two plain sentences (for an error message)."""
-    msgs = [s.message for s in issues if s.level in ("error", "warn")]
+MESH_KINDS = ("overlap", "near", "blocked", "edge", "plug_in_horn", "off_panel")   # what can stop a mesh
+
+
+def summary(issues, limit: int = 3, mesh_only: bool = False) -> str:
+    """The issues as one or two plain sentences (for an error message). mesh_only: only those that can stop the
+    mesher (not a horn hanging off the box, say)."""
+    msgs = [s.message for s in issues if s.level in ("error", "warn") and (not mesh_only or s.kind in MESH_KINDS)]
     if not msgs:
         return ""
     more = f" (and {len(msgs) - limit} more)" if len(msgs) > limit else ""
     return " ".join(msgs[:limit]) + more
+
+
+def fine_features(placements, units: str = "mm") -> list[str]:
+    """The finest features of the design's parts (thin vanes, narrow slots and gaps, thin shells), finest first: the
+    likely reason when netgen fails and no parts clash."""
+    global _UNITS
+    _UNITS = "in" if units == "in" else "mm"
+    out = []
+    for pl in placements:
+        h = getattr(pl, "horn", None)
+        if h is not None:
+            cells = int(getattr(h, "cells_w", 1) or 1) * int(getattr(h, "cells_h", 1) or 1)
+            if cells > 1 and getattr(h, "vane", 0):
+                out.append((float(h.vane), f"{pl.label}'s horn: {cells} cells split by {_mm(h.vane)} vanes"))
+            if getattr(h, "shaped", False):
+                out.append((float(h.shell), f"{pl.label}'s horn: a {_mm(h.shell)} shell"))
+        d = getattr(pl, "device", None)
+        if d is not None:
+            if getattr(d, "slots", 0):
+                out.append((float(d.slot_width), f"{pl.label}'s phase plug: {d.slots} slots {_mm(d.slot_width)} wide"))
+            if getattr(d, "gap", 0):
+                out.append((float(d.gap), f"{pl.label}'s phase plug: a {_mm(d.gap)} gap over the cone"))
+        c = getattr(pl, "cover", None)
+        if c is not None and getattr(c, "slot_width", 0):
+            out.append((float(c.slot_width), f"{pl.label}'s cover: {_mm(c.slot_width)} slots"))
+    out.sort(key=lambda x: x[0])
+    return [m for w, m in out if w < 0.004]

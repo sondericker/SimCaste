@@ -347,10 +347,16 @@ def _mesh_occ(ob, solid, placements, settings, progress, units: str = "mm"):
     try:
         return ob.build_air_mesh(solid, pls, settings, fuse=True, isolate=True)
     except Exception as err:  # noqa: BLE001
-        why = collide.summary(issues)
-        hint = (f" Likely cause: {why}" if why else
-                " No parts overlap; a part's shape itself may be too fine or thin for the mesher (very thin vanes, "
-                "slots or shells). Make it a little thicker or simpler, or change the 3D FEM mesh setting.")
+        why = collide.summary(issues, mesh_only=True)
+        fine = collide.fine_features(pls, units)
+        if why:
+            hint = f" Likely cause: {why}"
+        elif fine:
+            hint = (" No parts clash; the finest parts are the likely cause: " + "; ".join(fine[:3]) +
+                    ". Make them a little thicker, wider or fewer, or change the 3D FEM mesh setting.")
+        else:
+            hint = (" No parts clash; a part's shape itself may be too fine or thin for the mesher. Make it a little "
+                    "thicker or simpler, or change the 3D FEM mesh setting.")
         raise ValueError(f"The air around the cabinet couldn't be meshed ({err}).{hint}") from first
 
 
