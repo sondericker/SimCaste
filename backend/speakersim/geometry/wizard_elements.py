@@ -582,6 +582,41 @@ def _assemble(c, lib, inner, t, positions, ptype="sealed", base=None):
     return p
 
 
+def adopt_positions(c: Choice, drivers, lib=None, tol: float = 0.005, ref: Choice | None = None) -> list:
+    """Drivers moved outside the wizard (Properties X / Y / Z, the 3D view): their element takes the panel and the
+    spot the project has, so the next Edit design keeps the move instead of laying them out again. drivers: the
+    project's driver instances (matched by id = element uid). Only a driver more than tol from where the wizard
+    puts it, firing square to a panel, is adopted. ref: the design as the wizard last built it (default c), so a
+    horn or plug added outside the wizard, which moves the wizard's layout, isn't taken for a move. Returns the
+    labels adopted."""
+    lib = lib or _lib()
+    try:
+        _p, insts, _i = build(copy.deepcopy(ref if ref is not None else c), lib)
+    except Exception:  # noqa: BLE001 - a design the wizard can't build: nothing to compare with
+        return []
+    built = {i["id"]: i for i in insts}
+    out = []
+    for d in drivers:
+        e = next((x for x in c.elements if x.get("uid") == d.id), None)
+        b = built.get(d.id)
+        if e is None or b is None:
+            continue
+        if float(np.dot(b["axis"], wd._face_frame(e["face"], 1, 1, 1, 0)[3])) < 0.999:
+            continue                 # placed by the enclosure itself (a para-flex woofer on its line), not a panel
+        ax = np.asarray(d.axis, float)
+        ax = ax / (np.linalg.norm(ax) or 1.0)
+        cen = np.asarray(d.center, float)
+        if float(np.dot(ax, b["axis"])) > 0.999 and np.linalg.norm(cen - np.asarray(b["center"], float)) <= tol:
+            continue                 # where the wizard puts it
+        face = next((f for f in wd.FACES if float(np.dot(ax, wd._face_frame(f, 1, 1, 1, 0)[3])) > 0.999), None)
+        if face is None:
+            continue
+        iu, iv = wd.FACE_AXES[face]
+        e["face"], e["pos"] = face, [float(cen[iu]), float(cen[iv])]
+        out.append(d.label)
+    return out
+
+
 def _instances(c, lib, inner, t, positions, net_volume):
     names = labels(c)
     rads = of_role(c, "radiator")

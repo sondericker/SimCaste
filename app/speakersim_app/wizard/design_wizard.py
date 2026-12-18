@@ -1803,6 +1803,7 @@ class DesignWizard(QDialog):
         ids = [d.driver_id for d in p.drivers]
         if enc.wizard_choice and enc.wizard_choice.get("elements"):
             c = wd.choice_from_dict(enc.wizard_choice)
+            ref = copy.deepcopy(c)                    # as the wizard last built it
             # a horn, cover or plug edited outside the wizard (Design panel) lives on the project's driver: the
             # project is the truth, the wizard's stored copy may be older
             insts = {d.id: d for d in p.drivers}
@@ -1824,13 +1825,19 @@ class DesignWizard(QDialog):
                     k = "woofer"
                 pools.setdefault("radiator" if k == "passive" else ("tweeter" if k in we.HF_KINDS else "woofer"),
                                  []).append(d)
+            matched = []
             for e in c.elements:
                 pool = pools.get(e["role"]) or []
                 if pool:
                     d = pool.pop(0)
                     e["uid"] = d.id
-                    for k in ("horn", "cover", "device"):
-                        e[k] = copy.deepcopy(getattr(d, k, None))
+                    matched.append((e, d))
+            ref = None        # an older design: today's layout differs from its stored one, so a move can't be told
+            for e, d in matched:
+                for k in ("horn", "cover", "device"):
+                    e[k] = copy.deepcopy(getattr(d, k, None))
+        # a driver moved outside the wizard (Properties, 3D view) keeps its spot: the project is the truth
+        self._adopted = we.adopt_positions(c, p.drivers, self.lib, ref=ref) if ref is not None else []
         self.kind = we.base_kind(c)
         for card in self.findChildren(TypeCard):
             card.setChecked(card.kind == self.kind)

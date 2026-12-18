@@ -239,3 +239,22 @@ def test_element_edit_keeps_a_passive_crossover():
         d["id"] = next((o.id for o in p.drivers if o.label == d["label"]), d.get("id"))
     notes = we.apply_edit(p, {"params": params3, "insts": insts3, "name": "", "choice": wd.choice_to_dict(c3)}, LIB)
     assert p.crossover["type"] == "passive" and any("passive crossover kept" in n for n in notes)
+
+
+def test_a_driver_moved_by_hand_keeps_its_spot_in_edit_design():
+    """Moving the tweeter 5 cm up in Properties, then making the box bigger in Edit design, put the tweeter back
+    where the wizard lays it out: the move was lost. The wizard adopts hand-moved drivers as placed."""
+    from speakersim.geometry import wizard_elements as we
+    c = we.template("sealed", LIB.get(W), LIB)
+    c.elements.append(we.new_element("tweeter", T, face="front"))
+    we.sync(c, LIB)
+    _params, insts, _ = we.build(c, LIB)
+    drivers = [DriverInstance(**i) for i in insts]
+    assert we.adopt_positions(c, drivers, LIB) == []          # nothing moved: the wizard keeps laying them out
+    tw = next(d for d in drivers if d.label.startswith("Tweeter"))
+    tw.center = [tw.center[0], tw.center[1] + 0.05, tw.center[2]]
+    assert we.adopt_positions(c, drivers, LIB) == [tw.label]
+    c.volume *= 1.3
+    _p2, insts2, _ = we.build(c, LIB)
+    t2 = next(i for i in insts2 if i["id"] == tw.id)
+    assert abs(t2["center"][1] - tw.center[1]) < 1e-6
