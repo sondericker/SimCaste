@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `main` (`app-phase0` merged into it 2026-12-17; GitHub's default branch is still `app-phase0`) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-18 (release 0.5.5: speed phase A1/A2/A3/A5 merged, overnight role-play bug fixes, design notes) |
+| **Last updated** | 2026-12-18 (release 0.6.0: locks on every wizard box type, woofer swaps keep the box, edit-and-rerun role-play fixes, compression driver excursion + rear fill, device theory help) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -118,7 +118,7 @@ for consistency and industry wording; help stays as extensive and plain-spoken a
 - Not done, on purpose: air temperature in the solver (the engine uses fixed air properties), library ids kept
   (saved projects refer to them).
 
-**Planned (user idea, 2026-12-17): locks for every wizard box type.** The para-flex is the pilot (W, H, D, low
+**Done 2026-12-18 (`geometry/box_locks.py`, help `wiz:box_locks`): locks on sealed / ported / passive (W, H, D, net volume, tuning: unlocked = the ports keep their length), TL (W, H, D, line length, line area) and bandpass (W, H, D, both chambers).** A least-squares fit in log space over the builder inputs holds the moved and the locked values (locked first), a light pull keeps the free ones close; a solve that would move a locked value changes nothing. Sealed / ported slider spans follow the locks (closed form on net = inside product - displaced); TL / bandpass sliders snap to what the box reaches. The original note: **Planned (user idea, 2026-12-17): locks for every wizard box type.** The para-flex is the pilot (W, H, D, low
 and high tuning, each with a lock; locked values stay, the rest follow). To extend it: a shared solver interface in
 which each box type declares its values, how they link, and how to find a slider's reachable range. Sealed /
 ported: closed form (volume ↔ sides, port length ↔ tuning). TL / bandpass: a quick search like the para-flex.
@@ -629,12 +629,14 @@ Skipped: prism layers (skfem can't mix element types; item 1 covers it).
       The intermittent native abort in the threaded 2D sweep (seen once in a quick-suite run) is addressed by
       improvement plan Phase 0 (A6, below the status table): BLAS single-threaded inside the sweeps; its real
       cause (garbage collection of Qt widgets in a solver thread) was fixed on 2026-12-13 (`gc_guard.py`).
-    - [ ] Next: ring (annular) diaphragms; rear chamber + foam; voice-coil gap / suspension chamber leaks; Panzer
-      pattern; excursion in the preview.
+    - [x] 2026-12-18: excursion in the preview (peak at 1 W vs the chamber depth, the power reaching half of it);
+      rear chamber fill (none / fiber / foam: an ESTIMATE, 1.15 / 1.3 x bigger-acting, loss factor 0.12 / 0.3).
+    - [ ] Next: ring (annular) diaphragms; voice-coil gap / suspension chamber leaks; Panzer pattern.
 - [ ] **P3:** asymmetric cone-loaded horn in 3D; slot-loaded cavities, slotted/perforated covers (reuse the `behind`
   mount), slant-plate and perforated lenses; plans PDF (sections, disc-stack cut list, 1:1 lathe template) + STL/STEP
   export; condensing the device region; reduced models; examples.
-- [ ] **Help (every phase):** ELI5 + deep pages for:
+- [x] **Help (every phase)** done 2026-12-18 (`eli5/devices_theory.py`; accuracy is `guide:accuracy` + `guide:devices`;
+  tutorials / example projects still open). The list:
   - path difference, what plugs can't fix, compression ratio, chamber low-pass, chamber modes and Smith;
   - annular vs radial slots, plug families, cone-loaded mid horns, slot loading / lenses, drawbacks;
   - "How accurate is this?" and "Reading a datasheet curve";
@@ -1041,6 +1043,12 @@ cone-plug contact (checked, not simulated).
 - 2026-12-18: **Design notes** (user: "just have a button that says add design notes"). A 'Design notes' row in the
   project tree; its Properties page has an 'Add design notes' button that opens a text box (`Project.notes`, undoable).
   The PDF report prints them on an 'About this design' page after the summary. No wizard prompt (user).
+- 2026-12-18: **Woofer swaps keep the box** (user: "keep my box on a woofer swap, unless the new driver no longer
+  fits, then you may need to make the box bigger"). `wizard_elements.keep_box`: when editing (or once the box was set)
+  a new woofer model keeps the sides (sealed / ported / passive: held, growing only to fit), tunings and line area.
+- 2026-12-18: **Release 0.6.0** (user: "do lock on every wizard box type. do the loading devices milestones then
+  build the release"). Locks, device items above; the larger device items stay open (3D sector / Centauri plugs,
+  asymmetric horns, lenses, ring diaphragms, leak paths, Panzer, Berggren).
 - 2026-12-18: **Release 0.5.5** (user: "Make a 0.5.5 release and push everything to GIT"). Version bumped everywhere;
   both validation scripts (sealed peak 106.3 Hz = analytic, ported Zmin 37.7 Hz = analytic); full suite skipped at the
   user's request (the night's role-play testing and per-change tests instead); Windows installer on the GitHub release, Mac .dmg built on the Mac and attached later. `main` pushed and
