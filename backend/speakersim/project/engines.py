@@ -121,6 +121,7 @@ def device_gap(project, lib=None):
             if getattr(pl, "device", None) is not None and getattr(pl, "cone", None) is not None]
     from ..geometry.cover import min_gap
     gaps += [min_gap(pl.cover, getattr(pl, "cone", None)) for pl in placements if getattr(pl, "cover", None) is not None]
+    gaps = [g for g in gaps if g > 1e-4]          # touching (no gap) is a design error said by the checks, not a size
     return min(gaps) if gaps else None
 
 
