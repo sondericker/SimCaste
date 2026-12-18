@@ -117,10 +117,14 @@ def _edge_model(s: Setup, a, f, angles):
     return _field(c, [0, 0, 1.0], a, k, w, pts, edges, ew)
 
 
+PREVIEW_BEM_CAP = 4000   # elements: the test box is a quick preview (seconds); above its top the edge model takes over
+
+
 def bem_top(s: Setup) -> float:
-    """The highest frequency the boundary-element solver reaches for this test box (its element cap)."""
+    """The highest frequency the boundary-element solver reaches for this test box (the preview's element cap, not
+    the computer's: with the RAM-sized cap of a full run, 78,000 elements on 32 GB, one preview took many minutes)."""
     from ..fem import bem
-    return bem.max_freq(np.zeros(3), np.array([s.width, s.height, s.depth]))
+    return bem.max_freq(np.zeros(3), np.array([s.width, s.height, s.depth]), PREVIEW_BEM_CAP)
 
 
 def _bem_model(s: Setup, a, f, angles, progress=None):
