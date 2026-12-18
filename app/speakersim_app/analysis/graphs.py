@@ -475,7 +475,8 @@ def g_maxspl(ds, o):
         raise LookupError("no limits")
     # one curve: the level each limit allows is on the "Max input voltage" graph (in volts, where it belongs)
     return XY([Curve("Max SPL", _f(ds), L["spl_max"] + _dist_db(o), 0, 3.0, db=True, fill=True)], "Max SPL", "dB",
-              note=f"Largest drive before the first limit is reached ({_dist_note(o)}, free field)")
+              note=f"Largest drive before the first limit is reached ({_dist_note(o)}, free field)"
+              + (f". {', '.join(L['unrated'])}: no power rating, excursion only" if L.get("unrated") else ""))
 
 
 # ============================================================ distortion (stored large-signal results)
