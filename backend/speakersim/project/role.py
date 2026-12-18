@@ -153,6 +153,13 @@ def infer_role(project, lib=None) -> tuple:
         return "mid", f"high-passed at {lo:.0f} Hz"
     if hi and hi <= 3000:
         return "bassmid", f"low-passed at {hi:.0f} Hz"
+    if len(drv) > 1:
+        # cone drivers split by a crossover (a woofer low-passed, a midrange high-passed): the speaker reaches into
+        # the midrange whatever the box is (a para-flex or band-pass sub with a mid on top is not a sub)
+        hps = [driver_highpass(project, i) for i, _d in drv]
+        mid_hp = max((h for h in hps if h), default=None)
+        if mid_hp and mid_hp >= 150:
+            return "bassmid", f"a woofer and a midrange split at {mid_hp:.0f} Hz"
     enc = project.enclosure
     btype = (enc.params or {}).get("type") if enc.kind == "wizard" else None
     if btype in ("bandpass4", "paraflex"):

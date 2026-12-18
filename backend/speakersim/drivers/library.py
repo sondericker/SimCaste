@@ -133,6 +133,24 @@ class DriverLibrary:
         self.user_path = Path(user_path) if user_path else user_data_dir() / "drivers.json"
         self._builtin = self._load(BUILTIN_PATH)
         self._user = self._load(self.user_path)
+        self._user_mtime = self._mtime()
+
+    def _mtime(self) -> float:
+        try:
+            return self.user_path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def _fresh(self):
+        """Re-read the user file when another part of the app (or another library object) changed it: a driver
+        designed in a dialog is then known everywhere at once, not only after a restart."""
+        m = self._mtime()
+        if m != self._user_mtime:
+            try:
+                self._user = self._load(self.user_path)
+            except (OSError, ValueError, KeyError):
+                return
+            self._user_mtime = m
 
     @staticmethod
     def _load(path: Path) -> list[dict]:
@@ -143,9 +161,11 @@ class DriverLibrary:
     def _save_user(self):
         self.user_path.parent.mkdir(parents=True, exist_ok=True)
         self.user_path.write_text(json.dumps({"drivers": self._user}, indent=2), encoding="utf-8")
+        self._user_mtime = self._mtime()
 
     def records(self) -> list[dict]:
         """All records; user entries override built-ins with the same id."""
+        self._fresh()
         merged = {r["id"]: dict(r, builtin=True) for r in self._builtin}
         merged.update({r["id"]: dict(r, builtin=False) for r in self._user})
         return list(merged.values())
@@ -165,10 +185,12 @@ class DriverLibrary:
     def add(self, rec: dict) -> Driver:
         """Validate and store a user driver record (datasheet units)."""
         drv = record_to_driver(rec).complete()  # raises if inconsistent/incomplete
+        self._fresh()
         self._user = [r for r in self._user if r["id"] != rec["id"]] + [rec]
         self._save_user()
         return drv
 
     def remove(self, driver_id: str):
+        self._fresh()
         self._user = [r for r in self._user if r["id"] != driver_id]
         self._save_user()
