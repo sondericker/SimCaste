@@ -184,7 +184,8 @@ def _cmd_largesignal(a):
         res, path = ls.run(doc, rid, spec, progress=prog)
     except ValueError as e:
         sys.exit(f"\nlargesignal: {e}")
-    print(f"\nstored {path}")
+    doc.save()          # the result lives in the run's folder inside the project: keep it
+    print(f"\nstored {Path(path).name} with run '{doc.project.runs[-1].name}' in {doc.path}")
     for w in dict.fromkeys(res.get("warnings") or []):
         print(f"  note: {w}")
     if a.analysis == "sine" and res.get("sine"):
