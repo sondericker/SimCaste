@@ -256,6 +256,20 @@ def write_report(doc, run_id: str, path: str, opts=None):
         pdf.savefig(fig)
         plt.close(fig)
 
+        # ------------------------------------------------ the designer's own notes (only when there are some)
+        notes = (doc.project.notes or "").strip()
+        if notes:
+            fig = _page(pdf, "About this design", sub)
+            y = 0.88
+            for para in notes.splitlines():
+                for part in _wrap(para, 92) if para.strip() else [""]:
+                    if y < 0.06:
+                        break
+                    fig.text(0.07, y, part, color=INK, fontsize=9.5)
+                    y -= 0.019
+            pdf.savefig(fig)
+            plt.close(fig)
+
         # ------------------------------------------------ 2 electrical & mechanical
         fig = _page(pdf, "Electrical, mechanical and limits", sub)
         axs = [fig.add_axes([0.1, 0.66 - i * 0.29, 0.83, 0.22]) for i in range(3)]

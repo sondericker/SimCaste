@@ -131,6 +131,9 @@ for key, tip, text in (
      "## What it is\nThe enclosure item. For wizard boxes, Properties shows dimensions, volumes and tunings; for imports, the units, orientation and file."),
     ("item:driver", "A mounted driver: model, position, direction and drive settings.",
      "## What it is\nOne driver instance. Its position and direction can be edited numerically; its drive settings (level, delay, polarity, filters) live in Results."),
+    ("item:notes", "Your notes on the design: goals, room, budget, build notes.",
+     "## What it is\nFree text about what this speaker is for. It is saved inside the project file and printed on an "
+     "'About this design' page of the PDF report."),
     ("item:axis", "The listening axis (pink arrow): reference point and direction for on-axis results.",
      "## What it is\nThe on-axis definition used by SPL, polar plots and the spinorama."),
     ("item:probes", "Measurement probes in ports, lines and inside the box.",

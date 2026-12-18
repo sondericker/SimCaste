@@ -35,3 +35,18 @@ def test_simulation_facts_describe_a_transient_run():
     assert "NVIDIA GPU" in rows["Transient solver"]
     assert "Exact boundary" in rows["Outside air"]
     assert [b[0] for b in facts["bands"]] == ["fem", "fdtd"] and facts["cut"] == 379.0
+
+
+def test_design_notes_get_their_own_page(tmp_path):
+    from pypdf import PdfReader
+    src = tmp_path / "tl.ssim"
+    shutil.copy(EXAMPLE, src)
+    doc = ProjectDocument.open(src)
+    rid = doc.project.runs[-1].id
+    doc.project.notes = ""
+    n0 = len(PdfReader(write_report(doc, rid, str(tmp_path / "a.pdf"))).pages)
+    doc.project.notes = "Bookshelf TL for a small office\n\nGoal: flat to 45 Hz, under 30 lb."
+    r = PdfReader(write_report(doc, rid, str(tmp_path / "b.pdf")))
+    assert len(r.pages) == n0 + 1
+    text = r.pages[1].extract_text()
+    assert "About this design" in text and "flat to 45 Hz" in text

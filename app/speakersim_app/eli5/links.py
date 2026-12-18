@@ -163,6 +163,10 @@ for key, body, rel in (
 - Change which way it fires.
 - Its **drive** settings (level, delay, polarity, filters) are in Results, because changing them needs no new simulation.
 """, ("setup:drivers", "act:add_driver", "drive:voltage", "panel:driver_library")),
+    ("item:notes", """
+## What you can do
+Click **Add design notes** and write what the speaker is for: the goal ("flat to 40 Hz in a small room", "loud and clean for a garage band"), the room it goes in, size and weight limits, the budget, materials, or anything you tried and why you changed it. The notes save with the project, can be undone like any other edit (Ctrl+Z), and appear on an **About this design** page near the front of the PDF report, so anyone reading the report knows what you were aiming for. The first line also shows in the project tree, so start with a short headline.
+""", ("item:run", "act:save")),
     ("item:axis", """
 ## What you can do
 Set it from a driver (it then follows the driver) or from a panel you pick. Every on-axis graph, polar and spinorama refers to it.

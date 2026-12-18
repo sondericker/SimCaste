@@ -40,6 +40,13 @@ class ProjectTree(QTreeWidget):
         root = QTreeWidgetItem([p.name])
         f = root.font(0); f.setBold(True); root.setFont(0, f)
         self.addTopLevelItem(root)
+        first = (p.notes or "").strip().splitlines()[0] if (p.notes or "").strip() else ""
+        nt = QTreeWidgetItem(root, [f"Design notes · {first[:40] + ('…' if len(first) > 40 else '')}" if first
+                                    else "Design notes · none yet"])
+        nt.setIcon(0, icon("new", t.text_dim))
+        nt.setData(0, ROLE, ("notes", None))
+        if first:
+            nt.setToolTip(0, p.notes.strip()[:600])
         from speakersim.project import role as _role
         r = p.role if p.role in _role.ROLES else _role.infer_role(p)[0]
         ro = QTreeWidgetItem(root, [f"Speaker role · {_role.LABEL[r]}" + ("" if p.role in _role.ROLES else " (auto)")])
@@ -132,7 +139,8 @@ class ProjectTree(QTreeWidget):
                                   "axis": "item:axis", "probes": "item:probes", "probe": "item:probes",
                                   "mesh": "item:mesh", "sweep": "item:sweep", "run": "item:run",
                                   "runs": "item:run", "damping": "damp:panel",
-                                  "placement": "setup:placement", "role": "setup:role"}.get(kind, "panel:tree"))
+                                  "placement": "setup:placement", "role": "setup:role",
+                                  "notes": "item:notes"}.get(kind, "panel:tree"))
         self.selected.emit(*(k if k else (None, None)))
 
     def contextMenuEvent(self, e):

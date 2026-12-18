@@ -122,6 +122,8 @@ class Inspector(QScrollArea):
             self._damping(p)
         elif kind == "role":
             self._role(p)
+        elif kind == "notes":
+            self._notes(p)
         elif kind == "crossover":
             xo = p.crossover or {}
             lay, form = self._page("Crossover", "The crossover editor is open in the main area: pick a template "
@@ -151,6 +153,40 @@ class Inspector(QScrollArea):
             lay.addStretch(1)
         else:
             self.show_empty()
+
+    # ------------------------------------------------------------------ design notes
+    def _notes(self, p):
+        """Free text about the design (goals, room, budget, build notes); saved with the project and printed in
+        the PDF report. Empty projects show an 'Add design notes' button first."""
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QPlainTextEdit
+        lay, _ = self._page("Design notes", "What this speaker is for: goals, room, budget, build notes. Saved "
+                                            "with the project and printed in the PDF report.")
+        box = QPlainTextEdit(); box.setObjectName("designNotes")
+        box.setPlaceholderText("e.g. Bookshelf 2-way for a small office. Goal: flat to 60 Hz, "
+                               "under 30 lb, birch ply.")
+        box.setPlainText(p.notes or "")
+        box.setMinimumHeight(220)
+        lay.addWidget(box, 1)
+        timer = QTimer(box); timer.setSingleShot(True); timer.setInterval(600)
+
+        def commit():
+            txt = box.toPlainText().rstrip()
+            if txt != (p.notes or "").rstrip():
+                self._set(p, "notes", notes=txt)
+        timer.timeout.connect(commit)
+        box.textChanged.connect(timer.start)
+        box.focusOutEvent = lambda e, f=box.focusOutEvent: (timer.stop(), commit(), f(e))
+        if not (p.notes or "").strip():
+            box.hide()
+            btn = QPushButton("Add design notes"); btn.setObjectName("primary")
+            btn.setToolTip("Write what this speaker is for")
+
+            def open_box():
+                btn.hide(); box.show(); box.setFocus()
+            btn.clicked.connect(open_box)
+            lay.addWidget(btn)
+            lay.addStretch(1)
 
     # ------------------------------------------------------------------ enclosure
     def _enclosure(self, p, u):
