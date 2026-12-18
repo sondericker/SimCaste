@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `main` (`app-phase0` merged into it 2026-12-17; GitHub's default branch is still `app-phase0`) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-18 (release 0.6.0: locks on every wizard box type, woofer swaps keep the box, edit-and-rerun role-play fixes, compression driver excursion + rear fill, device theory help) |
+| **Last updated** | 2026-12-18 (0.5.1: locks on every wizard box type, woofer swaps keep the box, edit-and-rerun role-play fixes, compression driver excursion + rear fill, device theory help) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -1046,7 +1046,7 @@ cone-plug contact (checked, not simulated).
 - 2026-12-18: **Woofer swaps keep the box** (user: "keep my box on a woofer swap, unless the new driver no longer
   fits, then you may need to make the box bigger"). `wizard_elements.keep_box`: when editing (or once the box was set)
   a new woofer model keeps the sides (sealed / ported / passive: held, growing only to fit), tunings and line area.
-- 2026-12-18: **Release 0.6.0** (user: "do lock on every wizard box type. do the loading devices milestones then
+- 2026-12-18: **Version 0.5.1** (named by the user) (user: "do lock on every wizard box type. do the loading devices milestones then
   build the release"). Locks, device items above; the larger device items stay open (3D sector / Centauri plugs,
   asymmetric horns, lenses, ring diaphragms, leak paths, Panzer, Berggren).
 - 2026-12-18: **Release 0.5.5** (user: "Make a 0.5.5 release and push everything to GIT"). Version bumped everywhere;

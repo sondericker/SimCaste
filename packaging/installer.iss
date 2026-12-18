@@ -2,7 +2,7 @@
 ; Built by tools\build_windows.ps1 after PyInstaller has produced dist\SimCaste.
 
 #define AppName "SimCaste"
-#define AppVersion "0.6.0"
+#define AppVersion "0.5.1"
 #define Company "Subcaste Sound"
 
 [Setup]
