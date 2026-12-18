@@ -438,7 +438,12 @@ def part_maxh(part, h_min: float, h_max: float) -> float:
     """Mesh size on a front part's faces: a horn by its throat, a cover by its slots and chamber."""
     if getattr(part, "kind", "") == "cover":
         return max(h_min, min(h_max, 1.5 * min_gap(part)))
-    return max(h_min, min(h_max, 2 * part.throat_radius))
+    h = 2 * part.throat_radius
+    if getattr(part, "shaped", False) and getattr(part, "shell", 0) > 0:
+        # a horn-shaped shell: its inside and outside are curved surfaces a few mm apart; triangles much larger than
+        # the wall cut through the other side ("boundary mesh is overlapping", or a crash)
+        h = min(h, 2.5 * part.shell)
+    return max(h_min, min(h_max, h))
 
 
 def outer_radius(cover: Cover) -> float:

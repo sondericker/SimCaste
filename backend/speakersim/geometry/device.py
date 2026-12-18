@@ -147,7 +147,7 @@ class PhasePlug:
             if sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(Q, Q[1:] + Q[:1])) < 0:
                 Q = Q[::-1]
             out.append(Q)
-        return out
+        return [merge_tiny_steps(P) for P in out]
 
     def top(self, geom) -> float:
         """The plug's highest z."""
@@ -267,6 +267,143 @@ def bullet_for(geom, xmax: float = 0.0) -> PhasePlug:
                      gap=xmax + 0.002)
 
 
+def smooth_runs(pts, corner_deg: float = 25.0) -> list[list]:
+    """A closed polygon [(r, z)] split at its corners (turns sharper than corner_deg): the smooth runs between them,
+    each from one corner to the next (the last one ends at the first point)."""
+    P = [tuple(map(float, q)) for q in pts]
+    if len(P) > 1 and math.hypot(P[0][0] - P[-1][0], P[0][1] - P[-1][1]) < 1e-12:
+        P = P[:-1]
+    n = len(P)
+    cos_c = math.cos(math.radians(corner_deg))
+
+    def turn(i):
+        a, b, c = P[i - 1], P[i], P[(i + 1) % n]
+        u, v = (b[0] - a[0], b[1] - a[1]), (c[0] - b[0], c[1] - b[1])
+        nu, nv = math.hypot(*u), math.hypot(*v)
+        if nu < 1e-12 or nv < 1e-12:
+            return False
+        if max(nu, nv) > 4.0 * min(nu, nv):
+            return True           # a long straight piece meeting finely sampled curve: a spline through both overshoots
+        return (u[0] * v[0] + u[1] * v[1]) / (nu * nv) < cos_c
+    corners = [i for i in range(n) if turn(i)] or [0]
+    runs = []
+    for k, i in enumerate(corners):
+        j = corners[(k + 1) % len(corners)]
+        idx = list(range(i, j + 1)) if j > i else list(range(i, n)) + list(range(0, j + 1))
+        runs.append([P[m] for m in idx])
+    return runs
+
+
+def merge_tiny_steps(out) -> list:
+    """A closed (r, z) polygon without exact repeats and without isolated tiny steps."""
+    out = [tuple(map(float, q)) for q in out]
+    # drop exact repeats, then merge isolated tiny steps: where a slot meets a curved base the outline can take a
+    # step of a few hundredths of a mm between normal-length segments, a face that narrow is one netgen can't mesh
+    # (finely sampled outlines, all steps short, are left alone); points on the axis are kept
+    pts2 = [out[0]]
+    for q in out[1:]:
+        if math.hypot(q[0] - pts2[-1][0], q[1] - pts2[-1][1]) > 1e-9:
+            pts2.append(q)
+    while len(pts2) > 3 and math.hypot(pts2[-1][0] - pts2[0][0], pts2[-1][1] - pts2[0][1]) <= 1e-9:
+        pts2.pop()
+    changed = True
+    while changed and len(pts2) > 4:
+        changed = False
+        m = len(pts2)
+        L = [math.hypot(pts2[(k + 1) % m][0] - pts2[k][0], pts2[(k + 1) % m][1] - pts2[k][1]) for k in range(m)]
+        for k in range(m):
+            if L[k] < MIN_STEP and L[k] < 0.3 * max(L[k - 1], L[(k + 1) % m]):
+                drop = (k + 1) % m if abs(pts2[(k + 1) % m][0]) > 1e-12 else k
+                if abs(pts2[drop][0]) < 1e-12:
+                    continue                    # both on the axis: leave it
+                del pts2[drop]
+                changed = True
+                break
+    return pts2
+
+
+def blunt_apexes(pts, max_deg: float = 35.0) -> list:
+    """A closed (r, z) polygon with every sharp point on the axis (a needle tip, half-angle under max_deg) cut flat at
+    its neighbour's height. netgen can't mesh such a needle (it crashes or gives up on the surface); the flat is a
+    millimeter or so across, far below any wavelength the solvers resolve."""
+    P = [tuple(map(float, q)) for q in pts]
+    n = len(P)
+    t = math.tan(math.radians(max_deg))
+    out = list(P)
+    for i, (r, z) in enumerate(P):
+        if abs(r) > 1e-9:
+            continue
+        for j in ((i - 1) % n, (i + 1) % n):
+            rj, zj = P[j]
+            if rj > 1e-9 and rj < t * abs(zj - z):
+                out[i] = (0.0, zj)               # the tip comes down to the neighbour: a small flat top
+    return merge_tiny_steps(out)
+
+
+MIN_STEP = 1.5e-4      # m: outline points closer than this are merged (far below any wavelength solved)
+
+
+def smooth_outline(wp, occ, pts, corner_deg: float = 25.0):
+    """Draw a closed (r, z) polygon on a WorkPlane as lines between its corners and one spline along each smooth run.
+    A revolved polygon is a stack of narrow conical bands; where they are a fraction of a mm wide (a base that follows
+    a dome, the lip of a waveguide) netgen's surface mesher gives up ("boundary mesh is overlapping")."""
+    runs = smooth_runs(blunt_apexes(pts), corner_deg)
+    pieces = []
+    for run in runs:
+        # a spline face of revolution that reaches the axis has a degenerate pole netgen can't mesh: the last
+        # segment at the axis stays a straight (conical) piece
+        head, tail = [], []
+        if len(run) > 3 and abs(run[0][0]) < 1e-9:
+            head, run = [run[:2]], run[1:]
+        if len(run) > 3 and abs(run[-1][0]) < 1e-9:
+            tail, run = [run[-2:]], run[:-1]
+        pieces += head + [run] + tail
+    wp.MoveTo(*pieces[0][0])
+    for run in pieces:
+        if len(run) <= 2:
+            wp.LineTo(*run[-1], name="wall")
+        else:
+            wp.Spline([occ.gp_Pnt2d(*q) for q in run[1:]], name="wall")
+    return wp
+
+
+def revolved_volume(pts) -> float:
+    """Volume (m^3) of a closed (r, z) polygon revolved round the z axis (Pappus)."""
+    P = [tuple(map(float, q)) for q in pts]
+    tot = 0.0
+    for (x0, y0), (x1, y1) in zip(P, P[1:] + P[:1]):
+        tot += (x0 + x1) * (x0 * y1 - x1 * y0)
+    return abs(math.pi * tot / 3.0)
+
+
+def revolve_outline(occ, pts):
+    """A closed (r, z) polygon revolved into an OpenCASCADE solid (local y = axis). Smooth runs become splines
+    (smooth_outline); if a spline strays from the polygon (the solid's volume off by more than 1 %), the polygon itself
+    is used, with its needle tips blunted."""
+    want = revolved_volume(blunt_apexes(pts))
+
+    def rev(draw):
+        wp = occ.WorkPlane()
+        draw(wp)
+        s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
+        return s.Reversed() if s.mass < 0 else s
+
+    try:
+        s = rev(lambda wp: smooth_outline(wp, occ, pts))
+        if want <= 0 or abs(s.mass - want) <= 0.01 * want:
+            return s
+    except Exception:  # noqa: BLE001 - fall back to the polygon
+        pass
+
+    def poly(wp):
+        P = blunt_apexes(pts)
+        wp.MoveTo(*P[0])
+        for q in P[1:]:
+            wp.LineTo(*q, name="wall")
+        wp.Close(name="wall")
+    return rev(poly)
+
+
 def occ_solid(plug: PhasePlug, geom, front_center, axis):
     """The plug as an OpenCASCADE solid at the placement (faces 'wall')."""
     import netgen.occ as occ
@@ -274,15 +411,7 @@ def occ_solid(plug: PhasePlug, geom, front_center, axis):
     from .cone import _place
     solids = []
     for pts in plug.polygons(geom):
-        wp = occ.WorkPlane()
-        wp.MoveTo(*pts[0])
-        for q in pts[1:]:
-            wp.LineTo(*q, name="wall")
-        wp.Close(name="wall")
-        s = wp.Face().Revolve(occ.Axis(occ.Pnt(0, 0, 0), occ.Dir(0, 1, 0)), 360)
-        if s.mass < 0:
-            s = s.Reversed()
-        solids.append(s)
+        solids.append(revolve_outline(occ, pts))
     s = solids[0] if len(solids) == 1 else occ.Glue(solids)
     for f in s.faces:
         f.name = "wall"

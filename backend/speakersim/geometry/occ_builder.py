@@ -13,6 +13,7 @@ import numpy as np
 
 from ..constants import UNIT_SCALE
 from ..mesh.acoustic_mesh import AcousticMesh, from_netgen
+from . import ng_isolate
 from .scene import Domain, DriverPlacement, MeshSettings
 
 log = logging.getLogger("speakersim.mesh")
@@ -122,7 +123,11 @@ def shape_bounds(shape):
 
 
 def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSettings,
-                   domain: Domain | None = None) -> AcousticMesh:
+                   domain: Domain | None = None, fuse: bool = False, isolate: bool = False) -> AcousticMesh:
+    """The air around (and inside) the enclosure, meshed. fuse: join the cabinet and every solid part (horns, covers,
+    plugs, motors, frame rings) into one body before cutting it from the air ball, instead of cutting them one by one;
+    overlapping or touching parts then leave no slivers between them (the repair step after a failed mesh).
+    isolate: run netgen in a child process (geometry/ng_isolate.py), so a crash is one failed attempt."""
     occ = _occ()
     bmin, bmax = shape_bounds(solid)
     horns = []
@@ -139,9 +144,7 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
 
     sph = occ.Sphere(occ.Pnt(*domain.center), domain.radius)
     sph.faces.name = "outer"
-    air = sph - solid
-    for hs in horns:
-        air = air - hs
+    obstacles = [solid, *horns]           # cut from the air ball: the cabinet and every solid part
     cores = []
     for i, pl in enumerate(placements):
         d = occ.Vec(*pl.axis)
@@ -156,20 +159,46 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
             hr = max(pl.thickness, 1.5 * g.thickness)
             base = occ.Pnt(*(pl.front_center + (g.z_edge - hr) * pl.axis))
             ring = occ.Cylinder(base, d, r=pl.seal_radius, h=hr) - occ.Cylinder(base, d, r=g.r_sur, h=hr)
-            air = air - motor
+            obstacles.append(motor)
             if getattr(pl, "device", None) is not None:          # a phase plug in front of / through the cone
                 from .device import occ_solid
                 plug = occ_solid(pl.device, g, pl.front_center, pl.axis)
                 for f in plug.faces:
-                    f.maxh = max(settings.h_min, pl.device.base_radius / 4)
-                air = air - plug
+                    f.maxh = plug_maxh(pl.device, settings.h_min, getattr(pl, "mesh_slit", None))
+                obstacles.append(plug)
         else:
             base = occ.Pnt(*(pl.center - 0.5 * pl.thickness * pl.axis))
             core = occ.Cylinder(base, d, r=pl.radius, h=pl.thickness)
+            # name the disc's faces before any cut: a part that touches the face (horn vanes starting at the throat)
+            # splits it, and the pieces keep the name
+            for f in core.faces:
+                c = f.center
+                cc = np.array([c.x, c.y, c.z])
+                if np.linalg.norm(cc - pl.front_center) < 1e-6 + 1e-3 * pl.radius:
+                    f.name = f"cone_front_{i}"
+                elif np.linalg.norm(cc - pl.back_center) < 1e-6 + 1e-3 * pl.radius:
+                    f.name = "wall" if pl.one_sided else f"cone_back_{i}"
+                else:
+                    continue
+                f.maxh = max(settings.h_min, settings.h_cone_factor * pl.radius)
             ring = occ.Cylinder(base, d, r=pl.seal_radius, h=pl.thickness) - core
-        air = air - ring
-        air = air - core
+        obstacles.append(ring)
         cores.append(core)
+    if fuse:
+        tool = obstacles[0]
+        for o in obstacles[1:]:
+            tool = tool + o
+        try:
+            tool = tool.UnifySameDomain()
+        except Exception as err:  # noqa: BLE001 - only a tidy-up
+            log.debug("UnifySameDomain failed: %s", err)
+        air = sph - tool
+    else:
+        air = sph
+        for o in obstacles:
+            air = air - o
+    for core in cores:
+        air = air - core
     shaped = {i for i, pl in enumerate(placements) if getattr(pl, "cone", None) is not None}
 
     # Tag faces
@@ -177,8 +206,8 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
         if f.name == "outer":
             continue
         nm = f.name or ""
-        if nm.startswith("cone_") and int(nm.rsplit("_", 1)[1]) in shaped:
-            continue                                   # named on the real-cone body (geometry/cone.py)
+        if nm.startswith("cone_"):
+            continue                                   # named on the driver's own body before the cuts
         f.name = "wall"
         c = f.center
         cc = np.array([c.x, c.y, c.z])
@@ -222,7 +251,10 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
     def generate(shape, tries=tries):
         for k, (hmax, ex) in enumerate(tries):
             try:
-                ng = generate_mesh(shape, maxh=hmax, grading=settings.grading, **ex)
+                if isolate and ng_isolate.enabled():
+                    ng = ng_isolate.generate(shape, maxh=hmax, grading=settings.grading, **ex)
+                else:
+                    ng = generate_mesh(shape, maxh=hmax, grading=settings.grading, **ex)
                 break
             except Exception as err:            # netgen's NgException
                 if k == len(tries) - 1:
@@ -247,6 +279,22 @@ def build_air_mesh(solid, placements: list[DriverPlacement], settings: MeshSetti
         mesh.info["pml"] = (domain.radius - settings.pml_thickness, settings.pml_thickness)
     _check_tags(mesh, placements)
     return mesh
+
+
+def plug_maxh(dev, h_min: float, slit: float | None = None) -> float:
+    """Mesh size on a phase plug's faces: a quarter of its base radius, but no more than about twice its narrowest
+    air passage (the gap over the cone, a slot's width): triangles much bigger than the gap reach through to the
+    other side of it and netgen stops ("boundary mesh is overlapping"). Not held to h_min there (the slots and the
+    gap have to be resolved)."""
+    h = max(h_min, dev.base_radius / 4)
+    gaps = [float(dev.gap)] if getattr(dev, "gap", 0) else []
+    if getattr(dev, "slots", 0):
+        gaps.append(float(dev.slot_width))
+    if slit:                                      # a thin slit to its own horn / cover wall (collide.check)
+        gaps.append(float(slit))
+    if gaps:
+        h = min(h, max(0.0005, 2.0 * min(gaps)))
+    return h
 
 
 def _check_tags(mesh: AcousticMesh, placements):

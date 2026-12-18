@@ -471,7 +471,10 @@ def _body(e, pos_uv, inner, t, lib, port_len=None):
         s, _dp = _pod_size(e, _drv(lib, e))
         hu_ = hv_ = s / 2 + wizard.POD_WALL
     else:
-        hu_ = hv_ = wd.seal_radius(_drv(lib, e))
+        # the frame ring the mesher seals the hole with (piston + 15 mm unless set), plus 2 mm: a cut that grazes an
+        # inner panel by a fraction of a mm leaves a sliver netgen can't mesh (it can even crash)
+        d = _drv(lib, e)
+        hu_ = hv_ = max(wd.seal_radius(d), d.piston_radius + 0.015) + 0.002
     dep = _depth(e, lib, port_len, t)
     lo, hi = np.zeros(3), np.zeros(3)
     lo[iu], hi[iu] = c[iu] - hu_, c[iu] + hu_
@@ -553,7 +556,7 @@ def _instances(c, lib, inner, t, positions, net_volume):
     names = labels(c)
     rads = of_role(c, "radiator")
     out = []
-    for e in c.elements:
+    for e in (c.elements or []):
         if e["role"] == "port" or e["uid"] not in positions:
             continue
         c3, axis = _world(e["face"], positions[e["uid"]][0], positions[e["uid"]][1], inner, t)
@@ -1139,6 +1142,12 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
         if d.kind == "compression" and not e.get("horn"):
             out.append(("error", f"{names[e['uid']]} is a compression driver: it needs a horn or waveguide "
                                  "(Loading device)."))
+    for e in (c.elements or []):
+        if e.get("role") == "port" or e.get("uid") not in names:
+            continue
+        if e.get("horn") and e.get("cover"):
+            out.append(("error", f"{names[e['uid']]} has both a horn and a slotted cover: a driver takes one or "
+                                 "the other (the cover would be left out). Remove one."))
     # each way's high-pass against its drivers' limits, its low-pass against beaming
     spec = band_spec(c)
     for r in ws:

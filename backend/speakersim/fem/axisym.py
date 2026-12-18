@@ -701,7 +701,8 @@ def horn_in_baffle(horn, geom=None, R: float = None, index: int = 0, flex: bool 
     import netgen.occ as occ
     top = horn.depth if horn is not None else 0.0
     if R is None:                       # just round the horn (the DtN boundary is exact at any radius around it)
-        reach = math.hypot(top, horn.mouth_radius + max(horn.rim, 1e-3)) if horn is not None else 0.0
+        # (no horn: the bare piston, which the ball must hold too; a fixed 6 cm ball cut wider pistons in two)
+        reach = math.hypot(top, horn.mouth_radius + max(horn.rim, 1e-3)) if horn is not None else float(a or 0.0)
         if geom is not None:
             reach = max(reach, 1.2 * geom.r_sur)
         R = max(1.1 * reach + 0.01, 0.06 if geom is None else 0.1)

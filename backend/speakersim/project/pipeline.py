@@ -52,7 +52,11 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
         dev = None
         if getattr(inst, "device", None):
             from ..geometry import device as devmod
-            dev = devmod.from_record(inst.device)
+            try:
+                dev = devmod.from_record(inst.device)
+            except (ValueError, TypeError, KeyError) as err:
+                raise ValueError(f"{inst.label}'s phase plug can't be built: {err}. Edit or remove it "
+                                 "(Loading device).") from err
         cov = getattr(inst, "cover", None)
         placements[-1].cone = (None if project.enclosure.kind == "mesh"      # an imported mesh: its own faces
                                else real_cone(project, drv, placements[-1], force=dev is not None or bool(cov)))
@@ -188,8 +192,60 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
     if cut_holes and placements:
         for inst, pl in zip(p.drivers, placements):
             if inst.cut_hole:
-                solid = ob.cut_hole(solid, pl.center, pl.axis, pl.seal_radius - 0.005, inst.hole_depth)
+                solid = _cut_hole_clean(ob, solid, pl, inst)
     return "occ", solid
+
+
+SLIVER = 0.0003     # m: a face narrower than this (2 x area / perimeter) after a cut is a sliver netgen can't mesh
+
+
+def _narrowest(shape) -> float:
+    w = np.inf
+    for f in shape.faces:
+        per = sum(e.mass for e in f.edges)
+        if per > 0:
+            w = min(w, 2 * f.mass / per)
+    return float(w)
+
+
+def _cut_hole_clean(ob, solid, pl, inst):
+    """Cut a driver's mounting hole. When the hole's wall grazes another face (an inner panel of a line a fraction of
+    a mm from the hole) the cut leaves a sliver face that netgen can't mesh (it can even crash); the hole is then
+    made 1 mm smaller or larger, whichever leaves none."""
+    r0 = hole_radius(pl)
+    before = _narrowest(solid)
+    out = ob.cut_hole(solid, pl.center, pl.axis, r0, inst.hole_depth)
+    try:
+        if _narrowest(out) >= min(SLIVER, before):
+            return out
+        for r in (r0 - 0.001, r0 + 0.001, r0 - 0.002):
+            if r <= pl.radius or r >= float(pl.seal_radius) - 0.0005:
+                continue
+            alt = ob.cut_hole(solid, pl.center, pl.axis, r, inst.hole_depth)
+            if _narrowest(alt) >= min(SLIVER, before):
+                log.warning("%s: the mounting hole grazed another face (a sliver); cut it %.1f mm %s instead",
+                            pl.label, abs(r - r0) * 1000, "smaller" if r < r0 else "larger")
+                return alt
+    except Exception as err:  # noqa: BLE001 - the check only helps
+        log.debug("hole sliver check failed: %s", err)
+    return out
+
+
+def hole_radius(pl) -> float:
+    """Radius of the mounting hole cut for a placement: 5 mm inside the frame's seal ring, but kept 0.75 mm clear of
+    the inner wall of a part standing over it (a slotted cover's chamber or a round horn's throat often lands within a
+    fraction of a mm of the hole, and two coaxial walls that close leave a sliver netgen can't mesh)."""
+    r = float(pl.seal_radius) - 0.005
+    inner = []
+    if getattr(pl, "cover", None) is not None:
+        inner.append(float(pl.cover.chamber_radius))
+    h = getattr(pl, "horn", None)
+    if h is not None and hasattr(h, "throat_radius") and not hasattr(h, "cells_w"):
+        inner.append(float(h.throat_radius))
+    for ri in inner:
+        if abs(r - ri) < 0.00075:
+            r = ri + 0.00075 if ri + 0.00075 < float(pl.seal_radius) - 0.001 else ri - 0.00075
+    return r
 
 
 def fem_top(project: Project) -> float:
@@ -202,8 +258,12 @@ def fem_top(project: Project) -> float:
 
 
 def no_fem(project: Project) -> bool:
-    """The Instant configuration: no 3D FEM range at all (1D network + baffled piston over the whole sweep)."""
-    return (getattr(project.sweep, "engines", None) or {}).get("preset") == "instant"
+    """No 3D FEM range at all: the Instant configuration (1D network + baffled piston over the whole sweep), or the
+    Transient one with its 3D FEM limit at Start (the transient solver over the whole sweep)."""
+    if (getattr(project.sweep, "engines", None) or {}).get("preset") == "instant":
+        return True
+    from .engines import transient_only
+    return transient_only(project)
 
 
 HYBRID_BLEND = 1.12   # FEM and analytic overlap from cut/1.12 to cut*1.12 and are blended there
@@ -235,8 +295,7 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
         raise ValueError("the project has no enclosure yet")
     if kind == "occ":
         solid = geo
-        progress("mesh", 0.0, "meshing air domain")
-        mesh = ob.build_air_mesh(solid, placements, settings)
+        mesh = _mesh_occ(ob, solid, placements, settings, progress, getattr(p, "units", "mm"))
     else:
         m = geo
         settings.voxel_pitch = enc.voxel_pitch
@@ -254,6 +313,45 @@ def build_mesh(doc: ProjectDocument, placements, progress=_noop):
             _mesh_cache_save(key, mesh)
     progress("mesh", 1.0, f"mesh: {len(mesh.points)} nodes, {len(mesh.tets)} tets")
     return mesh
+
+
+def _mesh_occ(ob, solid, placements, settings, progress, units: str = "mm"):
+    """Mesh the air around an exact (OCC) cabinet and its parts. First the parts are checked against each other
+    (geometry/collide.py, a fraction of a second): a driver whose exit is covered stops here with a plain message
+    instead of minutes later; tiny slivers are cleared by moving a driver a millimeter or two. If netgen still fails,
+    the mesh is tried once more with every solid part joined into one body, and a failure after that says which parts
+    are the likely cause."""
+    import copy
+
+    from ..geometry import collide
+    issues = collide.check(placements, solid, settings.h_min, units)
+    for it in issues:
+        if it.level in ("error", "warn"):
+            log.warning("design check: %s", it.message)
+    errors = [it for it in issues if it.level == "error"]
+    if errors:
+        raise ValueError(collide.summary(errors))
+    pls = [copy.copy(pl) for pl in placements]
+    moved = collide.apply_nudges(pls, issues)
+    for it in issues:                              # a plug close to its own horn/cover: fine faces across the slit
+        for i, w in (it.slit or {}).items():
+            pls[i].mesh_slit = min(w, getattr(pls[i], "mesh_slit", None) or w)
+    if moved:
+        progress("mesh", 0.0, "clearing thin slivers for the mesh: " + "; ".join(moved))
+    progress("mesh", 0.0, "meshing air domain")
+    try:
+        return ob.build_air_mesh(solid, pls, settings, isolate=True)
+    except Exception as err:  # noqa: BLE001 - netgen's NgException, or a driver face lost in the cuts
+        first = err
+    progress("mesh", 0.0, f"the mesh failed ({first}); joining the solid parts into one body and meshing again")
+    try:
+        return ob.build_air_mesh(solid, pls, settings, fuse=True, isolate=True)
+    except Exception as err:  # noqa: BLE001
+        why = collide.summary(issues)
+        hint = (f" Likely cause: {why}" if why else
+                " No parts overlap; a part's shape itself may be too fine or thin for the mesher (very thin vanes, "
+                "slots or shells). Make it a little thicker or simpler, or change the 3D FEM mesh setting.")
+        raise ValueError(f"The air around the cabinet couldn't be meshed ({err}).{hint}") from first
 
 
 def stl_plug_thickness(doc: ProjectDocument, inst) -> float:

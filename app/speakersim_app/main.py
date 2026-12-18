@@ -18,6 +18,9 @@ os.environ.setdefault("QT_API", "pyside6")
 
 def main(argv=None):
     mp.freeze_support()  # PyInstaller: spawned simulation workers re-enter here
+    if len(sys.argv) > 1 and sys.argv[1] == "--mesh-child":  # the frozen app as an isolated netgen mesher
+        from speakersim.geometry.ng_isolate import child_main
+        return child_main(*sys.argv[2:5])
     ap = argparse.ArgumentParser(prog="simcaste")
     ap.add_argument("project", nargs="?")
     ap.add_argument("--example", action="store_true", help="start with the ported-subwoofer example")

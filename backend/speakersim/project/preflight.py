@@ -110,8 +110,10 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                 continue
             for msg in dev.fit(conemod.resolve(shape, drv.Sd), float(drv.Xmax or 0.0)):
                 out.append(("warn", f"{d.label}: {msg}.", "edit_driver"))
-        except (KeyError, ValueError) as e:
-            out.append(("warn", f"{d.label}: the loading device can't be used ({e}).", "edit_driver"))
+        except KeyError:
+            pass                                  # an unknown driver: said above
+        except ValueError as e:
+            out.append(("error", f"{d.label}: the phase plug can't be built ({e}): edit or remove it.", "edit_driver"))
     for d in p.drivers:                       # horns: does the throat match the driver?
         if not getattr(d, "horn", None):
             continue
@@ -126,6 +128,7 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
         except (KeyError, ValueError) as e:
             out.append(("warn", f"{d.label}: the horn can't be used ({e}).", "edit_driver"))
     out += _horn_overlaps(p, lib)
+    out += _collisions(p, lib)
     for d in p.drivers:                       # slotted covers: chamber over the cone, plate clear of it
         if not getattr(d, "cover", None):
             continue
@@ -195,6 +198,44 @@ def _cone_items(p: Project, lib) -> list:
 
 def blocking(items) -> bool:
     return any(l == "error" for l, _, _ in items)
+
+
+_COLLIDE_CACHE: dict = {}
+
+
+def _collisions(p, lib) -> list:
+    """The solid parts checked against each other and the cabinet (geometry/collide.py): overlaps, slivers too thin
+    to mesh, covered driver exits, drivers off their panel. Wizard cabinets only (an imported model needs its file);
+    cached by the design, so the checks list can refresh often."""
+    import json
+    if p.enclosure.kind != "wizard" or not p.enclosure.params or not p.drivers:
+        return []
+    try:
+        key = json.dumps([p.enclosure.params, [d.to_dict() if hasattr(d, "to_dict") else d.__dict__
+                                                for d in p.drivers], p.units], sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        key = None
+    if key is not None and key in _COLLIDE_CACHE:
+        return list(_COLLIDE_CACHE[key])
+    out = []
+    try:
+        from ..geometry import collide
+        from .io import ProjectDocument
+        from .pipeline import enclosure_geometry, resolve_drivers
+        pls, _drv = resolve_drivers(p, lib)
+        doc = ProjectDocument.__new__(ProjectDocument)
+        doc.project = p
+        kind, solid = enclosure_geometry(doc, pls)
+        if kind == "occ":
+            out = [it.item() for it in collide.check(pls, solid, units=p.units) if it.level in ("error", "warn")]
+    except Exception as err:  # noqa: BLE001 - a check that can't run says nothing
+        import logging
+        logging.getLogger(__name__).debug("collision check skipped: %s", err)
+    if key is not None:
+        if len(_COLLIDE_CACHE) > 16:
+            _COLLIDE_CACHE.clear()
+        _COLLIDE_CACHE[key] = list(out)
+    return out
 
 
 def _horn_overlaps(p, lib) -> list:

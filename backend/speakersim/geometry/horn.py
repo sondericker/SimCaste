@@ -330,6 +330,9 @@ class Horn:
                        f"radiating area ({a * 2000:.0f} mm): part of it would be covered")
         elif self.throat_radius > 1.25 * a:
             out.append("the throat is much wider than the driver: a step at the throat reflects sound")
+        if getattr(self, "shell", 0) and getattr(self, "profile", "") in ("rosse", "freeform") and not self.shaped:
+            out.append("this waveguide's wall rolls back on itself, so it is built as a solid block: its shell "
+                       "thickness is not used")
         return out
 
 
@@ -953,7 +956,19 @@ def occ_solid(horn, front_center, axis):
         return _occ_rect(horn, front_center, axis)
     wp = occ.WorkPlane()
     sec = _smooth_section(horn)
-    if sec is None:
+    folded = horn.profile in ("rosse", "freeform") and (horn.folds_back or horn.profile == "rosse")
+    if sec is None and folded:
+        # an R-OSSE (or free-form) wall that rolls back at the mouth: the wall as one spline too. As a polygon, the
+        # bands near the lip lie almost flat, a fraction of a mm apart, and netgen's surface mesher gives up on them
+        # ("boundary mesh is overlapping")
+        prof = [(float(r), float(z)) for r, z in horn.inner(41)]
+        r_end, z_end = prof[-1]
+        R_out = max(horn.mouth_radius, r_end) + max(horn.rim, 1e-3)
+        wp.MoveTo(*prof[0])
+        wp.Spline([occ.gp_Pnt2d(*q) for q in prof[1:]], name="wall")
+        wp.LineTo(R_out, z_end, name="wall")
+        wp.LineTo(R_out, 0.0, name="wall")
+    elif sec is None:
         pts = horn.polygon()
         wp.MoveTo(*pts[0])
         for q in pts[1:]:
