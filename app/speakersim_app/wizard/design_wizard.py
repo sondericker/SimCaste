@@ -886,11 +886,13 @@ class DesignWizard(QDialog):
                     continue
                 e = self._el(uid)
                 vent = e is not None and e["role"] in ("port", "radiator")
-                plot.plot(f, pr["spl_elements"][uid], name=names.get(uid, ""),
+                # with a tick-box strip under the graph the curves are named there; an in-plot legend would
+                # only cover them (it keeps the reference curve, which has no box)
+                plot.plot(f, pr["spl_elements"][uid], name=None if strip is not None else names.get(uid, ""),
                           pen=pk.pen(color=self._trace_color(i), width=1.9, style="dash" if vent else None))
         br = QColor(theme.BRAND_RED)
         if "total" not in self._hidden_traces:
-            plot.plot(f, pr["spl"], pen=pk.pen(0, 2.6), name="Total",
+            plot.plot(f, pr["spl"], pen=pk.pen(0, 2.6), name=None if strip is not None else "Total",
                       fillLevel=float(np.nanmin(pr["spl"])) - 30, brush=pg.mkBrush(br.red(), br.green(), br.blue(), 22))
         if pr.get("f3"):
             plot.addItem(pg.InfiniteLine(np.log10(pr["f3"]), 90, pen=pg.mkPen(t.text_dim, style=Qt.DotLine),
