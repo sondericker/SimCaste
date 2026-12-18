@@ -44,6 +44,7 @@ N_SUB = 4          # sub-samples per cube edge
 PHI_MIN = 0.3      # cubes with less air than this are linked to a neighbour
 S_MAX = 6.0        # sum of open face fractions / air volume of a whole cube (the uniform grid's time step)
 CHUNK = 40_000     # cubes per oracle call
+SAMPLE_WORKERS = max(1, min(8, (__import__('os').cpu_count() or 2) - 1))   # threads for the sampling
 FACE_RULE = "and"  # a face's open fraction: "and" = where both sides' sub-samples are air; "mean" = their mean
 
 
@@ -80,14 +81,15 @@ def _points(ijk, origin, h, n):
     return origin + (ijk[:, None, None, None, :] + O[None]) * h            # (m, n, n, n, 3)
 
 
-def sample(oracle, idx, shape, origin, h, n=N_SUB, tags=()):
+def sample(oracle, idx, shape, origin, h, n=N_SUB, tags=(), progress=None):
     """Air sub-samples (m, n, n, n) of the cubes idx, and {tag: (m,) bool} for cubes with a sub-sample the oracle
     tagged. oracle(P (N, 3)) -> solid (N,) bool, or (solid, tag (N,) int, -1 = none)."""
     m = len(idx)
     air = np.zeros((m, n, n, n), bool)
     own = {t: np.zeros(m, bool) for t in tags}
     ijk = np.array(np.unravel_index(idx, shape)).T
-    for a in range(0, m, CHUNK):
+
+    def one(a):
         b = min(m, a + CHUNK)
         P = _points(ijk[a:b], origin, h, n).reshape(-1, 3)
         r = oracle(P)
@@ -99,6 +101,23 @@ def sample(oracle, idx, shape, origin, h, n=N_SUB, tags=()):
         else:
             s = r
         air[a:b] = ~np.asarray(s, bool).reshape(b - a, n, n, n)
+        return b - a
+
+    starts = range(0, m, CHUNK)
+    workers = min(SAMPLE_WORKERS, len(starts))
+    done = 0
+    if workers <= 1:
+        for a in starts:
+            done += one(a)
+            if progress is not None:
+                progress(done / max(m, 1))
+    else:       # the oracle is NumPy work on disjoint chunks (most of it releases the GIL); results are identical
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(workers) as ex:
+            for fut in as_completed([ex.submit(one, a) for a in starts]):
+                done += fut.result()
+                if progress is not None:
+                    progress(done / max(m, 1))
     return air, own
 
 
@@ -141,13 +160,14 @@ def _largest_piece(air):
     return out, split
 
 
-def fractions(oracle, solid0: np.ndarray, origin, h: float, n: int = N_SUB, tags=(), margin: int = 1) -> Cut:
+def fractions(oracle, solid0: np.ndarray, origin, h: float, n: int = N_SUB, tags=(), margin: int = 1,
+              progress=None) -> Cut:
     """Cut cells of the geometry `oracle` near the staircase solid0 (whose walls the oracle's are within a cube of).
     Cubes away from solid0's walls keep solid0's value."""
     shape = solid0.shape
     st = np.array([shape[1] * shape[2], shape[2], 1], np.int64)
     cand = candidates(solid0, margin)
-    air, own_c = sample(oracle, cand, shape, origin, h, n, tags)
+    air, own_c = sample(oracle, cand, shape, origin, h, n, tags, progress=progress)
     air, split = _largest_piece(air)
     flat0 = solid0.ravel()
 

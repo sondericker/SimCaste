@@ -1,0 +1,6 @@
+SimCaste benchmark 2026-12-18  commit 982342c  grid-threads
+MSI  24 cores  GPU: NVIDIA GeForce RTX 4070 Ti  Python 3.12.10  calibration workload 2.403 s
+
+case            wall s   spread   peak MB  size / key results
+twoway_td        192.9     0.0%      3598  ndofs=67266, fem_freqs=48, analytic_freqs=84, tets=43664, nodes=9634
+                                           z[Tweeter].peak_hz=283.94, z[Tweeter].peak_ohm=4.605, z[Woofer].peak_hz=71.21, z[Woofer].peak_ohm=17.868, z[Woofer].min_hz=38.88, spl_on_axis_db.100=86.225, spl_on_axis_db.1000=93.764

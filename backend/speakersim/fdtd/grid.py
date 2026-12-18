@@ -448,7 +448,7 @@ def _cone_faces(solid, plug, origin, h, pl, lay, n_sub=0):
     return out
 
 
-def _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, log_):
+def _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, log_, progress=None):
     """Cut cells of the built grid (fdtd/conformal.py): the same geometry tests as the staircase above (the cabinet's
     winding number, the drivers' exact discs, pockets and cones, horns, covers, plugs), super-sampled in every cube
     near a wall. Returns (Cut, new solid, cones with their moving cubes on the new solid)."""
@@ -506,7 +506,7 @@ def _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, lo
                     s[q] |= mod.contains_world(part, P[q], front, pl.axis, cell=h)
         return s, tag
 
-    cut = cf.fractions(oracle, solid, origin, h, n, tags=range(len(placements)), margin=pml + 2)
+    cut = cf.fractions(oracle, solid, origin, h, n, tags=range(len(placements)), margin=pml + 2, progress=progress)
     candm = np.zeros(solid.size, bool)
     candm[cand] = True
     candm = candm.reshape(shape)
@@ -581,10 +581,11 @@ def _kh_surface(shape, origin, h, lo_c, hi_c):
 
 
 def build_grid(doc, placements, h: float, margin: float | None = None, pml: int = 16, damping_band=None,
-               conformal: bool | None = None) -> Grid:
+               conformal: bool | None = None, progress=None) -> Grid:
     """The project's enclosure and drivers on an FDTD grid of cube size h (m).
     damping_band: (f_lo, f_hi) to include the box damping (lining, fill) fitted over that band; None = none.
-    conformal: cut-cell walls (fdtd/conformal.py); None = CONFORMAL. False gives the plain staircase."""
+    conformal: cut-cell walls (fdtd/conformal.py); None = CONFORMAL. False gives the plain staircase.
+    progress(fraction, message): optional, for the slow steps (the cut-cell walls of a big grid take a minute)."""
     log_ = []
     conformal = CONFORMAL if conformal is None else bool(conformal)
     solid0, o0, cab_mesh = _cabinet_voxels(doc, placements, h, log_)
@@ -615,7 +616,9 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
             log_.append(f"driver '{pl.label}': {dict(cover='slotted cover', plug='phase plug').get(getattr(part, 'kind', ''), 'horn')} as {n} cubes")
     cut = None
     if conformal:
-        cut, solid, cones = _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, log_)
+        wall = None if progress is None else (
+            lambda f: progress(0.9 * f, f"shaping the walls to the geometry ({100 * f:.0f} %)"))
+        cut, solid, cones = _conformal(solid, cab_solid, cab_mesh, origin, h, pml, placements, cones, log_, wall)
     out = []
     for pl, (plug, lay) in zip(placements, cones):
         f = _cone_faces(solid, plug, origin, h, pl, lay, cut.stats["n_sub"] if cut is not None else 0)
@@ -628,6 +631,8 @@ def build_grid(doc, placements, h: float, margin: float | None = None, pml: int 
         log_ += add_damping(g, doc, [c[0] for c in cones], float(damping_band[0]), float(damping_band[1]))
     if cut is not None:
         from .conformal import source_layers, table
+        if progress is not None:
+            progress(0.9, "cut-cell tables")
         g.cut = table(g, cut)
         source_layers(g)
     # far-field surface halfway between the cabinet and the PML

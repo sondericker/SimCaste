@@ -1,0 +1,99 @@
+{
+ "date": "2026-12-18",
+ "label": "grid-threads",
+ "machine": {
+  "node": "MSI",
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cores": 24,
+  "python": "3.12.10",
+  "os": "Windows-11-10.0.26300-SP0",
+  "gpu": "NVIDIA GeForce RTX 4070 Ti",
+  "commit": "982342c"
+ },
+ "cases": {
+  "twoway_td": [
+   {
+    "run_s": 192.57,
+    "results": {
+     "z[Tweeter]": {
+      "peak_hz": 283.94,
+      "peak_ohm": 4.605
+     },
+     "z[Woofer]": {
+      "peak_hz": 71.21,
+      "peak_ohm": 17.868,
+      "min_hz": 38.88
+     },
+     "spl_on_axis_db": {
+      "30": 73.814,
+      "50": 83.4,
+      "100": 86.225,
+      "200": 87.548,
+      "400": 89.417,
+      "1000": 93.764,
+      "3000": 85.139,
+      "8000": 85.862,
+      "15000": 81.708
+     }
+    },
+    "size": {
+     "ndofs": 67266,
+     "fem_freqs": 48,
+     "analytic_freqs": 84,
+     "tets": 43664,
+     "nodes": 9634
+    },
+    "timings": {
+     "fem_freqs": 48,
+     "analytic_freqs": 84,
+     "setup_s": 5.053706884384155,
+     "lu_s": 13.241088151931763,
+     "farfield_s": 4.269543409347534,
+     "total_s": 6.827304363250732,
+     "ndofs": 67266,
+     "workers": 3,
+     "method": "reduced",
+     "backend": "cpu",
+     "factorisations": 3,
+     "gmres_iterations": 0,
+     "full_solves": 0,
+     "reduced_solves": 38,
+     "refined_fem": 9,
+     "fdtd": true,
+     "fdtd_h": 0.002007017543859649,
+     "fdtd_cells": 10999975,
+     "fdtd_steps": 29564,
+     "fdtd_s": 172.47141003608704,
+     "fdtd_gpu": true,
+     "fdtd_gpu_kind": "cuda",
+     "fdtd_gpu_name": "NVIDIA GeForce RTX 4070 Ti",
+     "fdtd_rate": 5458709760.600348,
+     "fdtd_window": 0.015,
+     "fdtd_continuation": true,
+     "fdtd_warp": true,
+     "fdtd_continued": 0.7023809523809523,
+     "fdtd_fields": 15,
+     "fdtd_movie": true,
+     "seam_f": 189.6835737011956,
+     "seam_db": 0.22878847634766095,
+     "overlap_db": 0.3279251682148563,
+     "overlap_lo": 150.63162620648166,
+     "overlap_hi": 268.0402789019497,
+     "refined_fdtd": 273,
+     "fem_fmax": 250.0,
+     "hybrid": true,
+     "line_fmax": 0.0,
+     "bem_fmax": 0.0,
+     "no_fem": false,
+     "fdtd_top": 18000.0,
+     "exterior": "dtn",
+     "modes": 0,
+     "wall_s": 192.56689643859863
+    },
+    "wall_s": 192.94,
+    "peak_mb": 3597.8
+   }
+  ]
+ },
+ "calibration_s": 2.403
+}

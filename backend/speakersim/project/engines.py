@@ -696,7 +696,8 @@ def _fdtd_band(doc, sweep, f_an, placements, obs, fd, status=None):
     say(f"transient solver: building the {h * 1000:.1f} mm grid")
     from ..materials import damping
     damp = bool(o.get("damping", True)) and damping.is_active(project)
-    g = build_grid(doc, placements, h, damping_band=(float(f_an[0]), top) if damp else None)
+    g = build_grid(doc, placements, h, damping_band=(float(f_an[0]), top) if damp else None,
+                   progress=lambda f, m: say(f"transient solver: building the {h * 1000:.1f} mm grid: {m}", f))
     for line in g.log:
         log.info("FDTD: %s", line)
     if damping.is_active(project) and not damp:
