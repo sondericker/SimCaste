@@ -36,7 +36,7 @@ class Part:
 
 @dataclass
 class Issue:
-    kind: str                  # overlap | near | blocked | edge | overhang | plug_in_horn
+    kind: str                  # overlap | near | blocked | edge | overhang | plug_in_horn | seat
     level: str                 # error | warn | ok  (as preflight items; "warn" = the mesher repairs it)
     message: str
     labels: tuple = ()
@@ -331,6 +331,19 @@ def _edges(placements, ps, cabinet) -> list[Issue]:
                     move[k] += -side * d
                 elif gap < -EDGE_OVERHANG:
                     over.append(-gap)
+        horn = getattr(pl, "horn", None)
+        if p.kind == "horn" and getattr(horn, "shaped", False):
+            # a horn-shaped shell whose base starts a few mm inside the panel (the wizard seats the driver in the
+            # middle of the wall): the panel's face would cut the sloping spline shell at a glancing angle, which
+            # crashes netgen. Seated on the face instead (the driver moves with it, still in its hole).
+            k = int(np.argmax(ax))
+            face = chi[k] if pl.axis[k] > 0 else clo[k]
+            sink = (face - float(pl.front_center[k])) * np.sign(pl.axis[k])
+            if 1e-4 < sink < 0.01:
+                out.append(Issue("seat", "ok",
+                                 f"{p.label} is seated on the baffle's face ({pl.label} moved {_mm(sink)} out) so its "
+                                 f"shaped shell meets the panel cleanly.", (p.label,),
+                                 {p.owner: np.asarray(pl.axis, float) * sink}))
         if np.any(move):
             out.append(Issue("edge", "warn",
                              f"{p.label} comes within a hair of the cabinet's edge (a sliver the mesh can't "
