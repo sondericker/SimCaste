@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `main` (`app-phase0` merged into it 2026-12-17; GitHub's default branch is still `app-phase0`) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-17 (para-flex box size set by the user; after release 0.5.0: wizard redesign, horn shells and STL / STEP export, large-signal listening, professional review) |
+| **Last updated** | 2026-12-18 (release 0.5.5: speed phase A1/A2/A3/A5 merged, overnight role-play bug fixes, design notes) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -1038,6 +1038,14 @@ cone-plug contact (checked, not simulated).
   inside alone moves. Unlocked tunings show what the box gives; a locked one out of reach is flagged in the
   checks. Tuning sliders are limited to the reachable range (capped to the sliders' ends); side sliders are not
   range-limited yet (the open question in the "locks for every box type" item). Reset unlocks the sides.
+- 2026-12-18: **Design notes** (user: "just have a button that says add design notes"). A 'Design notes' row in the
+  project tree; its Properties page has an 'Add design notes' button that opens a text box (`Project.notes`, undoable).
+  The PDF report prints them on an 'About this design' page after the summary. No wizard prompt (user).
+- 2026-12-18: **Release 0.5.5** (user: "Make a 0.5.5 release and push everything to GIT"). Version bumped everywhere;
+  both validation scripts (sealed peak 106.3 Hz = analytic, ported Zmin 37.7 Hz = analytic); full suite skipped at the
+  user's request (the night's role-play testing and per-change tests instead); Windows installer on the GitHub release, Mac .dmg built on the Mac and attached later. `main` pushed and
+  `app-phase0` (GitHub's default branch) fast-forwarded to it. Contains the speed phase (A1 mirror symmetry, A2
+  reduced-order sweeps, A3 BEM, A5 conformal transient walls), the mesh self-healing work and the GUI role-play fixes.
 
 ---
 - **2026-12-17, D6 (user: "do c then b")**: BEM at scale = our own solver. First option C (exact symmetry split, from
