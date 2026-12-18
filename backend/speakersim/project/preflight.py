@@ -123,8 +123,21 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
                 out.append(("warn", f"{d.label}: a phase plug needs a cone or dome driver; it is left out.",
                             "edit_driver"))
                 continue
-            for msg in dev.fit(conemod.resolve(shape, drv.Sd), float(drv.Xmax or 0.0)):
-                out.append(("warn", f"{d.label}: {_units(msg, p.units)}.", "edit_driver"))
+            geom = conemod.resolve(shape, drv.Sd)
+            try:
+                from .pipeline import resolve_drivers
+                pls_, _ = resolve_drivers(p, lib)
+                geom = next((pl.cone for pl in pls_ if pl.label == d.label and pl.cone is not None), geom)
+            except (KeyError, ValueError):
+                pass
+            if dev.min_gap(geom) < 2e-4:
+                out.append(("error", f"{d.label}: the phase plug touches or cuts into the cone at rest, so the cone "
+                                     "can't move (and the air between can't be meshed). Make the plug smaller or "
+                                     "give it more gap.", "edit_driver"))
+                continue
+            assumed = "" if drv.Xmax else " (the library has no Xmax for it: 0.5 mm assumed)"
+            for msg in dev.fit(geom, float(drv.Xmax or 0.0005)):
+                out.append(("warn", f"{d.label}: {_units(msg + assumed, p.units)}.", "edit_driver"))
         except KeyError:
             pass                                  # an unknown driver: said above
         except ValueError as e:
