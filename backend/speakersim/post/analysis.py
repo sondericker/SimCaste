@@ -444,7 +444,8 @@ def analyze(res: dict, drivers: list, labels: list, opts: AnalysisOptions | None
     A["metrics"] = {**cf, "ref_band": band,
                     "sensitivity_db": cf["reference_db"],
                     "drive_voltage": vmax,
-                    "max_spl_db": float(np.nanmax(A["limits"]["spl_max"])) if A["limits"] else None,
+                    "max_spl_db": _best_max_spl(f, A["limits"], band),
+                    "max_spl_unrated": list((A["limits"] or {}).get("unrated") or []),
                     "role": opts.role, "passband_edges": tuple(opts.passband or (None, None))}
     A["metrics"].update(band_metrics(f, A, cf, band))
     for lab, d in A["drivers"].items():
@@ -544,6 +545,20 @@ def band_metrics(f, A, cf, band) -> dict:
     return out
 
 
+def _best_max_spl(f, limits, band):
+    """The "Max SPL" card: the highest of the limit curve. With a driver that has no power rating only its
+    excursion limits it, and where the cone hardly moves (high up) that allows thousands of volts and 160+ dB;
+    then only the reference band counts, where excursion is the honest limit."""
+    if not limits:
+        return None
+    s = np.asarray(limits["spl_max"], float)
+    if limits.get("unrated") and band:
+        sel = (f >= band[0]) & (f <= band[1])
+        if sel.any() and np.isfinite(s[sel]).any():
+            s = s[sel]
+    return float(np.nanmax(s)) if np.isfinite(s).any() else None
+
+
 def max_spl(f, spl_on, res, drivers, labels, A, opts) -> dict:
     """Max on-axis SPL vs frequency: drive voltage scaled until the first limit is hit."""
     if not res["drivers"]:
@@ -552,11 +567,14 @@ def max_spl(f, spl_on, res, drivers, labels, A, opts) -> dict:
     limits = {}
     v_exc = np.full(len(f), np.inf)
     v_th = np.full(len(f), np.inf)
+    unrated = []           # driven cones with no power rating: nothing but excursion limits them
     for lab, d in A["drivers"].items():
         drv = drivers[labels.index(lab)]
         if drv.Xmax:
             v_exc = np.minimum(v_exc, V_ref * drv.Xmax * 1e3 / np.maximum(d["excursion_mm"], 1e-9))
         P_rated = opts.thermal_power.get(lab) or drv.power_aes
+        if not P_rated:
+            unrated.append(lab)
         if P_rated:
             # rated power P into the nominal impedance (AES convention): V = sqrt(P * Rnom)
             v_th = np.minimum(v_th, np.sqrt(P_rated * (drv.nominal_impedance or drv.Re * 1.25)) * np.ones(len(f)))
@@ -586,4 +604,4 @@ def max_spl(f, spl_on, res, drivers, labels, A, opts) -> dict:
     return {"voltage_limits": limits, "v_max": v_max, "limiting": which.tolist(),
             "spl_max": spl_on + gain,
             "spl_max_by_limit": {k: spl_on + 20 * np.log10(v / V_ref) for k, v in limits.items()},
-            "port_velocity_limit": opts.port_velocity_limit}
+            "port_velocity_limit": opts.port_velocity_limit, "unrated": unrated}

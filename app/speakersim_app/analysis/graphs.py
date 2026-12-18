@@ -628,7 +628,11 @@ def g_dashboard(ds, o):
             cards.append(("Max SPL in band", *fmt(m["max_spl_band"], "dB"),
                           f"lowest across {m['usable_band'][0]:.0f}–{m['usable_band'][1]:.0f} Hz, at "
                           f"{m['max_spl_band_f']:.0f} Hz"))
-        cards.append(("Max SPL", *fmt(m.get("max_spl_db"), "dB"), "best frequency, first limit reached"))
+        un = m.get("max_spl_unrated") or []
+        rb = m.get("ref_band")
+        cards.append(("Max SPL", *fmt(m.get("max_spl_db"), "dB"),
+                      f"best in {rb[0]:.0f}–{rb[1]:.0f} Hz, excursion only: no power rating for {', '.join(un)}"
+                      if un and rb else "best frequency, first limit reached"))
         if m.get("gd_at_F3_ms") is not None:
             cards.append(("Group delay at F3", *fmt(m["gd_at_F3_ms"], "ms"), "how late the deepest bass arrives"))
     else:

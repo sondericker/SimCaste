@@ -30,6 +30,15 @@ def snapshot_pressures(sweep, res) -> list[tuple[float, np.ndarray]]:
     return out
 
 
+def _cone_velocity(res, label):
+    """A cone's velocity per frequency from evaluate(): driven cones are under "drivers", passive radiators under
+    "passive"."""
+    el = (res.get("drivers") or {}).get(label) or (res.get("passive") or {}).get(label)
+    if el is None:
+        raise KeyError(f"no evaluated velocity for '{label}'")
+    return np.asarray(el["velocity"])
+
+
 def _excitations(sweep, res) -> dict:
     """{source index: excitation per frequency}: cone velocity for cone drivers, source pressure p_s for compression
     drivers (results evaluated before evaluate() returned "excitation": the cone drivers only)."""
@@ -37,8 +46,7 @@ def _excitations(sweep, res) -> dict:
     ex = res.get("excitation")
     if ex is not None and len(ex) == len(kinds):
         return {j: np.asarray(ex[j]) for j in range(len(kinds))}
-    return {j: np.asarray(res["drivers"][sweep.source_labels[j]]["velocity"])
-            for j, k in enumerate(kinds) if k != "compression"}
+    return {j: _cone_velocity(res, sweep.source_labels[j]) for j, k in enumerate(kinds) if k != "compression"}
 
 
 def balloon_triangles(dirs: np.ndarray) -> np.ndarray:
@@ -62,7 +70,7 @@ class FieldInterpolator:
         self.fields = sweep.snap_fields            # (nsnap, nverts, nsrc), complex64
         self.widx = [j for j, k in enumerate(self.kinds) if k != "compression"]
         self._lf = np.log(np.asarray(res["freqs"], float))
-        self._u = {j: np.asarray(res["drivers"][self.labels[j]]["velocity"]) for j in self.widx}
+        self._u = {j: _cone_velocity(res, self.labels[j]) for j in self.widx}
         self._x = _excitations(sweep, res)
 
     @property
