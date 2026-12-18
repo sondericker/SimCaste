@@ -242,6 +242,8 @@ class PreviewView:
         self._progress = 0.0
         self._poll = QTimer(parent)
         self._poll.timeout.connect(self._check)
+        if drive_acceleration(self.drv, np.array([1000.0])) is None:     # no T/S data: no absolute level
+            self.view.setItemText(self.view.findData("spl"), "Relative level (no T/S data)")
 
     def widgets(self):
         return (self.view, self.measured, self.setup_box)

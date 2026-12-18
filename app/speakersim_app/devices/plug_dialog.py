@@ -224,8 +224,8 @@ class PlugDialog(QDialog, PreviewProgress):
         root.addWidget(bb)
 
         self._load(start)
-        for w in (self.mount, self.profile):
-            w.currentIndexChanged.connect(self._edited)
+        self.mount.currentIndexChanged.connect(self._mount_changed)
+        self.profile.currentIndexChanged.connect(self._edited)
         for w in (self.length, self.diam, self.gap, self.slot_w):
             w.valueChanged.connect(self._edited)
         self.slots.valueChanged.connect(self._slots_changed)
@@ -266,6 +266,23 @@ class PlugDialog(QDialog, PreviewProgress):
         self.eq_note.setText("")
         self._load(devmod.template(self.template.currentData(), self.geom, self.xmax))
 
+    def _mount_changed(self, *_):
+        """A new mount starts from that mount's template sized for this cone: a cap-sized bullet switched to
+        'following the cone' would still sit on the cap and look (and act) the same."""
+        m = self.mount.currentData()
+        key = {"pole": "bullet", "front": "cap", "conformal": "conformal"}.get(m)
+        try:
+            q = devmod.template(key, self.geom, self.xmax)
+        except Exception:  # noqa: BLE001 - keep the typed numbers
+            self._edited()
+            return
+        q.mount = m
+        self._load(q)
+        i = self.template.findData(key)
+        if i >= 0:
+            self.template.setCurrentIndex(i)
+        self.eq_note.setText("Resized for this mount from the cone's sizes; change any number from here.")
+
     def _slots_changed(self, *_):
         self._slot_radii = ()                      # a new count: back to equal cone areas
         self._edited()
@@ -287,8 +304,17 @@ class PlugDialog(QDialog, PreviewProgress):
             return
         self._load(q)
         what = "slot positions and height" if q.slots else "length and base"
-        self.eq_note.setText(f"Path spread {before / s:.{dec + 1}f} → {after / s:.{dec + 1}f} {lab} (by its {what}; "
-                             "it keeps most of its volume and clears the cone at ±Xmax).")
+        note = (f"Path spread {before / s:.{dec + 1}f} → {after / s:.{dec + 1}f} {lab} (by its {what}; "
+                "it keeps most of its volume and clears the cone at ±Xmax).")
+        try:
+            bare = devmod._path_spread(self.geom, None)
+        except Exception:  # noqa: BLE001 - the note is extra
+            bare = None
+        if bare is not None and after > bare * 1.02:
+            note += (f" The bare cone's spread is {bare / s:.{dec + 1}f} {lab}: a plug in front of a cone only adds "
+                     "path, so it can't beat the bare cone here. It helps by blocking the late center path and "
+                     "loading a horn, which the preview shows.")
+        self.eq_note.setText(note)
 
     def _edited(self, *_):
         conf = self.mount.currentData() == "conformal"

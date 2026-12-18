@@ -775,6 +775,10 @@ class SimulatePage(QScrollArea):
         self.plan_note.setText(self._solver_text(eng))
         self.air_note.setText(self._air_text())
         fd = eng.get("fdtd") or {}
+        lim = float(getattr(s, "fem_fmax", 0) or 0)
+        # the 3D run goes a little past the 3D FEM limit, so the two methods overlap there and are blended
+        blend = (", past the 3D FEM limit so the methods overlap and blend"
+                 if pl["hybrid"] and lim and pl["fem_top"] > 1.01 * lim else "")
         if eng.get("transient_only"):
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the transient solver (3D, the whole cabinet)"
                                  + (f"; the piston above {fd['top'] / 1000:.3g} kHz" if fd.get("piston_above") else ""))
@@ -782,7 +786,7 @@ class SimulatePage(QScrollArea):
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all from the 1D network and the baffled piston (no 3D)")
         elif pl["hybrid"] and fd.get("on"):
             self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
-                                 f"{fmt_hz(pl['fem_top'])}), {pl['n_analytic']} from the transient solver"
+                                 f"{fmt_hz(pl['fem_top'])}{blend}), {pl['n_analytic']} from the transient solver"
                                  + (f" and the piston above {fd['top'] / 1000:.3g} kHz" if fd.get("piston_above") else ""))
         elif pl["hybrid"]:
             above = []
@@ -792,7 +796,7 @@ class SimulatePage(QScrollArea):
                 above.append(f"BEM to {fmt_hz(eng['bem']['fmax'])}")
             above.append("baffled piston")
             self.e_freqs.setText(f"<b>{pl['n']}</b> in total: <b>{pl['n_fem']}</b> in 3D (up to "
-                                 f"{fmt_hz(pl['fem_top'])}), {pl['n_analytic']} above it ({', '.join(above)})")
+                                 f"{fmt_hz(pl['fem_top'])}{blend}), {pl['n_analytic']} above it ({', '.join(above)})")
         else:
             self.e_freqs.setText(f"<b>{pl['n']}</b>, all in 3D (up to {fmt_hz(pl['fem_top'])})")
         if eng.get("transient_only"):    # no FEM mesh: the transient solver's cubes and its own estimate
