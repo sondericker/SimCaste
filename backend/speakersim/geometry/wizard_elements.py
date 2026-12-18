@@ -1342,16 +1342,20 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
     nv = (info or {}).get("net_volume")
     if nv and base_kind(c) in wd.MULTI_KINDS and nv > 1.05 * c.volume and not c.fixed_dims:
         faces = {e.get("face", "front") for e in c.elements if e["role"] in ("woofer", "mid", "tweeter", "radiator")}
-        if of_role(c, "port"):
+        lens = [x for x in (info or {}).get("port_lengths") or [] if np.isfinite(x)]
+        mins = (info or {}).get("min_inner") or [0.0]
+        if of_role(c, "port") and (not lens or max(lens) > 0.5 * max(mins)):   # a long port set the size
             why = ("the tuned ports are long and the box grew so they fit: a higher Box tuning or narrower ports "
                    "let it shrink")
         elif len(faces) > 1:
             why = "move drivers so they don't reach in from opposite panels"
         elif sum(e["role"] in ("woofer", "mid", "tweeter", "radiator") for e in c.elements) == 1 \
                 and not any(e.get("horn") for e in c.elements):
-            why = "the baffle has to be wide and deep enough for the driver, so the box can't be smaller"
+            why = ("the baffle has to be wide and deep enough for the driver" + (" and its port" if of_role(c, "port")
+                                                                              else "") + ", so the box can't be smaller")
         else:           # one baffle: it must be wide enough for every driver and horn, deep enough for the deepest
-            why = ("the baffle has to fit every driver" + (" and horn" if any(e.get("horn") for e in c.elements)
+            why = ("the baffle has to fit every driver" + (" and port" if of_role(c, "port") else "")
+                   + (" and horn" if any(e.get("horn") for e in c.elements)
                                                            else "") + (" and the midrange's own chamber"
                                                                        if any(has_chamber(e) for e in of_role(c, "mid"))
                                                                        else "")
