@@ -31,6 +31,8 @@ MOUNTS = ("pole", "front", "conformal")
 PROFILES = ("ogive", "ellipse", "cone")
 _MM = ("length", "base_radius", "gap", "rounding", "slot_width")
 MAX_SLOTS = 6
+MIN_EDGE_DEG = 10.0       # degrees: the sharpest knife edge a conformal plug may end in at its rim
+MIN_THICKNESS = 0.0003    # m: the thinnest a conformal plug may get inside its rim (to build it and to mesh it)
 
 
 @dataclass
@@ -151,9 +153,36 @@ class PhasePlug:
             out.append(Q)
         return [merge_tiny_steps(P) for P in out]
 
+    def thinnest(self, geom) -> tuple:
+        """Conformal mount: (thickness m, radius m, needed m) at the plug's thinnest place against what it needs
+        there, between its underside and top (slots left out). It needs MIN_THICKNESS, less toward the rim, where it
+        may end in a knife edge of at least MIN_EDGE_DEG."""
+        rb = self.base_radius
+        r = np.linspace(0.0, rb, 400)[:-1]
+        if self.slots:
+            w = self.slot_width
+            keep = np.ones(len(r), bool)
+            for rc in self.slot_centres(geom):
+                keep &= np.abs(r - rc) > w / 2
+            r = r[keep]
+        if not len(r):
+            return math.inf, 0.0, 0.0
+        U = self.underside(geom, 241)
+        z0 = float(U[:, 1].max())
+        s = np.linspace(0.0, self.length, 400)
+        rs = self.radius_at(s)                  # falls with s: interpolate s(r) on the rising order
+        s_at = np.interp(r, rs[::-1], s[::-1])
+        t = z0 + s_at - np.interp(r, U[:, 0], U[:, 1])
+        need = np.minimum(MIN_THICKNESS, (rb - r) * math.tan(math.radians(MIN_EDGE_DEG)))
+        i = int(np.argmin(t - need))
+        return float(t[i]), float(r[i]), float(need[i])
+
     def top(self, geom) -> float:
         """The plug's highest z."""
-        return max(q[1] for P in self.polygons(geom) for q in P)
+        P = self.polygons(geom)
+        if not any(len(q) for q in P):
+            raise ValueError("the slots leave no plug: make them narrower or fewer")
+        return max(q[1] for Q in P for q in Q)
 
     def contains(self, geom, r, z) -> np.ndarray:
         """True where (r, z) is inside the plug (any piece)."""
@@ -242,6 +271,11 @@ class PhasePlug:
                     out.append("the slots overlap, or run off the plug: keep them inside it, 2 mm apart at least")
             if self.mount == "conformal" and self.base_radius > geom.r_sur:
                 out.append("a plug that follows the cone can't reach past the surround")
+            if self.mount == "conformal":
+                t, r_thin, need = self.thinnest(geom)
+                if t < need:
+                    out.append(f"the plug is only {max(t, 0.0) * 1000:.2f} mm thick {r_thin * 1000:.1f} mm from its "
+                               "axis, too thin to build or to solve: make it taller (Length) or the gap smaller")
             if self.gap <= xmax + margin:
                 out.append(f"the gap over the cone ({self.gap * 1000:.1f} mm) must be larger than Xmax "
                            f"({xmax * 1000:.1f} mm) plus 0.5 mm, or the cone hits the plug")

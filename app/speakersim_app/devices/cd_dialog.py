@@ -17,6 +17,7 @@ from speakersim.constants import P_REF
 from speakersim.fem.axisym import Cancelled
 from speakersim.geometry import cd_design as cd
 
+from speakersim.project.preflight import _units    # the engine's "N mm" in the user's units
 from .. import theme
 from ..analysis import plotkit
 from ..units import LENGTH
@@ -188,7 +189,7 @@ class CDDialog(QDialog, PreviewProgress):
             ok = True
         except ValueError as e:
             ok = False
-            self.readout.setText(f"<span style='color:{t.error}'>{e}</span>")
+            self.readout.setText(f"<span style='color:{t.error}'>{_units(str(e), self.units)}</span>")
         self.run_btn.setEnabled(ok or self._job is not None)
         if ok:
             s, lab, dec = LENGTH[self.units]

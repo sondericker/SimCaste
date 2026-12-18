@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 
 from speakersim.geometry import horn as hornmod
 
+from speakersim.project.preflight import _units    # the engine's "N mm" in the user's units
 from .. import theme
 from .preview_plot import PreviewProgress
 from speakersim.fem.axisym import Cancelled
@@ -520,7 +521,7 @@ class HornDialog(QDialog, PreviewProgress):
             h.check_values()
         except ValueError as e:
             # never let OK keep an older design than the one shown
-            self.fit.setText(f"⚠ {str(e)[0].upper() + str(e)[1:]}.")
+            self.fit.setText(f"⚠ {_units(str(e)[0].upper() + str(e)[1:], self.units)}.")
             self.fit.setStyleSheet(f"color:{t.warn}")
             if hasattr(self, "ok_btn"):
                 self.ok_btn.setEnabled(False)
@@ -541,7 +542,7 @@ class HornDialog(QDialog, PreviewProgress):
                      f"{LENGTH[self.units][1]} in, where {h.cells_w} × {h.cells_h} "
                      "cells fit"] + probs
         if probs:
-            self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in probs))
+            self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in (_units(q, self.units) for q in probs)))
             self.fit.setStyleSheet(f"color:{t.warn}")
         else:
             self.fit.setText("✓ The throat matches the driver" + (

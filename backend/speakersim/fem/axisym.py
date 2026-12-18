@@ -333,7 +333,12 @@ class AxiModel:
     def _facets_for(self, name):
         look, nv = self._facets
         e = np.sort(self.mesh.edges_with_tag(name), axis=1)
-        return np.array([look[int(a) * nv + int(b)] for a, b in e], dtype=np.int64)
+        try:
+            return np.array([look[int(a) * nv + int(b)] for a, b in e], dtype=np.int64)
+        except KeyError:            # the mesher left part of this wall unmeshed (netgen: "not all faces meshed")
+            raise ValueError(f"the mesher could not fill the air along the {name.replace('_', ' ')}: a sliver of "
+                             "the part or of the air is too thin there. Make it a little thicker, or move it "
+                             "further from the cone") from None
 
     def _legendre_moments(self, orders):
         cols = []

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 from speakersim.geometry import cone as conemod
 from speakersim.geometry import device as devmod
 
+from speakersim.project.preflight import _units    # the engine's "N mm" in the user's units
 from .. import theme
 from .preview_plot import PreviewProgress
 from speakersim.fem.axisym import Cancelled
@@ -325,14 +326,14 @@ class PlugDialog(QDialog, PreviewProgress):
             self.plug.check_values()
         except ValueError as e:
             t = theme.current()
-            self.fit.setText(f"⚠ {str(e)[0].upper() + str(e)[1:]}.")
+            self.fit.setText(f"⚠ {_units(str(e)[0].upper() + str(e)[1:], self.units)}.")
             self.fit.setStyleSheet(f"color:{t.warn}")
             return
         self.gap_label.setText("Gap to the cone's edge" if self.plug.mount == "pole" else "Gap over the cone")
         t = theme.current()
         probs = self.plug.fit(self.geom, self.xmax)
         if probs:
-            self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in probs))
+            self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in (_units(q, self.units) for q in probs)))
             self.fit.setStyleSheet(f"color:{t.warn}")
         else:
             self.fit.setText("✓ Clear of the cone at ±Xmax.")

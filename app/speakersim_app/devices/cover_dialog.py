@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 
 from speakersim.geometry import cover as cv
 
+from speakersim.project.preflight import _units    # the engine's "N mm" in the user's units
 from .. import theme
 from .preview_plot import PreviewProgress
 from speakersim.fem.axisym import Cancelled
@@ -298,13 +299,13 @@ class CoverDialog(QDialog, PreviewProgress):
             c = self._read()
             c.check_values()
         except ValueError as e:
-            self.fit.setText(f"⚠ {str(e)[0].upper() + str(e)[1:]}.")
+            self.fit.setText(f"⚠ {_units(str(e)[0].upper() + str(e)[1:], self.units)}.")
             self.fit.setStyleSheet(f"color:{t.warn}")
             return
         self.cover = c
         probs = c.fit(self.a_rad if self.geom is None else self.geom.r_cone, cv.cone_protrusion(self.geom))
         if probs:
-            self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in probs))
+            self.fit.setText("⚠ " + " ".join(p[0].upper() + p[1:] + "." for p in (_units(q, self.units) for q in probs)))
             self.fit.setStyleSheet(f"color:{t.warn}")
         else:
             self.fit.setText("✓ The cover clears the driver.")

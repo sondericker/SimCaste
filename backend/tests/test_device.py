@@ -42,6 +42,29 @@ def test_fit_checks():
     assert pts[:, 0].min() == pytest.approx(0.0) and pts[:, 1].min() >= g_cap.z_front(0.0) + front.gap - 1e-9
 
 
+
+def test_thin_conformal_plugs_are_refused():
+    """A conformal plug that gets thinner than it can be built or meshed (a flat top over a surround that rolls up)
+    fails the fit check, and slots that eat the whole plug give a plain reason, not a crash."""
+    g = cone.resolve(cone.estimate(SD), SD)
+    for key in ("conformal", "rings"):
+        p = device.template(key, g, 0.004)
+        t, _r, need = p.thinnest(g)
+        assert t > need and p.fit(g, 0.004) == []
+    # a dome tweeter whose surround rolls up past the dome's edge: a flat ring plug is a 0.02 mm sliver there
+    from speakersim.drivers.library import DriverLibrary
+    tw = DriverLibrary().get("sb-sb21sdc-c000-4")
+    gt = cone.resolve(tw.cone_shape(), tw.Sd, max_outer=tw.piston_radius + 0.009, min_depth=0.018)
+    assert device.template("dome_ring", gt, tw.Xmax or 0.0).fit(gt, tw.Xmax or 0.0) == []
+    flat = device.PhasePlug(mount="conformal", profile="cone", slots=1, length=0.000924, base_radius=0.012704,
+                            gap=0.0042146, rounding=0.02, slot_width=0.0012889)
+    assert any("thick" in m for m in flat.fit(gt, tw.Xmax or 0.0))
+    eaten = replace(device.template("rings", g, 0.004), slots=1, slot_width=3 * g.r_cone)
+    assert eaten.polygons(g) == []
+    with pytest.raises(ValueError, match="slots leave no plug"):
+        device.readouts(g, eaten)
+
+
 def test_axisymmetric_plug_leaves_the_bass_alone():
     """A pole plug changes nothing in the bass (< 0.1 dB at 300 Hz), changes the top end, and the mesh is
     converged (< 0.2 dB)."""
