@@ -83,6 +83,10 @@ def _cmd_export(a):
                    delimiter=",", header="freq_Hz,Z_ohm,phase_deg", comments="")
         np.savetxt(out / f"excursion_{label}.csv", np.c_[f, np.abs(d["excursion"]) * 1e3 * np.sqrt(2)],
                    delimiter=",", header="freq_Hz,excursion_peak_mm", comments="")
+    if res.get("amp_impedance") is not None:    # passive crossover: what the amplifier sees (all ways in parallel)
+        Z = np.asarray(res["amp_impedance"])
+        np.savetxt(out / "impedance_amplifier.csv", np.c_[f, np.abs(Z), np.degrees(np.angle(Z))],
+                   delimiter=",", header="freq_Hz,Z_ohm,phase_deg", comments="")
     from .post import exchange
     if a.vituixcad:
         exchange.write_vituixcad(doc, run.id, out / "VituixCAD", step=float(a.step))
