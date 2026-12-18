@@ -578,6 +578,11 @@ class DesignWizard(QDialog):
             else:
                 try:
                     model = driver_name(self.lib.get(e["driver_id"]))
+                    from ..panels.driver_library import nominal_size_mm
+                    rec = next((r for r in self.lib.records() if r.get("id") == e["driver_id"]), {})
+                    mm = nominal_size_mm(rec)
+                    if mm:
+                        model += f" · {mm / 25.4:.1f} in" if u == "in" else f" · {mm:.0f} mm"
                 except KeyError:
                     model = f"{e['driver_id']} (not in the library)"
                 front = "—" if e["role"] == "radiator" else summary(SimpleNamespace(

@@ -52,6 +52,17 @@ CONE_CHOICES = [("cap", "Dust cap", ["dome", "inverted", "flat", "none"]),
 KINDS = ["woofer", "tweeter", "passive", "compression"]      # Driver.kind values (drivers/model.py)
 
 
+def nominal_size_mm(rec: dict):
+    """The size a driver is known by (mm): the cone's nominal diameter, a tweeter's dome (not its faceplate), a
+    compression driver's throat; None if the record doesn't say."""
+    size = rec.get("nominal_diameter_mm")
+    if rec.get("kind") == "tweeter" and rec.get("Sd_cm2"):
+        size = 20 * (rec["Sd_cm2"] / 3.1416) ** 0.5
+    elif rec.get("kind") == "compression" and rec.get("throat_diameter_mm"):
+        size = rec["throat_diameter_mm"]
+    return size
+
+
 # (header, tooltip, number format; None: text, "small": a volume that can be tiny). Sizes in the datasheet's units.
 COLUMNS = [("Maker", "Manufacturer", None), ("Model", "Model", None),
            ("Size", "Inches: cone, dome (tweeter) or throat (horn driver)", "{:.1f}\""),
@@ -316,11 +327,7 @@ class DriverLibraryDialog(QDialog):
                 d = None
             r = self.table.rowCount()
             self.table.insertRow(r)
-            size = rec.get("nominal_diameter_mm")
-            if rec.get("kind") == "tweeter" and rec.get("Sd_cm2"):    # the dome, not the faceplate
-                size = 20 * (rec["Sd_cm2"] / 3.1416) ** 0.5
-            elif rec.get("kind") == "compression" and rec.get("throat_diameter_mm"):
-                size = rec["throat_diameter_mm"]
+            size = nominal_size_mm(rec)
             g = (lambda a, k=1.0: (getattr(d, a) * k if d is not None and getattr(d, a, None) else None))  # noqa: E731
             vals = [rec.get("manufacturer", ""), rec.get("model", ""),
                     (size / 25.4 if size else None), TYPICAL_ROLES[typical_role(rec)], rec.get("nominal_impedance_ohm") or g("nominal_impedance"),
