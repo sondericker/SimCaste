@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 MAX_POLES = 80          # poles, a conjugate pair counts two
+VERSION = 2             # cached fits (the run folder's loadfit.json) made by an older fit_best are redone
 TARGET = 0.005          # worst relative error over the band
 TWO_PI = 2.0 * np.pi
 
@@ -577,9 +578,12 @@ def fit(f, Z, target: float = TARGET, max_poles: int = MAX_POLES, iterations: in
     return model
 
 
-def fit_best(f, Z, zself=None, orders=(80, 120)) -> LoadModel:
+def fit_best(f, Z, zself=None, orders=(40, 80, 120)) -> LoadModel:
     """fit() with each pole budget in orders; the passive model with the least error on the band. (A line with
-    many sharp resonances sampled at a few points per resonance is fitted best at different budgets.)"""
+    many sharp resonances sampled at a few points per resonance is fitted best at different budgets; a wide run with
+    a 3D-to-analytic seam can miss at the large budgets, whose free fit then cannot be corrected and only the far
+    poorer passive-terms fit is left, while 40 poles fit it to a few %: the Tifa 6 bookshelf example, 750 % at
+    80 / 120 poles, 16 % at 40.)"""
     ms = [fit(f, Z, max_poles=o, zself=zself) for o in orders]
     ok = [m for m in ms if m.passive] or ms
     return min(ok, key=lambda m: m.max_err)

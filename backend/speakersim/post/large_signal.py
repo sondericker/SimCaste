@@ -701,6 +701,9 @@ def _table(pts, sysm):
 
 
 # ---------------------------------------------------------------------------------------------------- analyses
+LOAD_FIT_WARN = 0.2     # worst relative error of the load fit above which the results carry a warning
+
+
 def analyse(sysm: LSSystem, spec: LSSpec, progress=None, cancel=None) -> dict:
     """Run one analysis; returns a JSON/npz-friendly dict (see the module notes)."""
     t0 = time.time()
@@ -710,6 +713,11 @@ def analyse(sysm: LSSystem, spec: LSSpec, progress=None, cancel=None) -> dict:
            "load": {"order": sysm.load.order, "max_err": sysm.load.max_err, "passive": sysm.load.passive},
            "band": [lo, hi]}
     a = spec.analysis
+    if (sysm.load.max_err or 0.0) > LOAD_FIT_WARN:
+        res["warnings"].append(
+            f"The model of the box's air load fits this run only to within {100 * sysm.load.max_err:.0f} % (worst "
+            f"point), so absolute levels and excursions can be off by several dB; compression and distortion are "
+            f"measured against the same model and stay meaningful")
     if a in ("sine", "levels", "maxspl") and 2 * hi > sysm.f[-1] * (1 + 1e-9):
         res["warnings"].append(
             f"Above {sysm.f[-1] / 2:.0f} Hz the 2nd harmonic is past the run's top frequency "

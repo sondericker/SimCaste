@@ -433,3 +433,21 @@ def test_port_compression_vs_quasi_steady(woofer, K):
         comp.append(q["spl"] - 20 * np.log10(v))
     comp = [comp[0] - c for c in comp]                 # compression vs the 1 mV level (dB)
     assert comp[1] < comp[2] < comp[3] and comp[3] > 1.0, comp
+
+
+@pytest.mark.slow
+def test_load_fit_of_a_wide_hybrid_run():
+    """The Tifa 6 bookshelf example (18 Hz - 18 kHz, 3D below 280 Hz, analytic above): the 80 / 120 pole budgets
+    leave only the passive-terms fit (750 % worst error, every level 5-10 dB low); fit_best's 40-pole budget fits it
+    to within 20 %."""
+    from pathlib import Path
+    from speakersim.lumped import loadfit
+    from speakersim.project.io import ProjectDocument
+    from speakersim.project.pipeline import run_inputs
+    ex = Path(__file__).resolve().parents[2] / "app" / "speakersim_app" / "examples" / "bookshelf_tifa6" / "bookshelf_tifa6.ssim"
+    doc = ProjectDocument.open(ex)
+    sweep, drv, *_ = run_inputs(doc, doc.project.runs[0].id)
+    f = np.asarray(sweep.freqs)
+    zs = lambda fq: ls._self_impedance(fq, drv, list(sweep.source_kinds), [0.0] * len(drv))  # noqa: E731
+    m = loadfit.fit_best(f, np.asarray(sweep.Za), zself=zs)
+    assert m.passive and m.max_err < 0.2
