@@ -156,6 +156,33 @@ def test_curved_mesh_is_exact_on_a_ball():
     assert abs(vol(_curved(m1, mesh))) < 0.005
 
 
+def test_curved_mesh_folds_are_caught_in_both_mirror_halves():
+    """netgen's tets are left-handed, a mirrored half's right-handed: _curved treats both alike, keeps well-curved
+    boundary tets in both, and straightens a folded tet in either (a fold made the run stop in skfem's inverse map)."""
+    occ = pytest.importorskip("netgen.occ")
+    from types import SimpleNamespace
+    from skfem import Basis, ElementTetP2, Functional, MeshTet
+    from speakersim.fem.solver import _curved
+    from speakersim.mesh.acoustic_mesh import from_netgen
+    ng = occ.OCCGeometry(occ.Sphere(occ.Pnt(0, 0, 0), 1.0)).GenerateMesh(maxh=0.5)
+    mesh = from_netgen(ng, np.zeros(3), 1.0, curved=True)
+    one = Functional(lambda w: 1.0 + 0 * w.x[0])
+    vol = lambda m: one.assemble(Basis(m, ElementTetP2(), intorder=4)) / (4 / 3 * np.pi) - 1   # noqa: E731
+    flip = np.array([-1.0, 1.0, 1.0])
+    mirrored = SimpleNamespace(edge_nodes=mesh.edge_nodes, edge_points=np.asarray(mesh.edge_points) * flip)
+    for pts, src in ((mesh.points, mesh), (mesh.points * flip, mirrored)):
+        m1 = MeshTet(pts.T.copy(), mesh.tets.T.copy())
+        assert abs(vol(_curved(m1, src))) < 0.005
+        # fold one boundary tet: pull a curved edge's midpoint far through the tet
+        ep = np.asarray(src.edge_points, float).copy()
+        a_, b_ = np.asarray(src.edge_nodes)[0]
+        mid = 0.5 * (pts[a_] + pts[b_])
+        ep[0] = mid - 3.0 * (ep[0] - mid) * 40
+        mc = _curved(m1, SimpleNamespace(edge_nodes=src.edge_nodes, edge_points=ep))
+        assert np.allclose(mc.doflocs[:, :m1.p.shape[1]], m1.p)
+        Basis(mc, ElementTetP2())                   # assembles (the inverse map would fail on a fold)
+
+
 def test_air_load_axisymmetric_matches_3d():
     """The air-mass helper's axisymmetric solve (what runs use) and its 3D solve agree on a real cone's front and
     on its back with the motor in front of it (within 1.5 %)."""

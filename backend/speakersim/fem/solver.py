@@ -562,6 +562,10 @@ def _robust_invF(self, x, tind=None, newton_max_iters=50, newton_tol=1e-12):
         # floor of 0.1 mm elements (skfem's summed 1e-12 never stops there although the residual is 1e-16 m)
         if np.abs(dX).max() < max(newton_tol, 1e-10):
             return X
+    # a strongly curved tet can leave a few points dithering at ~1e-9 (a nearly singular Jacobian there): still
+    # exact for any quadrature, so only a real failure stops the run
+    if np.abs(dX).max() < 1e-6:
+        return X
     raise Exception(f"Newton iteration didn't converge up to TOL={newton_tol}")
 
 
@@ -597,11 +601,15 @@ def _curved(m1, mesh):
     t2e = M.t2e                                    # (6, nel) edge numbers of each tet
     X = np.array([[0, 1, 0, 0, .5, .5, 0, .5, 0, 0, .25], [0, 0, 1, 0, .5, 0, .5, 0, .5, 0, .25],
                   [0, 0, 0, 1, 0, .5, .5, 0, 0, .5, .25]], float)       # reference vertices, mid-edges, centre
-    det0 = np.abs(np.linalg.det(np.stack([m1.p[:, m1.t[k]] - m1.p[:, m1.t[0]] for k in (1, 2, 3)], axis=1).T))
+    det0s = np.linalg.det(np.stack([m1.p[:, m1.t[k]] - m1.p[:, m1.t[0]] for k in (1, 2, 3)], axis=1).T)
+    det0, sgn = np.abs(det0s), np.where(det0s < 0, -1.0, 1.0)   # signed: left- or right-handed tets
     for _ in range(6):
         Mc = MeshTet2(D, M.t.copy(), sort_t=False)
         det = _det_noraise(Mc._mapping(), X)        # (nel, npts); skfem's detDF raises on an exact 0
-        bad = np.nonzero((det.min(axis=1) * np.sign(det.mean(axis=1)) < 0.1 * det0))[0]
+        # folded (or all but folded) tets, judged in the straight tet's own orientation: netgen's tets are all
+        # left-handed and the mirrored half's right-handed, so both halves get the same test. A well-curved
+        # boundary tet can be squeezed to ~0.3 % of its straight Jacobian at a corner; that is fine, a fold is not.
+        bad = np.nonzero((det * sgn[:, None]).min(axis=1) < 1e-3 * det0)[0]
         if not len(bad):
             return Mc
         e = np.unique(t2e[:, bad])                  # straighten every edge of the over-bent tets
