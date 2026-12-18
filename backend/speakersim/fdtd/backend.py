@@ -48,7 +48,10 @@ def cupy():
         if d not in os.environ.get("PATH", ""):
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")   # NVRTC loads its builtins by PATH
     try:
-        import cupy as cp
+        import warnings
+        with warnings.catch_warnings():     # "CUDA path could not be detected": harmless (the wheels' DLLs are
+            warnings.filterwarnings("ignore", message="CUDA path could not be detected")   # found above); it
+            import cupy as cp               # landed in the middle of the progress lines
         cp.cuda.runtime.getDeviceCount()
         cp.RawKernel('extern "C" __global__ void t(float* a){a[0]=1.f;}', "t").compile()
         _CP = cp

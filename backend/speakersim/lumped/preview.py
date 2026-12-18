@@ -223,7 +223,10 @@ def f3(f, spl, fs_driver):
     if not m.any():
         m = f >= f[len(f) // 2]
     ref = float(np.mean(spl[m]))
-    i0 = int(np.argmax(m))
+    # downward from the band's loudest point: a response still rising through the band (horn loading) starts
+    # below ref - 3 at the band's bottom, and a search from there found no crossing ("F3 -")
+    idx = np.where(m)[0]
+    i0 = int(idx[np.argmax(spl[m])])
     for i in range(i0, 0, -1):
         if spl[i - 1] < ref - 3 <= spl[i]:
             return float(np.exp(np.interp(ref - 3, [spl[i - 1], spl[i]], np.log([f[i - 1], f[i]])))), ref

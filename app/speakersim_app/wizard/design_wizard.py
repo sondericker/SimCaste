@@ -1604,6 +1604,8 @@ class DesignWizard(QDialog):
             f'<span style="font-family:{theme.SERIF};font-size:22pt">{ways}</span></td></tr></table>')
 
     def _show_checks(self, items):
+        from speakersim.project.preflight import _units     # the engine's "N mm" in the user's units
+        items = [(l, _units(m, self.units)) for l, m in items]
         t = theme.current()
         sym = {"ok": (t.ok, "✓"), "warn": (t.warn, "!"), "error": (t.error, "✖")}
         self.checks.setText("<br>".join(f'<span style="color:{sym[l][0]};font-weight:700">{sym[l][1]}</span>&nbsp; {m}'

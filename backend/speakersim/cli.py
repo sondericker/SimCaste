@@ -32,21 +32,35 @@ def _cmd_example(a):
 
 
 def _cmd_run(a):
-    from .project import ProjectDocument
+    from .project import ProjectDocument, preflight
     from .project.jobs import SimulationJob
     doc = ProjectDocument.open(a.project)
+    # the design check the app runs before Simulate: its warnings, and no run while it reports an error
+    items = preflight.checks(doc.project)
+    for lvl, msg, _act in items:
+        if lvl in ("warn", "error"):
+            print(f"{'check' if lvl == 'warn' else 'NOT READY'}: {msg}")
+    sys.stdout.flush()
+    if preflight.blocking(items) and not a.force:
+        sys.exit("not simulated: fix the items marked NOT READY first (or pass --force to run anyway)")
 
     def show(m):
         if m[0] == "progress":
             print(f"\r[{m[1]:>8}] {m[2] * 100:5.1f}%  {m[3]:<50}", end="", flush=True)
         elif m[0] == "log":
             print(f"\n{m[1]}: {m[2]}")
-        elif m[0] == "error":
-            print(f"\nERROR {m[1]}\n{m[2]}")
+        elif m[0] == "error" and a.verbose:
+            print(f"\n{m[2]}")
 
     rec = SimulationJob(doc, name=a.name, workers=a.workers)
     rec.start()
-    r = rec.wait(on_message=show)
+    try:
+        r = rec.wait(on_message=show)
+    except RuntimeError as e:          # the job's own message, once (the traceback with --verbose)
+        msg = str(e)
+        for pre in ("ValueError: ", "RuntimeError: "):
+            msg = msg[len(pre):] if msg.startswith(pre) else msg
+        sys.exit(f"\nrun failed: {msg}")
     doc.save()
     print(f"\nsaved run '{r.name}' ({r.id}) to {doc.path}; timings {r.timings}")
 
@@ -236,6 +250,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("example"); s.add_argument("out"); s.set_defaults(fn=_cmd_example)
     s = sub.add_parser("run"); s.add_argument("project"); s.add_argument("--name"); s.add_argument("--workers", type=int)
+    s.add_argument("--force", action="store_true", help="run even when the design check reports an error")
+    s.add_argument("--verbose", action="store_true", help="print the full traceback when the run fails")
     s.set_defaults(fn=_cmd_run)
     s = sub.add_parser("info"); s.add_argument("project"); s.set_defaults(fn=_cmd_info)
     s = sub.add_parser("export"); s.add_argument("project"); s.add_argument("out_dir")

@@ -304,7 +304,7 @@ def _wizard_layout(p, lib) -> list:
             if same:
                 # warnings: the wizard's check uses boxes around the parts, so some of these still mesh and
                 # run (the exact parts are checked by _collisions)
-                out = [("warn", "Design wizard: " + (m if m.endswith(".") else m + "."), "edit_box")
+                out = [("warn", "Design wizard: " + _units(m if m.endswith(".") else m + ".", p.units), "edit_box")
                        for m in info.get("layout_problems", [])]
     except Exception as err:  # noqa: BLE001 - a check that can't run says nothing
         import logging

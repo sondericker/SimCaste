@@ -393,9 +393,15 @@ def run_sweep(model: FEMModel, freqs: np.ndarray, obs: Observation, snap_freqs=(
     workers_outer = max(1, min(workers, len(clusters) + len(reuse)))
     workers_inner = max(1, workers // workers_outer)
     workers = workers_outer
-    log.info("solving %d frequencies (%.1f-%.1f Hz) in %d groups on %s, %d x %d worker threads%s",
-             len(all_f), all_f[0], all_f[-1], len(clusters), "the GPU" if gpu else "the CPU", workers_outer,
-             workers_inner, f" (+{len(reuse)} kept reduced groups)" if reuse else "")
+    if clusters:
+        log.info("solving %d frequencies (%.1f-%.1f Hz) in %d group%s on %s, %d x %d worker threads%s",
+                 len(all_f), all_f[0], all_f[-1], len(clusters), "" if len(clusters) == 1 else "s",
+                 "the GPU" if gpu else "the CPU", workers_outer, workers_inner,
+                 f", plus {len(reuse)} group{'' if len(reuse) == 1 else 's'} from the reduced models of the first pass" if reuse else "")
+    else:       # the extra points (around sharp resonances) all fall in groups of the first pass (was "in 0 groups")
+        log.info("solving %d frequencies (%.1f-%.1f Hz) from the reduced models of the first pass "
+                 "(%d group%s, no new factorisation)", len(all_f), all_f[0], all_f[-1], len(reuse),
+                 "" if len(reuse) == 1 else "s")
 
     t_lu = t_ff = 0.0  # summed over threads (CPU-ish seconds)
     from .threads import blas_single

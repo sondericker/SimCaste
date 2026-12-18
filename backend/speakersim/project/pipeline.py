@@ -55,8 +55,9 @@ def resolve_drivers(project: Project, lib: DriverLibrary | None = None):
             try:
                 dev = devmod.from_record(inst.device)
             except (ValueError, TypeError, KeyError) as err:
-                raise ValueError(f"{inst.label}'s phase plug can't be built: {err}. Edit or remove it "
-                                 "(Loading device).") from err
+                from .preflight import _units
+                raise ValueError(f"{inst.label}'s phase plug can't be built: {_units(str(err), project.units)}. "
+                                 "Edit or remove it (Loading device).") from err
         cov = getattr(inst, "cover", None)
         placements[-1].cone = (None if project.enclosure.kind == "mesh"      # an imported mesh: its own faces
                                else real_cone(project, drv, placements[-1], force=dev is not None or bool(cov)))
@@ -192,7 +193,7 @@ def enclosure_geometry(doc: ProjectDocument, placements=None, cut_holes: bool = 
     if cut_holes and placements:
         for inst, pl in zip(p.drivers, placements):
             if inst.cut_hole:
-                solid = _cut_hole_clean(ob, solid, pl, inst)
+                solid = _cut_hole_clean(ob, solid, pl, inst, p.units)
     return "occ", solid
 
 
@@ -208,7 +209,7 @@ def _narrowest(shape) -> float:
     return float(w)
 
 
-def _cut_hole_clean(ob, solid, pl, inst):
+def _cut_hole_clean(ob, solid, pl, inst, units: str = "mm"):
     """Cut a driver's mounting hole. When the hole's wall grazes another face (an inner panel of a line a fraction of
     a mm from the hole) the cut leaves a sliver face that netgen can't mesh (it can even crash); the hole is then
     made 1 mm smaller or larger, whichever leaves none."""
@@ -223,8 +224,10 @@ def _cut_hole_clean(ob, solid, pl, inst):
                 continue
             alt = ob.cut_hole(solid, pl.center, pl.axis, r, inst.hole_depth)
             if _narrowest(alt) >= min(SLIVER, before):
-                log.warning("%s: the mounting hole grazed another face (a sliver); cut it %.1f mm %s instead",
-                            pl.label, abs(r - r0) * 1000, "smaller" if r < r0 else "larger")
+                from .preflight import _units
+                log.warning("%s", _units(f"{pl.label}: the mounting hole grazed another face (a sliver); cut it "
+                                         f"{abs(r - r0) * 1000:.1f} mm {'smaller' if r < r0 else 'larger'} instead",
+                                         units))
                 return alt
     except Exception as err:  # noqa: BLE001 - the check only helps
         log.debug("hole sliver check failed: %s", err)
