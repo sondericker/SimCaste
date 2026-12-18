@@ -650,7 +650,7 @@ class DesignWizard(QDialog):
         we.sync(self.c, self.lib)
         if we.ways(self.c) != ways_before:
             we.recommend_crossover(self.c, self.lib)
-            self._match_levels(quiet=True)
+            self._match_levels(quiet=True, polarity=True)
         self._fill_elements()
         self._build_xo_controls()
         self._dpre.start()
@@ -776,15 +776,17 @@ class DesignWizard(QDialog):
 
     def _suggest_xo(self):
         we.recommend_crossover(self.c, self.lib)
-        self._match_levels(quiet=True)
+        self._match_levels(quiet=True, polarity=True)
         self._build_xo_controls()
         self._dpre.start()
 
-    def _match_levels(self, quiet=False):
+    def _match_levels(self, quiet=False, polarity=False):
         from PySide6.QtGui import QGuiApplication
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)       # a waveguide's gain is solved once (~1-2 s)
         try:
             we.match_levels(self.c, self.lib, self.info)
+            if polarity:                  # a new crossover: the polarity that keeps the sum smooth through it
+                we.pick_polarity(self.c, self.lib, self.info)
         finally:
             QGuiApplication.restoreOverrideCursor()
         if not quiet:

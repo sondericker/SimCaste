@@ -286,3 +286,22 @@ def test_paraflex_locks_scale_free_sides():
     c.pf_locks, c.fb = ["fb", "f_htr"], 300.0                      # a locked tuning out of reach is flagged
     _, _, i = _build(c)
     assert any("locked" in m for _k, m in we.checks(c, LIB, we.predict(c, LIB, i), i))
+
+
+def test_pick_polarity_never_deepens_the_crossover_dip():
+    c = we.template("sealed", LIB.get(W), LIB)
+    tw = LIB.get(_ids("tweeter")[0])
+    c.elements.append(we.new_element("tweeter", tw.id, horn=wd.tweeter_horn_preset("round", tw)))
+    we.recommend_crossover(c, LIB)
+    _p, _i, info = we.build(c, LIB)
+    assert we.ways(c) == ["woofer", "tweeter"]
+
+    def score():
+        ds = we.xo_dips(c, we.predict(c, LIB, info)) or [0.0]
+        return max(ds) + 0.25 * sum(ds)
+    for tp in (1, -1):                      # from either start, the pick is no worse
+        c.tweeter_polarity = tp
+        before = score()
+        we.pick_polarity(c, LIB, info)
+        assert c.tweeter_polarity in (1, -1)
+        assert score() <= before + 1e-9

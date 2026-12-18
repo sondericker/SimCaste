@@ -1103,6 +1103,53 @@ def match_levels(c: Choice, lib=None, info=None) -> None:
             c.tweeter_level_db = val
 
 
+def xo_dips(c: Choice, pred: dict) -> list[float]:
+    """How deep (dB) the sum dips below the power sum of the two ways around each crossover point."""
+    ws = ways(c)
+    xo = xo_points(c)
+    f = pred["f"]
+    out = []
+    for i in range(1, len(ws)):
+        fx = xo[i - 1]
+        band = (f > fx / 2) & (f < fx * 2)
+        if not band.any():
+            out.append(0.0)
+            continue
+        a, b = pred["spl_bands"][ws[i - 1]], pred["spl_bands"][ws[i]]
+        ps = 10 * np.log10(10 ** (a[band] / 10) + 10 ** (b[band] / 10))
+        out.append(float(max(0.0, np.max(ps - pred["spl"][band]))))
+    return out
+
+
+def pick_polarity(c: Choice, lib=None, info=None) -> None:
+    """Mid and tweeter polarity that keeps the sum smooth through the crossovers: every combination is predicted
+    (the horns' gains are cached, so a few ms each) and the one with the shallowest dips kept (the worst one counts
+    most); the current one stays unless another is better by more than 1 dB."""
+    import itertools
+    lib = lib or _lib()
+    ws = ways(c)
+    if len(ws) < 2:
+        return
+    cur = (c.tweeter_polarity, c.mid_polarity)
+    opts = list(itertools.product((1, -1) if "tweeter" in ws else (cur[0],), (1, -1) if "mid" in ws else (cur[1],)))
+    best, best_dip, cur_dip = cur, None, None
+    for tp, mp in opts:
+        c.tweeter_polarity, c.mid_polarity = tp, mp
+        try:
+            ds = xo_dips(c, predict(c, lib, info)) or [0.0]
+            d = max(ds) + 0.25 * sum(ds)            # the worst dip first, then all of them
+        except Exception:  # noqa: BLE001
+            c.tweeter_polarity, c.mid_polarity = cur
+            return
+        if (tp, mp) == cur:
+            cur_dip = d
+        if best_dip is None or d < best_dip - 1e-9:
+            best, best_dip = (tp, mp), d
+    if cur_dip is not None and best_dip is not None and cur_dip <= best_dip + 1.0:
+        best = cur
+    c.tweeter_polarity, c.mid_polarity = best
+
+
 def recommend_crossover(c: Choice, lib=None) -> None:
     """Sensible starting crossover points for the ways present (and the high-pass of a speaker with no woofer)."""
     lib = lib or _lib()
