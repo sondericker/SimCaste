@@ -26,8 +26,14 @@ def listening_axis(p: Project):
     if s.forward:
         return s.ref, s.forward, s.up or [0.0, 1.0, 0.0], "custom"
     if p.drivers:
-        d = p.drivers[0]
-        return None, list(d.axis), [0.0, 1.0, 0.0], f"from {d.label}"
+        # as the simulation takes it (pipeline.observation_for): the drivers' mean direction, from the middle of
+        # their fronts
+        import numpy as np
+        ax = np.mean([np.asarray(d.axis, float) for d in p.drivers], axis=0)
+        if np.linalg.norm(ax) < 1e-9:
+            ax = np.asarray(p.drivers[0].axis, float)
+        src = f"from {p.drivers[0].label}" if len(p.drivers) == 1 else "from the middle of the drivers"
+        return None, [float(x) for x in ax / np.linalg.norm(ax)], [0.0, 1.0, 0.0], src
     return None, None, None, "undefined"
 
 

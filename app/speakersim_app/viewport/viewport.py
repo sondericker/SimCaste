@@ -210,8 +210,8 @@ class Viewport(QWidget):
         size = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) if b else 0.5
         ref, fwd, up, _src = preflight.listening_axis(p)
         if fwd is not None:
-            if ref is None and placements:
-                ref = placements[0].front_center
+            if ref is None and placements:      # the middle of the drivers' fronts, as the simulation uses
+                ref = np.mean([np.asarray(pl.front_center, float) for pl in placements], axis=0)
             if ref is not None:
                 ref = np.asarray(ref, float)
                 fwd = np.asarray(fwd, float) / np.linalg.norm(fwd)
