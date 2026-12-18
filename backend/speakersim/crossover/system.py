@@ -21,7 +21,7 @@ def is_passive(xo: dict) -> bool:
 
 
 def headline(xo: dict) -> str:
-    """'Passive 2-way, Passive hi-fi 2-way, LR2 (complete) at 2 kHz' / 'Active 3-way' / 'none' (reports)."""
+    """'Passive 2-way, Passive hi-fi, LR2 (complete) at 2 kHz' / 'Active 3-way' / 'none' (reports)."""
     xo = xo or {}
     if not xo.get("enabled"):
         return "none"
@@ -246,7 +246,12 @@ def sources_box_model(project, lib, f=F_DEFAULT, channels=None) -> dict:
 
     def one(iid):
         d = models[iid]
-        if d.kind in ("tweeter", "compression"):
+        if d.kind == "compression":     # no T/S data: its datasheet on-horn level (the wizard's model), at 1 V
+            from ..geometry.wizard_design import _cd_preview
+            rt, pc = _cd_preview(d, f)
+            p = pc / 2.83 * np.exp(2j * np.pi * f / C0)        # on its horn: no baffle step; phase at 1 m as below
+            return {"p": p, "Z": np.asarray(rt["Z"], complex)}
+        if d.kind == "tweeter":
             r = pv.predict("sealed", d, {"volume": 1.0}, V=1.0, f=f)
         elif wiz is not None:
             kind, pp = wiz

@@ -93,7 +93,7 @@ It replaces the crossover with the template's filters at the chosen frequency, k
 - **Passive 1st order**: one part per way; the drivers overlap widely.
 - **Passive 2nd-order LR / Butterworth**: the usual hi-fi starting points.
 - **Passive 3rd-order Butterworth / 4th-order LR**: steeper, more parts, more sensitive to the drivers' impedance.
-- **Passive hi-fi 2-way (complete)**: 2nd-order LR plus a [[xo:parts|Zobel]] on the woofer, a baffle-step circuit and an [[xo:lpad|L-pad]] on the tweeter.
+- **Passive hi-fi (complete)**: 2nd-order LR plus a [[xo:parts|Zobel]] on the woofer, a baffle-step circuit and an [[xo:lpad|L-pad]] on the tweeter; on a 3-way the mid gets its own Zobel and L-pad.
 
 > A template is a starting point. Real drivers are not textbook loads, so expect to adjust: usually the tweeter level, sometimes the frequency or a part value.
 """),

@@ -190,9 +190,9 @@ XO_TEMPLATES = [
     XOTemplate("passive_lr4", "Passive LR4 · 24 dB/oct", "passive", ("lr", 4), 1,
                "Four parts per way: steep and in phase. Sensitive to the drivers' real impedance, so a Zobel "
                "is usually needed on the woofer."),
-    XOTemplate("passive_hifi", "Passive hi-fi 2-way, LR2 (complete)", "passive", ("lr", 2), -1,
+    XOTemplate("passive_hifi", "Passive hi-fi, LR2 (complete)", "passive", ("lr", 2), -1,
                "A complete, buildable starting point: 2nd-order LR filters, a Zobel to flatten the woofer, a "
-               "baffle-step coil and an L-pad that levels the tweeter.",
+               "baffle-step coil and an L-pad that levels the tweeter (a 3-way's mid gets its own Zobel and L-pad).",
                ["zobel_low", "bsc_low", "lpad_high"]),
 ]
 XO_BY_ID = {t.id: t for t in XO_TEMPLATES}
