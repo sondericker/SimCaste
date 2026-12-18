@@ -278,9 +278,27 @@ class OwnModelCard(QPushButton):
 
 
 
+def _layout_widgets(item):
+    """The widgets held by a layout item, nested layouts included."""
+    if item is None:
+        return []
+    if item.widget() is not None:
+        return [item.widget()]
+    lay = item.layout()
+    return [w for i in range(lay.count()) for w in _layout_widgets(lay.itemAt(i))] if lay is not None else []
+
+
 def _clear_form(f: QFormLayout):
+    """Empty a form. The old widgets go away once control is back in the event loop, never at once (as
+    QFormLayout.removeRow does): a form is often rebuilt from a signal of one of its own widgets, and Qt still uses
+    that widget after the signal. Deleting a drop-down while its list handled the click crashed the app."""
     while f.rowCount():
-        f.removeRow(0)
+        row = f.takeRow(0)
+        for w in _layout_widgets(row.labelItem) + _layout_widgets(row.fieldItem):
+            for x in [w, *w.findChildren(QWidget)]:
+                x.blockSignals(True)           # losing the focus must not send a last edit
+            w.hide()
+            w.deleteLater()
 
 
 def _hz_spin(val, lo=20.0, hi=20000.0):

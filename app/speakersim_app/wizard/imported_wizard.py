@@ -489,7 +489,7 @@ class ImportedDesignWizard(DesignWizard):
         keep = [(lv, m) for lv, m in items
                 if not any(w in m for w in ("port", "Port", "tune", "Tuning", "net volume", "box is", "EBP",
                                             "Bass extends"))
-                and not (any(n in m for n in off_panel) and any(w in m for w in ("panel", "edge", "overlap")))]
+                and not (any(n in m for n in off_panel) and any(w in m for w in ("panel", "edge", "overlap", "Inside the box")))]
         super()._show_checks(keep)
 
     def _update_graphs(self, pr):

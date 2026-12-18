@@ -63,6 +63,7 @@ def main(argv=None):
     QApplication.setOrganizationName(COMPANY)
     QApplication.setApplicationDisplayName(PRODUCT)
     app = QApplication(sys.argv[:1])
+    _crash_log()
     from . import gc_guard
     gc_guard.install(app)      # collect garbage on the GUI thread only (Qt widgets die in a solver thread otherwise)
     from . import enter_guard
@@ -193,6 +194,27 @@ def _fdtd_check(out_path: str) -> int:
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0 if ok else 1
+
+
+def _crash_log() -> None:
+    """Write the Python stack of a hard crash (a fault inside Qt, VTK or a solver library, which closes the app with
+    no message) to crash.log in the user's SimCaste folder."""
+    import faulthandler
+    import time
+    if faulthandler.is_enabled():
+        return
+    try:
+        from speakersim import __version__
+        from speakersim.drivers.library import user_data_dir
+        path = user_data_dir() / "crash.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        big = path.exists() and path.stat().st_size > 1_000_000
+        _crash_log.file = open(path, "w" if big else "a", encoding="utf-8")    # kept open: written while crashing
+        _crash_log.file.write(f"--- SimCaste {__version__} started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        _crash_log.file.flush()
+        faulthandler.enable(_crash_log.file)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).info("no crash log", exc_info=True)
 
 
 def _finish(code: int) -> None:
