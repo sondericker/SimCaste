@@ -446,7 +446,10 @@ class GraphPanel(QFrame):
                         prim_main = Curve(c.name, np.asarray(c.x), y, db=c.db)
                     color, style, width, name = c.color, c.style, c.width, c.name
                 else:
-                    color, style, width = ds.index, "dash", max(1.6, c.width - 0.4)
+                    # compared runs differ in pattern as well as shade (the brand palette's greys and pinks are
+                    # close: three dashed overlays looked alike)
+                    color, width = ds.index, max(1.6, c.width - 0.4)
+                    style = ("dash", "dot", "dashdot")[(ds.index - 1) % 3]
                     name = f"{c.name} · {ds.label}"
                     if diff and c.db and prim_main is not None:
                         y = y - np.interp(np.log(c.x), np.log(prim_main.x), prim_main.y)
