@@ -927,6 +927,10 @@ def _woofer_band(c, lib, f, inner_w, info):
         lc, _m = _line_choice(c, lib)
     else:
         lc.kind = c.kind
+        if info and info.get("net_volume", 0) > 0:
+            # the air the built box really holds (what the 3D run uses): a box that grew to fit its parts holds more
+            # than the Net volume asked for, and the woofer's bass follows the real one
+            lc.volume = float(info["net_volume"])
         if info and info.get("port_area") and np.isfinite(info.get("fb", np.nan)):
             lc.port_diameter = float(np.sqrt(4 * info["port_area"] / np.pi))
             lc.port_shape = "round"
