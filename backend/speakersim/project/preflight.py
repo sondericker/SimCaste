@@ -102,6 +102,11 @@ def checks(p: Project, lib: DriverLibrary | None = None) -> list[tuple[str, str,
             from ..geometry import device as devmod
             drv = lib.get(d.driver_id)
             dev = devmod.from_record(d.device)
+            if dev.mount != "pole" and dev.gap < 3e-4:
+                out.append(("error", f"{d.label}: the phase plug's gap over the cone is "
+                                     f"{_units(f'{dev.gap * 1000:.1f} mm', p.units)}: the plug touches the cone, "
+                                     "which can't move or be meshed. Give it a gap larger than Xmax.", "edit_driver"))
+                continue
             if drv.kind == "tweeter":         # a plug in front of the dome: placed by an estimated dome
                 from ..geometry import front_plug as fpm
                 fp = fpm.for_driver(drv, dev, getattr(d, "seal_radius", None))
