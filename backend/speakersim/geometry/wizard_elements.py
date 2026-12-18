@@ -135,12 +135,40 @@ def template(kind: str, drv: Driver, lib=None) -> Choice:
     if kind == "bandpass4":
         els.append(new_element("port", diameter=float(c.port_diameter), locked=True))
     if kind == "passive":
-        pid, n = wd.recommended_radiator(drv, lib)
+        pid, n = wd.recommended_radiator(drv, lib, c.volume, c.fb)
         if pid:
             els += [new_element("radiator", pid) for _ in range(max(1, n))]
     c.elements = els
     sync(c, lib)
+    if kind == "passive" and pid:
+        # the radiators need panel room, so the built box often holds more air than asked: tune for that air
+        try:
+            _p, _i, info = build(c, lib)
+            net = float(info.get("net_volume") or c.volume)
+        except Exception:  # noqa: BLE001
+            net = c.volume
+        c.fb = _reachable_fb(c.fb, net, lib.get(pid), max(1, n))
     return c
+
+
+def _reachable_fb(fb: float, volume: float, pr, n: int) -> float:
+    """A tuning the radiators can reach: when even with no added mass they tune the box below fb (a light pro woofer
+    in a small box), the start tunes a little below their own tuning instead, so the design opens without an
+    error (the user can still pick another radiator, box or tuning)."""
+    from ..lumped.reference import pr_added_mass_for
+    try:
+        if pr_added_mass_for(fb, volume, pr, n) >= 0:
+            return fb
+        lo, hi = 1.0, fb                          # the added mass falls as fb rises: bisect its zero
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            if pr_added_mass_for(mid, volume, pr, n) >= 0:
+                lo = mid
+            else:
+                hi = mid
+        return float(max(10.0, np.floor(0.92 * lo)))
+    except Exception:  # noqa: BLE001 - incomplete T/S data: leave the tuning as it was
+        return fb
 
 
 def from_legacy(c: Choice, lib=None) -> Choice:

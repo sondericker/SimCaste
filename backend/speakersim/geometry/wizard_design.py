@@ -216,9 +216,12 @@ def radiator(c: Choice, lib=None) -> Driver | None:
         return None
 
 
-def recommended_radiator(drv: Driver, lib=None) -> tuple[str | None, int]:
+def recommended_radiator(drv: Driver, lib=None, volume: float | None = None,
+                         fb: float | None = None) -> tuple[str | None, int]:
     """(radiator id, count) for a woofer: the library radiator closest in size, two of them when one has less than
-    1.5x the woofer's cone area (a radiator moves more than the cone; the area keeps its excursion in check)."""
+    1.5x the woofer's cone area (a radiator moves more than the cone; the area keeps its excursion in check). Given
+    the box (net volume, tuning), radiators that can reach the tuning by adding mass come first: one that already
+    tunes the box too low with no mass at all would start the design with an error."""
     lib = lib or _lib()
     prs = []
     for r in lib.records():
@@ -229,8 +232,23 @@ def recommended_radiator(drv: Driver, lib=None) -> tuple[str | None, int]:
                 pass
     if not prs:
         return None, 1
+    def count(p):
+        return 2 if p.Sd < 1.5 * drv.Sd else 1
+    if volume and fb:
+        from ..lumped.reference import pr_added_mass_for
+        opts = []
+        for p in prs:
+            for n in sorted({count(p), 2}):
+                try:
+                    ok = pr_added_mass_for(fb, volume, p, n) >= 0
+                except Exception:   # noqa: BLE001 - incomplete T/S data
+                    ok = False
+                # tunable first, then the usual count, then size, then real before generic
+                opts.append(((not ok, n != count(p), abs(np.log(p.Sd / drv.Sd)), p.generic), p.id, n))
+        _k, pid, n = min(opts)
+        return pid, n
     best = min(prs, key=lambda p: (abs(np.log(p.Sd / drv.Sd)), p.generic))
-    return best.id, (2 if best.Sd < 1.5 * drv.Sd else 1)
+    return best.id, count(best)
 
 
 def pr_mass_for(c: Choice, pr: Driver, volume: float | None = None) -> float:
@@ -242,12 +260,12 @@ def pr_mass_for(c: Choice, pr: Driver, volume: float | None = None) -> float:
 def recommended(kind: str, drv: Driver) -> Choice:
     s = pv.suggest(kind, drv)
     c = Choice(kind=kind, driver_id=drv.id)
-    if kind == "passive":
-        c.pr_id, c.n_pr = recommended_radiator(drv)
     if "volume" in s:
         c.volume = float(s["volume"])
     if "fb" in s:
         c.fb = float(s["fb"])
+    if kind == "passive":
+        c.pr_id, c.n_pr = recommended_radiator(drv, volume=c.volume, fb=c.fb)
     if kind == "tl":
         c.line_length = float(s["line_length"])
         c.line_area_ratio = 1.1

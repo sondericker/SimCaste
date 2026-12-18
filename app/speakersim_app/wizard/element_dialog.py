@@ -131,7 +131,7 @@ class ElementDialog(QDialog):
     def _default_radiator(self) -> str:
         """The radiator the wizard recommends for this design's woofer (else the first one in the library)."""
         try:
-            pid, _n = wd.recommended_radiator(self.lib.get(self.c.driver_id), self.lib)
+            pid, _n = wd.recommended_radiator(self.lib.get(self.c.driver_id), self.lib, self.c.volume, self.c.fb)
             if pid:
                 return pid
         except Exception:  # noqa: BLE001
