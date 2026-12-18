@@ -259,6 +259,8 @@ def _blocked(placements, ps, cabinet) -> list[Issue]:
             cov = float((exit_disc ^ p.solid).volume()) / full
             if cov <= 0.02:
                 continue
+            if p.owner == i and p.kind == "front_plug" and cov <= 0.5:
+                continue      # a plug over a dome sits low at its rim by design; only one that shuts it off matters
             if p.owner == i:
                 if getattr(p, "kind", "") == "horn":
                     msg = (f"{p.label} covers {cov:.0%} of {pl.label}'s exit (its vanes start at the throat): "
