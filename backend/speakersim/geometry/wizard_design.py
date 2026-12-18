@@ -628,8 +628,8 @@ def checks(c: Choice, drv: Driver, pred: dict, info: dict | None = None, tw: Dri
             out.append(("warn", f"EBP {eb:.0f}: this driver prefers a sealed box."))
     if c.kind == "paraflex":
         f_lo, f_hi = c.fb, c.f_htr
-        if info and info.get("pf_range"):            # a box of the user's size: the tunings it really gives
-            f_lo, f_hi = info["fb"], info["f_quarter"]
+        if info and "f_quarter" in info:             # the tunings the built lines really give (a target out of
+            f_lo, f_hi = info.get("fb", c.fb), info["f_quarter"]      # reach has its own warning below)
         ratio = f_hi / f_lo
         octv = np.log2(ratio)
         if octv < 1.0:
