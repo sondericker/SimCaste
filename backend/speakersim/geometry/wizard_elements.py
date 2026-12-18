@@ -1168,6 +1168,44 @@ def _dip_fix(pred: dict, lo: str, hi: str, band, ps) -> str:
             "crossover)" + (f" with the {up} inverted" if sg < 0 else "") + ", or try another crossover point.")
 
 
+HOLE_DB = 10.0      # a crossover region this far below the speaker's typical level is a hole, not a dip
+
+
+def _xo_hole(pred: dict, lo: str, hi: str, fx: float) -> str:
+    """A warning when neither way plays around the crossover fx: the ways' power sum within fx/2..1.5 fx falls HOLE_DB
+    below the quieter way's own typical level (a bandpass woofer that stops at 150 Hz crossed to a tweeter at 1.5 kHz).
+    It names the way that doesn't reach the crossover. "" when there's no hole (a dip from phase is _dip_fix's)."""
+    f = pred["f"]
+    a, b = pred["spl_bands"][lo], pred["spl_bands"][hi]
+    f3 = pred.get("f3") or f[0]
+    la = (f >= max(1.5 * f3, f[0])) & (f <= fx)
+    hb = (f >= 1.5 * fx) & (f <= max(10000.0, 3 * fx))
+    win = (f > fx / 2) & (f < 1.5 * fx)
+    if la.sum() < 3 or hb.sum() < 3 or not win.any():
+        return ""
+    ref_a, ref_b = float(np.percentile(a[la], 75)), float(np.median(b[hb]))
+    ps = 10 * np.log10(10 ** (a / 10) + 10 ** (b / 10))
+    k = int(np.argmin(np.where(win, ps, np.inf)))
+    depth = min(ref_a, ref_b) - float(ps[k])
+    if depth < HOLE_DB:
+        return ""
+    ix = int(np.argmin(abs(f - fx)))
+    name = {r: ROLE_NAMES.get(r, r).lower() for r in (lo, hi)}
+    head = f"A {depth:.0f} dB hole around {f[k]:.0f} Hz: "
+    if ref_a - a[ix] >= ref_b - b[ix]:          # the lower way has given up before the crossover
+        ok = la & (a >= ref_a - 6.0)
+        if not ok.any() or f[ok][-1] > f[k]:      # a notch inside its own band (a line's), not a hole
+            return ""
+        return (head + f"the {name[lo]} stops near {float(f[ok][-1]):.0f} Hz, below the {fx:.0f} Hz crossover. Cross "
+                f"over lower, where it still plays (if the {name[hi]} can go that low), or add a way that covers the "
+                "gap.")
+    ok = (f >= fx) & (b >= ref_b - 6.0)
+    if not ok.any() or f[ok][0] < f[k]:
+        return ""
+    return (head + f"the {name[hi]} only starts near {float(f[ok][0]):.0f} Hz, above the {fx:.0f} Hz crossover. "
+            f"Cross over higher (if the {name[lo]} can play that high), or add a way that covers the gap.")
+
+
 def xo_dips(c: Choice, pred: dict) -> list[float]:
     """How deep (dB) the sum dips below the power sum of the two ways around each crossover point."""
     ws = ways(c)
@@ -1291,6 +1329,9 @@ def checks(c: Choice, lib, pred: dict, info: dict | None = None) -> list:
                 if dip > 6.0:
                     out.append(("warn", f"The sum dips {dip:.0f} dB at the {fx:.0f} Hz crossover: "
                                         + _dip_fix(pred, ws[i - 1], ws[i], band, ps)))
+            hole = _xo_hole(pred, ws[i - 1], ws[i], fx)
+            if hole:
+                out.append(("warn", hole))
     if "woofer" not in ws:
         out.append(("ok", f"No woofer: the lowest way gets a protective high-pass at {c.top_hp:.0f} Hz."))
     woof = of_role(c, "woofer")

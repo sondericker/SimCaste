@@ -305,3 +305,19 @@ def test_pick_polarity_never_deepens_the_crossover_dip():
         we.pick_polarity(c, LIB, info)
         assert c.tweeter_polarity in (1, -1)
         assert score() <= before + 1e-9
+
+
+def test_crossover_hole_is_named():
+    """A bandpass sub (plays to ~150 Hz) crossed to a tweeter at 1.5 kHz leaves a hole the checks name, blaming the
+    woofer; the same tweeter on a sealed box at the same point leaves none."""
+    tw = _ids("tweeter")[0]
+    for kind, hole in (("bandpass4", True), ("sealed", False)):
+        c = we.template(kind, LIB.get(W), LIB)
+        c.elements.append(we.new_element("tweeter", tw))
+        we.recommend_crossover(c, LIB)
+        c.xo_freq = 1500.0
+        p, insts, info = _build(c)
+        msgs = [m for _l, m in we.checks(c, LIB, we.predict(c, LIB, info), info) if "hole" in m]
+        assert bool(msgs) == hole, (kind, msgs)
+        if hole:
+            assert "the woofer stops near" in msgs[0] and "1500 Hz crossover" in msgs[0]
