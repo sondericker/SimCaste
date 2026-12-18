@@ -792,6 +792,11 @@ class CrossoverWorkspace(QWidget):
         for ch in xo.get("channels", []):
             if ch.get("network"):
                 ch["network"] = xn.round_to_standard(ch["network"])
+        if xo.get("template") in xd.XO_BY_ID:      # rounded: no longer the template's values (Apply brings them back)
+            xo["template"] = "custom"
+            self.tpl.blockSignals(True); self.tpl.setCurrentIndex(max(self.tpl.findData("custom"), 0))
+            self.tpl.blockSignals(False)
+            self._tpl_preview()
         self.changed.emit()
         self._rebuild_channels()
 
