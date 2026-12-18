@@ -264,3 +264,27 @@ def test_template_on_a_three_way():
     assert by["W"][0] == "bsc" and "bsc" not in by["M"]
     two = xd.apply_template(xd.XO_BY_ID["active_lr2"], 2000.0, [chans[0], chans[2]], {}, {})
     assert [c["polarity"] for c in two["channels"]] == [1, -1] and "fc_lo" not in two
+
+
+def test_compression_drivers_in_the_crossover():
+    """A compression driver has no T/S data: the passive templates leave out the Zobel and notch it can't have, the
+    instant box model gives it its on-horn level, a CD mid is crossed to the tweeter an octave up (not by the cone
+    beaming rule), and a band-pass mid is level-matched between its own crossover points."""
+    import numpy as np
+    from speakersim.crossover import design as xd, system as xs
+    from speakersim.drivers.library import DriverLibrary
+    from speakersim.geometry import wizard_design as wd
+    lib = DriverLibrary()
+    w, cd, tw = lib.get("faitalpro-15fh520"), lib.get("celestion-cdx1-1745-8"), lib.get("bc-de250-8")
+    chans = [{"name": n, "drivers": [n], "role": r} for n, r in (("W", "low"), ("M", "mid"), ("T", "high"))]
+    for tid in ("passive_hifi", "passive_lr4"):
+        p = xd.apply_template(xd.XO_BY_ID[tid], 4800.0, chans, {"W": w, "M": cd, "T": tw},
+                              {"W": 8.0, "M": 8.0, "T": 8.0}, fc_lo=2400.0)
+        by = {c["name"]: [q["type"] for q in c["network"]] for c in p["channels"]}
+        assert "zobel" not in by["M"] and "notch" not in by["T"]
+    assert xd.new_part("zobel", cd)["type"] == "zobel"
+    assert 4000 <= wd.recommended_xo(cd, tw) <= 5000
+    assert xs.mid_band(2400.0, 4800.0)[1] < 4800.0 and xs.mid_band(400.0, 2700.0) == (500.0, 2160.0)
+    f = np.geomspace(100, 20000, 200)
+    rt, pc = wd._cd_preview(tw, f)
+    assert np.all(np.isfinite(pc)) and np.all(rt["Z"] > 0)
