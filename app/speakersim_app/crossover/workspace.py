@@ -870,18 +870,29 @@ class CrossoverWorkspace(QWidget):
         ph.setYRange(-185, 185, padding=0)
         zp = self.p_z.getPlotItem()
         zmax = 4.0
+        scale = []          # the curves the range is fitted to
+        total = res.get("Zamp")
         for i, n in enumerate(names):
             c = res["channels"][n]
             za = np.abs(c["Zamp"])
             zp.plot(lf, za, pen=pk.pen(CH_COLORS[i % 5], 1.6), name=n + (" (with network)" if xs.is_passive(xo) else ""))
             if xs.is_passive(xo):
-                zp.plot(lf, np.abs(c["Zload"]), pen=pk.pen(CH_COLORS[i % 5], 1.0, "dot", alpha=150), name=f"{n} drivers alone")
-            zmax = max(zmax, float(np.nanpercentile(za, 95)))
-        if res.get("Zamp") is not None:
-            za = np.abs(res["Zamp"])
+                zl = np.abs(c["Zload"])
+                zp.plot(lf, zl, pen=pk.pen(CH_COLORS[i % 5], 1.0, "dot", alpha=150), name=f"{n} drivers alone")
+                scale.append(zl)
+            if total is None or not xs.is_passive(xo):
+                scale.append(za)
+                zmax = max(zmax, float(np.nanpercentile(za, 95)))
+        if total is not None:
+            za = np.abs(total)
             zp.plot(lf, za, pen=pk.pen(0, 2.4, color=theme.BRAND_RED), name="Amplifier load")
+            scale.append(za)
         rnom = max([v[1] for v in self._channel_models().values()] or [8.0])
-        zp.setYRange(0, max([float(np.nanmax(it.yData)) for it in zp.listDataItems() if it.yData is not None and len(it.yData)] + [zmax, 2 * rnom, 16]) * 1.08, padding=0)   # every peak visible
+        # every peak the amplifier (or a bare driver) shows; a passive channel's own impedance climbs to kilohms
+        # where its network blocks it (a tweeter's series capacitor in the bass), which the parallel ways hide
+        # from the amplifier: that curve may run off the top rather than flatten everything else
+        peaks = [float(np.nanmax(z)) for z in scale if len(z) and np.isfinite(z).any()]
+        zp.setYRange(0, max(peaks + [zmax, 2 * rnom, 16]) * 1.08, padding=0)
         hp = self.p_h.getPlotItem()
         for i, n in enumerate(names):
             hp.plot(lf, 20 * np.log10(np.abs(res["channels"][n]["H"]) + 1e-12), pen=pk.pen(CH_COLORS[i % 5], 1.8), name=n)

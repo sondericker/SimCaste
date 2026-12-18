@@ -10,6 +10,16 @@ from ..theme.icons import icon
 ROLE = Qt.UserRole
 
 
+def _crossover_text(p):
+    xo = p.crossover or {}
+    if not xo.get("enabled"):
+        return "Filters & crossover · none"
+    if len(xo.get("channels", [])) > 1:
+        return (f"Filters & crossover · {len(xo['channels'])}-way, "
+                f"{'passive' if xo.get('type') == 'passive' else 'active'}")
+    return "Filters & crossover · filters on"
+
+
 class ProjectTree(QTreeWidget):
     selected = Signal(str, object)  # kind, key  (kind in enclosure|driver|axis|probes|probe|mesh|sweep|run|None)
     runAction = Signal(str, str)  # action (rename|delete|analyse|compare), run id
@@ -65,15 +75,7 @@ class ProjectTree(QTreeWidget):
         pr.setData(0, ROLE, ("probes", None))
         for k, x in enumerate(p.sweep.probes):
             it = QTreeWidgetItem(pr, [f"{x.get('name', 'Probe')}  ·  {x.get('kind')}"]); it.setData(0, ROLE, ("probe", k))
-        xo = p.crossover or {}
-        if not xo.get("enabled"):
-            xtxt = "Filters & crossover · none"
-        elif len(xo.get("channels", [])) > 1:
-            xtxt = (f"Filters & crossover · {len(xo['channels'])}-way, "
-                    f"{'passive' if xo.get('type') == 'passive' else 'active'}")
-        else:
-            xtxt = "Filters & crossover · filters on"
-        xi = QTreeWidgetItem(root, [xtxt]); xi.setData(0, ROLE, ("crossover", None))
+        xi = QTreeWidgetItem(root, [_crossover_text(p)]); xi.setData(0, ROLE, ("crossover", None))
         pl = (p.sweep.placement or {}).get("preset", "free")
         ptxt = {"free": "free space", "floor": "on the floor", "floor_back": "floor + back wall",
                 "corner": "corner"}.get(pl, pl)
@@ -87,6 +89,12 @@ class ProjectTree(QTreeWidget):
         self.blockSignals(False)
         if prev:
             self.select(*prev)
+
+    def refresh_crossover(self, doc):
+        """Only the crossover row's text (a template or type change in the editor), keeping the selection."""
+        for it in self._iter():
+            if it.data(0, ROLE) == ("crossover", None):
+                it.setText(0, _crossover_text(doc.project))
 
     def _current_key(self):
         it = self.currentItem()

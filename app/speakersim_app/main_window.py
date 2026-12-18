@@ -1321,6 +1321,8 @@ class MainWindow(QMainWindow):
         self._mark_dirty()
         self._xo_stale = True
         self.viewport.field.invalidate_drive()
+        if self.doc is not None:
+            self.tree.refresh_crossover(self.doc)
 
     def _sim_settings_changed(self, kind):
         """A setting edited on the Simulation page: undoable and saved like any other change."""
