@@ -48,18 +48,22 @@ class _DriverDrive(QFrame):
     """One driver: on/off always; voltage, level, delay and polarity when no crossover channel drives it."""
     changed = Signal()
 
-    def __init__(self, inst, channel=None):
+    def __init__(self, inst, channel=None, passive=False):
         super().__init__()
         self.inst = inst
         d = inst.drive
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 4, 0, 8)
         v.addWidget(QLabel(f"<b>{inst.label}</b>"))
+        self.enabled = self.volt = self.gain = self.delay = self.pol = None
+        if passive:     # no coil, no amplifier: voltage, level, delay and polarity would do nothing
+            v.addWidget(_dim("Passive radiator: moved by the air in the box, not by an amplifier. It follows the "
+                             "drivers' settings."))
+            return
         form = QFormLayout()
         form.setHorizontalSpacing(10)
         self.enabled = _check("Plays (switch off to hear the others alone)"); self.enabled.setChecked(d.enabled)
         form.addRow(self.enabled)
-        self.volt = self.gain = self.delay = self.pol = None
         if channel is None:
             self.volt = _spin(0.01, 400, d.voltage, " V rms", 2, 0.5)
             self.gain = _spin(-60, 30, d.gain_db, " dB", 1, 0.5)
@@ -208,7 +212,15 @@ class DrivePanel(QWidget):
                 self.v.addWidget(w)
                 for did in ch.get("drivers", []):
                     in_ch[did] = ch.get("name", "")
+        from speakersim.drivers import DriverLibrary
+        lib = DriverLibrary()
+
+        def is_passive(inst):
+            try:
+                return lib.get(inst.driver_id).kind == "passive"
+            except Exception:  # noqa: BLE001 - a driver missing from the library keeps its controls
+                return False
         for inst in p.drivers:
-            w = _DriverDrive(inst, in_ch.get(inst.id))
+            w = _DriverDrive(inst, in_ch.get(inst.id), passive=is_passive(inst))
             w.changed.connect(self._timer.start)
             self.v.addWidget(w)
