@@ -541,14 +541,16 @@ class ModelPlacement:
 
     # ------------------------------------------------------------ 3D marks
     def _draw_marks(self, v, t):
-        """Rings on the holes; their numbers and the panels' letters."""
+        """The rims of the holes; their numbers and the panels' letters."""
         import pyvista as pv
         self._label_pts = []
         groups = {"hole": ([], []), "panel": ([], [])}
         for i, h in enumerate(self.holes):
             c = h["front"] - self.lo
-            v.add_mesh(pv.Disc(center=c + h["fire"] * 0.001, inner=h["diameter"] / 2 * 0.93, outer=h["diameter"] / 2,
-                               normal=h["fire"], c_res=48), color=t.text_dim, opacity=0.7, pickable=False)
+            for P in h["outlines"]:                  # the rim itself, on the wall face the hole fires out of
+                P = P + ((h["front"] - P) @ h["fire"] + 0.001)[:, None] * h["fire"] - self.lo
+                v.add_mesh(pv.lines_from_points(np.vstack([P, P[:1]])), color=t.text, line_width=2, opacity=0.6,
+                           pickable=False)
             at = c + h["fire"] * 0.01
             groups["hole"][0].append(at)
             groups["hole"][1].append(str(i + 1))

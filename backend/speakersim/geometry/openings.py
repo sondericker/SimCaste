@@ -104,7 +104,7 @@ def _place(c, fire, thick):
 def holes(s: DisplaySurface, min_diameter: float = 0.03) -> list[dict]:
     """See the module text. Extra fields: diameter (equivalent, of the hole's narrowest rim; all slots together for a
     group), rim (the widest rim: a rebate or chamfer), through (False: only marked on a solid panel), round, count (separate holes in the group), slots (a group of
-    slots). Driver-like holes first (round and open, then slot groups, round inside, the rest), larger first."""
+    slots), outlines (the rim of each, (N, 3) points in order). Driver-like holes first (round and open, then slot groups, round inside, the rest), larger first."""
     rims = []
     for fid in np.unique(s.face_id):
         if fid >= 0:
@@ -190,7 +190,8 @@ def holes(s: DisplaySurface, min_diameter: float = 0.03) -> list[dict]:
                  for t in (rays.hits(h["c"] + (mid - h["c"] @ n) * n - n * MAX_WALL, n) for h in parts)]
         out.append({**_place(c, fire, thick), "outside": any(o for _f, o in votes), "round": rnd,
                     "diameter": float(2 * np.sqrt(area / np.pi)), "rim": float(g[0]["rim"]), "count": len(parts),
-                    "slots": len(parts) > 1, "through": not all(solid), "kind": "hole"})
+                    "slots": len(parts) > 1, "through": not all(solid), "kind": "hole",
+                    "outlines": [np.asarray(h["o"]["points"], float) for h in parts]})
 
     def rank(h):
         k = 0 if h["round"] and h["outside"] else 1 if h["slots"] else 2 if h["round"] else 3
