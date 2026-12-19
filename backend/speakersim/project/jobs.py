@@ -51,6 +51,21 @@ def _exit_worker(q, code=0):
         os._exit(code)
 
 
+def end_with_parent():
+    """In a worker process: end it when the app's process is gone (a crash, or stopped in Task Manager), so no worker
+    stays behind using memory or the GPU."""
+    import os
+    import threading
+    parent = mp.parent_process()
+    if parent is None:
+        return
+
+    def watch():
+        parent.join()
+        os._exit(1)
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
+
+
 CRASH_FILE = "crash.txt"
 
 
@@ -67,6 +82,7 @@ def _crash_trace(workdir: str):
 
 
 def _child(workdir: str, name: str | None, workers: int | None, q, solver: str = "cpu"):
+    end_with_parent()
     _trace = _crash_trace(workdir)  # noqa: F841
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
@@ -93,6 +109,7 @@ def _child(workdir: str, name: str | None, workers: int | None, q, solver: str =
 
 def _child_sweep(workdir: str, path: str, vals: list, names: list, workers: int | None, q, solver: str = "cpu"):
     """One worker process runs every step of a parameter sweep in turn."""
+    end_with_parent()
     _trace = _crash_trace(workdir)  # noqa: F841
     h = _QueueLog(q)
     h.setFormatter(logging.Formatter("%(name)s: %(message)s"))
