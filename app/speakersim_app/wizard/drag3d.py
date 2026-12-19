@@ -2,7 +2,8 @@
 
 A press on an element's actor starts a drag (anything else orbits the camera as usual); the element follows the
 mouse on its panel's outer plane and `dropped(uid, u, v)` fires on release with its new panel coordinates (the
-wizard's outer-panel u, v, see wizard_design._face_frame)."""
+wizard's outer-panel u, v, see wizard_design._face_frame). A group's face can also be a plane at any angle, a dict
+{c, u, v} (a point on it, two in-plane unit vectors). `clicked(x, y)`: the left button went down and up in place."""
 from __future__ import annotations
 
 import numpy as np
@@ -21,6 +22,7 @@ def _addr(a) -> str:
 class Drag3D(QObject):
     dropped = Signal(str, float, float)
     started = Signal(str)
+    clicked = Signal(int, int)
 
     def __init__(self, plotter):
         super().__init__()
@@ -29,6 +31,7 @@ class Drag3D(QObject):
         self.groups = {}          # uid -> (face, outer (W, H, D), [actors], (u, v))
         self.drag = None          # (uid, start point on the plane, (u0, v0))
         self._installed = None
+        self._down = None         # where the button went down
         self.install()
 
     def install(self):
@@ -62,6 +65,11 @@ class Drag3D(QObject):
 
     def _on_plane(self, uid, x, y):
         face, outer, _a, _uv = self.groups[uid]
+        if isinstance(face, dict):
+            p0, p1 = self._ray(x, y)
+            n = np.cross(face["u"], face["v"])
+            den = (p1 - p0) @ n
+            return None if abs(den) < 1e-12 else p0 + ((face["c"] - p0) @ n) / den * (p1 - p0)
         W, H, D = outer
         ax, val = {"front": (2, D), "back": (2, 0.0), "left": (0, 0.0), "right": (0, W), "top": (1, H),
                    "bottom": (1, 0.0)}[face]
@@ -74,6 +82,8 @@ class Drag3D(QObject):
 
     @staticmethod
     def _uv(face, P):
+        if isinstance(face, dict):
+            return float(P @ face["u"]), float(P @ face["v"])
         iu, iv = wd.FACE_AXES[face]
         return float(P[iu]), float(P[iv])
 
@@ -81,6 +91,7 @@ class Drag3D(QObject):
     def _press(self, style, _ev):
         iren = self.pl.iren.interactor
         x, y = iren.GetEventPosition()
+        self._down = (x, y)
         import vtk
         picker = vtk.vtkPropPicker()
         picker.Pick(x, y, 0, self.pl.renderer)
@@ -110,6 +121,14 @@ class Drag3D(QObject):
         self.pl.render()
 
     def _release(self, style, _ev):
+        x, y = self.pl.iren.interactor.GetEventPosition()
+        down, self._down = self._down, None
+        if down is not None and abs(x - down[0]) + abs(y - down[1]) <= 4:
+            if self.drag is None:
+                style.OnLeftButtonUp()
+            self.drag = None
+            self.clicked.emit(x, y)
+            return
         if self.drag is None:
             style.OnLeftButtonUp()
             return

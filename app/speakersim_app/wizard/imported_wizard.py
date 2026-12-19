@@ -1,33 +1,29 @@
 """The design wizard on an imported model (STL / STEP / IGES): the same Drivers, Placement and Review steps as for a
 wizard box, with your model as the enclosure.
 
-The model's shape is fixed (it comes from the file). Each driver goes either on one of the model's openings (a
-cut-out or a group of slots in any wall, at any angle: `tessellate.opening_spots`; a driver larger than the opening
-sits behind the wall and fires through it) or on a panel of its bounding box with the wizard's own controls (panel,
-across / up, drag in 3D, Auto), then seated on the model's real surface. Drivers already on the model stay exactly
-where they are until moved. New drivers take the largest free opening that suits them. The live prediction treats
-the model as a closed box of its outside size, and says so: the real response comes from a simulation. Ports and
-passive radiators are part of the model, so they aren't added here."""
+The model's shape is fixed (it comes from the file). Where its drivers go is `imported_place.ModelPlacement`: on the
+model's holes and panels, or anywhere a wall is clicked. Drivers already on the model stay exactly where they are
+until moved. The live prediction treats the model as a closed box of its outside size, and says so: the real response
+comes from a simulation. Ports and passive radiators are part of the model, so they aren't added here."""
 from __future__ import annotations
 
 import copy
 import logging
 
 import numpy as np
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QMessageBox
 
-from speakersim.geometry import placement
+from speakersim.geometry import openings, placement
 from speakersim.geometry import wizard_design as wd
 from speakersim.geometry import wizard_elements as we
 
 from .. import theme
 from ..units import fmt_len
-from ..explain import tag
 from .design_wizard import DEFAULT_WOOFER, DesignWizard, TypeCard, _clear_form, _dim
+from .imported_place import ModelPlacement, pack
 
 log = logging.getLogger(__name__)
 
-MIN_SPOT = 0.06                  # openings smaller than this (bolt holes, wiring) aren't offered for drivers
 WALL = 0.019                     # a panel's thickness where the model doesn't say (a driver's default seat)
 ROLE_OF_KIND = {"woofer": "woofer", "subwoofer": "woofer", "fullrange": "woofer", "midrange": "mid", "mid": "mid",
                 "tweeter": "tweeter", "compression": "tweeter", "passive": "radiator"}
@@ -69,32 +65,7 @@ def seat(points, tris, center_box, axis, lo, size):
     return np.asarray(cen, float), depth < 0.10 + WALL + 0.03
 
 
-def spot_mount(spot, piston_radius, stl=True) -> str:
-    """'wall' when the driver fits in the opening (it fills the hole), else 'behind' (against the wall, firing
-    through the opening). Only STL models can take a driver behind a wall."""
-    if not stl:
-        return "wall"
-    return "wall" if spot["largest"] >= 2 * piston_radius * 1.05 else "behind"
-
-
-def spot_place(spot, mount, thickness=0.01):
-    """(center, axis) of a driver on an opening."""
-    f = np.asarray(spot["fire"], float)
-    if mount == "behind":                       # frame face on the back of the wall, firing through it
-        c, a = placement.mount_on_surface(spot["back"], -f, "behind", thickness)
-        return np.asarray(c, float), np.asarray(a, float)
-    return np.asarray(spot["center"], float), f
-
-
-def spot_name(i, spot, units) -> str:
-    face = face_of(spot["fire"])
-    off = float(np.degrees(np.arccos(np.clip(np.dot(spot["fire"], wd._face_frame(face, 1, 1, 1, 0)[3]), -1, 1))))
-    where = wd.FACE_NAMES[face] if off < 8 else f"{off:.0f}° off {wd.FACE_NAMES[face].lower()}"
-    what = "slots" if spot["slots"] and spot["count"] > 1 else "opening"
-    return f"Opening {i + 1}: {fmt_len(spot['diameter'], units)} {what}, fires {where}"
-
-
-class ImportedDesignWizard(DesignWizard):
+class ImportedDesignWizard(ModelPlacement, DesignWizard):
     """Edit the drivers of an imported model with the design wizard. `surface`: the model as shown (points in m,
     triangles), in the project's coordinates."""
 
@@ -103,13 +74,7 @@ class ImportedDesignWizard(DesignWizard):
         self.model_tris = np.asarray(surface.tris, int)
         self.lo, self.size = model_frame(self.model_pts)
         self.stl = getattr(getattr(project, "enclosure", None), "kind", "stl") == "stl"
-        try:
-            from speakersim.geometry.tessellate import opening_spots
-            self.spots = [sp for sp in (opening_spots(surface) if getattr(surface, "face_id", None) is not None
-                                        else []) if sp["diameter"] >= MIN_SPOT]
-        except Exception as e:  # noqa: BLE001
-            log.info("openings: %s", e)
-            self.spots = []
+        self._init_places(surface)
         self._unseated = []
         self.real_insts = []
         super().__init__(units=units, parent=parent, edit=project, start=start)
@@ -119,8 +84,11 @@ class ImportedDesignWizard(DesignWizard):
                 lab.setText(lab.text().replace("(in the auto-sized box)", "(as a closed box of your model's size)"))
             elif lab.text() == "Enclosure":
                 lab.setText("Placement")
-        self.enc_hint.setText("Put each driver on one of your model's openings, or on a panel: drag it on the model "
-                              "or type where it goes. Your model itself stays as imported.")
+        self.enc_hint.setText("Put each driver on one of your model's holes, or on any wall. Your model itself stays as "
+                              "imported.")
+        self.cap3d = next((w for w in self.findChildren(QLabel) if w.text().startswith("3D · drag a driver")), None)
+        self._say()
+        self.drag.clicked.connect(self._clicked3d)
         self.b_reset.setVisible(False)
         tabs = self.enc_tabs                    # Model · Placement · Damping (nothing to tune on a fixed model)
         tabs.setTabText(0, "Model")
@@ -173,9 +141,11 @@ class ImportedDesignWizard(DesignWizard):
             cen = np.asarray(d.center, float) - self.lo
             iu, iv = wd.FACE_AXES[face]
             e["face"], e["pos"] = face, [float(cen[iu]), float(cen[iv])]
-            e["mount_at"] = {"kind": "fixed", "center": [float(x) for x in d.center],
-                             "axis": [float(x) for x in d.axis], "mount": getattr(d, "mount", "wall") or "wall",
-                             "thickness": float(d.thickness)}
+            u, v = openings.plane_axes(d.axis)
+            e["mount_at"] = {"kind": "place", "key": "fixed", "across": 0.0, "up": 0.0, "flip": False,
+                             "mount": getattr(d, "mount", "wall") or "wall",
+                             "at": pack({"center": d.center, "fire": d.axis, "u": u, "v": v, "wall": WALL})}
+            e.pop("_fixed", None)
             els.append(e)
         c.elements = els
         c.template = "sealed"
@@ -229,13 +199,11 @@ class ImportedDesignWizard(DesignWizard):
         super()._fill_elements()
         self.b_addp.setVisible(False)          # the model has its own ports and openings
         self.b_addr.setVisible(False)
-        n = len(we.ways(self.c))
-        spots = len(self.spots)
+        n = len(self.holes)
         self.el_note.setText(("Add the drivers that go on your model. " if not self.c.elements else "")
-                             + (f"New drivers go on your model's openings ({spots} found), largest first; "
-                                if spots else "New drivers go on a panel of your model; ")
-                             + "change that on the next step. Ports and openings come from your model."
-                             + ("" if n else ""))
+                             + (f"Your model has {n} hole{'s' if n != 1 else ''}: a new driver takes the free one "
+                                "that fits it best. " if n else "New drivers go on a panel of your model. ")
+                             + "Change that on the next step. Ports and openings come from your model.")
 
     def _dup_el(self):
         before = [id(e) for e in self.c.elements]
@@ -243,6 +211,7 @@ class ImportedDesignWizard(DesignWizard):
         for e in self.c.elements:
             if id(e) not in before:
                 e["mount_at"] = None          # a copy needs a place of its own
+                e.pop("_fixed", None)
 
     # ---------------------------------------------------------------- the enclosure step: placement only
     def _build_box_controls(self):
@@ -270,177 +239,10 @@ class ImportedDesignWizard(DesignWizard):
         if self.c is None:
             return
         self._stand_in(self.c)
-        self._assign_spots()
+        if self._assign_places():
+            self._build_place_controls()          # they were built before the drivers had places
         super()._refresh_enclosure()
         self._seat_all()
-
-    # ---------------------------------------------------------------- openings
-    def _drivers(self):
-        return [e for e in self.c.elements if e["role"] != "port"]
-
-    def _radius(self, e):
-        try:
-            return float(self.lib.get(e["driver_id"]).piston_radius)
-        except KeyError:
-            return 0.05
-
-    def _spot_taken(self, i, skip=None):
-        """Is opening i used by another driver (on it, or fixed within its reach)?"""
-        sp = self.spots[i]
-        for e in self._drivers():
-            if e is skip:
-                continue
-            m = e.get("mount_at") or {}
-            if m.get("kind") == "spot" and m.get("spot") == i:
-                return True
-            if m.get("kind") == "fixed":
-                d = np.asarray(m["center"], float) - sp["center"]
-                if np.linalg.norm(d - (d @ sp["fire"]) * sp["fire"]) < max(sp["diameter"] / 2, 0.03):
-                    return True
-        return False
-
-    def _assign_spots(self):
-        """Drivers with no place yet take the largest free opening they suit (at least about half their cone);
-        biggest drivers first. The rest go on a panel."""
-        todo = sorted([e for e in self._drivers() if not e.get("mount_at")], key=lambda e: -self._radius(e))
-        for e in todo:
-            r = self._radius(e)
-            for i, sp in enumerate(self.spots):
-                if sp["diameter"] >= 0.9 * r and not self._spot_taken(i, skip=e):
-                    e["mount_at"] = {"kind": "spot", "spot": i, "mount": spot_mount(sp, r, self.stl)}
-                    break
-            else:
-                e["mount_at"] = {"kind": "panel"}
-
-    def _placed(self, e, ins):
-        """(center, axis, mount) for a driver that isn't on a panel, else None."""
-        m = e.get("mount_at") if e is not None else None
-        if not m or m.get("kind") == "panel":
-            return None
-        if m["kind"] == "fixed":
-            return np.asarray(m["center"], float), np.asarray(m["axis"], float), m.get("mount", "wall")
-        i = m.get("spot")
-        if i is None or i >= len(self.spots):
-            return None
-        mount = m.get("mount") or "wall"
-        c, a = spot_place(self.spots[i], mount, float(ins.get("thickness", 0.01)))
-        return c, a, mount
-
-    def _mount_on(self, e, data):
-        """Placement combo: 'panel', 'fixed' or an opening's index."""
-        if data == "panel":
-            e["mount_at"] = {"kind": "panel"}
-        elif data == "fixed":
-            e["mount_at"] = dict(e.get("_fixed") or {"kind": "panel"})
-        else:
-            i = int(data)
-            for o in self._drivers():          # an opening holds one driver: the one there now gets a panel
-                m = o.get("mount_at") or {}
-                if o is not e and m.get("kind") == "spot" and m.get("spot") == i:
-                    o["mount_at"] = {"kind": "panel"}
-            e["mount_at"] = {"kind": "spot", "spot": i, "mount": spot_mount(self.spots[i], self._radius(e), self.stl)}
-        self._build_place_controls()
-        self._refresh_enclosure()
-
-    def _mount_how(self, e, how):
-        m = e.get("mount_at") or {}
-        if m.get("kind") in ("spot", "fixed"):
-            m["mount"] = how
-            self._refresh_enclosure()
-
-    def _to_panel(self, e):
-        m = e.get("mount_at") or {}
-        if m.get("kind") != "panel":
-            e["mount_at"] = {"kind": "panel"}
-            self._build_place_controls()
-
-    def _face(self, e, face):
-        self._to_panel(e)
-        super()._face(e, face)
-
-    def _pos_typed(self, e):
-        if (e.get("mount_at") or {}).get("kind") != "panel":
-            return
-        super()._pos_typed(e)
-
-    def _pos_auto(self, e):
-        e["mount_at"] = None
-        self._build_place_controls()
-        super()._pos_auto(e)
-
-    def _pos_all_auto(self):
-        for e in self._drivers():
-            e["mount_at"] = None
-        super()._pos_all_auto()
-        self._build_place_controls()
-
-    def _dropped(self, uid, u, v):
-        e = self._el(uid)
-        if e is not None:
-            self._to_panel(e)
-        super()._dropped(uid, u, v)
-
-    def _build_place_controls(self):
-        f = self.f_place
-        _clear_form(f)
-        c, u = self.c, self.units
-        names = we.labels(c)
-        self.place_ctl = {}
-        f.addRow(_dim("Each driver goes on one of your model's openings (numbered on the model) or on a panel. "
-                      "A driver larger than its opening sits behind the wall and fires through it."))
-        from .design_wizard import LENGTH
-        from PySide6.QtWidgets import QDoubleSpinBox
-        s, lab, dec = LENGTH[u]
-        for e in self._drivers():
-            m = e.get("mount_at") or {"kind": "panel"}
-            if m.get("kind") == "fixed":
-                e["_fixed"] = dict(m)
-            f.addRow(QLabel(f"<b>{names[e['uid']]}</b>"))
-            where = QComboBox()
-            if e.get("_fixed"):
-                where.addItem("Where it is on your model now", "fixed")
-            for i, sp in enumerate(self.spots):
-                where.addItem(spot_name(i, sp, u), str(i))
-            where.addItem("On a panel (place it below)", "panel")
-            cur = {"fixed": "fixed", "panel": "panel"}.get(m.get("kind"), str(m.get("spot")))
-            where.setCurrentIndex(max(0, where.findData(cur)))
-            where.currentIndexChanged.connect(lambda i, e=e, w=where: self._mount_on(e, w.itemData(i)))
-            where.setToolTip("Where this driver goes on your model")
-            tag(where, "wiz:placement")
-            f.addRow("Mounted on", where)
-            if m.get("kind") in ("spot", "fixed") and self.stl:
-                how = QComboBox()
-                how.addItem("In the wall (fills its hole)", "wall")
-                how.addItem("Behind the wall, firing through it", "behind")
-                how.setCurrentIndex(max(0, how.findData(m.get("mount") or "wall")))
-                how.currentIndexChanged.connect(lambda i, e=e, w=how: self._mount_how(e, w.itemData(i)))
-                how.setToolTip("Seated in the wall, or behind it")
-                tag(how, "wiz:placement")
-                f.addRow("How", how)
-                continue
-            row = QWidget(); hl = QHBoxLayout(row); hl.setContentsMargins(0, 0, 0, 0)
-            face = QComboBox()
-            for f_ in wd.FACES:
-                face.addItem(wd.FACE_NAMES[f_], f_)
-            face.setCurrentIndex(max(0, face.findData(e["face"])))
-            face.currentIndexChanged.connect(lambda i, e=e, w=face: self._face(e, w.itemData(i)))
-            sx, sy = QDoubleSpinBox(), QDoubleSpinBox()
-            for sp_, tip in ((sx, "Across"), (sy, "Up")):
-                sp_.setDecimals(dec); sp_.setRange(0, 5 / s); sp_.setSuffix(f" {lab}"); sp_.setKeyboardTracking(False)
-                sp_.setToolTip(tip); sp_.setSingleStep(0.25 if u == "in" else 5)
-                sp_.valueChanged.connect(lambda _v, e=e: self._pos_typed(e))
-            b = QPushButton("Auto"); b.setAutoDefault(False); b.setToolTip("Let the wizard place it")
-            b.clicked.connect(lambda _=False, e=e: self._pos_auto(e))
-            hl.addWidget(face); hl.addWidget(sx); hl.addWidget(sy); hl.addWidget(b)
-            f.addRow(row)
-            for w_ in (face, sx, sy, b):
-                tag(w_, "wiz:placement")
-            self.place_ctl[e["uid"]] = (sx, sy)
-        rb = QPushButton("Place everything automatically"); rb.setAutoDefault(False)
-        rb.setToolTip("Openings first, largest drivers first")
-        rb.clicked.connect(self._pos_all_auto)
-        f.addRow(rb)
-        tag(rb, "wiz:placement")
 
     def _seat_all(self):
         """Seat every driver of the stand-in box on the model; flag the ones with nothing to mount on."""
@@ -451,7 +253,18 @@ class ImportedDesignWizard(DesignWizard):
                 r = dict(ins)
                 r["center"], r["axis"] = [float(x) for x in fixed[0]], [float(x) for x in fixed[1]]
                 r["mount"] = fixed[2] if self.stl else "wall"
-                r["cut_hole"] = False
+                m = self._el(ins.get("id"))["mount_at"]
+                hole = self._place_of(m.get("key")) if not (m.get("across") or m.get("up")) else None
+                old = next((d for d in self.editing.drivers if d.id == ins.get("id")), None)
+                # a STEP model's solid is cut for the driver unless it has the hole already; STL models are not cut
+                if self.stl:
+                    r["cut_hole"] = False
+                elif m["key"] == "fixed" and old is not None:
+                    r["cut_hole"] = bool(old.cut_hole)
+                else:
+                    r["cut_hole"] = not (hole is not None and hole.get("through"))
+                    if r["cut_hole"]:
+                        r["hole_depth"] = max(0.03, m["at"]["wall"] + 0.012)
                 out.append(r)
                 continue
             got, on_panel = seat(self.model_pts, self.model_tris, ins["center"], ins["axis"], self.lo, self.size)
@@ -465,11 +278,14 @@ class ImportedDesignWizard(DesignWizard):
             r["mount"] = "wall"
             out.append(r)
         self.real_insts, self._unseated = out, bad
-        if bad:
-            t = theme.current()
-            msg = (f"<br><span style='color:{t.warn};font-weight:700'>!</span>&nbsp; {', '.join(bad)}: no panel of "
-                   "your model there (an opening?). Move it onto a panel.")
-            self.checks.setText(self.checks.text() + msg)
+        errors, warns = self._place_checks()
+        warns += [f"{n}: no panel of your model there (an opening?). Move it onto a panel." for n in bad]
+        self._errors = list(getattr(self, "_errors", None) or []) + errors
+        t = theme.current()
+        mine = [f"<span style='color:{col};font-weight:700'>!</span>&nbsp; {m}"
+                for col, msgs in ((t.error, errors), (t.warn, warns)) for m in msgs]
+        if mine:                                   # first: this step is about where the drivers go
+            self.checks.setText("<br>".join(mine + [self.checks.text()]))
         self._update_3d()
 
     def _update_dims_text(self, p, info, fr):
@@ -484,7 +300,7 @@ class ImportedDesignWizard(DesignWizard):
     def _show_checks(self, items):
         names = we.labels(self.c) if self.c is not None else {}
         off_panel = [names[e["uid"]] for e in self._drivers() if e["uid"] in names
-                     and (e.get("mount_at") or {}).get("kind") in ("spot", "fixed")]
+                     and self._is_placed(e)]
         # the stand-in box's panel checks don't apply to a driver on an opening or kept where it is on the model
         keep = [(lv, m) for lv, m in items
                 if not any(w in m for w in ("port", "Port", "tune", "Tuning", "net volume", "box is", "EBP",
@@ -506,12 +322,15 @@ class ImportedDesignWizard(DesignWizard):
         v = self.view3d
         keep_cam = v.camera_position if self._cam is not None else None
         v.clear_actors()
-        P = self.model_pts - self.lo                 # drawn in the stand-in box's frame (the drag planes)
-        faces = np.hstack([np.full((len(self.model_tris), 1), 3), self.model_tris]).ravel()
-        pd = pv.PolyData(P, faces).compute_normals(split_vertices=True, feature_angle=30)
+        if getattr(self, "_pd", None) is None:       # drawn in the stand-in box's frame (the drag planes)
+            faces = np.hstack([np.full((len(self.model_tris), 1), 3), self.model_tris]).ravel()
+            self._pd = pv.PolyData(self.model_pts - self.lo, faces).compute_normals(split_vertices=True,
+                                                                                    feature_angle=30)
+            self._edges = self._pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False,
+                                                         non_manifold_edges=False)
+        pd, fe = self._pd, self._edges
         from ..viewport.lighting import CABINET
         v.add_mesh(pd, color=t.enclosure, opacity=0.6, smooth_shading=True, pickable=False, **CABINET)
-        fe = pd.extract_feature_edges(35, boundary_edges=True, manifold_edges=False, non_manifold_edges=False)
         if fe.n_points:
             v.add_mesh(fe, color=t.edge, line_width=1.2, pickable=False)
         from speakersim.geometry import wizard
@@ -525,7 +344,10 @@ class ImportedDesignWizard(DesignWizard):
                 continue
             a = dd.piston_radius
             ax = np.array(ins["axis"], float)
-            lift = float(ins.get("thickness", 0.01)) / 2 if ins.get("mount") == "behind" else 0.5 * WALL
+            uid = ins.get("id")
+            e = self._el(uid)
+            wall = e["mount_at"]["at"]["wall"] if self._is_placed(e) else WALL
+            lift = float(ins.get("thickness", 0.01)) / 2 if ins.get("mount") == "behind" else 0.5 * wall
             front = np.array(ins["center"], float) - self.lo + lift * ax + 0.002 * ax
             col = t.warn if ins.get("label") in self._unseated else theme.BRAND_RED
             acts = [v.add_mesh(pv.Disc(center=front, inner=a * 0.86, outer=a, normal=ax, c_res=64), color=col)]
@@ -540,19 +362,15 @@ class ImportedDesignWizard(DesignWizard):
             else:
                 acts.append(v.add_mesh(pv.Cone(center=front - ax * a * 0.1, direction=-ax, height=a * 0.2,
                                                radius=a * 0.86, resolution=64, capping=False), color=t.cone))
-            uid = ins.get("id")
-            e = self._el(uid)
-            if e is not None and uid in pos and self._placed(e, ins) is None:
+            if self._is_placed(e):
+                m = e["mount_at"]
+                pl = self._now(m)
+                groups[uid] = ({"c": front, "u": pl["u"], "v": pl["v"]}, None, acts,
+                               (m.get("across", 0.0), m.get("up", 0.0)))
+            elif e is not None and uid in pos:
                 groups[uid] = (e["face"], outer, acts, tuple(pos[uid]))
         self.drag.set_targets(groups)
-        if self.spots:
-            pts = np.array([sp["front"] + sp["fire"] * 0.01 for sp in self.spots]) - self.lo
-            for sp in self.spots:
-                v.add_mesh(pv.Disc(center=sp["front"] - self.lo + sp["fire"] * 0.001, inner=sp["diameter"] / 2 * 0.9,
-                                   outer=sp["diameter"] / 2, normal=sp["fire"], c_res=48),
-                           color=t.text_dim, opacity=0.7, pickable=False)
-            v.add_point_labels(pts, [str(i + 1) for i in range(len(self.spots))], font_size=12, text_color=t.text,
-                               shape_opacity=0, show_points=False, always_visible=True, pickable=False)
+        self._draw_marks(v, t)
         if keep_cam is not None:
             v.camera_position = keep_cam
         else:

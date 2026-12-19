@@ -147,6 +147,15 @@ Pick another panel in the list. The part is then placed there automatically.
 
 ## Problems
 Parts too close to an edge, overlapping on a panel, or running into each other inside the box are errors in the checks. Move one, or make the box bigger. **Place everything automatically** starts over.
+
+## On an imported model
+**Numbers** on the model are its holes: driver cut-outs, slots and other openings. **Letters** are its flat panels, outside and inside, at any angle. Each driver starts on the hole that fits it best.
+- **On**: pick a number or a letter from the list. A check mark shows the holes that suit the driver.
+- **Click to place**: press it, then click a number, a letter or any wall of the model. Click the same spot again to reach the wall behind it.
+- **Drag** the driver along its wall, or type how far to shift it across and up.
+- **Flip** makes it fire out of the other side of the wall.
+- **Mounted** (STL models): in the wall, or behind it and firing through it. Behind is for slots, or a hole smaller than the cone.
+- **Auto** finds the best free place again.
 """),
     "wiz:drag": ("Drag drivers and ports in the 3D view.", """
 ## How
