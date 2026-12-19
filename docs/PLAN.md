@@ -10,7 +10,7 @@
 | **Repository** | private, https://github.com/sondericker/SimCaste, branch `main` (`app-phase0` merged into it 2026-12-17; GitHub's default branch is still `app-phase0`) |
 | **Installers** | GitHub Releases on the repository |
 | **Code** | engine `backend/speakersim/` (Qt-free), application `app/speakersim_app/` (PySide6 + PyVista) |
-| **Last updated** | 2026-12-18 (0.5.6: locks on every wizard box type, woofer swaps keep the box, edit-and-rerun role-play fixes, compression driver excursion + rear fill, device theory help) |
+| **Last updated** | 2026-12-18 (0.5.7: flexible driver placement on imported models, Placement crash fixed, named X/Y/Z axes when importing, crash.log; 0.5.6: locks on every wizard box type, woofer swaps keep the box, edit-and-rerun role-play fixes, compression driver excursion + rear fill, device theory help) |
 
 ## Working with this user
 - Company **Subcaste Sound**, product **SimCaste** (internal packages are still `speakersim` / `speakersim_app`).
@@ -1049,6 +1049,14 @@ cone-plug contact (checked, not simulated).
 - 2026-12-18: **Version 0.5.6** (user: "do lock on every wizard box type. do the loading devices milestones then
   build the release"). Locks, device items above; the larger device items stay open (3D sector / Centauri plugs,
   asymmetric horns, lenses, ring diaphragms, leak paths, Panzer, Berggren).
+- 2026-12-18: **Version 0.5.7** (user: "role play making speakers ... see if you can break it", "make it very flexible
+  and usable", then "push these changes and release 0.5.7 now"). Imported models: every hole is numbered and every flat
+  panel lettered, or click any wall; drag along walls at any angle, shift, flip, mount in or behind the wall; holes
+  drawn at their real outline; drivers take the hole that fits them best; overlap and edge checks first in Checks
+  (`wizard/imported_place.py`, `geometry/openings.py`). The import window names the axes (X right, Y up, Z front) and
+  the turns. Picking an opening no longer crashes (`_clear_form` deletes old widgets after the event, never inside their
+  own signal); hard crashes go to `crash.log` in the user folder; simulation workers end when the app's process is gone.
+  Proposed, not decided: ports, line tracing and units / orientation in the wizard, then no Setup tab for imports.
 - 2026-12-18: **Release 0.5.5** (user: "Make a 0.5.5 release and push everything to GIT"). Version bumped everywhere;
   both validation scripts (sealed peak 106.3 Hz = analytic, ported Zmin 37.7 Hz = analytic); full suite skipped at the
   user's request (the night's role-play testing and per-change tests instead); Windows installer on the GitHub release, Mac .dmg built on the Mac and attached later. `main` pushed and
